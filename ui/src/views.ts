@@ -38,6 +38,7 @@ export function refreshDocs(): void {
 }
 
 export const absPath = (rootId: string, rel: string): string => {
+  if (rootId === '/') return '/' + rel
   const base = rootId === '~' ? boot.home : rootById(rootId)?.root.path
   return base ? (rel ? `${base}/${rel}` : base) : rel
 }
@@ -158,6 +159,8 @@ class FileView extends Base {
     const r = await rpc<any>('fs.read', { path: abs, max: 2 << 20 }).catch((e: Error) => ({ error: e.message }))
     if (r.error) { this.note(r.error === 'Permission denied' ? 'Still can’t read this file. Check its permissions.' : r.error); return }
     if (r.bin) { this.note(`Binary file · ${fmtSize(r.size)}. Open it in another app to view it.`); return }
+    // Output logs (root '/') follow their end while the view is scrolled to the bottom.
+    const tail = this.root === '/' && (!this.text || this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 4)
     const scroll = this.el.scrollTop
     this.text = r.text
     const hidden = this.reveal ? null : redact(this.path, r.text)
@@ -166,7 +169,7 @@ class FileView extends Base {
     let html = ''
     for (let i = 0; i < lines.length; i++) html += `<div class="ln"><span class="n">${i + 1}</span><span>${lines[i] || ' '}</span></div>`
     this.body.innerHTML = html
-    this.el.scrollTop = scroll
+    this.el.scrollTop = tail ? this.el.scrollHeight : scroll
     const rt = rootById(this.root)?.root
     const wt = rt?.git?.worktree ? `Worktree ${rt.name}${rt.git.branch ? ' · ' + rt.git.branch : ''}` : null
     if (hidden) {

@@ -28,6 +28,7 @@ export function viewLabel(v: View): { label: string; glyph: string; title: strin
   const r = rootById(v.root)?.root
   const rel = v.path
   const title = `${rel}${r ? ' · ' + r.name : ''}`
+  if (v.t === 'f' && v.name) return { label: v.name, glyph: 'shell', title: '/' + rel }
   if (v.t === 'f') return { label: basename(rel), glyph: 'file', title }
   return { label: basename(rel), glyph: 'diff', title: `${title} · ${v.kind}` }
 }

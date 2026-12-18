@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   // MARK: lifecycle
 
   func applicationDidFinishLaunching(_ n: Notification) {
-    if let bid = Bundle.main.bundleIdentifier,
+    if Paths.custom == nil, let bid = Bundle.main.bundleIdentifier,
        let other = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first(where: { $0 != .current }) {
       other.activate()
       NSApp.terminate(nil)
@@ -49,12 +49,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    if hidden { return false }
     if !flag { window.makeKeyAndOrderFront(nil) }
     return true
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    if quitting || liveCount == 0 || UserDefaults.standard.bool(forKey: "quitExplained") { return .terminateNow }
+    // A hidden development instance quits quietly; its sessions keep running.
+    if hidden || quitting || liveCount == 0 || UserDefaults.standard.bool(forKey: "quitExplained") { return .terminateNow }
     let a = NSAlert()
     a.messageText = "Your sessions keep running"
     a.informativeText = "Quitting closes Still, not your work. \(liveCount) running session\(liveCount == 1 ? "" : "s") will continue, and reopening Still reconnects to them exactly where you left off."
@@ -75,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   func applicationWillTerminate(_ n: Notification) { runs.detachAll() }
 
   @objc func stopAllAndQuit(_ s: Any?) {
+    if hidden { return }
     let a = NSAlert()
     let n = runs.liveIds().count
     a.messageText = n == 0 ? "Quit Still?" : "Stop \(n) running session\(n == 1 ? "" : "s") and quit?"
@@ -135,7 +138,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     web.allowsMagnification = false
     vibrancy.addSubview(web)
     web.loadFileURL(Paths.ui.appendingPathComponent("index.html"), allowingReadAccessTo: Paths.ui)
-    window.makeKeyAndOrderFront(nil)
+    if ProcessInfo.processInfo.environment["STILL_HIDDEN"] == "1" {
+      window.alphaValue = 0
+      window.ignoresMouseEvents = true
+      window.orderBack(nil)
+    } else {
+      window.makeKeyAndOrderFront(nil)
+    }
     placeTrafficLights()
   }
 
@@ -323,7 +332,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "env":
       Env.shared.whenReady {
         let claude: Any = Env.shared.which("claude") ?? NSNull(), git: Any = Env.shared.which("git") ?? NSNull()
-        reply(["shell": Env.shared.shell, "claude": claude, "git": git])
+        // The user's Claude theme, so Still can keep its variant while matching light or dark.
+        let cfg = (try? Data(contentsOf: URL(fileURLWithPath: Paths.home + "/.claude/settings.json")))
+          .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let theme: Any = cfg?["theme"] as? String ?? NSNull()
+        reply(["shell": Env.shared.shell, "claude": claude, "git": git, "claudeTheme": theme])
       }
     case "run.spawn":
       let id = s("id"), cwd = s("cwd")
@@ -398,6 +411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return NSNull() as Any
       }
     case "dialog.folder":
+      if hidden { reply(NSNull()); return }
       let p = NSOpenPanel()
       p.canChooseDirectories = true
       p.canChooseFiles = false
@@ -427,6 +441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       NSPasteboard.general.setString(s("text"), forType: .string)
       reply(true)
     case "notify":
+      if hidden { reply(true); return }
       let c = UNMutableNotificationContent()
       c.title = s("title")
       c.body = s("body")
@@ -438,13 +453,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       reply(true)
     case "appearance":
       switch s("theme") {
-      case "light": NSApp.appearance = NSAppearance(named: .aqua)
+      case "light", "paper": NSApp.appearance = NSAppearance(named: .aqua)
       case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
       default: NSApp.appearance = nil
       }
       reply(true)
     case "menu":
       let items = a["items"] as? [[String: Any]] ?? []
+      if hidden { reply(NSNull()); return }
       let x = a["x"] as? Double ?? 0, y = a["y"] as? Double ?? 0
       let picker = MenuPicker()
       let menu = picker.build(items)
@@ -455,6 +471,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         reply(picker.picked ?? NSNull() as Any)
       }
     case "alert":
+      // Hidden instances never put UI on screen: dialogs answer as if cancelled.
+      if hidden { reply(max(0, (a["buttons"] as? [String] ?? ["OK"]).count - 1)); return }
       let al = NSAlert()
       al.messageText = s("title")
       al.informativeText = s("message")
@@ -464,6 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       if buttons.count > 1, buttons.last == "Cancel" { al.buttons.last?.keyEquivalent = "\u{1b}" }
       al.beginSheetModal(for: window) { r in reply(r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue) }
     case "prompt":
+      if hidden { reply(NSNull()); return }
       let al = NSAlert()
       al.messageText = s("title")
       al.informativeText = s("message")

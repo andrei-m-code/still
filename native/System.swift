@@ -3,8 +3,11 @@ import Foundation
 // MARK: - Paths
 
 enum Paths {
+  /// STILL_DATA_DIR points a development instance at separate data, so it can run beside the installed app.
+  static let custom = ProcessInfo.processInfo.environment["STILL_DATA_DIR"].flatMap { $0.isEmpty ? nil : $0 }
   static let support: URL = {
-    let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Still")
+    let u = custom.map { URL(fileURLWithPath: $0) }
+      ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Still")
     try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     return u
   }()

@@ -179,6 +179,58 @@ static void utf8_cut(char *s, size_t max) {
   s[max] = 0;
 }
 
+// Re-emits the JSON value at p with long strings cut, long arrays and objects shortened, deep
+// nesting replaced by null and bulky keys dropped. Returns the position after the value.
+#define SLIM_STR 400
+#define SLIM_ITEMS 40
+static const char *slim_drop[] = {"transcript_path", "agent_transcript_path", "cwd", "permission_mode", "session_id",
+                                  "hook_event_name", "stdout", "stderr", "prompt", "content", "file_text", "prompt_id",
+                                  "effort", "context_window", "model", NULL};
+static const char *jslim(const char *p, const char *e, buf_t *out, int depth) {
+  p = ws(p, e);
+  if (p >= e) return NULL;
+  if (*p == '"') {
+    char s[SLIM_STR + 4];
+    const char *q = jstr(p, e, s, sizeof s);
+    if (!q) return NULL;
+    utf8_cut(s, SLIM_STR);
+    json_str(out, s);
+    return q;
+  }
+  if (*p == '{' || *p == '[') {
+    if (depth == 0) { buf_put(out, "null", 4); return jskip(p, e); }
+    char close = *p == '{' ? '}' : ']';
+    buf_put(out, p, 1);
+    p++;
+    int n = 0;
+    for (;;) {
+      p = ws(p, e);
+      if (p >= e) return NULL;
+      if (*p == close) { buf_put(out, p, 1); return p + 1; }
+      if (*p == ',') { p++; continue; }
+      char key[64] = "";
+      int skip = n >= SLIM_ITEMS;
+      if (close == '}') {
+        if (*p != '"' || !(p = jstr(p, e, key, sizeof key))) return NULL;
+        p = ws(p, e);
+        if (p >= e || *p != ':') return NULL;
+        p++;
+        for (int i = 0; slim_drop[i]; i++) if (!strcmp(key, slim_drop[i])) skip = 1;
+      }
+      if (skip) { if (!(p = jskip(p, e))) return NULL; continue; }
+      if (n++) buf_put(out, ",", 1);
+      if (close == '}') { json_str(out, key); buf_put(out, ":", 1); }
+      if (!(p = jslim(p, e, out, depth - 1))) return NULL;
+    }
+  }
+  const char *q = jskip(p, e);  // number, true, false or null
+  if (!q) return NULL;
+  const char *t = q;
+  while (t > p && (t[-1] == ' ' || t[-1] == '\n' || t[-1] == '\r' || t[-1] == '\t')) t--;
+  buf_put(out, p, t - p);
+  return q;
+}
+
 // ---------------------------------------------------------------- hook client
 
 static int frame_write(int fd, char type, const void *d, uint32_t len) {
@@ -211,9 +263,9 @@ static int hook_main(void) {
   const char *sock = getenv("STILL_SOCK");
   if (!sock || !in.len) return 0;
 
-  enum { NK = 7 };
-  const char *keys[NK] = {"hook_event_name", "session_id", "notification_type", "message", "source", "reason", "tool_name"};
-  const char *outk[NK] = {"event", "session", "type", "message", "source", "reason", "tool"};
+  enum { NK = 9 };
+  const char *keys[NK] = {"hook_event_name", "session_id", "notification_type", "message", "source", "reason", "tool_name", "tool_use_id", "agent_id"};
+  const char *outk[NK] = {"event", "session", "type", "message", "source", "reason", "tool", "use", "agent"};
   char store[NK][512];
   char *vals[NK];
   for (int i = 0; i < NK; i++) { store[i][0] = 0; vals[i] = store[i]; }
@@ -231,6 +283,17 @@ static int hook_main(void) {
     json_str(&out, outk[i]);
     buf_put(&out, ":", 1);
     json_str(&out, store[i]);
+  }
+  // Background shells and subagents: pass the nested details along, slimmed.
+  const char *ev = store[0], *tool = store[6];
+  static const char *tools[] = {"Bash", "Agent", "Task", "TaskStop", "KillShell", "KillBash", NULL};
+  int want = !strcmp(ev, "SubagentStart") || !strcmp(ev, "SubagentStop") || !strcmp(ev, "Stop");
+  if (!strcmp(ev, "PreToolUse") || !strcmp(ev, "PostToolUse"))
+    for (int i = 0; tools[i]; i++) if (!strcmp(tool, tools[i])) want = 1;
+  if (want) {
+    size_t mark = out.len;
+    buf_put(&out, ",\"data\":", 8);
+    if (!jslim((char *)in.p, (char *)in.p + in.len, &out, 5) || out.len - mark > (48u << 10)) out.len = mark;
   }
   char ts[48];
   snprintf(ts, sizeof ts, ",\"at\":%llu}", (unsigned long long)now_ms());

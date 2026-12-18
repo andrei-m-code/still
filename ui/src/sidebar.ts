@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, deleteSession, newCanvas, newConversation, newSession, openFolder, openView, refreshRootInfo,
+  acknowledge, activate, archive, deleteSession, focusActive, newCanvas, newConversation, newSession, openFolder, openView, refreshRootInfo,
   rename, restart, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
@@ -11,10 +11,11 @@ import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type Project, type Session, attention, cv, invalidate, isLive, lastRun, on, proj, rt, save, sess, tildify, ws,
+  type BgTask, type Project, type Session, attention, cv, invalidate, isLive, lastRun, on, proj, rt, save, sess, tildify, ws,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, timeAgo } from './ui'
 import { openSettings } from './settings'
+import { terms } from './term'
 
 const sb = () => document.getElementById('sidebar')!
 let bodyEl: HTMLElement
@@ -24,7 +25,8 @@ let modesEl: HTMLElement
 export function buildSidebar(): void {
   const s = sb()
   modesEl = h('div', { class: 'seg sb-modes', role: 'tablist' })
-  sessionsEl = h('div', { class: 'sess-list' })
+  sessionsEl = h('div', { class: 'sess-list', tabindex: '-1', role: 'listbox', 'aria-label': 'Sessions' })
+  sessionsEl.addEventListener('keydown', listKeys)
   bodyEl = h('div', { class: 'sb-body' })
   s.replaceChildren(
     h('div', { class: 'sb-head' }, h('div', { class: 'grow', 'data-drag': '1', style: { alignSelf: 'stretch' } }),
@@ -177,17 +179,58 @@ function beginRename(sid: string): void {
   renderSessions()
 }
 
+/** Selects a session from the list without taking keyboard focus away from it. */
+function selectFromList(sid: string): void {
+  openView({ t: 's', sid }, 'focus', undefined, false)
+  sessionsEl.focus({ preventScroll: true })
+}
+
+// Finder-style keys while the session list has focus: Return renames, arrows move,
+// Escape or Tab goes back to the pane, and typing goes straight to the terminal.
+function listKeys(e: KeyboardEvent): void {
+  if (e.target !== sessionsEl || e.metaKey || e.ctrlKey) return
+  const sel = selectedSid()
+  if (e.key === 'Enter' && sel) {
+    e.preventDefault()
+    beginRename(sel)
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault()
+    const ids = [...sessionsEl.querySelectorAll<HTMLElement>('.row.sess[data-sid]')].map(r => r.dataset.sid!)
+    if (!ids.length) return
+    const i = sel ? ids.indexOf(sel) : -1
+    const next = ids[i < 0 ? 0 : Math.max(0, Math.min(ids.length - 1, i + (e.key === 'ArrowUp' ? -1 : 1)))]
+    if (next !== sel) selectFromList(next)
+  } else if (e.key === 'Escape' || (e.key === 'Tab' && !e.shiftKey)) {
+    e.preventDefault()
+    focusActive()
+  } else if (e.key.length === 1 && !e.altKey && sel && terms.get(sel)?.term) {
+    e.preventDefault()
+    focusActive()
+    terms.get(sel)!.term.input(e.key)
+  }
+}
+
 function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElement {
   const live = isLive(s.id)
   const row = h('div', {
     class: 'row sess' + (nest ? ' nest' : '') + (s.id === sel ? ' sel' : '') + (!live && !onCanvasAnywhere(s.id) ? ' off' : ''),
-    role: 'button', tabindex: '-1', title: `${s.name} · ${tildify(s.cwd)}${s.command ? '\n' + s.command : ''}`,
+    role: 'option', 'data-sid': s.id, 'aria-selected': String(s.id === sel), title: `${s.name} · ${tildify(s.cwd)}${s.command ? '\n' + s.command : ''}`,
   })
   const name = renaming === s.id
     ? (() => {
         const i = h('input', { class: 'rename', value: s.name, spellcheck: 'false' }) as HTMLInputElement
-        const done = (ok: boolean) => { if (renaming !== s.id) return; renaming = null; if (ok) rename(s.id, i.value); renderSessions() }
-        i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false) })
+        const done = (ok: boolean, refocus = false) => {
+          if (renaming !== s.id) return
+          renaming = null
+          if (ok) rename(s.id, i.value)
+          renderSessions()
+          if (refocus) sessionsEl.focus({ preventScroll: true })
+        }
+        i.addEventListener('keydown', e => {
+          e.stopPropagation()
+          if (e.key === 'Enter') { e.preventDefault(); done(true, true) }
+          if (e.key === 'Escape') { e.preventDefault(); done(false, true) }
+        })
         i.addEventListener('blur', () => done(true))
         requestAnimationFrame(() => { i.focus(); i.select() })
         return i
@@ -199,15 +242,60 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   else acts.append(ibtn('play', s.kind === 'shell' ? 'New shell' : 'Start', () => start(s.id)))
   acts.append(ibtn('more', 'More', e => menuAt(e.currentTarget as Element, sessionMenu(s))))
   const st = statusText(s)
-  row.append(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), name, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
+  const tasks = nest ? [] : s.tasks ?? []
+  const open = s.tasksOpen !== false
+  const running = tasks.filter(t => t.state === 'running').length
+  const badge = !open && running ? h('span', { class: 'badge', title: `${running} running in the background` }, running) : null
+  row.append(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), name, st || badge ? h('span', { class: 'meta hide-on-hover' }, st, badge) : '', acts)
+  if (tasks.length) {
+    row.append(h('span', {
+      class: 'disc' + (open ? ' open' : ''), title: open ? 'Hide background tasks' : 'Show background tasks',
+      onclick: (e: Event) => { e.stopPropagation(); s.tasksOpen = !open; save(); renderSessions() },
+    }, icon('chev')))
+  }
   if (renaming !== s.id) {
     row.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || (e.target as HTMLElement).closest('.acts')) return
-      dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => openView({ t: 's', sid: s.id }))
+      if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .disc')) return
+      dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => selectFromList(s.id))
     })
     row.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts')) beginRename(s.id) })
   }
   row.addEventListener('contextmenu', e => { e.preventDefault(); void popup(sessionMenu(s), e.clientX, e.clientY) })
+  return row
+}
+
+// Background shells and subagents under their Claude session: running first, then the latest finished.
+function taskRows(s: Session): HTMLElement | null {
+  const list = s.tasks ?? []
+  if (!list.length || s.tasksOpen === false) return null
+  const running = list.filter(t => t.state === 'running')
+  const finished = list.filter(t => t.state !== 'running').sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).slice(0, 5)
+  return h('div', { class: 'tasks' }, [...running, ...finished].map(t => taskRow(s, t)))
+}
+
+function taskRow(s: Session, t: BgTask): HTMLElement {
+  const live = t.state === 'running'
+  const meta = live
+    ? h('span', { class: 'st working' }, h('i'), t.kind === 'agent' ? 'Working' : 'Running')
+    : h('span', { class: 'st dead' }, t.state === 'stopped' ? 'Stopped' : 'Done')
+  const when = (n: number) => new Date(n).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const title = [
+    t.label, t.detail && t.detail !== t.label ? t.detail : '', t.note ? '“' + t.note.slice(0, 240) + '”' : '',
+    `${t.kind === 'agent' ? 'Subagent' : 'Background shell'} · started ${when(t.started)}${t.ended ? ' · ended ' + when(t.ended) : ''}`,
+  ].filter(Boolean).join('\n')
+  const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label }) }
+  const row = h('div', { class: 'row task' + (live ? '' : ' off'), title },
+    h('span', { class: 'glyph' }, icon(t.kind === 'agent' ? 'agent' : 'shell')), h('span', { class: 'name' }, t.label), h('span', { class: 'meta' }, meta))
+  row.addEventListener('click', () => { if (t.out) showOutput(); else selectFromList(s.id) })
+  row.addEventListener('contextmenu', e => {
+    e.preventDefault()
+    const items: MenuItem[] = []
+    if (t.out) items.push({ label: 'Show Output', run: showOutput }, { label: 'Reveal Output in Finder', run: () => void rpc('reveal', { path: t.out }) })
+    if (t.kind === 'shell' && t.detail) items.push({ label: 'Copy Command', run: () => void rpc('clip.write', { text: t.detail }) })
+    if (items.length) items.push({ sep: true })
+    items.push({ label: 'Clear Finished', disabled: !s.tasks?.some(k => k.state !== 'running'), run: () => { s.tasks = s.tasks?.filter(k => k.state === 'running'); save(); renderSessions() } })
+    void popup(items, e.clientX, e.clientY)
+  })
   return row
 }
 
@@ -305,7 +393,7 @@ export function renderSessions(): void {
     const active = list.filter(s => isLive(s.id) || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
     const history = list.filter(s => !active.includes(s))
     const kids = h('div', { class: 'kids' })
-    for (const s of active) kids.append(sessionRow(s, sel))
+    for (const s of active) kids.append(sessionRow(s, sel), taskRows(s) ?? '')
     if (!active.length) {
       kids.append(h('div', { class: 'row sess off', onclick: () => newSession('claude', { rootId: root?.id }) },
         h('span', { class: 'glyph' }, icon('plus')), h('span', { class: 'name' }, 'New Claude')))

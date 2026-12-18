@@ -1,55 +1,81 @@
 // Settings sheet.
 
-import { rpc } from './bridge'
+import { boot, rpc } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
-import { save, ws } from './store'
-import { terms } from './term'
-import { h, ibtn } from './ui'
+import { type Settings, invalidate, save, ws } from './store'
+import { refreshTermThemes, terms } from './term'
+import { h, ibtn, icon } from './ui'
 import { fmtSize } from './views'
 
 export function applyTheme(): void {
+  document.documentElement.classList.toggle('paper', ws.settings.theme === 'paper')
+  refreshTermThemes()
   void rpc('appearance', { theme: ws.settings.theme }).catch(() => {})
 }
 
-export function openSettings(): void {
+type Section = 'general' | 'appearance' | 'terminal' | 'claude' | 'shortcuts' | 'storage'
+const SECTIONS: { id: Section; label: string; icon: string }[] = [
+  { id: 'general', label: 'General', icon: 'gear' },
+  { id: 'appearance', label: 'Appearance', icon: 'appearance' },
+  { id: 'terminal', label: 'Terminal', icon: 'shell' },
+  { id: 'claude', label: 'Claude Code', icon: 'agent' },
+  { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard' },
+  { id: 'storage', label: 'Storage', icon: 'disk' },
+]
+let lastSection: Section = 'general'
+
+const THEMES: { id: Settings['theme']; label: string }[] = [
+  { id: 'system', label: 'Auto' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }, { id: 'paper', label: 'Paper' },
+]
+
+export function openSettings(section: Section = lastSection): void {
   const overlay = document.getElementById('overlay')!
   const prev = document.activeElement as HTMLElement | null
   const st = ws.settings
   const close = () => { overlay.replaceChildren(); prev?.focus?.() }
-  const changed = () => { save(); for (const t of terms.values()) t.applySettings() }
+  const changed = () => { save(); for (const t of terms.values()) t.applySettings(); invalidate('explorer') }
 
+  // ---- controls
   const toggle = (get: () => boolean, set: (v: boolean) => void) => {
     const b = h('button', { class: 'toggle' + (get() ? ' on' : ''), role: 'switch', 'aria-checked': String(get()) })
     b.addEventListener('click', () => { set(!get()); b.classList.toggle('on', get()); b.setAttribute('aria-checked', String(get())); changed() })
     return b
   }
-  const text = (get: () => string, set: (v: string) => void, placeholder = '') => {
-    const i = h('input', { type: 'text', value: get(), placeholder, spellcheck: 'false' }) as HTMLInputElement
+  const text = (get: () => string, set: (v: string) => void, placeholder = '', mono = false) => {
+    const i = h('input', { type: 'text', value: get(), placeholder, spellcheck: 'false', class: mono ? 'mono' : '' }) as HTMLInputElement
     i.addEventListener('change', () => { set(i.value.trim()); changed() })
     i.addEventListener('keydown', e => e.stopPropagation())
     return i
   }
-  const num = (get: () => number, set: (v: number) => void, min: number, max: number, step: number) => {
+  const num = (get: () => number, set: (v: number) => void, min: number, max: number, step: number, unit = '') => {
     const i = h('input', { type: 'number', value: String(get()), min: String(min), max: String(max), step: String(step) }) as HTMLInputElement
     i.addEventListener('change', () => { const v = Math.max(min, Math.min(max, Number(i.value) || get())); i.value = String(v); set(v); changed() })
     i.addEventListener('keydown', e => e.stopPropagation())
-    return i
+    return unit ? h('span', { class: 'unit' }, i, h('span', null, unit)) : i
   }
-  const row = (label: string, hint: string | null, control: HTMLElement) =>
+  const row = (label: string, hint: string | null, control: HTMLElement | null) =>
     h('div', { class: 'set' }, h('label', null, label, hint ? h('small', null, hint) : null), control)
+  const card = (title: string | null, ...rows: (HTMLElement | null)[]) =>
+    h('section', null, title ? h('h4', null, title) : null, h('div', { class: 'card' }, ...rows))
 
-  const theme = h('div', { class: 'seg' })
-  const paintTheme = () => theme.replaceChildren(...(['system', 'light', 'dark'] as const).map(t =>
-    h('button', { class: st.theme === t ? 'on' : '', onclick: () => { st.theme = t; applyTheme(); paintTheme(); changed() } }, t[0].toUpperCase() + t.slice(1))))
-  paintTheme()
+  // ---- sections
+  const themes = () => {
+    const wrap = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Theme' })
+    const paint = () => wrap.replaceChildren(...THEMES.map(t =>
+      h('button', { class: 'theme ' + t.id + (st.theme === t.id ? ' on' : ''), role: 'radio', 'aria-checked': String(st.theme === t.id),
+        onclick: () => { st.theme = t.id; applyTheme(); paint(); changed() } },
+        h('span', { class: 'swatch' }, h('i', { class: 'side' }), h('i', { class: 'bar' }), h('i', { class: 'l1' }), h('i', { class: 'l2' })),
+        h('span', { class: 'name' }, t.label))))
+    paint()
+    return wrap
+  }
 
-  const keys = h('div')
-  const paintKeys = () => {
-    const bad = conflicts()
-    const groups = [...new Set(commands.map(c => c.group))]
-    keys.replaceChildren(...groups.flatMap(g => [
-      h('h4', null, g),
-      ...commands.filter(c => c.group === g).map(c => {
+  const keys = () => {
+    const out = h('div')
+    const paint = () => {
+      const bad = conflicts()
+      const groups = [...new Set(commands.map(c => c.group))]
+      out.replaceChildren(...groups.map(g => card(g, ...commands.filter(c => c.group === g).map(c => {
         const b = h('button', { class: 'kb' + (bad.has(c.id) ? ' conflict' : ''), title: 'Click, then press a shortcut. Backspace clears it.' }, prettyKey(bindingOf(c.id)) || '—')
         b.addEventListener('click', () => {
           b.classList.add('rec')
@@ -59,48 +85,88 @@ export function openSettings(): void {
             e.stopPropagation()
             if (['Meta', 'Shift', 'Alt', 'Control'].includes(e.key)) return
             window.removeEventListener('keydown', onKey, true)
-            if (e.key === 'Escape') { paintKeys(); return }
+            if (e.key === 'Escape') { paint(); return }
             st.keys[c.id] = e.key === 'Backspace' ? '' : eventKey(e)
             resetTable()
             save()
-            paintKeys()
+            paint()
           }
           window.addEventListener('keydown', onKey, true)
         })
         const reset = st.keys[c.id] !== undefined
-          ? h('button', { class: 'tbtn', style: { fontSize: '12px' }, onclick: () => { delete st.keys[c.id]; resetTable(); save(); paintKeys() } }, 'Reset')
+          ? h('button', { class: 'tbtn small', onclick: () => { delete st.keys[c.id]; resetTable(); save(); paint() } }, 'Reset')
           : null
         return h('div', { class: 'set' }, h('label', null, c.label), reset, b)
-      }),
-    ]))
+      }))))
+    }
+    paint()
+    return out
   }
-  paintKeys()
 
-  const storage = h('span', { class: 'dim num' }, '…')
-  rpc<number>('run.bytes').then(n => { storage.textContent = fmtSize(n) }).catch(() => { storage.textContent = '' })
+  const storage = () => {
+    const size = h('span', { class: 'dim num' }, '…')
+    rpc<number>('run.bytes').then(n => { size.textContent = fmtSize(n) }).catch(() => { size.textContent = '' })
+    return h('div', null,
+      card(null,
+        row('Saved terminal history', 'Kept on this Mac until you delete a session’s history. Folder permissions restrict it to your user; it is not encrypted.', size),
+        row('Data folder', null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, 'Show in Finder'))))
+  }
 
-  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Settings' },
-    h('header', null, h('span', { class: 'grow' }, 'Settings'), ibtn('close', 'Close', close)),
-    h('div', { class: 'body' },
-      h('h4', null, 'Appearance'),
-      row('Theme', null, theme),
-      row('Terminal font size', null, num(() => st.fontSize, v => (st.fontSize = v), 9, 24, 1)),
-      row('Line height', null, num(() => st.lineHeight, v => (st.lineHeight = v), 1, 2, 0.05)),
-      row('Terminal font', 'Leave empty for Berkeley Mono or IBM Plex Mono when installed, otherwise SF Mono.', text(() => st.fontFamily, v => (st.fontFamily = v), 'SF Mono')),
-      row('Minimum contrast', 'Raises faint ANSI colors. 1 keeps colors exactly as programs send them.', num(() => st.minContrast, v => (st.minContrast = v), 1, 7, 0.5)),
-      h('h4', null, 'Terminal'),
-      row('Use Option as Meta', 'Option+arrows move by word, Option+Enter inserts a newline in Claude. Turn off to type accented characters with Option.', toggle(() => st.optionMeta, v => (st.optionMeta = v))),
-      h('h4', null, 'Claude Code'),
-      row('Status from hooks', 'Passes per-session hooks with --settings so Still knows when Claude is working, done or waiting for you. Nothing is installed in your Claude configuration. Applies to sessions started afterwards.', toggle(() => st.claudeHooks, v => (st.claudeHooks = v))),
-      row('Notify when Claude needs you', 'Only while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v))),
-      row('Extra arguments', 'Added to every new or resumed Claude session.', text(() => st.claudeArgs, v => (st.claudeArgs = v), '--model opus')),
-      h('h4', null, 'Files'),
-      row('External editor', 'App name or bundle ID used by Open in Editor. Empty uses the system default.', text(() => st.editor, v => (st.editor = v), 'Visual Studio Code')),
-      h('h4', null, 'Storage'),
-      row('Saved terminal history', 'Kept on this Mac until you delete a session’s history. Not encrypted at rest; folder permissions restrict it to your user.', storage),
-      keys,
-    ))
+  const build: Record<Section, () => HTMLElement> = {
+    general: () => h('div', null,
+      card(null,
+        row('Notify when Claude needs you', 'Only while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v)))),
+      card('Files',
+        row('External editor', 'App name or bundle ID used by Open in Editor. Empty uses the system default.', text(() => st.editor, v => (st.editor = v), 'Visual Studio Code')),
+        row('Show hidden files', null, toggle(() => st.showHidden, v => (st.showHidden = v))),
+        row('Show ignored files', 'Files matched by .gitignore.', toggle(() => st.showIgnored, v => (st.showIgnored = v))))),
+    appearance: () => h('div', null,
+      card(null, h('div', { class: 'set col' }, h('label', null, 'Theme', h('small', null, 'Auto follows the system. Paper is a soft, warm light theme.')), themes()))),
+    terminal: () => h('div', null,
+      card('Text',
+        row('Font', 'Empty uses Berkeley Mono or IBM Plex Mono when installed, otherwise SF Mono.', text(() => st.fontFamily, v => (st.fontFamily = v), 'SF Mono')),
+        row('Size', null, num(() => st.fontSize, v => (st.fontSize = v), 9, 24, 1, 'pt')),
+        row('Line height', null, num(() => st.lineHeight, v => (st.lineHeight = v), 1, 2, 0.05)),
+        row('Minimum contrast', 'Raises faint colors. 1 keeps colors exactly as programs send them.', num(() => st.minContrast, v => (st.minContrast = v), 1, 7, 0.5))),
+      card('Keyboard',
+        row('Use Option as Meta', 'Option+arrows move by word and Option+Enter adds a newline in Claude. Turn off to type accented characters with Option.', toggle(() => st.optionMeta, v => (st.optionMeta = v))))),
+    claude: () => h('div', null,
+      card(null,
+        row('Status from hooks', 'Passes per-session hooks with --settings so Still can show when Claude is working, done or waiting, plus its background shells and subagents. Nothing is written to your Claude configuration.', toggle(() => st.claudeHooks, v => (st.claudeHooks = v))),
+        row('Match Still’s theme', 'Starts Claude in its light or dark theme to match Still, keeping your colorblind or ANSI variant.', toggle(() => st.claudeTheme !== false, v => (st.claudeTheme = v)))),
+      card('Launch',
+        row('Extra arguments', 'Added to every new or resumed Claude session.', text(() => st.claudeArgs, v => (st.claudeArgs = v), '--model opus', true))),
+      h('p', { class: 'foot' }, 'Changes apply to sessions started afterwards.')),
+    shortcuts: keys,
+    storage,
+  }
+
+  // ---- layout
+  const nav = h('nav', { class: 'set-nav', role: 'tablist', 'aria-label': 'Settings sections' })
+  const title = h('h2')
+  const pane = h('div', { class: 'set-body' })
+  const show = (id: Section) => {
+    lastSection = id
+    nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.id === id))
+    title.textContent = SECTIONS.find(x => x.id === id)!.label
+    pane.replaceChildren(build[id]())
+    pane.scrollTop = 0
+  }
+  nav.append(...SECTIONS.map(x => h('button', { 'data-id': x.id, role: 'tab', onclick: () => show(x.id) }, icon(x.icon), x.label)))
+  nav.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const i = SECTIONS.findIndex(x => x.id === lastSection) + (e.key === 'ArrowDown' ? 1 : -1)
+    const next = SECTIONS[(i + SECTIONS.length) % SECTIONS.length].id
+    show(next)
+    ;(nav.querySelector(`[data-id="${next}"]`) as HTMLElement).focus()
+  })
+
+  const sheet = h('div', { class: 'sheet settings', role: 'dialog', 'aria-label': 'Settings' },
+    h('div', { class: 'set-side' }, h('div', { class: 'set-title' }, 'Settings'), nav),
+    h('div', { class: 'set-main' }, h('header', null, title, ibtn('close', 'Close', close)), pane))
   overlay.replaceChildren(h('div', { class: 'scrim', onclick: close }), sheet)
   sheet.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } })
-  ;(sheet.querySelector('button') as HTMLElement)?.focus()
+  show(section)
+  ;(nav.querySelector('.on') as HTMLElement)?.focus()
 }

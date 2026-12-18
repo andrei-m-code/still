@@ -3,7 +3,7 @@
 import { b64, boot, native, rpc } from './bridge'
 import { activeView, checkpoint, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
-  type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type View,
+  type BgTask, type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type View,
   afterRender, attention, basename, cv, invalidate, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
 } from './store'
 import { type RunInfo, terms, termFor } from './term'
@@ -15,8 +15,23 @@ let windowFocused = true
 
 // ------------------------------------------------------------ environment
 
-let envP: Promise<{ shell: string; claude: string | null; git: string | null }> | undefined
+let envP: Promise<{ shell: string; claude: string | null; git: string | null; claudeTheme?: string | null }> | undefined
 export const envInfo = () => (envP ??= rpc('env'))
+
+/** Claude's own theme, flipped to match Still's appearance. Keeps a daltonized or ANSI variant if the user picked one. */
+function claudeTheme(userTheme: string | null | undefined): string {
+  const variant = userTheme?.match(/-(daltonized|ansi)$/)?.[0] ?? ''
+  // Paper: Claude's ANSI theme draws with the terminal palette, so it picks up the warm colors.
+  if (ws.settings.theme === 'paper' && !variant) return 'light-ansi'
+  return (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') + variant
+}
+
+function claudeSettings(userTheme: string | null | undefined): string[] {
+  const cfg: Record<string, unknown> = {}
+  if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme)
+  if (ws.settings.claudeHooks) cfg.hooks = JSON.parse(hooksJson()).hooks
+  return Object.keys(cfg).length ? ['--settings', JSON.stringify(cfg)] : []
+}
 
 function hooksJson(): string {
   const cmd = `'${boot.worker.replace(/'/g, `'\\''`)}' hook`
@@ -24,7 +39,8 @@ function hooksJson(): string {
   return JSON.stringify({
     hooks: {
       SessionStart: h(), UserPromptSubmit: h(), Notification: h(), Stop: h(), SessionEnd: h(),
-      PostToolUse: h(), PreToolUse: h('AskUserQuestion|ExitPlanMode'),
+      SubagentStart: h(), SubagentStop: h(),
+      PostToolUse: h(), PreToolUse: h('AskUserQuestion|ExitPlanMode|Agent|Task'),
     },
   })
 }
@@ -176,7 +192,7 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
     argv = [env?.shell || boot.shell, '-c', s.command || 'true']
   } else {
     const claude = env?.claude || 'claude'
-    const hooks = ws.settings.claudeHooks ? ['--settings', hooksJson()] : []
+    const hooks = claudeSettings(env?.claudeTheme)
     const extra = splitArgs(ws.settings.claudeArgs)
     if (mode === 'bg' && s.bg) argv = [claude, 'attach', s.bg]
     else if (mode === 'resume' && s.claudeId) argv = [claude, '--resume', s.claudeId, ...hooks, ...extra]
@@ -189,6 +205,7 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
   const { cols, rows } = t.size()
   const rec: RunRec = { id: uid(), started: Date.now(), mode }
   s.runs.push(rec)
+  s.tasks = undefined
   runToSid.set(rec.id, sid)
   r.state = 'starting'
   r.agent = 'unknown'
@@ -414,7 +431,7 @@ export function goForward(): void {
 }
 
 /** Focuses a view. Sessions not on this canvas open on their project's canvas, unless `here`. */
-export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid: string; side?: Side; index?: number }): void {
+export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid: string; side?: Side; index?: number }, takeFocus = true): void {
   const key = vkey(v)
   let c = cv()
   if (c && !place) {
@@ -423,7 +440,7 @@ export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid
       pushBack()
       at.g.active = at.i
       c.focus = at.g.id
-      after(v)
+      after(v, takeFocus)
       return
     }
   }
@@ -437,14 +454,14 @@ export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid
   checkpoint(c)
   if (place?.side) splitWith(c, place.gid, place.side, v)
   else insert(c, place?.gid ?? c.focus, v, place?.index)
-  after(v)
+  after(v, takeFocus)
 }
 
-function after(v: View): void {
+function after(v: View, takeFocus = true): void {
   if (v.t === 's') { rt(v.sid).unseen = false; ws.hiddenRecent = ws.hiddenRecent.filter(x => x !== v.sid) }
   save()
   invalidate('canvas', 'sidebar', 'toolbar', 'explorer')
-  afterRender(focusActive)
+  if (takeFocus) afterRender(focusActive)
 }
 
 export function focusActive(): void {
@@ -552,11 +569,14 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   const r = rt(sid)
   r.state = st.lost ? 'lost' : 'exited'
   r.agent = 'unknown'
+  for (const k of s.tasks ?? []) if (k.state === 'running') { k.state = 'done'; k.ended = st.ended }
   r.stopAt = undefined
   r.ports = undefined
   const t = terms.get(sid)
   t?.markEnded()
-  const failed = !rec.userStop && !st.lost && !!(st.sig || st.code) && s.kind !== 'shell' && !(st.sig === 1 || st.sig === 15)
+  // Hangup, interrupt and terminate are ordinary ways to stop, whether as a signal or as the 128+n exit code a program reports.
+  const stopped = st.sig === 1 || st.sig === 2 || st.sig === 15 || st.code === 129 || st.code === 130 || st.code === 143
+  const failed = !rec.userStop && !st.lost && !!(st.sig || st.code) && s.kind !== 'shell' && !stopped
   if (failed && !quiet) r.attn = { kind: 'failed', since: st.ended, msg: st.sig ? `Ended by signal ${st.sig}` : `Exited with code ${st.code}` }
   else if (r.attn?.kind !== 'failed') r.attn = undefined
   renderEnd(sid)
@@ -589,15 +609,80 @@ function raise(sid: string, kind: 'input' | 'question', msg: string, at?: number
 }
 
 const lastEv = new Map<string, string>()
+const pendingAgents = new Map<string, string[]>()
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+/** Follows the background shells and subagents a Claude session starts. Returns whether anything changed. */
+function trackTasks(s: Session, ev: any): boolean {
+  const d = ev.data
+  if (!d || typeof d !== 'object') return false
+  const list = (s.tasks ??= [])
+  const at: number = ev.at || Date.now()
+  const find = (id: string) => (id ? list.find(t => t.id === id) : undefined)
+  const add = (t: Omit<BgTask, 'state' | 'started'>) => {
+    if (find(t.id)) return
+    list.push({ ...t, state: 'running', started: at })
+    if (list.length > 40) list.splice(0, list.length - 40)
+  }
+  const end = (t: BgTask | undefined, state: 'done' | 'stopped') => { if (t?.state === 'running') { t.state = state; t.ended = at } }
+  const inp = d.tool_input ?? {}
+  const res = d.tool_response ?? {}
+  const agentTool = ev.tool === 'Agent' || ev.tool === 'Task'
+  switch (ev.event) {
+    case 'PreToolUse':
+      if (agentTool) {
+        const q = pendingAgents.get(s.id) ?? []
+        q.push(str(inp.description) || str(inp.subagent_type))
+        pendingAgents.set(s.id, q.slice(-8))
+      }
+      return false
+    case 'PostToolUse':
+      if (ev.tool === 'Bash' && str(res.backgroundTaskId)) {
+        add({ id: res.backgroundTaskId, kind: 'shell', label: str(inp.description) || str(inp.command) || 'Shell', detail: str(inp.command), out: str(res.backgroundOutputPath) || undefined })
+        return true
+      }
+      if (agentTool && str(res.agentId)) {
+        const t = find(res.agentId)
+        if (t) { t.label = str(inp.description) || t.label; if (res.status && res.status !== 'async_launched') end(t, 'done') }
+        return true
+      }
+      if (/^(TaskStop|KillShell|KillBash)$/.test(ev.tool)) { end(find(str(inp.task_id) || str(inp.shell_id) || str(res.task_id)), 'stopped'); return true }
+      return false
+    case 'SubagentStart': {
+      const id = str(d.agent_id)
+      if (!id) return false
+      add({ id, kind: 'agent', label: pendingAgents.get(s.id)?.shift() || str(d.agent_type) || 'Agent', detail: str(d.agent_type) })
+      return true
+    }
+    case 'SubagentStop':
+    case 'Stop': {
+      // Both list every background task still running in the session: anything missing has finished.
+      if (Array.isArray(d.background_tasks)) {
+        const running = d.background_tasks.filter((b: any) => b?.status === 'running' && str(b.id))
+        for (const b of running) add({ id: b.id, kind: b.type === 'subagent' ? 'agent' : 'shell', label: str(b.description) || str(b.command) || str(b.agent_type), detail: str(b.command) || str(b.agent_type) })
+        const live = new Set(running.map((b: any) => b.id))
+        for (const t of list) if (!live.has(t.id)) end(t, 'done')
+      }
+      if (ev.event === 'SubagentStop') {
+        const t = find(str(d.agent_id))
+        end(t, 'done')
+        if (t && str(d.last_assistant_message)) t.note = d.last_assistant_message
+      }
+      return true
+    }
+  }
+  return false
+}
 
 function onEvent(sid: string, ev: any): void {
   const s = sess(sid)
   if (!s || typeof ev?.event !== 'string') return
-  const key = `${ev.event}:${ev.at}`
+  const key = `${ev.event}:${ev.at}:${ev.use ?? ev.agent ?? ''}`
   if (lastEv.get(sid) === key) return
   lastEv.set(sid, key)
   const r = rt(sid)
   const clear = () => { if (r.attn && r.attn.kind !== 'failed') r.attn = undefined }
+  if (trackTasks(s, ev)) save()
   switch (ev.event) {
     case 'SessionStart':
       if (typeof ev.session === 'string' && /^[0-9a-f-]{36}$/.test(ev.session) && ev.session !== s.claudeId) {

@@ -13,7 +13,18 @@ import { h, icon } from './ui'
 export const MONO = '"Berkeley Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace'
 const dark = matchMedia('(prefers-color-scheme: dark)')
 
+const PAPER: ITheme = {
+  background: '#f4efe4', foreground: '#3a352f', cursor: '#4f6d8f', cursorAccent: '#f4efe4',
+  selectionBackground: 'rgba(79,109,143,.2)', selectionInactiveBackground: 'rgba(79,109,143,.1)',
+  scrollbarSliderBackground: 'rgba(58,53,47,.1)', scrollbarSliderHoverBackground: 'rgba(58,53,47,.18)', scrollbarSliderActiveBackground: 'rgba(58,53,47,.24)',
+  black: '#3a352f', red: '#a8503f', green: '#5b7740', yellow: '#9a6b22', blue: '#4f6d8f', magenta: '#875c78', cyan: '#3f7774', white: '#ddd5c5',
+  brightBlack: '#857b6f', brightRed: '#bb5f4d', brightGreen: '#6c8a4e', brightYellow: '#ae7d33', brightBlue: '#5f7fa3', brightMagenta: '#9a6d8a', brightCyan: '#4f8a86', brightWhite: '#fbf8f1',
+}
+
+export const isPaper = () => document.documentElement.classList.contains('paper')
+
 export function termTheme(): ITheme {
+  if (isPaper()) return PAPER
   return dark.matches
     ? {
         background: '#17191b', foreground: '#e3e6e2', cursor: '#d8dfff', cursorAccent: '#17191b',
@@ -402,4 +413,5 @@ export function termFor(sid: string): TermView {
   return t
 }
 
-dark.addEventListener('change', () => { for (const t of terms.values()) t.term.options.theme = termTheme() })
+export function refreshTermThemes(): void { for (const t of terms.values()) t.term.options.theme = termTheme() }
+dark.addEventListener('change', refreshTermThemes)

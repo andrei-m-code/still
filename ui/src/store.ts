@@ -15,10 +15,16 @@ export interface Session {
   id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number
   command?: string; claudeId?: string; claudeIds?: string[]; bg?: string; runs: RunRec[]
   archived?: number; pinned?: boolean; named?: boolean
+  /** Background shells and subagents Claude started during the current run. */
+  tasks?: BgTask[]; tasksOpen?: boolean
+}
+export interface BgTask {
+  id: string; kind: 'shell' | 'agent'; label: string; detail?: string; out?: string; note?: string
+  state: 'running' | 'done' | 'stopped'; started: number; ended?: number
 }
 export type View =
   | { t: 's'; sid: string }
-  | { t: 'f'; root: string; path: string; pre?: boolean }
+  | { t: 'f'; root: string; path: string; pre?: boolean; name?: string }
   | { t: 'd'; root: string; path: string; kind: 'staged' | 'unstaged' | 'untracked'; pre?: boolean }
 export interface Group { t: 'g'; id: string; tabs: View[]; active: number }
 export interface Split { t: 'split'; dir: 'row' | 'col'; kids: Node[]; sizes: number[] }
@@ -29,10 +35,10 @@ export interface Canvas {
 }
 export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
 export interface Settings {
-  theme: 'system' | 'light' | 'dark'; fontSize: number; fontFamily: string; lineHeight: number
+  theme: 'system' | 'light' | 'dark' | 'paper'; fontSize: number; fontFamily: string; lineHeight: number
   optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
   showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
-  claudeArgs: string
+  claudeArgs: string; claudeTheme?: boolean
 }
 export interface Workspace {
   v: 1
@@ -48,7 +54,7 @@ export interface Workspace {
 
 export const defaultSettings: Settings = {
   theme: 'system', fontSize: 13, fontFamily: '', lineHeight: 1.45, optionMeta: true, claudeHooks: true, notifications: true,
-  minContrast: 1, showHidden: true, showIgnored: false, editor: '', keys: {}, claudeArgs: '',
+  minContrast: 1, showHidden: true, showIgnored: false, editor: '', keys: {}, claudeArgs: '', claudeTheme: true,
 }
 
 function fresh(): Workspace {

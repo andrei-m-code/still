@@ -1,6 +1,6 @@
 // Boot: paint the saved layout at once, then reconnect each session independently.
 
-import { activate, newSession, pollPorts, reconcile, refreshRootInfo } from './actions'
+import { activate, pollPorts, reconcile, refreshRootInfo } from './actions'
 import * as actions from './actions'
 import { boot as bootInfo, native, rpc, send } from './bridge'
 import { renderCanvas } from './canvas'
@@ -35,10 +35,6 @@ function renderToolbar(): void {
     c ? h('button', { class: 'title tbtn', title: `${r ? tildify(r.path) + '\n' : ''}Switch project or canvas`, onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
       h('b', null, c.name), sub ? h('span', null, sub) : null, r?.git?.branch ? h('span', null, r.git.branch) : null, icon('down', 'dim')) : h('span'),
     h('div', { class: 'drag', 'data-drag': '1' }),
-    ibtn('agent', `New Claude  ${keyLabel('newClaude')}`, () => newSession('claude')),
-    ibtn('shell', `New Shell  ${keyLabel('newShell')}`, () => newSession('shell')),
-    ibtn('process', 'Add Process…', () => newSession('process')),
-    h('span', { class: 'tsep' }),
     h('button', { class: 'search-pill', onclick: () => runCommand('findSession') }, icon('search'), 'Search', h('kbd', null, keyLabel('findSession'))),
   )
 }
