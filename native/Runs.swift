@@ -1,0 +1,319 @@
+import Foundation
+
+/// Talks to still-worker processes: spawns runs, attaches over Unix sockets and pumps output to the page.
+final class Runs {
+  private final class Conn {
+    let id: String
+    let fd: Int32
+    var rsrc: DispatchSourceRead?
+    var wsrc: DispatchSourceWrite?
+    var inbuf = Data()
+    var outbuf = Data()
+    init(id: String, fd: Int32) { self.id = id; self.fd = fd }
+  }
+
+  private enum Item { case js(String), data(String, Data) }
+
+  private var conns: [String: Conn] = [:]
+  private var queue: [Item] = []
+  private var flushScheduled = false
+  var eval: ((String) -> Void)?
+
+  static func valid(_ id: String) -> Bool { !id.isEmpty && id.count <= 32 && id.allSatisfy { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") } }
+  private func path(_ id: String, _ ext: String) -> String { Paths.runs.appendingPathComponent("\(id).\(ext)").path }
+
+  // MARK: spawn
+
+  /// Starts a worker. Blocks until it reports ready, so call off the main thread.
+  func spawn(id: String, cwd: String, argv: [String], cols: Int, rows: Int, env: [String: String]) throws -> [String: Any] {
+    guard Runs.valid(id), !argv.isEmpty else { throw Fail("Invalid run") }
+    var isDir: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDir), isDir.boolValue else { throw Fail("Folder not found: \(cwd)") }
+    let args = [Paths.worker, "spawn", Paths.runs.path, id, cwd, String(cols), String(rows), "--"] + argv
+    let cargs: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
+    let cenv: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
+    defer { cargs.forEach { free($0) }; cenv.forEach { free($0) } }
+
+    var pipeFds: [Int32] = [0, 0]
+    guard pipe(&pipeFds) == 0 else { throw Fail("pipe failed") }
+    var fa: posix_spawn_file_actions_t?
+    posix_spawn_file_actions_init(&fa)
+    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0)
+    posix_spawn_file_actions_adddup2(&fa, pipeFds[1], 1)
+    posix_spawn_file_actions_adddup2(&fa, pipeFds[1], 2)
+    var attr: posix_spawnattr_t?
+    posix_spawnattr_init(&attr)
+    var noSignals = sigset_t(), allSignals = sigset_t()
+    sigemptyset(&noSignals)
+    sigfillset(&allSignals)
+    posix_spawnattr_setsigmask(&attr, &noSignals)
+    posix_spawnattr_setsigdefault(&attr, &allSignals)
+    posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF))
+    var pid: pid_t = 0
+    let rc = posix_spawn(&pid, Paths.worker, &fa, &attr, cargs, cenv)
+    posix_spawn_file_actions_destroy(&fa)
+    posix_spawnattr_destroy(&attr)
+    close(pipeFds[1])
+    guard rc == 0 else { close(pipeFds[0]); throw Fail("Cannot start worker: \(String(cString: strerror(rc)))") }
+    let h = FileHandle(fileDescriptor: pipeFds[0], closeOnDealloc: true)
+    let out = String(decoding: h.readDataToEndOfFile(), as: UTF8.self)
+    var st: Int32 = 0
+    waitpid(pid, &st, 0)
+    let f = out.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ")
+    guard f.count == 3, f[0] == "ok", let wp = Int(f[1]), let cp = Int(f[2]) else {
+      throw Fail(out.isEmpty ? "Worker failed to start" : out.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+    return ["pid": wp, "child": cp]
+  }
+
+  // MARK: attach
+
+  @discardableResult
+  func attach(_ id: String) -> Bool {
+    guard Runs.valid(id) else { return false }
+    if conns[id] != nil { detach(id) }
+    guard let fd = connectSocket(path(id, "sock")) else { return false }
+    _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+    let c = Conn(id: id, fd: fd)
+    conns[id] = c
+    let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
+    src.setEventHandler { [weak self, weak c] in if let self, let c { self.readable(c) } }
+    src.setCancelHandler { close(fd) }
+    c.rsrc = src
+    src.resume()
+    send(id, "H", Data())
+    return true
+  }
+
+  func detach(_ id: String) {
+    guard let c = conns.removeValue(forKey: id) else { return }
+    c.wsrc?.cancel()
+    c.rsrc?.cancel()
+  }
+
+  func detachAll() { for id in Array(conns.keys) { detach(id) } }
+
+  func write(_ id: String, _ d: Data) { send(id, "i", d) }
+
+  func resize(_ id: String, cols: Int, rows: Int) {
+    var d = Data(count: 4)
+    d[0] = UInt8(cols & 0xff); d[1] = UInt8(cols >> 8 & 0xff); d[2] = UInt8(rows & 0xff); d[3] = UInt8(rows >> 8 & 0xff)
+    send(id, "r", d)
+  }
+
+  func signal(_ id: String, _ sig: Int32) {
+    var d = Data(count: 4)
+    for i in 0..<4 { d[i] = UInt8(truncatingIfNeeded: sig >> (8 * i)) }
+    if conns[id] != nil { send(id, "k", d); return }
+    // Not attached: deliver through a short-lived connection.
+    guard Runs.valid(id), let fd = connectSocket(path(id, "sock")) else { return }
+    var f = Data([UInt8(ascii: "k"), 4, 0, 0, 0]); f.append(d)
+    f.withUnsafeBytes { _ = Darwin.write(fd, $0.baseAddress, $0.count) }
+    close(fd)
+  }
+
+  func nudge(_ id: String) { send(id, "n", Data()) }
+
+  private func send(_ id: String, _ type: Character, _ payload: Data) {
+    guard let c = conns[id] else { return }
+    var f = Data([type.asciiValue!])
+    let n = UInt32(payload.count)
+    f.append(contentsOf: [UInt8(n & 0xff), UInt8(n >> 8 & 0xff), UInt8(n >> 16 & 0xff), UInt8(n >> 24 & 0xff)])
+    f.append(payload)
+    c.outbuf.append(f)
+    flushOut(c)
+  }
+
+  private func flushOut(_ c: Conn) {
+    while !c.outbuf.isEmpty {
+      let n = c.outbuf.withUnsafeBytes { Darwin.write(c.fd, $0.baseAddress, $0.count) }
+      if n > 0 { c.outbuf.removeFirst(n); continue }
+      if n < 0 && (errno == EAGAIN || errno == EINTR) {
+        if c.wsrc == nil {
+          let w = DispatchSource.makeWriteSource(fileDescriptor: c.fd, queue: .main)
+          w.setEventHandler { [weak self, weak c] in
+            guard let self, let c else { return }
+            self.flushOut(c)
+            if c.outbuf.isEmpty { c.wsrc?.cancel(); c.wsrc = nil }
+          }
+          c.wsrc = w
+          w.resume()
+        }
+        return
+      }
+      closeConn(c)
+      return
+    }
+  }
+
+  private func readable(_ c: Conn) {
+    var buf = [UInt8](repeating: 0, count: 256 * 1024)
+    var eof = false
+    while true {
+      let n = Darwin.read(c.fd, &buf, buf.count)
+      if n > 0 { c.inbuf.append(buf, count: n); if n < buf.count { break } else { continue } }
+      if n < 0 && errno == EINTR { continue }
+      if n < 0 && errno == EAGAIN { break }
+      eof = true
+      break
+    }
+    var off = 0
+    let total = c.inbuf.count
+    c.inbuf.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
+      while total - off >= 5 {
+        let len = Int(p[off + 1]) | Int(p[off + 2]) << 8 | Int(p[off + 3]) << 16 | Int(p[off + 4]) << 24
+        if total - off - 5 < len { break }
+        let type = p[off]
+        let payload = Data(p[(off + 5)..<(off + 5 + len)])
+        frame(c.id, type, payload)
+        off += 5 + len
+      }
+    }
+    if off > 0 { c.inbuf.removeFirst(off) }
+    if eof { closeConn(c) }
+  }
+
+  private func closeConn(_ c: Conn) {
+    guard conns[c.id] === c else { return }
+    detach(c.id)
+    push(.js("__still.closed(\(lit(c.id)))"))
+  }
+
+  private func frame(_ id: String, _ type: UInt8, _ p: Data) {
+    switch type {
+    case UInt8(ascii: "o"): push(.data(id, p))
+    case UInt8(ascii: "I"): push(.js("__still.info(\(lit(id)),\(lit(String(decoding: p, as: UTF8.self))))"))
+    case UInt8(ascii: "R"): push(.js("__still.replay(\(lit(id)),\"\(p.base64EncodedString())\")"))
+    case UInt8(ascii: "e"): push(.js("__still.ev(\(lit(id)),\(lit(String(decoding: p, as: UTF8.self))))"))
+    case UInt8(ascii: "x"): push(.js("__still.exit(\(lit(id)),\(lit(String(decoding: p, as: UTF8.self))))"))
+    default: break
+    }
+  }
+
+  // MARK: pumping to the page
+
+  private func push(_ item: Item) {
+    if case let .data(id, d) = item, case let .data(lid, ld)? = queue.last, lid == id {
+      queue[queue.count - 1] = .data(id, ld + d)
+    } else {
+      queue.append(item)
+    }
+    if !flushScheduled {
+      flushScheduled = true
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(4)) { [weak self] in self?.flush() }
+    }
+  }
+
+  private func flush() {
+    flushScheduled = false
+    guard !queue.isEmpty else { return }
+    var parts: [String] = []
+    for item in queue {
+      switch item {
+      case let .js(s): parts.append(s)
+      case let .data(id, d): parts.append("__still.d(\(lit(id)),\"\(d.base64EncodedString())\")")
+      }
+    }
+    queue.removeAll(keepingCapacity: true)
+    eval?(parts.joined(separator: ";"))
+  }
+
+  // MARK: status and history
+
+  func status(_ ids: [String]) -> [String: Any] {
+    var out: [String: Any] = [:]
+    for id in ids where Runs.valid(id) {
+      if conns[id] != nil { out[id] = ["s": "live"]; continue }
+      if let fd = connectSocket(path(id, "sock")) { close(fd); out[id] = ["s": "live"]; continue }
+      if let e = try? String(contentsOfFile: path(id, "exit"), encoding: .utf8) {
+        let f = e.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").compactMap { Double($0) }
+        if f.count == 3 { out[id] = ["s": "exited", "code": Int(f[0]), "sig": Int(f[1]), "ended": f[2]]; continue }
+      }
+      let hasLog = FileManager.default.fileExists(atPath: path(id, "log"))
+      out[id] = ["s": hasLog ? "lost" : "none"]
+    }
+    return out
+  }
+
+  /// The tail of a run's journal, cut on a record boundary, with the dimensions in effect at the cut.
+  func history(_ id: String, max: Int) -> [String: Any] {
+    guard Runs.valid(id), let d = FileManager.default.contents(atPath: path(id, "log")) else { return ["none": true] }
+    var off = 0, cols = 80, rows = 24, cut = -1, cutCols = 80, cutRows = 24
+    var last: UInt64 = 0
+    var exit = ""
+    d.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
+      while off + 13 <= d.count {
+        if cut < 0 && d.count - off <= max { cut = off; cutCols = cols; cutRows = rows }
+        let t = p[off]
+        let len = Int(p[off + 1]) | Int(p[off + 2]) << 8 | Int(p[off + 3]) << 16 | Int(p[off + 4]) << 24
+        var ts: UInt64 = 0
+        for i in 0..<8 { ts |= UInt64(p[off + 5 + i]) << (8 * UInt64(i)) }
+        if off + 13 + len > d.count { break }  // torn tail
+        if t == UInt8(ascii: "r") && len >= 4 {
+          cols = Int(p[off + 13]) | Int(p[off + 14]) << 8
+          rows = Int(p[off + 15]) | Int(p[off + 16]) << 8
+        }
+        if t == UInt8(ascii: "x") { exit = String(decoding: d[(off + 13)..<(off + 13 + len)], as: UTF8.self) }
+        last = ts
+        off += 13 + len
+      }
+    }
+    if cut < 0 { cut = off; cutCols = cols; cutRows = rows }
+    let slice = d[cut..<off]
+    return ["cols": cutCols, "rows": cutRows, "b64": slice.base64EncodedString(), "trunc": cut > 0, "exit": exit, "last": Double(last)]
+  }
+
+  func deleteHistory(_ ids: [String]) {
+    for id in ids where Runs.valid(id) {
+      for ext in ["log", "log.1", "exit", "err"] { try? FileManager.default.removeItem(atPath: path(id, ext)) }
+    }
+  }
+
+  /// Ids of every run whose worker answers.
+  func liveIds() -> [String] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: Paths.runs.path)) ?? []
+    return names.filter { $0.hasSuffix(".sock") }.map { String($0.dropLast(5)) }.filter { id in
+      if conns[id] != nil { return true }
+      if let fd = connectSocket(path(id, "sock")) { close(fd); return true }
+      return false
+    }
+  }
+
+  func historyBytes() -> Int {
+    let fm = FileManager.default
+    let names = (try? fm.contentsOfDirectory(atPath: Paths.runs.path)) ?? []
+    return names.filter { $0.hasSuffix(".log") || $0.hasSuffix(".log.1") }.reduce(0) { acc, n in
+      acc + ((try? fm.attributesOfItem(atPath: Paths.runs.appendingPathComponent(n).path)[.size] as? Int) ?? 0)
+    }
+  }
+}
+
+struct Fail: Error, CustomStringConvertible {
+  let description: String
+  init(_ s: String) { description = s }
+}
+
+func connectSocket(_ path: String) -> Int32? {
+  let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+  guard fd >= 0 else { return nil }
+  var addr = sockaddr_un()
+  addr.sun_family = sa_family_t(AF_UNIX)
+  let bytes = Array(path.utf8)
+  guard bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else { close(fd); return nil }
+  withUnsafeMutableBytes(of: &addr.sun_path) { p in
+    for (i, b) in bytes.enumerated() { p[i] = b }
+    p[bytes.count] = 0
+  }
+  var on: Int32 = 1
+  setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+  let r = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+  if r != 0 { close(fd); return nil }
+  return fd
+}
+
+/// A JavaScript string literal for any string.
+func lit(_ s: String) -> String {
+  let d = try! JSONSerialization.data(withJSONObject: [s], options: [.withoutEscapingSlashes])
+  let a = String(decoding: d, as: UTF8.self)
+  return String(a.dropFirst().dropLast())
+}

@@ -1,0 +1,405 @@
+// One xterm.js view per session. Lives as long as the session, mounts wherever the canvas puts it.
+
+import { type ITheme, Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { SearchAddon } from '@xterm/addon-search'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { WebglAddon } from '@xterm/addon-webgl'
+import { b64, rpc, send } from './bridge'
+import { sess, ws } from './store'
+import { h, icon } from './ui'
+
+export const MONO = '"Berkeley Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace'
+const dark = matchMedia('(prefers-color-scheme: dark)')
+
+export function termTheme(): ITheme {
+  return dark.matches
+    ? {
+        background: '#17191b', foreground: '#e3e6e2', cursor: '#d8dfff', cursorAccent: '#17191b',
+        selectionBackground: 'rgba(166,189,255,.28)', selectionInactiveBackground: 'rgba(166,189,255,.14)',
+        scrollbarSliderBackground: 'rgba(255,255,255,.1)', scrollbarSliderHoverBackground: 'rgba(255,255,255,.18)', scrollbarSliderActiveBackground: 'rgba(255,255,255,.24)',
+        black: '#2a2e31', red: '#f07a7a', green: '#8ccf8c', yellow: '#e3c27a', blue: '#8aaeff', magenta: '#c79bf2', cyan: '#7ccbd6', white: '#d8dcd8',
+        brightBlack: '#6b7270', brightRed: '#ff9a9a', brightGreen: '#a8e0a8', brightYellow: '#f0d595', brightBlue: '#a6bdff', brightMagenta: '#d9b5fa', brightCyan: '#9bdce5', brightWhite: '#f4f6f3',
+      }
+    : {
+        background: '#fcfcfa', foreground: '#202320', cursor: '#355cba', cursorAccent: '#fcfcfa',
+        selectionBackground: 'rgba(53,92,186,.2)', selectionInactiveBackground: 'rgba(53,92,186,.1)',
+        scrollbarSliderBackground: 'rgba(0,0,0,.1)', scrollbarSliderHoverBackground: 'rgba(0,0,0,.18)', scrollbarSliderActiveBackground: 'rgba(0,0,0,.24)',
+        black: '#202320', red: '#c4423a', green: '#2f8a43', yellow: '#a06a00', blue: '#355cba', magenta: '#8b47b8', cyan: '#1a7f8e', white: '#c9ccc6',
+        brightBlack: '#7a807a', brightRed: '#d9534a', brightGreen: '#3ba055', brightYellow: '#b98a1a', brightBlue: '#4a72d6', brightMagenta: '#a35dcc', brightCyan: '#2794a3', brightWhite: '#f3f4f1',
+      }
+}
+
+export interface RunInfo {
+  id: string; pid: number; child: number; started: number; cols: number; rows: number; rcols: number; rrows: number
+  trunc: number; alt: number; kp: number; modes: Record<string, number>; claude: string
+}
+
+const enc = new TextEncoder()
+
+function concat(parts: Uint8Array[], len: number): Uint8Array {
+  if (parts.length === 1) return parts[0]
+  const out = new Uint8Array(len)
+  let o = 0
+  for (const p of parts) { out.set(p, o); o += p.length }
+  return out
+}
+
+export class TermView {
+  readonly el: HTMLElement
+  private host: HTMLElement
+  readonly term: Terminal
+  private fit = new FitAddon()
+  private search = new SearchAddon()
+  private gl?: WebglAddon
+  private opened = false
+  mounted = false
+  run: string | null = null
+  live = false
+  replaying = false
+  private pending: Uint8Array[] = []
+  private veil?: HTMLElement
+  private endbar?: HTMLElement
+  private jump?: HTMLElement
+  private findbar?: HTMLElement
+  private ro?: ResizeObserver
+  private fitTimer = 0
+  private sent = ''
+  title = ''
+  info?: RunInfo
+  /** Called once the first frame of a (re)attached run is in sync. */
+  onSynced?: () => void
+
+  constructor(readonly sid: string) {
+    this.host = h('div', { class: 'xt' })
+    this.el = h('div', { class: 'term inert' }, this.host)
+    const st = ws.settings
+    this.term = new Terminal({
+      fontFamily: st.fontFamily || MONO,
+      fontSize: st.fontSize,
+      lineHeight: st.lineHeight,
+      fontWeight: '400',
+      fontWeightBold: '600',
+      cursorBlink: false,
+      cursorStyle: 'block',
+      cursorInactiveStyle: 'outline',
+      scrollback: 10000,
+      allowProposedApi: true,
+      macOptionIsMeta: st.optionMeta,
+      macOptionClickForcesSelection: true,
+      minimumContrastRatio: st.minContrast,
+      drawBoldTextInBrightColors: false,
+      rescaleOverlappingGlyphs: true,
+      smoothScrollDuration: 0,
+      theme: termTheme(),
+    })
+    this.term.loadAddon(this.fit)
+    this.term.loadAddon(this.search)
+    this.term.loadAddon(new Unicode11Addon())
+    this.term.unicode.activeVersion = '11'
+    this.term.loadAddon(new WebLinksAddon((e, uri) => { if (e.metaKey) rpc('open.url', { url: uri }) }))
+
+    this.term.onData(d => { if (this.run && this.live && !this.replaying) send('w', { id: this.run, d }) })
+    this.term.onBinary(d => { if (this.run && this.live && !this.replaying) send('wb', { id: this.run, d }) })
+    this.term.onTitleChange(t => { this.title = t })
+    this.term.onScroll(() => this.updateJump())
+    this.term.attachCustomKeyEventHandler(e => {
+      if (e.type !== 'keydown') return true
+      if (e.metaKey) return false
+      if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey && sess(this.sid)?.kind === 'claude') {
+        if (this.run && this.live && !this.replaying) send('w', { id: this.run, d: '\x1b\r' })
+        e.preventDefault()
+        return false
+      }
+      return true
+    })
+  }
+
+  // ---------------------------------------------------------- placement
+
+  mount(parent: HTMLElement): void {
+    if (this.el.parentElement !== parent) parent.append(this.el)
+    this.mounted = true
+    if (!this.opened) {
+      this.term.open(this.host)
+      this.opened = true
+    }
+    if (!this.gl) {
+      try {
+        const gl = new WebglAddon()
+        gl.onContextLoss(() => { gl.dispose(); if (this.gl === gl) this.gl = undefined })
+        this.term.loadAddon(gl)
+        this.gl = gl
+      } catch { /* DOM renderer */ }
+    }
+    if (!this.ro) {
+      this.ro = new ResizeObserver(() => this.scheduleFit())
+    }
+    this.ro.observe(this.host)
+    this.scheduleFit(0)
+  }
+
+  unmount(): void {
+    this.mounted = false
+    this.ro?.disconnect()
+    this.gl?.dispose()
+    this.gl = undefined
+    this.el.remove()
+  }
+
+  focus(): void { if (this.opened) this.term.focus() }
+
+  dispose(): void {
+    if (this.run) send('detach', { id: this.run })
+    this.ro?.disconnect()
+    this.term.dispose()
+    this.el.remove()
+  }
+
+  scheduleFit(delay = 40): void {
+    clearTimeout(this.fitTimer)
+    this.fitTimer = window.setTimeout(() => this.doFit(), delay)
+  }
+
+  doFit(): void {
+    if (!this.mounted || !this.opened || this.host.clientWidth < 20 || this.host.clientHeight < 20) return
+    const d = this.fit.proposeDimensions()
+    if (!d || !isFinite(d.cols) || !isFinite(d.rows)) return
+    const cols = Math.max(20, d.cols), rows = Math.max(4, d.rows)
+    if (cols !== this.term.cols || rows !== this.term.rows) this.term.resize(cols, rows)
+    this.syncSize()
+  }
+
+  syncSize(): void {
+    if (!this.run || !this.live || this.replaying) return
+    const k = `${this.term.cols}x${this.term.rows}`
+    if (k === this.sent) return
+    this.sent = k
+    send('resize', { id: this.run, cols: this.term.cols, rows: this.term.rows })
+  }
+
+  size(): { cols: number; rows: number } {
+    if (this.mounted && this.opened) {
+      const d = this.fit.proposeDimensions()
+      if (d && isFinite(d.cols) && isFinite(d.rows)) return { cols: Math.max(20, d.cols), rows: Math.max(4, d.rows) }
+    }
+    return { cols: this.term.cols || 100, rows: this.term.rows || 30 }
+  }
+
+  applySettings(): void {
+    const st = ws.settings
+    const o = this.term.options
+    o.fontFamily = st.fontFamily || MONO
+    o.fontSize = st.fontSize
+    o.lineHeight = st.lineHeight
+    o.macOptionIsMeta = st.optionMeta
+    o.minimumContrastRatio = st.minContrast
+    o.theme = termTheme()
+    this.scheduleFit(0)
+  }
+
+  // ---------------------------------------------------------- runs
+
+  /** Binds this view to a run. `fresh` keeps what is on screen (a new run in the same session). */
+  attach(runId: string, fresh: boolean): void {
+    this.run = runId
+    this.live = true
+    this.sent = ''
+    this.freshAttach = fresh
+    this.el.classList.remove('inert')
+    this.term.options.disableStdin = false
+    this.clearEnd()
+    if (!fresh) this.showVeil('Reconnecting…')
+  }
+  private freshAttach = false
+
+  detach(): void {
+    if (this.run) send('detach', { id: this.run })
+    this.live = false
+  }
+
+  markEnded(): void {
+    this.live = false
+    this.el.classList.add('inert')
+    this.term.options.disableStdin = true
+  }
+
+  onInfo(info: RunInfo): void { this.info = info }
+
+  async onReplay(data: Uint8Array): Promise<void> {
+    const info = this.info
+    this.replaying = true
+    if (!this.freshAttach) this.term.reset()
+    await this.play(this.freshAttach ? 0 : info?.rcols ?? 0, this.freshAttach ? 0 : info?.rrows ?? 0, data)
+    if (info && !this.freshAttach) {
+      let fix = ''
+      const isAlt = this.term.buffer.active.type === 'alternate'
+      if (!!info.alt !== isAlt) fix += info.alt ? '\x1b[?1049h' : '\x1b[?1049l'
+      for (const m in info.modes) fix += `\x1b[?${m}${info.modes[m] ? 'h' : 'l'}`
+      fix += info.kp ? '\x1b=' : '\x1b>'
+      await new Promise<void>(r => this.term.write(fix, r))
+    }
+    this.replaying = false
+    const p = this.pending
+    this.pending = []
+    for (const b of p) this.term.write(b)
+    this.doFit()
+    this.syncSize()
+    if (info?.trunc && info.alt && this.run) send('nudge', { id: this.run })
+    this.hideVeil()
+    this.updateJump()
+    this.onSynced?.()
+  }
+
+  data(b: Uint8Array): void {
+    if (this.replaying) this.pending.push(b)
+    else this.term.write(b, () => this.updateJumpSoon())
+  }
+
+  /** Plays journal records (output and resizes) into the terminal. */
+  async play(cols: number, rows: number, d: Uint8Array): Promise<void> {
+    if (cols > 1 && rows > 0 && (cols !== this.term.cols || rows !== this.term.rows)) this.term.resize(cols, rows)
+    let parts: Uint8Array[] = []
+    let len = 0
+    const flush = () => new Promise<void>(res => {
+      if (!len) return res()
+      const b = concat(parts, len)
+      parts = []
+      len = 0
+      this.term.write(b, res)
+    })
+    let off = 0
+    while (off + 13 <= d.length) {
+      const t = d[off]
+      const l = (d[off + 1] | (d[off + 2] << 8) | (d[off + 3] << 16) | (d[off + 4] << 24)) >>> 0
+      if (off + 13 + l > d.length) break
+      const p = d.subarray(off + 13, off + 13 + l)
+      if (t === 0x6f) { parts.push(p); len += l }
+      else if (t === 0x72 && l >= 4) {
+        await flush()
+        const c = p[0] | (p[1] << 8), r = p[2] | (p[3] << 8)
+        if (c > 1 && r > 0 && (c !== this.term.cols || r !== this.term.rows)) this.term.resize(c, r)
+      }
+      off += 13 + l
+    }
+    await flush()
+  }
+
+  /** Shows a finished run's saved output. The view stays inert. */
+  async showHistory(runId: string): Promise<boolean> {
+    const hist = await rpc<any>('run.history', { id: runId, max: 4 << 20 }).catch(() => null)
+    if (!hist || hist.none) return false
+    this.replaying = true
+    this.term.reset()
+    await this.play(hist.cols, hist.rows, b64(hist.b64))
+    // leave alternate screen so the history reads as a transcript
+    if (this.term.buffer.active.type === 'alternate') await new Promise<void>(r => this.term.write('\x1b[?1049l\x1b[?25h', r))
+    this.replaying = false
+    this.doFit()
+    return true
+  }
+
+  writeNote(text: string): void {
+    const cols = Math.max(20, this.term.cols)
+    const label = ` ${text} `
+    const side = Math.max(2, Math.floor((cols - label.length) / 2) - 1)
+    this.term.write(enc.encode(`\r\n\x1b[0m\x1b[2m${'─'.repeat(side)}${label}${'─'.repeat(side)}\x1b[0m\r\n`))
+  }
+
+  writeError(text: string): void {
+    this.term.write(enc.encode(`\r\n\x1b[0m\x1b[31m${text}\x1b[0m\r\n`))
+  }
+
+  // ---------------------------------------------------------- chrome
+
+  showVeil(text: string): void {
+    this.veil?.remove()
+    this.veil = h('div', { class: 'veil' }, h('span', null, text))
+    this.el.append(this.veil)
+  }
+
+  hideVeil(): void {
+    const v = this.veil
+    if (!v) return
+    this.veil = undefined
+    v.classList.add('gone')
+    setTimeout(() => v.remove(), 140)
+  }
+
+  showEnd(content: HTMLElement): void {
+    this.clearEnd()
+    this.endbar = content
+    this.el.append(content)
+  }
+
+  clearEnd(): void {
+    this.endbar?.remove()
+    this.endbar = undefined
+  }
+
+  private jumpTimer = 0
+  private updateJumpSoon(): void {
+    if (this.jumpTimer) return
+    this.jumpTimer = window.setTimeout(() => { this.jumpTimer = 0; this.updateJump() }, 150)
+  }
+
+  private updateJump(): void {
+    const b = this.term.buffer.active
+    const away = b.viewportY < b.baseY - 1
+    if (away && !this.jump) {
+      this.jump = h('button', { class: 'live-jump', onclick: () => { this.term.scrollToBottom(); this.focus() } }, icon('arrowDown'), 'Jump to live')
+      this.el.append(this.jump)
+    } else if (!away && this.jump) {
+      this.jump.remove()
+      this.jump = undefined
+    }
+  }
+
+  openFind(): void {
+    if (this.findbar) { this.findbar.querySelector('input')!.select(); return }
+    const input = h('input', { type: 'text', placeholder: 'Find', spellcheck: 'false' }) as HTMLInputElement
+    const cnt = h('span', { class: 'cnt' })
+    const deco = {
+      matchBackground: dark.matches ? '#5a4a1f' : '#f5e3a8', activeMatchBackground: dark.matches ? '#8a6a1f' : '#f0c75e',
+      matchOverviewRuler: '#e3c27a', activeMatchColorOverviewRuler: '#e3a02a',
+    }
+    const go = (back = false) => {
+      const q = input.value
+      if (!q) { this.search.clearDecorations(); cnt.textContent = ''; return }
+      back ? this.search.findPrevious(q, { decorations: deco }) : this.search.findNext(q, { decorations: deco, incremental: !back })
+    }
+    this.search.onDidChangeResults(r => { cnt.textContent = r.resultCount ? `${r.resultIndex + 1} of ${r.resultCount}` : input.value ? 'No results' : '' })
+    input.addEventListener('input', () => go())
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey) }
+      if (e.key === 'Escape') { e.preventDefault(); this.closeFind() }
+    })
+    this.findbar = h('div', { class: 'findbar' }, input, cnt,
+      h('button', { class: 'ibtn', title: 'Previous', onclick: () => go(true) }, icon('back')),
+      h('button', { class: 'ibtn', title: 'Close', onclick: () => this.closeFind() }, icon('close')))
+    this.el.append(this.findbar)
+    const sel = this.term.getSelection()
+    if (sel && !sel.includes('\n')) input.value = sel
+    input.focus()
+    input.select()
+    if (input.value) go()
+  }
+
+  closeFind(): void {
+    this.search.clearDecorations()
+    this.findbar?.remove()
+    this.findbar = undefined
+    this.focus()
+  }
+}
+
+export const terms = new Map<string, TermView>()
+
+export function termFor(sid: string): TermView {
+  let t = terms.get(sid)
+  if (!t) terms.set(sid, (t = new TermView(sid)))
+  return t
+}
+
+dark.addEventListener('change', () => { for (const t of terms.values()) t.term.options.theme = termTheme() })

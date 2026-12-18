@@ -1,0 +1,35 @@
+# Still
+
+A quiet macOS workspace for Claude Code sessions, shells and long-running processes. Sessions keep running when you close a pane or quit the app, and come back exactly where they were.
+
+- **Sessions survive.** Every run lives in its own small worker process, which owns the terminal and keeps a journal of its output. Quit Still, reopen it, and each session reattaches with its scrollback.
+- **Claude-aware.** Still starts Claude with its own session id and per-session hooks, so the sidebar shows when Claude is working, done, or waiting for you. Notifications only appear when Still is in the background. Resume and Start New are one click after a session ends.
+- **Canvas.** Split panes, tab groups, drag and drop, zoom, and layout undo.
+- **Files and Changes.** A file tree that follows the focused session, read-only previews with highlighting, and Git diffs (unified or side by side).
+- **Keyboard first.** A command palette, session finder and quick open. Every shortcut can be changed in Settings.
+
+## Build
+
+Requires macOS 13 or later, the Xcode command line tools (`swiftc`, `clang`) and Node 18 or later.
+
+```sh
+make            # build/Still.app (about 2 MB)
+make run        # build and open it
+make install    # copy to /Applications
+make check      # type-check the UI
+```
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `native/worker.c` | `still-worker`: one per run. Daemonizes, owns the PTY, serves a Unix socket, journals output, records exit. Also the Claude hook forwarder. |
+| `native/*.swift` | The AppKit shell: window, WKWebView, menus, native dialogs, process spawning, file system and Git access. |
+| `ui/src/*.ts` | The interface: vanilla TypeScript with xterm.js, bundled by esbuild. |
+| `scripts/icon.swift` | Draws the app icon. |
+
+Data lives in `~/Library/Application Support/Still/`: `workspace.json` holds projects, sessions and layout, and `runs/` holds each run's socket, journal and exit status. History is stored unencrypted, with owner-only permissions.
+
+## Debugging
+
+`STILL_DEBUG=1 build/Still.app/Contents/MacOS/Still` exposes app internals as `window.__s` in the page, and accepts snapshot and eval requests from a local tool over a distributed notification (`app.still.debug`). Neither is active in normal launches.

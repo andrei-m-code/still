@@ -1,0 +1,591 @@
+import AppKit
+import UserNotifications
+import WebKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate,
+  WKScriptMessageHandler, WKScriptMessageHandlerWithReply, UNUserNotificationCenterDelegate
+{
+  var window: NSWindow!
+  var web: WKWebView!
+  let runs = Runs()
+  var dragRects: [NSRect] = []
+  var liveCount = 0
+  var quitting = false
+  var pageReady = false
+  var pendingOpen: String?
+
+  // MARK: lifecycle
+
+  func applicationDidFinishLaunching(_ n: Notification) {
+    if let bid = Bundle.main.bundleIdentifier,
+       let other = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first(where: { $0 != .current }) {
+      other.activate()
+      NSApp.terminate(nil)
+      return
+    }
+    Env.shared.resolve()
+    buildMenu()
+    buildWindow()
+    UNUserNotificationCenter.current().delegate = self
+    runs.eval = { [weak self] js in self?.web.evaluateJavaScript(js, completionHandler: nil) }
+
+    if ProcessInfo.processInfo.environment["STILL_DEBUG"] == "1" { installDebugHooks() }
+
+    NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] e in
+      guard let self, e.window === self.window, let v = self.window.contentView else { return e }
+      let p = e.locationInWindow
+      let css = NSPoint(x: p.x, y: v.bounds.height - p.y)
+      if self.dragRects.contains(where: { $0.contains(css) }) {
+        if e.clickCount == 2 {
+          let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
+          if action == "Minimize" { self.window.performMiniaturize(nil) } else { self.window.performZoom(nil) }
+        } else {
+          self.window.performDrag(with: e)
+        }
+        return nil
+      }
+      return e
+    }
+  }
+
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    if !flag { window.makeKeyAndOrderFront(nil) }
+    return true
+  }
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    if quitting || liveCount == 0 || UserDefaults.standard.bool(forKey: "quitExplained") { return .terminateNow }
+    let a = NSAlert()
+    a.messageText = "Your sessions keep running"
+    a.informativeText = "Quitting closes Still, not your work. \(liveCount) running session\(liveCount == 1 ? "" : "s") will continue, and reopening Still reconnects to them exactly where you left off."
+    a.addButton(withTitle: "Quit")
+    a.addButton(withTitle: "Cancel")
+    a.addButton(withTitle: "Stop Sessions and Quit")
+    a.showsSuppressionButton = true
+    a.suppressionButton?.title = "Don’t explain again"
+    let r = a.runModal()
+    if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: "quitExplained") }
+    switch r {
+    case .alertFirstButtonReturn: return .terminateNow
+    case .alertThirdButtonReturn: stopAll(); return .terminateNow
+    default: return .terminateCancel
+    }
+  }
+
+  func applicationWillTerminate(_ n: Notification) { runs.detachAll() }
+
+  @objc func stopAllAndQuit(_ s: Any?) {
+    let a = NSAlert()
+    let n = runs.liveIds().count
+    a.messageText = n == 0 ? "Quit Still?" : "Stop \(n) running session\(n == 1 ? "" : "s") and quit?"
+    a.informativeText = n == 0 ? "" : "Every shell, Claude conversation and process started by Still is sent a hangup signal. Saved history stays readable. Claude background sessions you started elsewhere are not affected."
+    a.addButton(withTitle: n == 0 ? "Quit" : "Stop and Quit")
+    a.addButton(withTitle: "Cancel")
+    if n > 0 { a.buttons[0].hasDestructiveAction = true }
+    guard a.runModal() == .alertFirstButtonReturn else { return }
+    stopAll()
+    quitting = true
+    NSApp.terminate(nil)
+  }
+
+  func stopAll() {
+    for id in runs.liveIds() { runs.signal(id, SIGHUP); runs.signal(id, SIGTERM) }
+  }
+
+  // MARK: window
+
+  func buildWindow() {
+    window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 840),
+                      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                      backing: .buffered, defer: false)
+    window.titlebarAppearsTransparent = true
+    window.titleVisibility = .hidden
+    window.title = "Still"
+    window.minSize = NSSize(width: 760, height: 460)
+    window.isReleasedWhenClosed = false
+    window.delegate = self
+    window.tabbingMode = .disallowed
+    window.backgroundColor = NSColor(name: nil) { ap in
+      ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 0.09, green: 0.098, blue: 0.106, alpha: 1)
+        : NSColor(srgbRed: 0.988, green: 0.988, blue: 0.98, alpha: 1)
+    }
+    if !window.setFrameUsingName("StillMain") { window.center() }
+    window.setFrameAutosaveName("StillMain")
+
+    let vibrancy = NSVisualEffectView()
+    vibrancy.material = .sidebar
+    vibrancy.blendingMode = .behindWindow
+    vibrancy.state = .followsWindowActiveState
+    window.contentView = vibrancy
+
+    let ucc = WKUserContentController()
+    ucc.addScriptMessageHandler(self, contentWorld: .page, name: "rpc")
+    ucc.add(self, name: "still")
+    ucc.addUserScript(WKUserScript(source: bootScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    let cfg = WKWebViewConfiguration()
+    cfg.userContentController = ucc
+    cfg.suppressesIncrementalRendering = true
+    cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
+    web = WKWebView(frame: vibrancy.bounds, configuration: cfg)
+    web.autoresizingMask = [.width, .height]
+    web.setValue(false, forKey: "drawsBackground")
+    if #available(macOS 13.3, *) { web.isInspectable = true }
+    web.navigationDelegate = self
+    web.uiDelegate = self
+    web.allowsMagnification = false
+    vibrancy.addSubview(web)
+    web.loadFileURL(Paths.ui.appendingPathComponent("index.html"), allowingReadAccessTo: Paths.ui)
+    window.makeKeyAndOrderFront(nil)
+    placeTrafficLights()
+  }
+
+  func bootScript() -> String {
+    let ws = (try? String(contentsOf: Paths.workspace, encoding: .utf8)) ?? ""
+    let boot: [String: Any] = [
+      "ws": ws, "home": Paths.home, "worker": Paths.worker, "runs": Paths.runs.path, "shell": Env.shared.shell,
+      "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
+      "debug": ProcessInfo.processInfo.environment["STILL_DEBUG"] == "1",
+    ]
+    let d = try! JSONSerialization.data(withJSONObject: boot)
+    return "window.__STILL_BOOT__=\(String(decoding: d, as: UTF8.self));"
+  }
+
+  /// Centers the traffic lights in the 44 px sidebar header.
+  func placeTrafficLights() {
+    guard !window.styleMask.contains(.fullScreen),
+          let close = window.standardWindowButton(.closeButton),
+          let mini = window.standardWindowButton(.miniaturizeButton),
+          let zoom = window.standardWindowButton(.zoomButton),
+          let container = close.superview?.superview else { return }
+    let bar: CGFloat = 44, h = close.frame.height
+    let top = ((bar - h) / 2).rounded()
+    var r = container.frame
+    r.size.height = h + top
+    r.origin.y = window.frame.height - r.size.height
+    container.frame = r
+    let gap = mini.frame.origin.x - close.frame.origin.x
+    for (i, b) in [close, mini, zoom].enumerated() { b.setFrameOrigin(NSPoint(x: 18 + CGFloat(i) * gap, y: b.frame.origin.y)) }
+  }
+
+  func windowDidResize(_ n: Notification) { placeTrafficLights() }
+  func windowDidEndLiveResize(_ n: Notification) { placeTrafficLights() }
+  func windowDidEnterFullScreen(_ n: Notification) { js("__still.fullscreen(true)") }
+  func windowDidExitFullScreen(_ n: Notification) { placeTrafficLights(); js("__still.fullscreen(false)") }
+  func windowDidBecomeKey(_ n: Notification) { placeTrafficLights(); js("__still.focus(true)") }
+  func windowDidResignKey(_ n: Notification) { js("__still.focus(false)") }
+
+  func js(_ s: String) { if pageReady { web.evaluateJavaScript(s, completionHandler: nil) } }
+
+  // MARK: menu
+
+  func buildMenu() {
+    let main = NSMenu()
+    func sub(_ title: String, _ items: [NSMenuItem]) {
+      let it = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+      let m = NSMenu(title: title)
+      items.forEach { m.addItem($0) }
+      it.submenu = m
+      main.addItem(it)
+    }
+    func item(_ t: String, _ a: Selector?, _ k: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+      let i = NSMenuItem(title: t, action: a, keyEquivalent: k)
+      i.keyEquivalentModifierMask = mods
+      return i
+    }
+    func cmd(_ t: String, _ name: String) -> NSMenuItem {
+      let i = NSMenuItem(title: t, action: #selector(menuCommand(_:)), keyEquivalent: "")
+      i.representedObject = name
+      i.target = self
+      return i
+    }
+    let stopQuit = item("Stop Sessions and Quit…", #selector(stopAllAndQuit(_:)))
+    stopQuit.target = self
+    sub("Still", [
+      item("About Still", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+      .separator(),
+      { let i = cmd("Settings…", "settings"); i.keyEquivalent = ","; return i }(),
+      .separator(),
+      item("Hide Still", #selector(NSApplication.hide(_:)), "h"),
+      item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+      item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
+      .separator(),
+      stopQuit,
+      item("Quit Still", #selector(NSApplication.terminate(_:)), "q"),
+    ])
+    sub("File", [cmd("New Claude", "newClaude"), cmd("New Shell", "newShell"), cmd("Add Process…", "addProcess"), .separator(),
+                 cmd("Open Folder…", "openFolder"), cmd("Quick Open File…", "quickOpen")])
+    sub("Edit", [
+      item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(),
+      item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
+      item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(NSText.selectAll(_:)), "a"),
+    ])
+    sub("View", [cmd("Command Palette…", "palette"), cmd("Find Session…", "findSession"), .separator(),
+                 cmd("Sessions", "modeSessions"), cmd("Files", "modeFiles"), cmd("Changes", "modeChanges"), .separator(),
+                 cmd("Toggle Sidebar", "toggleSidebar"), cmd("Zoom Pane", "zoom"), .separator(),
+                 item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
+    let windowMenu: [NSMenuItem] = [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+                                    item("Zoom", #selector(NSWindow.performZoom(_:))), .separator(),
+                                    item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)))]
+    sub("Window", windowMenu)
+    NSApp.mainMenu = main
+    NSApp.windowsMenu = main.item(withTitle: "Window")?.submenu
+  }
+
+  @objc func menuCommand(_ sender: NSMenuItem) {
+    guard let name = sender.representedObject as? String else { return }
+    window.makeKeyAndOrderFront(nil)
+    js("__still.menu(\(lit(name)))")
+  }
+
+  // MARK: navigation
+
+  func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    if let u = a.request.url, u.isFileURL, u.path.hasPrefix(Paths.ui.path) { decisionHandler(.allow); return }
+    if let u = a.request.url, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(u) }
+    decisionHandler(.cancel)
+  }
+
+  func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
+    pageReady = true
+    if let sid = pendingOpen { pendingOpen = nil; js("__still.open(\(lit(sid)))") }
+  }
+
+  func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
+    // The renderer died; workers are untouched. Reload and reattach.
+    pageReady = false
+    runs.detachAll()
+    w.reload()
+  }
+
+  // MARK: notifications
+
+  func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+    if let sid = r.notification.request.content.userInfo["sid"] as? String {
+      NSApp.activate(ignoringOtherApps: true)
+      window.makeKeyAndOrderFront(nil)
+      if pageReady { js("__still.open(\(lit(sid)))") } else { pendingOpen = sid }
+    }
+    done()
+  }
+
+  func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification,
+                              withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+    done(NSApp.isActive ? [] : [.banner, .sound])
+  }
+
+  // MARK: bridge: fire-and-forget
+
+  func userContentController(_ ucc: WKUserContentController, didReceive m: WKScriptMessage) {
+    guard let b = m.body as? [String: Any], let k = b["m"] as? String else { return }
+    let a = b["a"] as? [String: Any] ?? [:]
+    let id = a["id"] as? String ?? ""
+    switch k {
+    case "w": if let s = a["d"] as? String { runs.write(id, Data(s.utf8)) }
+    case "wb": if let s = a["d"] as? String { runs.write(id, Data(s.unicodeScalars.map { UInt8(truncatingIfNeeded: $0.value) })) }
+    case "resize": runs.resize(id, cols: a["cols"] as? Int ?? 80, rows: a["rows"] as? Int ?? 24)
+    case "nudge": runs.nudge(id)
+    case "detach": runs.detach(id)
+    case "drag": dragRects = (a["r"] as? [[Double]] ?? []).compactMap { $0.count == 4 ? NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+    case "live": liveCount = a["n"] as? Int ?? 0
+    case "badge": NSApp.dockTile.badgeLabel = (a["n"] as? Int ?? 0) > 0 ? String(a["n"] as! Int) : nil
+    default: break
+    }
+  }
+
+  // MARK: bridge: requests
+
+  func userContentController(_ ucc: WKUserContentController, didReceive m: WKScriptMessage,
+                             replyHandler: @escaping (Any?, String?) -> Void) {
+    guard let b = m.body as? [String: Any], let k = b["m"] as? String else { replyHandler(nil, "Bad request"); return }
+    let a = b["a"] as? [String: Any] ?? [:]
+    let reply: (Any) -> Void = { v in
+      DispatchQueue.main.async {
+        let d = (try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed])) ?? Data("null".utf8)
+        replyHandler(String(decoding: d, as: UTF8.self), nil)
+      }
+    }
+    let fail: (String) -> Void = { e in DispatchQueue.main.async { replyHandler(nil, e) } }
+    let bg: (@escaping () throws -> Any) -> Void = { f in
+      DispatchQueue.global(qos: .userInitiated).async {
+        do { reply(try f()) } catch { fail("\(error)") }
+      }
+    }
+    let s = { (key: String) in a[key] as? String ?? "" }
+
+    switch k {
+    case "ws.save":
+      let json = s("json")
+      DispatchQueue.global(qos: .utility).async {
+        try? Data(json.utf8).write(to: Paths.workspace, options: .atomic)
+        chmod(Paths.workspace.path, 0o600)
+        reply(true)
+      }
+    case "env":
+      Env.shared.whenReady {
+        let claude: Any = Env.shared.which("claude") ?? NSNull(), git: Any = Env.shared.which("git") ?? NSNull()
+        reply(["shell": Env.shared.shell, "claude": claude, "git": git])
+      }
+    case "run.spawn":
+      let id = s("id"), cwd = s("cwd")
+      let argv = a["argv"] as? [String] ?? []
+      let cols = a["cols"] as? Int ?? 100, rows = a["rows"] as? Int ?? 30
+      let envKind = s("env")
+      let extra = a["extra"] as? [String: String] ?? [:]
+      Env.shared.whenReady {
+        bg {
+          var env = envKind == "login" ? Env.shared.base : Env.shared.full
+          env["TERM"] = "xterm-256color"
+          env["COLORTERM"] = "truecolor"
+          env["TERM_PROGRAM"] = "Still"
+          env["TERM_PROGRAM_VERSION"] = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+          for (k, v) in extra { env[k] = v }
+          var av = argv
+          if let first = av.first, !first.hasPrefix("/") {
+            guard let p = Env.shared.which(first) else { throw Fail("\(first) was not found on your PATH") }
+            av[0] = p
+          }
+          return try self.runs.spawn(id: id, cwd: cwd, argv: av, cols: cols, rows: rows, env: env)
+        }
+      }
+    case "run.attach": reply(runs.attach(s("id")))
+    case "run.signal":
+      runs.signal(s("id"), Int32(a["sig"] as? Int ?? Int(SIGHUP)))
+      reply(true)
+    case "run.status":
+      let ids = a["ids"] as? [String] ?? []
+      bg { self.runs.status(ids) }
+    case "run.history":
+      let id = s("id"), max = a["max"] as? Int ?? (4 << 20)
+      bg { self.runs.history(id, max: max) }
+    case "run.delete":
+      let ids = a["ids"] as? [String] ?? []
+      bg { self.runs.deleteHistory(ids); return true }
+    case "run.bytes": bg { self.runs.historyBytes() }
+    case "fs.list":
+      let p = s("path"), top = a["top"] as? String
+      bg { FS.list(p, top: top) }
+    case "fs.read":
+      let p = s("path"), max = a["max"] as? Int ?? (2 << 20)
+      bg { FS.read(p, max: max) }
+    case "fs.stat": let p = s("path"); bg { FS.statInfo(p) }
+    case "fs.real": let p = s("path"); bg { FS.real(p) }
+    case "fs.walk": let p = s("path"); bg { FS.walk(p) }
+    case "fs.claude": let p = s("path"), u = a["user"] as? Bool ?? false; bg { FS.claudeResources(p, user: u) }
+    case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }
+    case "git.status": let p = s("path"); Env.shared.whenReady { bg { Git.status(p) } }
+    case "git.diff": let p = s("root"), f = s("path"), kind = s("kind"); Env.shared.whenReady { bg { Git.diff(p, f, kind) } }
+    case "ports":
+      let pids = a["pids"] as? [String: Int] ?? [:]
+      let skip = Set(a["skipRoot"] as? [String] ?? [])
+      bg { Ports.scan(pids, skipRoot: skip) }
+    case "claude.agents":
+      Env.shared.whenReady {
+        bg {
+          guard let c = Env.shared.which("claude") else { return [] as [Any] }
+          let r = run(c, ["agents", "--json"], cwd: NSHomeDirectory(), timeout: 10)
+          let parsed: Any? = try? JSONSerialization.jsonObject(with: r.out)
+          return parsed ?? ([] as [Any])
+        }
+      }
+    case "claude.transcript":
+      let sid = s("id")
+      bg {
+        let dir = "\(NSHomeDirectory())/.claude/projects"
+        for p in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] {
+          let f = "\(dir)/\(p)/\(sid).jsonl"
+          if FileManager.default.fileExists(atPath: f) { return f as Any }
+        }
+        return NSNull() as Any
+      }
+    case "dialog.folder":
+      let p = NSOpenPanel()
+      p.canChooseDirectories = true
+      p.canChooseFiles = false
+      p.allowsMultipleSelection = false
+      p.prompt = "Open"
+      p.message = a["message"] as? String ?? "Choose a project folder"
+      if let d = a["dir"] as? String { p.directoryURL = URL(fileURLWithPath: d) }
+      p.beginSheetModal(for: window) { r in
+        if r == .OK, let u = p.url { reply(FS.real(u.path)) } else { reply(NSNull()) }
+      }
+    case "open.url":
+      if let u = URL(string: s("url")), ["http", "https"].contains(u.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(u) }
+      reply(true)
+    case "open.file":
+      let u = URL(fileURLWithPath: s("path"))
+      if let app = a["app"] as? String, !app.isEmpty, let au = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app) ?? appURL(named: app) {
+        NSWorkspace.shared.open([u], withApplicationAt: au, configuration: NSWorkspace.OpenConfiguration())
+      } else {
+        NSWorkspace.shared.open(u)
+      }
+      reply(true)
+    case "reveal":
+      NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: s("path"))])
+      reply(true)
+    case "clip.write":
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(s("text"), forType: .string)
+      reply(true)
+    case "notify":
+      let c = UNMutableNotificationContent()
+      c.title = s("title")
+      c.body = s("body")
+      c.userInfo = ["sid": s("sid")]
+      let center = UNUserNotificationCenter.current()
+      center.requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in
+        if ok { center.add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil)) }
+      }
+      reply(true)
+    case "appearance":
+      switch s("theme") {
+      case "light": NSApp.appearance = NSAppearance(named: .aqua)
+      case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+      default: NSApp.appearance = nil
+      }
+      reply(true)
+    case "menu":
+      let items = a["items"] as? [[String: Any]] ?? []
+      let x = a["x"] as? Double ?? 0, y = a["y"] as? Double ?? 0
+      let picker = MenuPicker()
+      let menu = picker.build(items)
+      menu.font = NSFont.menuFont(ofSize: 13)
+      let pt = NSPoint(x: x, y: web.isFlipped ? y : web.bounds.height - y)
+      DispatchQueue.main.async {
+        menu.popUp(positioning: nil, at: pt, in: self.web)
+        reply(picker.picked ?? NSNull() as Any)
+      }
+    case "alert":
+      let al = NSAlert()
+      al.messageText = s("title")
+      al.informativeText = s("message")
+      let buttons = a["buttons"] as? [String] ?? ["OK"]
+      for b in buttons { al.addButton(withTitle: b) }
+      if let d = a["destructive"] as? Int, d >= 0, d < al.buttons.count { al.buttons[d].hasDestructiveAction = true }
+      if buttons.count > 1, buttons.last == "Cancel" { al.buttons.last?.keyEquivalent = "\u{1b}" }
+      al.beginSheetModal(for: window) { r in reply(r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue) }
+    case "prompt":
+      let al = NSAlert()
+      al.messageText = s("title")
+      al.informativeText = s("message")
+      al.addButton(withTitle: a["ok"] as? String ?? "OK")
+      al.addButton(withTitle: "Cancel")
+      al.buttons[1].keyEquivalent = "\u{1b}"
+      let fields = a["fields"] as? [[String: Any]] ?? []
+      let stack = NSStackView()
+      stack.orientation = .vertical
+      stack.alignment = .leading
+      stack.spacing = 6
+      var inputs: [NSTextField] = []
+      for f in fields {
+        if let l = f["label"] as? String, !l.isEmpty {
+          let lab = NSTextField(labelWithString: l)
+          lab.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+          lab.textColor = .secondaryLabelColor
+          stack.addArrangedSubview(lab)
+        }
+        let t = NSTextField(string: f["value"] as? String ?? "")
+        t.placeholderString = f["placeholder"] as? String
+        t.translatesAutoresizingMaskIntoConstraints = false
+        t.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        if f["mono"] as? Bool == true { t.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) }
+        stack.addArrangedSubview(t)
+        stack.setCustomSpacing(10, after: t)
+        inputs.append(t)
+      }
+      stack.frame = NSRect(x: 0, y: 0, width: 300, height: stack.fittingSize.height)
+      al.accessoryView = stack
+      al.window.initialFirstResponder = inputs.first
+      al.beginSheetModal(for: window) { r in
+        reply(r == .alertFirstButtonReturn ? inputs.map { $0.stringValue } : NSNull() as Any)
+      }
+    case "app.stopAllAndQuit":
+      reply(true)
+      DispatchQueue.main.async { self.stopAllAndQuit(nil) }
+    case "ready":
+      pageReady = true
+      reply(["fullscreen": window.styleMask.contains(.fullScreen), "focused": window.isKeyWindow])
+    default:
+      replyHandler(nil, "Unknown method \(k)")
+    }
+  }
+
+  /// Development only (STILL_DEBUG=1): snapshot the page or evaluate script on request from a local tool.
+  func installDebugHooks() {
+    DistributedNotificationCenter.default().addObserver(forName: .init("app.still.debug"), object: nil, queue: .main) { [weak self] n in
+      guard let self, let info = n.userInfo, let cmd = info["cmd"] as? String, let out = info["out"] as? String else { return }
+      let done: (Data) -> Void = { d in try? d.write(to: URL(fileURLWithPath: out + ".tmp")); rename(out + ".tmp", out) }
+      switch cmd {
+      case "snap":
+        self.web.takeSnapshot(with: nil) { img, _ in
+          guard let img, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                let png = rep.representation(using: .png, properties: [:]) else { done(Data()); return }
+          done(png)
+        }
+      case "eval":
+        self.web.callAsyncJavaScript(info["js"] as? String ?? "", arguments: [:], in: nil, in: .page) { r in
+          switch r {
+          case let .success(v): done(Data(String(describing: v).utf8))
+          case let .failure(e): done(Data("ERROR: \(e)".utf8))
+          }
+        }
+      case "key":
+        // Sends a key equivalent through the menu like a real keypress.
+        let chars = info["chars"] as? String ?? ""
+        let mods = NSEvent.ModifierFlags(rawValue: UInt(info["mods"] as? Int ?? 0))
+        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: self.window.windowNumber,
+                                    context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: UInt16(info["code"] as? Int ?? 0)) {
+          self.window.sendEvent(e)
+        }
+        done(Data("ok".utf8))
+      default: break
+      }
+    }
+  }
+
+  func appURL(named name: String) -> URL? {
+    for dir in ["/Applications", "\(NSHomeDirectory())/Applications", "/System/Applications"] {
+      let u = URL(fileURLWithPath: "\(dir)/\(name).app")
+      if FileManager.default.fileExists(atPath: u.path) { return u }
+    }
+    return nil
+  }
+}
+
+/// Builds an NSMenu from the page's description and records the chosen item.
+final class MenuPicker: NSObject {
+  var picked: String?
+  func build(_ items: [[String: Any]]) -> NSMenu {
+    let m = NSMenu()
+    m.autoenablesItems = false
+    for it in items {
+      if it["sep"] as? Bool == true { m.addItem(.separator()); continue }
+      let title = it["title"] as? String ?? ""
+      if let h = it["header"] as? Bool, h {
+        if #available(macOS 14.0, *) { m.addItem(NSMenuItem.sectionHeader(title: title)) }
+        else { let i = NSMenuItem(title: title, action: nil, keyEquivalent: ""); i.isEnabled = false; m.addItem(i) }
+        continue
+      }
+      let i = NSMenuItem(title: title, action: #selector(pick(_:)), keyEquivalent: "")
+      i.target = self
+      i.representedObject = it["id"] as? String
+      i.isEnabled = it["enabled"] as? Bool ?? true
+      if it["checked"] as? Bool == true { i.state = .on }
+      if let k = it["key"] as? String, !k.isEmpty {
+        var mods: NSEvent.ModifierFlags = []
+        var key = k
+        while let c = key.first, "⌘⇧⌥⌃".contains(c) {
+          switch c { case "⌘": mods.insert(.command); case "⇧": mods.insert(.shift); case "⌥": mods.insert(.option); default: mods.insert(.control) }
+          key.removeFirst()
+        }
+        let map: [String: String] = ["↩": "\r", "⎋": "\u{1b}", "←": String(UnicodeScalar(NSLeftArrowFunctionKey)!), "→": String(UnicodeScalar(NSRightArrowFunctionKey)!),
+                                     "↑": String(UnicodeScalar(NSUpArrowFunctionKey)!), "↓": String(UnicodeScalar(NSDownArrowFunctionKey)!)]
+        i.keyEquivalent = map[key] ?? key.lowercased()
+        i.keyEquivalentModifierMask = mods
+      }
+      if let sub = it["sub"] as? [[String: Any]] { i.submenu = build(sub); i.action = nil }
+      m.addItem(i)
+    }
+    return m
+  }
+  @objc func pick(_ s: NSMenuItem) { picked = s.representedObject as? String }
+}

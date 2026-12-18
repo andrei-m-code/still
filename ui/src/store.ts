@@ -1,0 +1,189 @@
+// Workspace model (persisted) and runtime state (not persisted).
+
+import { boot, rpc, send } from './bridge'
+
+export type Kind = 'claude' | 'shell' | 'process'
+export type Side = 'left' | 'right' | 'top' | 'bottom'
+
+export interface Root { id: string; path: string; name: string; git?: { top: string; branch?: string; worktree?: boolean } | null }
+export interface Project { id: string; name: string; roots: Root[]; canvas: string; sessions: string[]; open: boolean; historyOpen?: boolean }
+export interface RunRec {
+  id: string; started: number; ended?: number; code?: number; sig?: number; lost?: boolean
+  child?: number; userStop?: boolean; error?: string; mode?: string
+}
+export interface Session {
+  id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number
+  command?: string; claudeId?: string; claudeIds?: string[]; bg?: string; runs: RunRec[]
+  archived?: number; pinned?: boolean; named?: boolean
+}
+export type View =
+  | { t: 's'; sid: string }
+  | { t: 'f'; root: string; path: string; pre?: boolean }
+  | { t: 'd'; root: string; path: string; kind: 'staged' | 'unstaged' | 'untracked'; pre?: boolean }
+export interface Group { t: 'g'; id: string; tabs: View[]; active: number }
+export interface Split { t: 'split'; dir: 'row' | 'col'; kids: Node[]; sizes: number[] }
+export type Node = Group | Split
+export interface Canvas {
+  id: string; name: string; project: string | null; tree: Node; focus: string
+  zoom?: string | null; pin?: string | null; lastRoot?: string | null
+}
+export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
+export interface Settings {
+  theme: 'system' | 'light' | 'dark'; fontSize: number; fontFamily: string; lineHeight: number
+  optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
+  showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
+  claudeArgs: string
+}
+export interface Workspace {
+  v: 1
+  projects: Project[]
+  sessions: Record<string, Session>
+  canvases: Record<string, Canvas>
+  active: string | null
+  sidebar: { w: number; hidden: boolean; mode: 'sessions' | 'files' | 'changes' }
+  explorer: Record<string, ExplorerState>
+  settings: Settings
+  hiddenRecent: string[]
+}
+
+export const defaultSettings: Settings = {
+  theme: 'system', fontSize: 13, fontFamily: '', lineHeight: 1.45, optionMeta: true, claudeHooks: true, notifications: true,
+  minContrast: 1, showHidden: true, showIgnored: false, editor: '', keys: {}, claudeArgs: '',
+}
+
+function fresh(): Workspace {
+  return {
+    v: 1, projects: [], sessions: {}, canvases: {}, active: null,
+    sidebar: { w: 264, hidden: false, mode: 'sessions' }, explorer: {}, settings: { ...defaultSettings }, hiddenRecent: [],
+  }
+}
+
+function load(): Workspace {
+  try {
+    if (boot.ws) {
+      const w = JSON.parse(boot.ws) as Workspace
+      if (w && w.v === 1) {
+        w.settings = { ...defaultSettings, ...w.settings, keys: { ...(w.settings?.keys ?? {}) } }
+        w.explorer ??= {}
+        w.hiddenRecent ??= []
+        return w
+      }
+    }
+  } catch (e) {
+    console.error('workspace unreadable', e)
+  }
+  return fresh()
+}
+
+export const ws: Workspace = load()
+
+// ------------------------------------------------------------ ids
+
+const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789'
+export function uid(n = 12): string {
+  const b = crypto.getRandomValues(new Uint8Array(n))
+  let s = ''
+  for (const x of b) s += alphabet[x % 36]
+  return /^[a-z]/.test(s) ? s : 'r' + s.slice(1)
+}
+export const uuid = (): string => crypto.randomUUID()
+
+// ------------------------------------------------------------ persistence
+
+let saveTimer = 0
+export function save(now = false): Promise<unknown> | void {
+  clearTimeout(saveTimer)
+  if (now) return rpc('ws.save', { json: JSON.stringify(ws) }).catch(() => {})
+  saveTimer = window.setTimeout(() => rpc('ws.save', { json: JSON.stringify(ws) }).catch(() => {}), 250)
+}
+
+// ------------------------------------------------------------ lookups
+
+export const proj = (id: string | null | undefined): Project | undefined => ws.projects.find(p => p.id === id)
+export const sess = (id: string): Session | undefined => ws.sessions[id]
+export function rootById(id: string | null | undefined): { root: Root; project: Project } | undefined {
+  if (!id) return
+  for (const p of ws.projects) for (const r of p.roots) if (r.id === id) return { root: r, project: p }
+}
+export const cv = (): Canvas | undefined => (ws.active ? ws.canvases[ws.active] : undefined)
+export const lastRun = (s: Session): RunRec | undefined => s.runs[s.runs.length - 1]
+
+export function relPath(rootPath: string, abs: string): string {
+  return abs === rootPath ? '' : abs.startsWith(rootPath + '/') ? abs.slice(rootPath.length + 1) : abs
+}
+export function tildify(p: string): string {
+  return p === boot.home ? '~' : p.startsWith(boot.home + '/') ? '~' + p.slice(boot.home.length) : p
+}
+export function basename(p: string): string {
+  const i = p.replace(/\/+$/, '').lastIndexOf('/')
+  return i < 0 ? p : p.slice(i + 1)
+}
+export function dirname(p: string): string {
+  const i = p.lastIndexOf('/')
+  return i <= 0 ? '' : p.slice(0, i)
+}
+
+// ------------------------------------------------------------ runtime state
+
+export type RunState = 'none' | 'starting' | 'live' | 'exited' | 'lost' | 'unreachable'
+export type AgentState = 'working' | 'needs' | 'ready' | 'unknown'
+export interface Attn { kind: 'input' | 'question' | 'failed'; since: number; msg: string; acked?: boolean }
+export interface Rt {
+  state: RunState; agent: AgentState; attn?: Attn; ports?: number[]; unseen?: boolean; stopAt?: number; note?: string
+}
+const rts = new Map<string, Rt>()
+export function rt(sid: string): Rt {
+  let r = rts.get(sid)
+  if (!r) rts.set(sid, (r = { state: 'none', agent: 'unknown' }))
+  return r
+}
+
+export const isLive = (sid: string): boolean => {
+  const s = rt(sid).state
+  return s === 'live' || s === 'starting'
+}
+
+// ------------------------------------------------------------ invalidation
+
+export type Topic = 'sidebar' | 'canvas' | 'headers' | 'toolbar' | 'explorer' | 'changes'
+const listeners = new Map<Topic, Set<() => void>>()
+const dirty = new Set<Topic>()
+let raf = 0
+export function on(t: Topic, f: () => void): void {
+  let s = listeners.get(t)
+  if (!s) listeners.set(t, (s = new Set()))
+  s.add(f)
+}
+export function invalidate(...ts: Topic[]): void {
+  for (const t of ts) dirty.add(t)
+  if (!raf) raf = requestAnimationFrame(flush)
+}
+const after: (() => void)[] = []
+/** Runs once the pending render has happened. */
+export function afterRender(f: () => void): void {
+  after.push(f)
+  if (!raf) raf = requestAnimationFrame(flush)
+}
+function flush(): void {
+  raf = 0
+  const ts = [...dirty]
+  dirty.clear()
+  for (const t of ts) listeners.get(t)?.forEach(f => f())
+  for (const f of after.splice(0)) f()
+}
+
+// ------------------------------------------------------------ attention
+
+export function attention(): { sid: string; a: Attn }[] {
+  const out: { sid: string; a: Attn }[] = []
+  for (const [sid, r] of rts) if (r.attn && !r.attn.acked && ws.sessions[sid] && !ws.sessions[sid].archived) out.push({ sid, a: r.attn })
+  const rank = (a: Attn) => (a.kind === 'failed' ? 1 : 0)
+  return out.sort((x, y) => rank(x.a) - rank(y.a) || x.a.since - y.a.since)
+}
+
+export function syncBadge(): void {
+  send('badge', { n: attention().filter(x => x.a.kind !== 'failed').length })
+  let live = 0
+  for (const id in ws.sessions) if (isLive(id)) live++
+  send('live', { n: live })
+}

@@ -1,0 +1,335 @@
+import Foundation
+
+// MARK: - Paths
+
+enum Paths {
+  static let support: URL = {
+    let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Still")
+    try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    return u
+  }()
+  static let runs: URL = {
+    let u = support.appendingPathComponent("runs")
+    try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    return u
+  }()
+  static let workspace = support.appendingPathComponent("workspace.json")
+  static let worker: String = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/still-worker").path
+  static let ui: URL = Bundle.main.resourceURL!.appendingPathComponent("ui")
+  static let home = NSHomeDirectory()
+}
+
+// MARK: - Running helper commands
+
+struct Output { var code: Int32; var out: Data; var err: String; var text: String { String(decoding: out, as: UTF8.self) } }
+
+func run(_ exe: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil, input: Data? = nil,
+         timeout: TimeInterval = 15, maxOut: Int = 32 << 20) -> Output {
+  let p = Process()
+  p.executableURL = URL(fileURLWithPath: exe)
+  p.arguments = args
+  if let cwd { p.currentDirectoryURL = URL(fileURLWithPath: cwd) }
+  p.environment = env ?? Env.shared.full
+  let o = Pipe(), e = Pipe(), i = Pipe()
+  p.standardOutput = o
+  p.standardError = e
+  p.standardInput = input == nil ? FileHandle.nullDevice : i
+  var out = Data(), err = Data()
+  let g = DispatchGroup()
+  do { try p.run() } catch { return Output(code: -1, out: Data(), err: "\(error.localizedDescription)") }
+  g.enter()
+  DispatchQueue.global().async {
+    while true {
+      let d = o.fileHandleForReading.availableData
+      if d.isEmpty { break }
+      if out.count < maxOut { out.append(d) }
+    }
+    g.leave()
+  }
+  g.enter()
+  DispatchQueue.global().async { err = e.fileHandleForReading.readDataToEndOfFile(); g.leave() }
+  if let input {
+    DispatchQueue.global().async {
+      i.fileHandleForWriting.write(input)
+      try? i.fileHandleForWriting.close()
+    }
+  }
+  let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
+  DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+  p.waitUntilExit()
+  killer.cancel()
+  g.wait()
+  return Output(code: p.terminationStatus, out: out, err: String(decoding: err, as: UTF8.self))
+}
+
+// MARK: - Login environment
+
+/// Resolves the user's login-shell environment once, the way a fresh Terminal window would see it.
+final class Env {
+  static let shared = Env()
+  static func loginShell() -> String {
+    if let pw = getpwuid(getuid()), let s = pw.pointee.pw_shell { return String(cString: s) }
+    return "/bin/zsh"
+  }
+  let shell = Env.loginShell()
+  /// launchd-like minimal environment used to start interactive login shells.
+  let base: [String: String]
+  private(set) var full: [String: String]
+  private var ready = false
+  private var waiters: [() -> Void] = []
+  private let lock = NSLock()
+
+  init() {
+    let cur = ProcessInfo.processInfo.environment
+    var b: [String: String] = [
+      "HOME": NSHomeDirectory(), "USER": NSUserName(), "LOGNAME": NSUserName(), "SHELL": Env.loginShell(),
+      "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": NSTemporaryDirectory(),
+    ]
+    for k in ["LANG", "LC_ALL", "LC_CTYPE", "SSH_AUTH_SOCK", "__CF_USER_TEXT_ENCODING"] { if let v = cur[k] { b[k] = v } }
+    if b["LANG"] == nil && b["LC_ALL"] == nil { b["LANG"] = "en_US.UTF-8" }
+    base = b
+    full = b
+  }
+
+  func resolve() {
+    DispatchQueue.global(qos: .userInitiated).async {
+      let b = self.base
+      let marker = "__STILL_ENV_7f3a__"
+      let r = run(self.shell, ["-ilc", "printf '%s' \(marker); command env -0"], cwd: NSHomeDirectory(), env: b, timeout: 6)
+      var env = b
+      if let range = r.out.range(of: Data(marker.utf8), options: .backwards) {
+        let tail = r.out[range.upperBound...]
+        for chunk in tail.split(separator: 0) {
+          let s = String(decoding: chunk, as: UTF8.self)
+          guard let eq = s.firstIndex(of: "=") else { continue }
+          env[String(s[..<eq])] = String(s[s.index(after: eq)...])
+        }
+      } else {
+        env["PATH"] = ["/opt/homebrew/bin", "/usr/local/bin", "\(NSHomeDirectory())/.local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].joined(separator: ":")
+      }
+      for k in ["_", "SHLVL", "PWD", "OLDPWD", "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "CLAUDECODE",
+                "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "STILL_SOCK", "STILL_RUN_ID"] { env.removeValue(forKey: k) }
+      self.lock.lock()
+      self.full = env
+      self.ready = true
+      let w = self.waiters
+      self.waiters = []
+      self.lock.unlock()
+      w.forEach { $0() }
+    }
+  }
+
+  func whenReady(_ f: @escaping () -> Void) {
+    lock.lock()
+    if ready { lock.unlock(); f(); return }
+    waiters.append(f)
+    lock.unlock()
+  }
+
+  func which(_ name: String) -> String? {
+    if name.hasPrefix("/") { return FileManager.default.isExecutableFile(atPath: name) ? name : nil }
+    var dirs = (full["PATH"] ?? "").split(separator: ":").map(String.init)
+    if name == "claude" { dirs += ["\(NSHomeDirectory())/.local/bin", "\(NSHomeDirectory())/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"] }
+    for d in dirs {
+      let p = (d as NSString).appendingPathComponent(name)
+      if FileManager.default.isExecutableFile(atPath: p) { return p }
+    }
+    return nil
+  }
+}
+
+// MARK: - Files
+
+enum FS {
+  static func list(_ dir: String, top: String?) -> [[String: Any]] {
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return [] }
+    var out: [[String: Any]] = []
+    var dirsForIgnore: [String] = []
+    let realTop = top.map { real($0) }
+    for n in names where n != ".git" && n != ".DS_Store" {
+      let p = (dir as NSString).appendingPathComponent(n)
+      var st = stat()
+      guard lstat(p, &st) == 0 else { continue }
+      var isDir = (st.st_mode & S_IFMT) == S_IFDIR
+      let isLink = (st.st_mode & S_IFMT) == S_IFLNK
+      var outside = false
+      if isLink {
+        var t = stat()
+        if stat(p, &t) == 0 { isDir = (t.st_mode & S_IFMT) == S_IFDIR }
+        if let rt = realTop { let r = real(p); outside = !(r == rt || r.hasPrefix(rt + "/")) }
+      }
+      var e: [String: Any] = ["n": n, "d": isDir]
+      if isLink { e["l"] = true }
+      if outside { e["out"] = true }
+      out.append(e)
+      dirsForIgnore.append(isDir ? n + "/" : n)
+    }
+    if top != nil, !dirsForIgnore.isEmpty, let git = Env.shared.which("git") {
+      let input = Data(dirsForIgnore.joined(separator: "\0").utf8 + [0])
+      let r = run(git, ["-c", "core.fsmonitor=false", "check-ignore", "-z", "--stdin"], cwd: dir, input: input, timeout: 5)
+      let ignored = Set(r.out.split(separator: 0).map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "/")) })
+      if !ignored.isEmpty { for i in out.indices where ignored.contains(out[i]["n"] as! String) { out[i]["ig"] = true } }
+    }
+    out.sort {
+      let ad = $0["d"] as! Bool, bd = $1["d"] as! Bool
+      if ad != bd { return ad }
+      return ($0["n"] as! String).localizedStandardCompare($1["n"] as! String) == .orderedAscending
+    }
+    return out
+  }
+
+  static func read(_ path: String, max: Int) -> [String: Any] {
+    var st = stat()
+    guard stat(path, &st) == 0 else { return ["error": String(cString: strerror(errno))] }
+    if (st.st_mode & S_IFMT) == S_IFDIR { return ["error": "Is a folder"] }
+    guard let h = FileHandle(forReadingAtPath: path) else { return ["error": "Permission denied"] }
+    defer { try? h.close() }
+    let d = (try? h.read(upToCount: max)) ?? Data()
+    let size = Int(st.st_size)
+    let mtime = Double(st.st_mtimespec.tv_sec) * 1000 + Double(st.st_mtimespec.tv_nsec) / 1e6
+    let probe = d.prefix(8000)
+    if probe.contains(0) { return ["bin": true, "size": size, "mtime": mtime] }
+    var text = String(decoding: d, as: UTF8.self)
+    if size > max, let nl = text.lastIndex(of: "\n") { text = String(text[...nl]) }
+    return ["text": text, "size": size, "trunc": size > max, "mtime": mtime]
+  }
+
+  static func statInfo(_ path: String) -> [String: Any] {
+    var st = stat()
+    guard stat(path, &st) == 0 else { return ["exists": false] }
+    let mtime = Double(st.st_mtimespec.tv_sec) * 1000 + Double(st.st_mtimespec.tv_nsec) / 1e6
+    return ["exists": true, "dir": (st.st_mode & S_IFMT) == S_IFDIR, "size": Int(st.st_size), "mtime": mtime,
+            "dev": Int(st.st_dev), "ino": Int(st.st_ino)]
+  }
+
+  static func real(_ p: String) -> String {
+    guard let r = realpath(p, nil) else { return p }
+    defer { free(r) }
+    return String(cString: r)
+  }
+
+  /// All files under a root, for quick open. Uses Git's view when available.
+  static func walk(_ root: String, limit: Int = 60000) -> [String] {
+    if let git = Env.shared.which("git") {
+      let r = run(git, ["-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z"], cwd: root, timeout: 10)
+      if r.code == 0 { return r.out.split(separator: 0).prefix(limit).map { String(decoding: $0, as: UTF8.self) } }
+    }
+    var out: [String] = []
+    let skip: Set<String> = ["node_modules", ".git", "build", "dist", ".next", "target", "DerivedData", ".venv"]
+    guard let en = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: [.isDirectoryKey],
+                                                  options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return out }
+    let base = root.hasSuffix("/") ? root : root + "/"
+    for case let u as URL in en {
+      if skip.contains(u.lastPathComponent) { en.skipDescendants(); continue }
+      if (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { continue }
+      out.append(String(u.path.dropFirst(base.count)))
+      if out.count >= limit { break }
+    }
+    return out
+  }
+
+  /// Claude Code project and user resources: instructions, skills, agents, commands, settings.
+  static func claudeResources(_ root: String, user: Bool) -> [[String: Any]] {
+    var out: [[String: Any]] = []
+    let fm = FileManager.default
+    func add(_ p: String, _ kind: String, _ scope: String) {
+      var d: ObjCBool = false
+      if fm.fileExists(atPath: p, isDirectory: &d), !d.boolValue { out.append(["path": p, "kind": kind, "scope": scope]) }
+    }
+    func scan(_ base: String, _ scope: String) {
+      add("\(base)/CLAUDE.md", "Instructions", scope)
+      add("\(base)/CLAUDE.local.md", "Instructions", scope)
+      add("\(base)/AGENTS.md", "Instructions", scope)
+      let c = scope == "user" ? base : "\(base)/.claude"
+      if scope != "user" { add("\(c)/CLAUDE.md", "Instructions", scope) }
+      add("\(c)/settings.json", "Settings", scope)
+      add("\(c)/settings.local.json", "Settings", scope)
+      if scope != "user" { add("\(base)/.mcp.json", "MCP servers", scope) }
+      for s in (try? fm.contentsOfDirectory(atPath: "\(c)/skills")) ?? [] { add("\(c)/skills/\(s)/SKILL.md", "Skill", scope) }
+      for a in (try? fm.contentsOfDirectory(atPath: "\(c)/agents")) ?? [] where a.hasSuffix(".md") { add("\(c)/agents/\(a)", "Agent", scope) }
+      if let en = fm.enumerator(atPath: "\(c)/commands") {
+        for case let f as String in en where f.hasSuffix(".md") { add("\(c)/commands/\(f)", "Command", scope) }
+      }
+    }
+    scan(root, "project")
+    if user { scan("\(NSHomeDirectory())/.claude", "user") }
+    return out
+  }
+}
+
+// MARK: - Git
+
+enum Git {
+  static var exe: String? { Env.shared.which("git") }
+  static let safe = ["--no-optional-locks", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "color.ui=false"]
+
+  static func info(_ path: String) -> [String: Any] {
+    guard let git = exe else { return ["git": false] }
+    let r = run(git, safe + ["rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir"], cwd: path, timeout: 5)
+    guard r.code == 0 else { return ["git": false] }
+    let l = r.text.split(separator: "\n").map(String.init)
+    guard l.count >= 3 else { return ["git": false] }
+    func abs(_ s: String) -> String { s.hasPrefix("/") ? s : FS.real((path as NSString).appendingPathComponent(s)) }
+    let b = run(git, safe + ["symbolic-ref", "--short", "-q", "HEAD"], cwd: path, timeout: 5)
+    var branch = b.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if branch.isEmpty {
+      let h = run(git, safe + ["rev-parse", "--short", "HEAD"], cwd: path, timeout: 5)
+      branch = h.code == 0 ? "@" + h.text.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    }
+    return ["git": true, "top": l[0], "worktree": abs(l[1]) != abs(l[2]), "branch": branch]
+  }
+
+  static func status(_ root: String) -> [String: Any] {
+    guard let git = exe else { return ["error": "Git is not installed"] }
+    let r = run(git, safe + ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], cwd: root, timeout: 20)
+    if r.code != 0 { return ["error": r.err.trimmingCharacters(in: .whitespacesAndNewlines)] }
+    return ["raw": r.text]
+  }
+
+  static func diff(_ root: String, _ path: String, _ kind: String) -> [String: Any] {
+    guard let git = exe else { return ["error": "Git is not installed"] }
+    let common = ["--no-color", "--no-ext-diff", "--no-textconv"]
+    let args: [String]
+    switch kind {
+    case "staged": args = ["diff", "--cached", "-M"] + common + ["--", path]
+    case "untracked": args = ["diff", "--no-index"] + common + ["--", "/dev/null", path]
+    default: args = ["diff"] + common + ["--", path]
+    }
+    let r = run(git, safe + args, cwd: root, timeout: 20, maxOut: 8 << 20)
+    if r.code > 1 { return ["error": r.err.trimmingCharacters(in: .whitespacesAndNewlines)] }
+    return ["text": r.text]
+  }
+}
+
+// MARK: - Listening ports per process tree
+
+enum Ports {
+  /// Listening TCP ports per process tree. Ids in `skipRoot` ignore the root's own sockets (Claude's internal port).
+  static func scan(_ pids: [String: Int], skipRoot: Set<String> = []) -> [String: [Int]] {
+    guard !pids.isEmpty else { return [:] }
+    let ps = run("/bin/ps", ["-axo", "pid=,ppid="], timeout: 5)
+    var kids: [Int: [Int]] = [:]
+    for line in ps.text.split(separator: "\n") {
+      let f = line.split(separator: " ", omittingEmptySubsequences: true)
+      if f.count == 2, let p = Int(f[0]), let pp = Int(f[1]) { kids[pp, default: []].append(p) }
+    }
+    let lsof = run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], timeout: 8)
+    var byPid: [Int: Set<Int>] = [:]
+    var cur = 0
+    for line in lsof.text.split(separator: "\n") {
+      if line.hasPrefix("p") { cur = Int(line.dropFirst()) ?? 0 }
+      else if line.hasPrefix("n"), let c = line.lastIndex(of: ":"), let port = Int(line[line.index(after: c)...]) { byPid[cur, default: []].insert(port) }
+    }
+    var out: [String: [Int]] = [:]
+    for (id, root) in pids {
+      var stack = [root], seen = Set<Int>(), ports = Set<Int>()
+      while let p = stack.popLast(), seen.count < 2000 {
+        if !seen.insert(p).inserted { continue }
+        if !(p == root && skipRoot.contains(id)) { ports.formUnion(byPid[p] ?? []) }
+        stack += kids[p] ?? []
+      }
+      if !ports.isEmpty { out[id] = ports.sorted() }
+    }
+    return out
+  }
+}

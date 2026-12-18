@@ -1,0 +1,803 @@
+// still-worker: owns one PTY run for its whole life, independent of the UI.
+//
+//   still-worker spawn <dir> <id> <cwd> <cols> <rows> -- argv...
+//       Daemonizes, starts argv in a new PTY, listens on <dir>/<id>.sock,
+//       journals output to <dir>/<id>.log and writes <dir>/<id>.exit on exit.
+//       Prints "ok <worker-pid> <child-pid>" once ready.
+//   still-worker hook
+//       Claude Code hook: reads the hook JSON on stdin, forwards a compact
+//       event to $STILL_SOCK. Prints nothing, always exits 0.
+//
+// Records (journal and replay):  type:u8 len:u32le ts_ms:u64le payload[len]
+//   'o' output bytes   'r' resize (cols:u16le rows:u16le)   'x' exit ("code sig")
+// Frames (socket):               type:u8 len:u32le payload[len]
+//   client -> worker: 'H' attach, 'i' input, 'r' resize, 'k' signal(i32le), 'n' redraw nudge, 'e' event
+//   worker -> client: 'I' info json, 'R' replay records, 'o' output, 'e' event json, 'x' exit
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/uio.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <unistd.h>
+#include <util.h>
+
+#define RING_CAP (4u << 20)   // replay buffer kept in memory
+#define RING_KEEP (3u << 20)  // trim target when the ring is full
+#define LOG_MAX (64u << 20)   // journal segment size before rotation
+#define OUT_MAX (16u << 20)   // a client further behind than this is dropped
+#define MAX_CLIENTS 32
+#define HDR 13
+
+typedef struct { uint8_t *p; size_t len, cap; } buf_t;
+
+static void buf_put(buf_t *b, const void *d, size_t n) {
+  if (b->len + n > b->cap) {
+    size_t c = b->cap ? b->cap : 4096;
+    while (c < b->len + n) c *= 2;
+    uint8_t *np = realloc(b->p, c);
+    if (!np) abort();
+    b->p = np;
+    b->cap = c;
+  }
+  memcpy(b->p + b->len, d, n);
+  b->len += n;
+}
+static void buf_drop(buf_t *b, size_t n) {
+  if (n >= b->len) { b->len = 0; return; }
+  memmove(b->p, b->p + n, b->len - n);
+  b->len -= n;
+}
+static void put32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+static uint32_t get32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static void put64(uint8_t *p, uint64_t v) { for (int i = 0; i < 8; i++) p[i] = v >> (8 * i); }
+static uint64_t now_ms(void) {
+  struct timeval tv;
+  gettimeofday(&tv, NULL);
+  return (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+}
+static void cloexec(int fd) { fcntl(fd, F_SETFD, FD_CLOEXEC); }
+static void nonblock(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK); }
+
+// ---------------------------------------------------------------- minimal JSON
+
+static void json_str(buf_t *b, const char *s) {
+  buf_put(b, "\"", 1);
+  for (; *s; s++) {
+    unsigned char c = *s;
+    if (c == '"' || c == '\\') { buf_put(b, "\\", 1); buf_put(b, s, 1); }
+    else if (c < 0x20) { char e[8]; snprintf(e, sizeof e, "\\u%04x", c); buf_put(b, e, 6); }
+    else buf_put(b, s, 1);
+  }
+  buf_put(b, "\"", 1);
+}
+
+static const char *ws(const char *p, const char *e) {
+  while (p < e && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++;
+  return p;
+}
+static int hexv(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+// Parses the string at p ('"'), decoding into out when given. Returns the position after it.
+static const char *jstr(const char *p, const char *e, char *out, size_t cap) {
+  size_t n = 0;
+  p++;
+  while (p < e) {
+    unsigned char c = *p++;
+    char tmp[4];
+    int tl = 1;
+    tmp[0] = c;
+    if (c == '"') { if (out) out[n] = 0; return p; }
+    if (c == '\\') {
+      if (p >= e) return NULL;
+      char d = *p++;
+      switch (d) {
+        case 'n': tmp[0] = '\n'; break;
+        case 't': tmp[0] = '\t'; break;
+        case 'r': tmp[0] = '\r'; break;
+        case 'b': tmp[0] = '\b'; break;
+        case 'f': tmp[0] = '\f'; break;
+        case 'u': {
+          if (e - p < 4) return NULL;
+          int v = 0;
+          for (int i = 0; i < 4; i++) { int h = hexv(p[i]); if (h < 0) return NULL; v = v * 16 + h; }
+          p += 4;
+          if (v >= 0xD800 && v <= 0xDFFF) v = '?';
+          if (v < 0x80) tmp[0] = v;
+          else if (v < 0x800) { tmp[0] = 0xC0 | v >> 6; tmp[1] = 0x80 | (v & 63); tl = 2; }
+          else { tmp[0] = 0xE0 | v >> 12; tmp[1] = 0x80 | ((v >> 6) & 63); tmp[2] = 0x80 | (v & 63); tl = 3; }
+          break;
+        }
+        default: tmp[0] = d;
+      }
+    }
+    if (out && n + tl < cap) { memcpy(out + n, tmp, tl); n += tl; }
+  }
+  return NULL;
+}
+static const char *jskip(const char *p, const char *e) {
+  p = ws(p, e);
+  if (p >= e) return NULL;
+  if (*p == '"') return jstr(p, e, NULL, 0);
+  if (*p == '{' || *p == '[') {
+    int depth = 0;
+    while (p < e) {
+      if (*p == '"') { p = jstr(p, e, NULL, 0); if (!p) return NULL; continue; }
+      if (*p == '{' || *p == '[') depth++;
+      else if (*p == '}' || *p == ']') { if (--depth == 0) return p + 1; }
+      p++;
+    }
+    return NULL;
+  }
+  while (p < e && *p != ',' && *p != '}' && *p != ']') p++;
+  return p;
+}
+// Extracts top-level string fields named in keys[] into vals[].
+static void jfields(const char *p, const char *e, const char **keys, char **vals, size_t cap, int nk) {
+  p = ws(p, e);
+  if (p >= e || *p != '{') return;
+  p++;
+  for (;;) {
+    p = ws(p, e);
+    if (p >= e || *p != '"') return;
+    char key[64];
+    p = jstr(p, e, key, sizeof key);
+    if (!p) return;
+    p = ws(p, e);
+    if (p >= e || *p != ':') return;
+    p = ws(p + 1, e);
+    int hit = -1;
+    for (int i = 0; i < nk; i++) if (!strcmp(key, keys[i])) hit = i;
+    if (hit >= 0 && p < e && *p == '"') p = jstr(p, e, vals[hit], cap);
+    else p = jskip(p, e);
+    if (!p) return;
+    p = ws(p, e);
+    if (p < e && *p == ',') { p++; continue; }
+    return;
+  }
+}
+static void utf8_cut(char *s, size_t max) {
+  size_t n = strlen(s);
+  if (n <= max) return;
+  while (max > 0 && ((unsigned char)s[max] & 0xC0) == 0x80) max--;
+  s[max] = 0;
+}
+
+// ---------------------------------------------------------------- hook client
+
+static int frame_write(int fd, char type, const void *d, uint32_t len) {
+  uint8_t h[5];
+  h[0] = type;
+  put32(h + 1, len);
+  struct iovec iov[2] = {{h, 5}, {(void *)d, len}};
+  size_t total = 5 + len, done = 0;
+  while (done < total) {
+    ssize_t w = writev(fd, iov, 2);
+    if (w < 0) { if (errno == EINTR) continue; return -1; }
+    done += w;
+    // advance iovecs
+    size_t adv = w;
+    for (int i = 0; i < 2; i++) {
+      size_t take = adv < iov[i].iov_len ? adv : iov[i].iov_len;
+      iov[i].iov_base = (uint8_t *)iov[i].iov_base + take;
+      iov[i].iov_len -= take;
+      adv -= take;
+    }
+  }
+  return 0;
+}
+
+static int hook_main(void) {
+  buf_t in = {0};
+  char tmp[65536];
+  ssize_t n;
+  while ((n = read(0, tmp, sizeof tmp)) > 0 && in.len < (8u << 20)) buf_put(&in, tmp, n);
+  const char *sock = getenv("STILL_SOCK");
+  if (!sock || !in.len) return 0;
+
+  enum { NK = 7 };
+  const char *keys[NK] = {"hook_event_name", "session_id", "notification_type", "message", "source", "reason", "tool_name"};
+  const char *outk[NK] = {"event", "session", "type", "message", "source", "reason", "tool"};
+  char store[NK][512];
+  char *vals[NK];
+  for (int i = 0; i < NK; i++) { store[i][0] = 0; vals[i] = store[i]; }
+  jfields((char *)in.p, (char *)in.p + in.len, keys, vals, sizeof store[0], NK);
+  if (!store[0][0]) return 0;
+  utf8_cut(store[3], 300);
+
+  buf_t out = {0};
+  buf_put(&out, "{", 1);
+  int first = 1;
+  for (int i = 0; i < NK; i++) {
+    if (!store[i][0]) continue;
+    if (!first) buf_put(&out, ",", 1);
+    first = 0;
+    json_str(&out, outk[i]);
+    buf_put(&out, ":", 1);
+    json_str(&out, store[i]);
+  }
+  char ts[48];
+  snprintf(ts, sizeof ts, ",\"at\":%llu}", (unsigned long long)now_ms());
+  buf_put(&out, ts, strlen(ts));
+
+  int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+  struct sockaddr_un a = {0};
+  a.sun_family = AF_UNIX;
+  if (fd < 0 || strlen(sock) >= sizeof a.sun_path) return 0;
+  strcpy(a.sun_path, sock);
+  if (connect(fd, (struct sockaddr *)&a, sizeof a) == 0) frame_write(fd, 'e', out.p, out.len);
+  close(fd);
+  return 0;
+}
+
+// ---------------------------------------------------------------- worker state
+
+typedef struct { int fd; buf_t in, out; int sub; } client_t;
+
+static char g_dir[1024], g_id[64], g_sock[1100], g_log[1100];
+static int g_master = -1, g_listen = -1, g_logfd = -1, g_sigr = -1, g_sigw = -1;
+static pid_t g_child = -1;
+static uint64_t g_started;
+static int g_cols, g_rows, g_rcols, g_rrows;  // current dims, dims at ring start
+static buf_t g_ring, g_pending_in, g_last_event;
+static int g_trunc;
+static size_t g_log_size;
+static int g_dirty;
+static uint64_t g_last_sync, g_nudge_at;
+static int g_exited, g_exit_code = -1, g_exit_sig = 0, g_master_eof;
+static char g_claude[64];
+static client_t g_clients[MAX_CLIENTS];
+static int g_nclients;
+
+// DEC private modes worth restoring after a truncated replay.
+static const int k_modes[] = {1, 25, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004};
+#define NMODES (int)(sizeof k_modes / sizeof k_modes[0])
+static signed char g_mode[NMODES];  // -1 untouched, 0 reset, 1 set
+static int g_alt, g_kp;
+
+static void on_sigchld(int s) {
+  (void)s;
+  int e = errno;
+  if (write(g_sigw, "c", 1) < 0) {}
+  errno = e;
+}
+
+// ---- mode scanner: tracks ESC [ ? Pm h/l, ESC c, ESC =, ESC >
+static int sc_state, sc_param, sc_priv, sc_np;
+static int sc_params[16];
+static void mode_set(int m, int on) {
+  if (m == 47 || m == 1047 || m == 1049) { g_alt = on; return; }
+  for (int i = 0; i < NMODES; i++) if (k_modes[i] == m) g_mode[i] = on;
+}
+static void scan(const uint8_t *p, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    uint8_t c = p[i];
+    switch (sc_state) {
+      case 0:
+        if (c == 0x1b) sc_state = 1;
+        break;
+      case 1:
+        if (c == '[') { sc_state = 2; sc_np = 0; sc_param = -1; sc_priv = 0; }
+        else if (c == 'c') { memset(g_mode, -1, sizeof g_mode); g_alt = 0; g_kp = 0; sc_state = 0; }
+        else if (c == '=') { g_kp = 1; sc_state = 0; }
+        else if (c == '>') { g_kp = 0; sc_state = 0; }
+        else if (c != 0x1b) sc_state = 0;
+        break;
+      case 2:
+        if (c == '?' && sc_param < 0 && sc_np == 0) sc_priv = 1;
+        else if (c >= '0' && c <= '9') { if (sc_param < 0) sc_param = 0; if (sc_param < 100000) sc_param = sc_param * 10 + (c - '0'); }
+        else if (c == ';') { if (sc_np < 16) sc_params[sc_np++] = sc_param; sc_param = -1; }
+        else if (c >= 0x40 && c <= 0x7e) {
+          if (sc_np < 16) sc_params[sc_np++] = sc_param;
+          if (sc_priv && (c == 'h' || c == 'l'))
+            for (int k = 0; k < sc_np; k++) if (sc_params[k] >= 0) mode_set(sc_params[k], c == 'h');
+          sc_state = 0;
+        } else if (c == 0x1b) sc_state = 1;
+        else if (c < 0x20 && c != 0x1b) { /* C0 inside CSI is executed, keep parsing */ }
+        break;
+    }
+  }
+}
+
+// ---- journal + ring
+static void log_open(void) {
+  g_logfd = open(g_log, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+  struct stat st;
+  g_log_size = (g_logfd >= 0 && fstat(g_logfd, &st) == 0) ? st.st_size : 0;
+}
+static void record(char type, const void *d, uint32_t len);
+static void log_rotate(void) {
+  char old[1200];
+  snprintf(old, sizeof old, "%s.1", g_log);
+  if (g_logfd >= 0) { fsync(g_logfd); close(g_logfd); }
+  rename(g_log, old);
+  log_open();
+}
+static void ring_trim(size_t incoming) {
+  if (g_ring.len + incoming <= RING_CAP) return;
+  size_t off = 0;
+  while (off + HDR <= g_ring.len && g_ring.len - off + incoming > RING_KEEP) {
+    uint8_t t = g_ring.p[off];
+    uint32_t l = get32(g_ring.p + off + 1);
+    if (t == 'r' && l >= 4) {
+      const uint8_t *q = g_ring.p + off + HDR;
+      g_rcols = q[0] | q[1] << 8;
+      g_rrows = q[2] | q[3] << 8;
+    }
+    off += HDR + l;
+  }
+  buf_drop(&g_ring, off);
+  g_trunc = 1;
+}
+static void record(char type, const void *d, uint32_t len) {
+  uint8_t h[HDR];
+  h[0] = type;
+  put32(h + 1, len);
+  put64(h + 5, now_ms());
+  ring_trim(HDR + len);
+  buf_put(&g_ring, h, HDR);
+  buf_put(&g_ring, d, len);
+  if (g_logfd >= 0) {
+    struct iovec iov[2] = {{h, HDR}, {(void *)d, len}};
+    if (writev(g_logfd, iov, 2) > 0) g_log_size += HDR + len;
+    g_dirty = 1;
+    if (g_log_size > LOG_MAX) {
+      log_rotate();
+      uint8_t dims[4] = {g_cols, g_cols >> 8, g_rows, g_rows >> 8};
+      uint8_t h2[HDR];
+      h2[0] = 'r';
+      put32(h2 + 1, 4);
+      put64(h2 + 5, now_ms());
+      struct iovec v2[2] = {{h2, HDR}, {dims, 4}};
+      if (g_logfd >= 0 && writev(g_logfd, v2, 2) > 0) g_log_size += HDR + 4;
+    }
+  }
+}
+
+// ---- clients
+static void client_close(client_t *c) {
+  if (c->fd < 0) return;
+  close(c->fd);
+  c->fd = -1;
+  free(c->in.p);
+  free(c->out.p);
+  memset(&c->in, 0, sizeof c->in);
+  memset(&c->out, 0, sizeof c->out);
+}
+static void client_flush(client_t *c) {
+  while (c->fd >= 0 && c->out.len) {
+    ssize_t w = write(c->fd, c->out.p, c->out.len);
+    if (w > 0) buf_drop(&c->out, w);
+    else if (w < 0 && errno == EINTR) continue;
+    else if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
+    else { client_close(c); return; }
+  }
+}
+static void client_send(client_t *c, char type, const void *d, uint32_t len) {
+  if (c->fd < 0) return;
+  uint8_t h[5];
+  h[0] = type;
+  put32(h + 1, len);
+  buf_put(&c->out, h, 5);
+  buf_put(&c->out, d, len);
+  if (c->out.len > OUT_MAX) { client_close(c); return; }  // the client reattaches and gets a fresh replay
+  client_flush(c);
+}
+static void broadcast(char type, const void *d, uint32_t len) {
+  for (int i = 0; i < g_nclients; i++)
+    if (g_clients[i].fd >= 0 && g_clients[i].sub) client_send(&g_clients[i], type, d, len);
+}
+
+static void send_info(client_t *c) {
+  buf_t b = {0};
+  char tmp[512];
+  snprintf(tmp, sizeof tmp,
+           "{\"v\":1,\"id\":\"%s\",\"pid\":%d,\"child\":%d,\"started\":%llu,\"cols\":%d,\"rows\":%d,"
+           "\"rcols\":%d,\"rrows\":%d,\"trunc\":%d,\"alt\":%d,\"kp\":%d,\"modes\":{",
+           g_id, (int)getpid(), (int)g_child, (unsigned long long)g_started, g_cols, g_rows, g_rcols, g_rrows,
+           g_trunc, g_alt, g_kp);
+  buf_put(&b, tmp, strlen(tmp));
+  int first = 1;
+  for (int i = 0; i < NMODES; i++) {
+    if (g_mode[i] < 0) continue;
+    snprintf(tmp, sizeof tmp, "%s\"%d\":%d", first ? "" : ",", k_modes[i], g_mode[i]);
+    buf_put(&b, tmp, strlen(tmp));
+    first = 0;
+  }
+  buf_put(&b, "},\"claude\":", 11);
+  json_str(&b, g_claude);
+  buf_put(&b, "}", 1);
+  client_send(c, 'I', b.p, b.len);
+  free(b.p);
+}
+
+static void set_size(int cols, int rows) {
+  struct winsize w = {0};
+  w.ws_col = cols;
+  w.ws_row = rows;
+  ioctl(g_master, TIOCSWINSZ, &w);
+}
+
+static void signal_run(int sig) {
+  if (g_child > 0) kill(-g_child, sig);
+  pid_t fg = g_master >= 0 ? tcgetpgrp(g_master) : -1;
+  if (fg > 0 && fg != g_child) kill(-fg, sig);
+}
+
+static void master_write(const uint8_t *d, size_t n) {
+  if (g_master < 0 || g_master_eof) return;
+  if (!g_pending_in.len) {
+    while (n) {
+      ssize_t w = write(g_master, d, n);
+      if (w > 0) { d += w; n -= w; }
+      else if (w < 0 && errno == EINTR) continue;
+      else break;
+    }
+  }
+  if (n && g_pending_in.len < (4u << 20)) buf_put(&g_pending_in, d, n);
+}
+
+static void on_event(const uint8_t *d, uint32_t len) {
+  if (len > 8192) return;
+  g_last_event.len = 0;
+  buf_put(&g_last_event, d, len);
+  const char *keys[2] = {"event", "session"};
+  char ev[64] = "", sid[64] = "";
+  char *vals[2] = {ev, sid};
+  jfields((const char *)d, (const char *)d + len, keys, vals, 64, 2);
+  if (!strcmp(ev, "SessionStart") && sid[0]) {
+    int ok = 1;
+    for (char *p = sid; *p; p++) if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f') || *p == '-')) ok = 0;
+    if (ok) snprintf(g_claude, sizeof g_claude, "%s", sid);
+  }
+  broadcast('e', d, len);
+}
+
+static void on_frame(client_t *c, uint8_t type, const uint8_t *d, uint32_t len) {
+  switch (type) {
+    case 'H':
+      c->sub = 1;
+      send_info(c);
+      client_send(c, 'R', g_ring.p ? g_ring.p : (uint8_t *)"", g_ring.len);
+      if (g_last_event.len) client_send(c, 'e', g_last_event.p, g_last_event.len);
+      break;
+    case 'i':
+      master_write(d, len);
+      break;
+    case 'r':
+      if (len >= 4) {
+        int cols = d[0] | d[1] << 8, rows = d[2] | d[3] << 8;
+        if (cols < 2 || rows < 1 || cols > 2000 || rows > 1000) break;
+        if (cols == g_cols && rows == g_rows) break;
+        g_cols = cols;
+        g_rows = rows;
+        set_size(cols, rows);
+        record('r', d, 4);
+      }
+      break;
+    case 'k':
+      if (len >= 4) {
+        int sig = (int)get32(d);
+        if (sig > 0 && sig < 32) signal_run(sig);
+      }
+      break;
+    case 'n':
+      // Force a full-screen program to repaint after a truncated replay.
+      if (g_rows > 2) { set_size(g_cols, g_rows - 1); g_nudge_at = now_ms() + 60; }
+      break;
+    case 'e':
+      on_event(d, len);
+      break;
+  }
+}
+
+static void client_read(client_t *c) {
+  uint8_t tmp[65536];
+  int eof = 0;
+  for (;;) {
+    ssize_t n = read(c->fd, tmp, sizeof tmp);
+    if (n > 0) { buf_put(&c->in, tmp, n); continue; }
+    if (n < 0 && errno == EINTR) continue;
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
+    eof = 1;  // still handle frames that arrived before the close (hook clients)
+    break;
+  }
+  size_t off = 0;
+  while (c->fd >= 0 && c->in.len - off >= 5) {
+    uint32_t l = get32(c->in.p + off + 1);
+    if (l > (16u << 20)) { client_close(c); return; }
+    if (c->in.len - off < 5 + l) break;
+    on_frame(c, c->in.p[off], c->in.p + off + 5, l);
+    off += 5 + l;
+  }
+  if (c->fd >= 0) buf_drop(&c->in, off);
+  if (eof) client_close(c);
+}
+
+static void accept_client(void) {
+  for (;;) {
+    int fd = accept(g_listen, NULL, NULL);
+    if (fd < 0) return;
+    uid_t uid;
+    gid_t gid;
+    if (getpeereid(fd, &uid, &gid) != 0 || uid != getuid()) { close(fd); continue; }
+    cloexec(fd);
+    nonblock(fd);
+    int slot = -1;
+    for (int i = 0; i < g_nclients; i++) if (g_clients[i].fd < 0) { slot = i; break; }
+    if (slot < 0 && g_nclients < MAX_CLIENTS) slot = g_nclients++;
+    if (slot < 0) { close(fd); continue; }
+    memset(&g_clients[slot], 0, sizeof g_clients[slot]);
+    g_clients[slot].fd = fd;
+  }
+}
+
+static void drain_master(void) {
+  uint8_t tmp[65536];
+  for (;;) {
+    ssize_t n = read(g_master, tmp, sizeof tmp);
+    if (n > 0) {
+      scan(tmp, n);
+      record('o', tmp, n);
+      broadcast('o', tmp, n);
+      continue;
+    }
+    if (n < 0 && errno == EINTR) continue;
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
+    g_master_eof = 1;  // EIO or EOF: the slave side is gone
+    return;
+  }
+}
+
+static void finish(void) {
+  char msg[64];
+  snprintf(msg, sizeof msg, "%d %d", g_exit_code, g_exit_sig);
+  record('x', msg, strlen(msg));
+  broadcast('x', msg, strlen(msg));
+  if (g_logfd >= 0) fsync(g_logfd);
+
+  char path[1200], tmpp[1210];
+  snprintf(path, sizeof path, "%s/%s.exit", g_dir, g_id);
+  snprintf(tmpp, sizeof tmpp, "%s.tmp", path);
+  FILE *f = fopen(tmpp, "w");
+  if (f) {
+    fprintf(f, "%d %d %llu\n", g_exit_code, g_exit_sig, (unsigned long long)now_ms());
+    fclose(f);
+    rename(tmpp, path);
+  }
+  close(g_listen);
+  unlink(g_sock);
+
+  // Give attached clients up to two seconds to receive the tail.
+  uint64_t deadline = now_ms() + 2000;
+  for (;;) {
+    struct pollfd p[MAX_CLIENTS];
+    int n = 0;
+    for (int i = 0; i < g_nclients; i++)
+      if (g_clients[i].fd >= 0 && g_clients[i].out.len) p[n++] = (struct pollfd){g_clients[i].fd, POLLOUT, 0};
+    uint64_t t = now_ms();
+    if (!n || t >= deadline) break;
+    poll(p, n, (int)(deadline - t));
+    for (int i = 0; i < g_nclients; i++) client_flush(&g_clients[i]);
+  }
+  for (int i = 0; i < g_nclients; i++) client_close(&g_clients[i]);
+  exit(0);
+}
+
+static void reap(void) {
+  int st;
+  pid_t r = waitpid(g_child, &st, WNOHANG);
+  if (r != g_child) return;
+  g_exited = 1;
+  if (WIFEXITED(st)) g_exit_code = WEXITSTATUS(st);
+  else if (WIFSIGNALED(st)) g_exit_sig = WTERMSIG(st);
+}
+
+static void loop(void) {
+  struct pollfd p[3 + MAX_CLIENTS];
+  int map[3 + MAX_CLIENTS];
+  for (;;) {
+    int n = 0;
+    p[n] = (struct pollfd){g_sigr, POLLIN, 0}; map[n++] = -1;
+    p[n] = (struct pollfd){g_listen, POLLIN, 0}; map[n++] = -2;
+    if (!g_master_eof) { p[n] = (struct pollfd){g_master, POLLIN | (g_pending_in.len ? POLLOUT : 0), 0}; map[n++] = -3; }
+    for (int i = 0; i < g_nclients; i++) {
+      if (g_clients[i].fd < 0) continue;
+      p[n] = (struct pollfd){g_clients[i].fd, POLLIN | (g_clients[i].out.len ? POLLOUT : 0), 0};
+      map[n++] = i;
+    }
+    uint64_t t = now_ms();
+    int timeout = -1;
+    if (g_dirty) timeout = 1000;
+    if (g_nudge_at) timeout = g_nudge_at > t ? (int)(g_nudge_at - t) : 0;
+    if (g_exited) timeout = 0;
+    else if (g_master_eof && (timeout < 0 || timeout > 2000)) timeout = 2000;  // fallback if a SIGCHLD is ever missed
+
+    int r = poll(p, n, timeout);
+    if (r < 0 && errno != EINTR) exit(1);
+
+    for (int k = 0; k < n && r > 0; k++) {
+      if (!p[k].revents) continue;
+      if (map[k] == -1) {
+        char b[64];
+        while (read(g_sigr, b, sizeof b) > 0) {}
+        reap();
+      } else if (map[k] == -2) {
+        accept_client();
+      } else if (map[k] == -3) {
+        if (p[k].revents & (POLLIN | POLLHUP | POLLERR)) drain_master();
+        if ((p[k].revents & POLLOUT) && g_pending_in.len) {
+          ssize_t w = write(g_master, g_pending_in.p, g_pending_in.len);
+          if (w > 0) buf_drop(&g_pending_in, w);
+        }
+      } else {
+        client_t *c = &g_clients[map[k]];
+        if (p[k].revents & POLLOUT) client_flush(c);
+        if (c->fd >= 0 && (p[k].revents & (POLLIN | POLLHUP | POLLERR))) client_read(c);
+      }
+    }
+
+    t = now_ms();
+    if (g_nudge_at && t >= g_nudge_at) { g_nudge_at = 0; set_size(g_cols, g_rows); }
+    if (g_dirty && t - g_last_sync >= 1000) { if (g_logfd >= 0) fsync(g_logfd); g_dirty = 0; g_last_sync = t; }
+    if (!g_exited && g_master_eof) reap();
+    if (g_exited) {
+      if (!g_master_eof) drain_master();
+      finish();
+    }
+  }
+}
+
+static void report(int fd, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void report(int fd, const char *fmt, ...) {
+  char b[1200];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(b, sizeof b, fmt, ap);
+  va_end(ap);
+  if (write(fd, b, strlen(b)) < 0) {}
+}
+
+static int spawn_main(int argc, char **argv) {
+  // still-worker spawn <dir> <id> <cwd> <cols> <rows> -- argv...
+  if (argc < 9 || strcmp(argv[7], "--")) { fprintf(stderr, "usage: still-worker spawn dir id cwd cols rows -- argv...\n"); return 2; }
+  snprintf(g_dir, sizeof g_dir, "%s", argv[2]);
+  snprintf(g_id, sizeof g_id, "%s", argv[3]);
+  const char *cwd = argv[4];
+  g_cols = g_rcols = atoi(argv[5]);
+  g_rows = g_rrows = atoi(argv[6]);
+  if (g_cols < 2) g_cols = g_rcols = 80;
+  if (g_rows < 1) g_rows = g_rrows = 24;
+  char **cargv = argv + 8;
+  for (const char *p = g_id; *p; p++)
+    if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9'))) { fprintf(stderr, "bad id\n"); return 2; }
+  snprintf(g_sock, sizeof g_sock, "%s/%s.sock", g_dir, g_id);
+  snprintf(g_log, sizeof g_log, "%s/%s.log", g_dir, g_id);
+  if (strlen(g_sock) >= sizeof(((struct sockaddr_un *)0)->sun_path)) { fprintf(stderr, "socket path too long\n"); return 2; }
+
+  int rp[2];
+  if (pipe(rp) < 0) return 1;
+  pid_t a = fork();
+  if (a < 0) return 1;
+  if (a > 0) {
+    close(rp[1]);
+    char b[256];
+    ssize_t n = 0, r;
+    while (n < (ssize_t)sizeof b - 1 && (r = read(rp[0], b + n, sizeof b - 1 - n)) > 0) n += r;
+    b[n > 0 ? n : 0] = 0;
+    int st;
+    waitpid(a, &st, 0);
+    if (!strncmp(b, "ok ", 3)) { fputs(b, stdout); return 0; }
+    fprintf(stderr, "%s", n > 0 ? b : "worker failed to start\n");
+    return 1;
+  }
+  // First child: new session, then fork again so the worker is never a session leader.
+  close(rp[0]);
+  setsid();
+  pid_t b = fork();
+  if (b < 0) _exit(1);
+  if (b > 0) _exit(0);
+
+  umask(077);
+  // Callers may spawn us from threads that block signals; we need SIGCHLD.
+  sigset_t none;
+  sigemptyset(&none);
+  sigprocmask(SIG_SETMASK, &none, NULL);
+  signal(SIGHUP, SIG_IGN);
+  signal(SIGPIPE, SIG_IGN);
+  signal(SIGINT, SIG_IGN);
+  signal(SIGQUIT, SIG_IGN);
+  int dn = open("/dev/null", O_RDWR);
+  if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); if (dn > 2) close(dn); }
+  char errp[1200];
+  snprintf(errp, sizeof errp, "%s/%s.err", g_dir, g_id);
+  int ef = open(errp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (ef >= 0) { dup2(ef, 2); close(ef); }
+  cloexec(rp[1]);
+
+  int sp[2];
+  if (pipe(sp) < 0) { report(rp[1], "err pipe\n"); _exit(1); }
+  g_sigr = sp[0];
+  g_sigw = sp[1];
+  cloexec(g_sigr); cloexec(g_sigw);
+  nonblock(g_sigr); nonblock(g_sigw);
+
+  g_listen = socket(AF_UNIX, SOCK_STREAM, 0);
+  struct sockaddr_un addr = {0};
+  addr.sun_family = AF_UNIX;
+  strcpy(addr.sun_path, g_sock);
+  unlink(g_sock);
+  if (g_listen < 0 || bind(g_listen, (struct sockaddr *)&addr, sizeof addr) < 0 || listen(g_listen, 16) < 0) {
+    report(rp[1], "err cannot listen on %s: %s\n", g_sock, strerror(errno));
+    _exit(1);
+  }
+  chmod(g_sock, 0600);
+  cloexec(g_listen);
+  nonblock(g_listen);
+  log_open();
+  memset(g_mode, -1, sizeof g_mode);
+
+  setenv("STILL_SOCK", g_sock, 1);
+  setenv("STILL_RUN_ID", g_id, 1);
+
+  struct sigaction sa = {0};
+  sa.sa_handler = on_sigchld;
+  sa.sa_flags = SA_RESTART | SA_NOCLDSTOP;
+  sigaction(SIGCHLD, &sa, NULL);
+
+  struct winsize w = {0};
+  w.ws_col = g_cols;
+  w.ws_row = g_rows;
+  g_started = now_ms();
+  g_child = forkpty(&g_master, NULL, NULL, &w);
+  if (g_child < 0) { report(rp[1], "err forkpty: %s\n", strerror(errno)); _exit(1); }
+  if (g_child == 0) {
+    int sigs[] = {SIGHUP, SIGPIPE, SIGINT, SIGQUIT, SIGTERM, SIGCHLD, SIGTSTP, SIGTTIN, SIGTTOU};
+    for (size_t i = 0; i < sizeof sigs / sizeof sigs[0]; i++) signal(sigs[i], SIG_DFL);
+    sigset_t none;
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, NULL);
+    if (chdir(cwd) != 0) {
+      dprintf(1, "\r\nstill: cannot enter %s: %s\r\n", cwd, strerror(errno));
+      _exit(126);
+    }
+    setenv("PWD", cwd, 1);
+    execvp(cargv[0], cargv);
+    dprintf(1, "\r\nstill: cannot run %s: %s\r\n", cargv[0], strerror(errno));
+    _exit(127);
+  }
+  cloexec(g_master);
+  nonblock(g_master);
+
+  uint8_t dims[4] = {g_cols, g_cols >> 8, g_rows, g_rows >> 8};
+  record('r', dims, 4);
+  g_ring.len = 0;  // the ring starts at g_rcols/g_rrows already
+
+  report(rp[1], "ok %d %d\n", (int)getpid(), (int)g_child);
+  close(rp[1]);
+  loop();
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  if (argc >= 2 && !strcmp(argv[1], "spawn")) return spawn_main(argc, argv);
+  if (argc >= 2 && !strcmp(argv[1], "hook")) return hook_main();
+  fprintf(stderr, "still-worker: spawn | hook\n");
+  return 2;
+}
