@@ -20,6 +20,8 @@ make install    # copy to /Applications
 make check      # type-check the UI
 ```
 
+With full Xcode, `make ACTOOL=$(xcrun --find actool)` builds the layered Icon Composer icon instead of the flat one (about 1.5 MB larger).
+
 ## Layout
 
 | Path | What |

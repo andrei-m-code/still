@@ -25,22 +25,42 @@ node_modules/.ok: package.json
 	npm install --no-audit --no-fund
 	@touch $@
 
-build/AppIcon.icns: scripts/icon.swift
-	@mkdir -p build/AppIcon.iconset
-	swift scripts/icon.swift build/icon-1024.png
-	@for s in 16 32 128 256 512; do \
-	  sips -z $$s $$s build/icon-1024.png --out build/AppIcon.iconset/icon_$${s}x$${s}.png >/dev/null; \
-	  d=$$((s * 2)); sips -z $$d $$d build/icon-1024.png --out build/AppIcon.iconset/icon_$${s}x$${s}@2x.png >/dev/null; \
-	done
-	iconutil -c icns build/AppIcon.iconset -o $@
+# The icon is drawn by scripts/icon.swift and ships as a flat AppIcon.icns on the classic grid, which
+# current macOS masks natively. `make ACTOOL=$(xcrun --find actool)` (full Xcode) instead compiles the
+# Icon Composer document into Assets.car, with Dark, Clear and Tinted variants, for about 1.5 MB more.
+ACTOOL ?=
 
-$(APP): build/Still build/still-worker build/ui/app.js build/AppIcon.icns native/Info.plist
+ifneq ($(ACTOOL),)
+ICON := build/icon/car/Assets.car build/icon/car/AppIcon.icns
+
+build/icon/car/Assets.car: scripts/icon.swift
+	@mkdir -p build/icon/car
+	swift scripts/icon.swift build/icon/AppIcon.icon
+	@out=$$($(ACTOOL) $(CURDIR)/build/icon/AppIcon.icon --compile $(CURDIR)/build/icon/car --app-icon AppIcon \
+	  --platform macosx --minimum-deployment-target 13.0 --output-partial-info-plist $(CURDIR)/build/icon/partial.plist \
+	  --output-format human-readable-text 2>&1) || { echo "$$out"; exit 1; }
+
+build/icon/car/AppIcon.icns: build/icon/car/Assets.car
+else
+ICON := build/icon/AppIcon.icns
+
+build/icon/AppIcon.icns: scripts/icon.swift
+	@mkdir -p build/icon/AppIcon.iconset
+	swift scripts/icon.swift build/icon/AppIcon.icon build/icon/flat.png
+	@for s in 16 32 128 256 512; do \
+	  sips -z $$s $$s build/icon/flat.png --out build/icon/AppIcon.iconset/icon_$${s}x$${s}.png >/dev/null; \
+	  d=$$((s * 2)); sips -z $$d $$d build/icon/flat.png --out build/icon/AppIcon.iconset/icon_$${s}x$${s}@2x.png >/dev/null; \
+	done
+	iconutil -c icns build/icon/AppIcon.iconset -o $@
+endif
+
+$(APP): build/Still build/still-worker build/ui/app.js $(ICON) native/Info.plist
 	rm -rf $(APP)
 	mkdir -p $(CONTENTS)/MacOS $(CONTENTS)/Resources
 	cp build/Still build/still-worker $(CONTENTS)/MacOS/
 	cp native/Info.plist $(CONTENTS)/
 	cp -R build/ui $(CONTENTS)/Resources/ui
-	cp build/AppIcon.icns $(CONTENTS)/Resources/
+	cp $(ICON) $(CONTENTS)/Resources/
 	codesign --force --deep --sign - $(APP) 2>/dev/null
 	@du -sh $(APP) | awk '{print "built " $$2 " (" $$1 ")"}'
 
