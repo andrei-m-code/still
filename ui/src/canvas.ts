@@ -1,13 +1,13 @@
 // The tiled canvas: split tree, tab groups, dividers, drag and drop.
 
 import {
-  acknowledge, ensureHistory, focusActive, hideView, newSession, openFolder, openView, renderEnd, resume, spin,
+  acknowledge, ensureHistory, focusActive, hideView, newSession, openFolder, openView, renderEnd, resume, setWindows, spin, windowSessions,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
   type Canvas, type Group, type Node, type Side, type Split, type View,
-  basename, cv, invalidate, isLive, on, rootById, rt, save, sess, tildify, ws,
+  basename, cv, invalidate, isLive, on, proj, rootById, rt, save, sess, tildify, ws,
 } from './store'
 import { terms, termFor } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup } from './ui'
@@ -71,6 +71,7 @@ export function renderCanvas(): void {
   const visible = new Set<string>()
   let content: HTMLElement
   if (!c) content = startScreen()
+  else if (c.grid && c.project) content = renderWindows(c, visible, root)
   else {
     const zg = c.zoom ? findGroup(c, c.zoom) : undefined
     if (c.zoom && !zg) c.zoom = null
@@ -78,6 +79,69 @@ export function renderCanvas(): void {
   }
   root.replaceChildren(content)
   for (const [k, inst] of mounted) if (!visible.has(k)) { inst.unmount(); mounted.delete(k) }
+}
+
+// ------------------------------------------------------------ windows view
+
+// The project's Claude sessions as windows on a dotted board, tiled to the canvas and re-tiled as it resizes.
+const GAP = 14
+let boardSize: ResizeObserver | undefined
+
+function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTMLElement {
+  const list = windowSessions(c.project)
+  const board = h('div', { class: 'board' })
+  for (const s of list) {
+    const key = vkey({ t: 's', sid: s.id })
+    visible.add(key)
+    const sp = spin(s.id)
+    const body = h('div', { class: 'win-body' })
+    const bar = h('div', { class: 'win-bar' + (sp.cls ? ' ' + sp.cls : ''), 'data-until': sp.until ? String(sp.until) : null, title: 'Double-click to open it in the panes' },
+      h('span', { class: 'glyph' }, icon('agent')), h('span', { class: 'name' }, s.name), statusMark(s.id))
+    const win = h('div', { class: 'win' + (c.gridFocus === s.id ? ' focused' : ''), 'data-sid': s.id }, bar, body)
+    win.addEventListener('pointerdown', () => {
+      if (c.gridFocus === s.id) return
+      c.gridFocus = s.id
+      save()
+      board.querySelectorAll('.win.focused').forEach(w => w.classList.remove('focused'))
+      win.classList.add('focused')
+      invalidate('sidebar')
+    }, true)
+    bar.addEventListener('dblclick', () => { c.grid = undefined; openView({ t: 's', sid: s.id }) })
+    board.append(win)
+    const t = termFor(s.id)
+    t.mount(body)
+    mounted.set(key, t)
+    ensureHistory(s.id)
+    renderEnd(s.id)
+  }
+  if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude sessions in this project.'))
+  const n = Math.max(1, list.length)
+  tile(board, n, root.clientWidth, root.clientHeight - 36)
+  boardSize?.disconnect()
+  boardSize = new ResizeObserver(() => tile(board, n, board.clientWidth, board.clientHeight))
+  boardSize.observe(board)
+  const name = proj(c.project ?? '')?.name ?? ''
+  return h('div', { class: 'board-wrap' },
+    h('div', { class: 'board-head' }, h('b', null, name), h('span', null, `${list.length} ${list.length === 1 ? 'window' : 'windows'}`), h('span', { class: 'grow' }),
+      h('button', { class: 'btn', title: `Back to panes  ${keyLabel('toggleWindows')}`, onclick: () => setWindows(c, false) }, 'Done')),
+    board)
+}
+
+/** Picks the column count that gives each window the most room at a terminal-friendly shape. */
+function tile(board: HTMLElement, n: number, w: number, hgt: number): void {
+  let best = 1, score = -1
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols)
+    const cw = (w - GAP * (cols + 1)) / cols, ch = (hgt - GAP * (rows + 1)) / rows
+    const s = Math.min(cw, ch * 1.6) * Math.min(ch, cw / 1.6)
+    if (s > score) { score = s; best = cols }
+  }
+  const cols = String(best), rows = String(Math.ceil(n / best))
+  if (board.dataset.cols === cols && board.dataset.rows === rows) return
+  board.dataset.cols = cols
+  board.dataset.rows = rows
+  board.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`
+  board.style.gridTemplateRows = `repeat(${rows}, minmax(180px, 1fr))`
 }
 
 function renderNode(c: Canvas, n: Node, visible: Set<string>): HTMLElement {

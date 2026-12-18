@@ -167,6 +167,11 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .row:hover .acts { display: flex; }
 .row:hover .meta.hide-on-hover { display: none; }
 .row .acts .ibtn { width: 22px; height: 22px; }
+/* Windows view toggle: lit and always shown while the view is on. */
+.ibtn.win-toggle.on { color: var(--accent); }
+.row.proj.grid-on .acts { display: flex; }
+.row.proj.grid-on:not(:hover) .acts > :not(.win-toggle) { display: none; }
+
 /* Removing: the row fades and a ring fills over the countdown; the × in it cancels. */
 .row.removing > .glyph, .row.removing > .name { opacity: .4; }
 .row.removing .acts { display: flex; }
@@ -545,3 +550,24 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Windows view: a project's Claude sessions as soft windows on a dotted board. */
+.board-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column;
+  background-color: color-mix(in srgb, var(--bg) 94%, var(--text));
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text) 16%, transparent) 1px, transparent 1.3px);
+  background-size: 18px 18px; }
+.board-head { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 16px; font-size: 12px; color: var(--text3); }
+.board-head b { color: var(--text); font-weight: 590; }
+.board-head .grow { flex: 1; }
+.board { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 14px; padding: 0 14px 14px; }
+.board-empty { grid-column: 1 / -1; align-self: center; text-align: center; color: var(--text3); font-size: 13px; }
+.win { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 10px; overflow: hidden; background: var(--bg);
+  box-shadow: 0 0 0 .5px var(--sep-strong), 0 1px 2px rgba(0, 0, 0, .05), 0 8px 24px rgba(0, 0, 0, .07); transition: box-shadow .16s var(--ease); }
+.win.focused { box-shadow: 0 0 0 1.5px var(--accent), 0 2px 4px rgba(0, 0, 0, .06), 0 12px 32px rgba(0, 0, 0, .12); }
+.win-bar { flex: none; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; font-size: 12px; font-weight: 590; color: var(--text3);
+  border-bottom: 1px solid var(--sep); cursor: default; -webkit-user-select: none; user-select: none; }
+.win.focused .win-bar { color: var(--text); }
+.win-bar .glyph { display: flex; }
+.win-bar .glyph svg { width: 14px; height: 14px; }
+.win-bar .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.win-body { flex: 1; min-height: 0; position: relative; }

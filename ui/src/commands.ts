@@ -1,7 +1,7 @@
 // Every action reachable by keyboard and palette.
 
 import {
-  focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, stop,
+  focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, setWindows, stop,
 } from './actions'
 import { cycleTab, focusDir, moveActive, toggleZoom } from './canvas'
 import { resolveRoot } from './explorer'
@@ -46,6 +46,7 @@ export function runCommand(id: string): void {
     }
     case 'reopenHidden': reopenHidden(); break
     case 'zoom': toggleZoom(); break
+    case 'toggleWindows': { const c = cv(); if (c?.project) setWindows(c, !c.grid); break }
     case 'splitRight': void newSession('shell', { place: 'right' }); break
     case 'splitDown': void newSession('shell', { place: 'bottom' }); break
     case 'focusLeft': focusDir('left'); break

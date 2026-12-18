@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, focusActive, newCanvas, newConversation, cancelRemove, newSession, onAskName, openFolder, openView, REMOVE_MS, removeSession, removingSince, spin,
+  acknowledge, activate, archive, focusActive, newCanvas, newConversation, cancelRemove, newSession, onAskName, openFolder, openView, REMOVE_MS, removeSession, removingSince, setWindows, spin, windowSessions,
   rename, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
@@ -107,6 +107,7 @@ function resizer(): void {
 
 function selectedSid(): string | undefined {
   const c = cv()
+  if (c?.grid) return c.gridFocus
   const v = c && activeView(focusedGroup(c))
   return v?.t === 's' ? v.sid : undefined
 }
@@ -397,6 +398,15 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
   window.addEventListener('pointerup', up, true)
 }
 
+// Shows the project's Claude sessions as windows, once it has two or more. Stays visible, lit, while on.
+function windowsButton(p: Project): HTMLElement | null {
+  const c = ws.canvases[p.canvas]
+  const on = !!c?.grid
+  if (!c || (!on && windowSessions(p.id).length < 2)) return null
+  return ibtn('windows', on ? `Back to panes  ${keyLabel('toggleWindows')}` : `Show sessions as windows  ${keyLabel('toggleWindows')}`,
+    () => { activate(p.canvas); setWindows(c, !on) }, 'win-toggle' + (on ? ' on' : ''))
+}
+
 // Next to the project name: one click starts Claude; right-click offers a shell or a process.
 function newClaudeButton(p: Project): HTMLElement {
   const b = ibtn('agent', 'New Claude · right-click for a shell or process', () => newSession('claude', { rootId: p.roots[0]?.id }))
@@ -495,8 +505,10 @@ export function renderSessions(): void {
         : h('span', { class: 'name' }, p.name),
       branch ? h('span', { class: 'meta hide-on-hover' }, h('span', { class: 'branch', title: branch }, root.git?.worktree ? 'worktree · ' : '', h('span', null, branch))) : null,
       h('span', { class: 'acts' },
+        windowsButton(p),
         newClaudeButton(p),
         ibtn('more', 'More', e => menuAt(e.currentTarget as Element, projectMenu(p)))))
+    if (ws.canvases[p.canvas]?.grid) head.classList.add('grid-on')
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
     head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; renderSessions() } })
     head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph')) beginProjectRename(p.id) })

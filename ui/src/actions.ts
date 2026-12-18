@@ -167,6 +167,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   project.open = true
   let c = cv()
   if (!c || (c.project && c.project !== project.id)) { activate(project.canvas); c = cv() }
+  if (c?.grid && kind === 'claude') c.gridFocus = s.id
   if (c) {
     checkpoint(c)
     const view: View = { t: 's', sid: s.id }
@@ -467,6 +468,28 @@ export function spin(sid: string): { cls: '' | 'working' | 'settling'; until?: n
   return { cls: '' }
 }
 
+// ------------------------------------------------------------ windows view
+
+/** The Claude sessions a project shows as windows: the ones its list shows above History. */
+export function windowSessions(projectId: string | null): Session[] {
+  const p = projectId ? proj(projectId) : undefined
+  if (!p) return []
+  const shown = (sid: string) => Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
+  return p.sessions.map(id => ws.sessions[id]).filter((s): s is Session =>
+    !!s && !s.archived && s.kind === 'claude' && (isLive(s.id) || !lastRun(s) || !!s.pinned || shown(s.id)))
+}
+
+export function setWindows(c: Canvas, on: boolean): void {
+  c.grid = on || undefined
+  if (on && !windowSessions(c.project).some(s => s.id === c.gridFocus)) {
+    const v = activeView(focusedGroup(c))
+    c.gridFocus = v?.t === 's' && sess(v.sid)?.kind === 'claude' ? v.sid : windowSessions(c.project)[0]?.id
+  }
+  save()
+  invalidate('canvas', 'sidebar', 'toolbar')
+  afterRender(focusActive)
+}
+
 /** A live Claude session that is working and doesn't need you. */
 export function isWorking(sid: string): boolean {
   const r = rt(sid)
@@ -534,6 +557,24 @@ export function goForward(): void {
 /** Focuses a view. Sessions not on this canvas open on their project's canvas, unless `here`. */
 export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid: string; side?: Side; index?: number }, takeFocus = true): void {
   const key = vkey(v)
+  if (v.t === 's' && how === 'focus' && !place) {
+    const p = proj(sess(v.sid)?.project ?? '')
+    const pc = p && ws.canvases[p.canvas]
+    if (p && pc?.grid) {
+      if (windowSessions(p.id).some(s => s.id === v.sid)) {
+        if (cv()?.id !== pc.id) activate(pc.id)
+        pc.gridFocus = v.sid
+        save()
+        invalidate('canvas', 'sidebar')
+        afterRender(() => {
+          document.querySelector(`.win[data-sid="${v.sid}"]`)?.scrollIntoView({ block: 'nearest' })
+          if (takeFocus) terms.get(v.sid)?.focus()
+        })
+        return
+      }
+      pc.grid = undefined // a shell or a finished session opens in the panes, as usual
+    }
+  }
   let c = cv()
   if (c && !place) {
     const at = locate(c, key)
@@ -568,6 +609,7 @@ function after(v: View, takeFocus = true): void {
 export function focusActive(): void {
   const c = cv()
   if (!c) return
+  if (c.grid) { const sid = c.gridFocus ?? windowSessions(c.project)[0]?.id; if (sid) terms.get(sid)?.focus(); return }
   const v = activeView(focusedGroup(c))
   if (v?.t === 's') terms.get(v.sid)?.focus()
   else if (v) (document.querySelector('.group.focused .doc') as HTMLElement | null)?.focus()

@@ -34,6 +34,8 @@ export type Node = Group | Split
 export interface Canvas {
   id: string; name: string; project: string | null; tree: Node; focus: string
   zoom?: string | null; pin?: string | null; lastRoot?: string | null
+  /** The windows view: the project's Claude sessions tiled as windows, and the one in front. */
+  grid?: boolean; gridFocus?: string
 }
 export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
 export interface Settings {
