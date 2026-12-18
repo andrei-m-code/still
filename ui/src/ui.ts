@@ -31,7 +31,7 @@ function append(el: Element, kids: Child[]): void {
 
 // 16px stroke icons, drawn for this app.
 const paths: Record<string, string> = {
-  agent: 'M8 2.25v11.5M3.02 5.13l9.96 5.74M3.02 10.87l9.96-5.74',
+  agent: 'M8 8L8 1.6M8 8L11.15 4.25M8 8L13.6 5.85M8 8L12.89 9.78M8 8L11.88 12.96M8 8L7.58 12.78M8 8L4.87 13M8 8L2.93 9.55M8 8L2.21 5.78M8 8L4.99 4.01',
   shell: 'M3 4.75 6.25 8 3 11.25M8.25 11.25h4.75',
   process: 'M1.75 8.5h2.5l1.75-4.75 3 8.5 1.75-3.75h3.5',
   file: 'M4 1.75h4.75L12 5v9.25H4zM8.75 1.75V5H12',
@@ -70,7 +70,7 @@ const paths: Record<string, string> = {
 export function icon(name: string, cls = ''): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('viewBox', '0 0 16 16')
-  svg.setAttribute('class', 'i ' + cls)
+  svg.setAttribute('class', `i i-${name} ${cls}`)
   svg.setAttribute('aria-hidden', 'true')
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
   p.setAttribute('d', paths[name] ?? '')

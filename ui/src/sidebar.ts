@@ -345,6 +345,13 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
   window.addEventListener('pointerup', up, true)
 }
 
+// Next to the project name: one click starts Claude; right-click offers a shell or a process.
+function newClaudeButton(p: Project): HTMLElement {
+  const b = ibtn('agent', 'New Claude · right-click for a shell or process', () => newSession('claude', { rootId: p.roots[0]?.id }), 'claude')
+  b.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); void menuAt(b, newMenu(p)) })
+  return b
+}
+
 function newMenu(p: Project): MenuItem[] {
   const root = p.roots[0]
   return [
@@ -435,7 +442,7 @@ export function renderSessions(): void {
       h('span', { class: 'name' }, p.name),
       branch ? h('span', { class: 'meta hide-on-hover' }, h('span', { class: 'branch', title: branch }, root.git?.worktree ? 'worktree · ' : '', h('span', null, branch))) : null,
       h('span', { class: 'acts' },
-        ibtn('plus', 'New…', e => menuAt(e.currentTarget as Element, newMenu(p))),
+        newClaudeButton(p),
         ibtn('more', 'More', e => menuAt(e.currentTarget as Element, projectMenu(p)))))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
     head.addEventListener('click', () => { activate(p.canvas); p.open = true; renderSessions() })
@@ -447,10 +454,6 @@ export function renderSessions(): void {
     const history = list.filter(s => !active.includes(s))
     const kids = h('div', { class: 'kids' })
     for (const s of active) kids.append(sessionRow(s, sel), taskRows(s) ?? '')
-    if (!active.length) {
-      kids.append(h('div', { class: 'row sess off', onclick: () => newSession('claude', { rootId: root?.id }) },
-        h('span', { class: 'glyph' }, icon('plus')), h('span', { class: 'name' }, 'New Claude')))
-    }
     if (history.length) {
       kids.append(h('div', { class: 'row sess off', onclick: () => { p.historyOpen = !p.historyOpen; save(); renderSessions() } },
         h('span', { class: 'glyph' }, icon(p.historyOpen ? 'down' : 'chev')), h('span', { class: 'name' }, 'History'), h('span', { class: 'meta' }, h('span', { class: 'badge' }, history.length))))
