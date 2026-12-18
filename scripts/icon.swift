@@ -1,4 +1,4 @@
-// Renders the app icon: a stone arch on dark slate, held up by a lit keystone.
+// Renders the app icon: a block cursor cut into an S, lit amber on dark ink.
 // Usage: swift scripts/icon.swift <dir>/AppIcon.icon [flat.png]
 //
 // The Icon Composer document holds full-bleed 1024 pt layers and a manifest; the system masks them to its
@@ -42,73 +42,58 @@ func vfill(_ c: CGContext, _ stops: [(UInt32, CGFloat, CGFloat)], top: CGFloat, 
   c.restoreGState()
 }
 
-// MARK: Geometry, in the classic grid (y up). Arch and piers sit centered in the tile.
+// MARK: Geometry, in the classic grid (y up): a block cursor with two slits cut into it, so it is also an S.
 
-let ri: CGFloat = 138, ro: CGFloat = 278      // the arch's inner and outer radius
-let pierH: CGFloat = 168                       // piers below the springline
-let gapW: CGFloat = 22                         // mortar joints
-let keyAngle: CGFloat = 30 * .pi / 180         // the keystone's angular width
-let perSide = 3                                // stones on each side of the keystone
-let spring = C.y - (ro + pierH) / 2 + pierH    // the springline
-let O = CGPoint(x: C.x, y: spring)
+let W: CGFloat = 336, H: CGFloat = 504
+let g: CGFloat = 60                       // slit height
+let b = (H - 2 * g) / 3                   // bar height
+let s: CGFloat = 116                      // stem width: where the slits stop
+let box = CGRect(x: C.x - W / 2, y: C.y - H / 2, width: W, height: H)
 
-func sector(_ a0: CGFloat, _ a1: CGFloat, _ r0: CGFloat, _ r1: CGFloat) -> CGPath {
+/// A rectangle with its own radius per corner: top-left, top-right, bottom-right, bottom-left.
+func corners(_ r: CGRect, _ tl: CGFloat, _ tr: CGFloat, _ br: CGFloat, _ bl: CGFloat) -> CGPath {
   let p = CGMutablePath()
-  p.addArc(center: O, radius: r1, startAngle: a0, endAngle: a1, clockwise: false)
-  p.addArc(center: O, radius: r0, startAngle: a1, endAngle: a0, clockwise: true)
+  p.move(to: CGPoint(x: r.minX + tl, y: r.maxY))
+  p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.maxY), tangent2End: CGPoint(x: r.maxX, y: r.minY), radius: tr)
+  p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.minY), tangent2End: CGPoint(x: r.minX, y: r.minY), radius: br)
+  p.addArc(tangent1End: CGPoint(x: r.minX, y: r.minY), tangent2End: CGPoint(x: r.minX, y: r.maxY), radius: bl)
+  p.addArc(tangent1End: CGPoint(x: r.minX, y: r.maxY), tangent2End: CGPoint(x: r.maxX, y: r.maxY), radius: tl)
   p.closeSubpath()
   return p
 }
-
-// Stones: two piers and the stones of each side. The keystone stands proud of the arch at both ends.
-let side = (CGFloat.pi - keyAngle) / CGFloat(perSide * 2)
-let stones = CGMutablePath()
-stones.addRect(CGRect(x: C.x - ro, y: spring - pierH, width: ro - ri, height: pierH))
-stones.addRect(CGRect(x: C.x + ri, y: spring - pierH, width: ro - ri, height: pierH))
-for i in 0..<perSide {
-  stones.addPath(sector(CGFloat(i) * side, CGFloat(i + 1) * side, ri, ro))
-  stones.addPath(sector(.pi - CGFloat(i + 1) * side, .pi - CGFloat(i) * side, ri, ro))
+func rounded(_ r: CGRect, _ radius: CGFloat) -> CGPath {
+  RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: r).cgPath
 }
-let key = sector(.pi / 2 - keyAngle / 2, .pi / 2 + keyAngle / 2, ri - 18, ro + 40)
+
+let upper = CGRect(x: box.minX + s, y: box.maxY - b - g, width: W, height: g)       // open to the right
+let lower = CGRect(x: box.minX - g, y: box.minY + b, width: W - s + g, height: g)    // open to the left
+let slits = CGMutablePath()
+slits.addPath(rounded(upper, g / 2))
+slits.addPath(rounded(lower, g / 2))
+let letter = corners(box, 150, 34, 150, 34).subtracting(slits)
 
 // MARK: Layers
 
+// Dark ink with a faint violet glow from the top.
 let back: CGImage = {
   let c = canvas()
-  vfill(c, [(0x2a2f3a, 1, 0), (0x181b22, 1, 0.55), (0x0e1014, 1, 1)], top: body.maxY, bottom: body.minY)
+  vfill(c, [(0x262038, 1, 0), (0x15121f, 1, 0.55), (0x0b0a10, 1, 1)], top: body.maxY, bottom: body.minY)
+  c.drawRadialGradient(gradient([(0x4a3a6e, 0.5, 0), (0x4a3a6e, 0, 1)]),
+                       startCenter: CGPoint(x: C.x, y: 1000), startRadius: 0,
+                       endCenter: CGPoint(x: C.x, y: 1000), endRadius: 640, options: [])
   return c.makeImage()!
 }()
 
-// The arch with its joints cut, a soft shadow below, and the keystone glowing at the top.
-let arch: CGImage = {
-  let a = canvas()
-  vfill(a, [(0xf4efe6, 1, 0), (0xd9d1c3, 1, 1)], top: spring + ro, bottom: spring - pierH, path: stones)
-  a.saveGState()
-  a.setBlendMode(.clear)
-  a.setLineWidth(gapW)
-  for i in 1...perSide {
-    for t in [CGFloat(i) * side, .pi - CGFloat(i) * side] {
-      a.move(to: CGPoint(x: O.x + cos(t) * (ri - 60), y: O.y + sin(t) * (ri - 60)))
-      a.addLine(to: CGPoint(x: O.x + cos(t) * (ro + 60), y: O.y + sin(t) * (ro + 60)))
-    }
-  }
-  a.move(to: CGPoint(x: C.x - ro - 20, y: spring))
-  a.addLine(to: CGPoint(x: C.x + ro + 20, y: spring))
-  a.strokePath()
-  a.addPath(key.copy(strokingWithWidth: gapW * 2, lineCap: .butt, lineJoin: .miter, miterLimit: 10))
-  a.fillPath()
-  a.restoreGState()
-  a.saveGState()
-  a.setShadow(offset: .zero, blur: 60, color: rgb(0xff5b3a, 0.55))
-  a.addPath(key)
-  a.setFillColor(rgb(0xff5b3a, 0.55))
-  a.fillPath()
-  a.restoreGState()
-  vfill(a, [(0xff9a5a, 1, 0), (0xff5b3a, 1, 1)], top: spring + ro + 40, bottom: spring + ri - 18, path: key)
-
+// The cursor S, lit amber to coral, with a warm halo.
+let cursor: CGImage = {
   let c = canvas()
-  c.setShadow(offset: CGSize(width: 0, height: -14), blur: 30, color: rgb(0x000000, 0.45))
-  c.draw(a.makeImage()!, in: full)
+  c.saveGState()
+  c.setShadow(offset: .zero, blur: 80, color: rgb(0xff8a3d, 0.5))
+  c.addPath(letter)
+  c.setFillColor(rgb(0xff8a3d, 0.5))
+  c.fillPath()
+  c.restoreGState()
+  vfill(c, [(0xffc46b, 1, 0), (0xff8a3d, 1, 0.55), (0xff5f45, 1, 1)], top: box.maxY, bottom: box.minY, path: letter)
   return c.makeImage()!
 }()
 
@@ -124,17 +109,17 @@ func bleed(_ img: CGImage) -> CGImage {
   return c.makeImage()!
 }
 save(bleed(back), assets.appendingPathComponent("back.png"))
-save(bleed(arch), assets.appendingPathComponent("arch.png"))
+save(bleed(cursor), assets.appendingPathComponent("cursor.png"))
 
 let manifest = """
 {
   "fill" : {
-    "solid" : "srgb:0.07843,0.09020,0.11765,1.00000"
+    "solid" : "srgb:0.05490,0.05098,0.08627,1.00000"
   },
   "groups" : [
     {
       "layers" : [
-        { "glass" : false, "image-name" : "arch.png", "name" : "arch" }
+        { "glass" : false, "image-name" : "cursor.png", "name" : "cursor" }
       ],
       "shadow" : { "kind" : "none", "opacity" : 0.5 },
       "translucency" : { "enabled" : false, "value" : 0.5 }
@@ -162,13 +147,13 @@ if args.count > 2 {
   c.saveGState()
   c.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: rgb(0x000000, 0.3))
   c.addPath(shape)
-  c.setFillColor(rgb(0x14171e))
+  c.setFillColor(rgb(0x0e0d16))
   c.fillPath()
   c.restoreGState()
   c.addPath(shape)
   c.clip()
   c.draw(back, in: full)
-  c.draw(arch, in: full)
+  c.draw(cursor, in: full)
   c.addPath(shape)
   c.setLineWidth(4)
   c.setStrokeColor(rgb(0xffffff, 0.12))
