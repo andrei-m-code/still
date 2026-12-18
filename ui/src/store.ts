@@ -179,7 +179,22 @@ function flush(): void {
   const ts = [...dirty]
   dirty.clear()
   for (const t of ts) listeners.get(t)?.forEach(f => f())
+  syncSpin()
   for (const f of after.splice(0)) f()
+}
+
+/**
+ * Re-rendered rows and tabs get new icons. Every spark keeps one shared clock, so none restarts; a settling
+ * spark plays the rest of its turn and ends at 360°, at the time its row carries in data-until.
+ */
+function syncSpin(): void {
+  for (const a of document.getAnimations()) {
+    if (!(a instanceof CSSAnimation) || !a.animationName.startsWith('spark-')) continue
+    const el = (a.effect as KeyframeEffect | null)?.target
+    const until = Number(el?.closest('[data-until]')?.getAttribute('data-until'))
+    const start = until ? until - (a.effect?.getTiming().duration as number) : 0
+    if (a.startTime !== start) a.startTime = start
+  }
 }
 
 // ------------------------------------------------------------ attention

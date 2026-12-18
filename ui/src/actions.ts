@@ -442,6 +442,31 @@ onTitle((sid, title) => {
   if (name !== s.name) { s.name = name; s.named = true; save(); invalidate('sidebar', 'headers', 'toolbar') }
 })
 
+// The spark turns while Claude works. When it stops, the spark finishes its turn, then rests.
+// All sparks share one clock (see syncSpin), so a turn ends at a multiple of SPIN_MS.
+export const SPIN_MS = 2800
+const spinning = new Set<string>()
+const settling = new Map<string, number>()
+
+/** How a session's spark moves now: turning, finishing its turn until a time on the shared clock, or still. */
+export function spin(sid: string): { cls: '' | 'working' | 'settling'; until?: number } {
+  const now = Number(document.timeline.currentTime ?? performance.now())
+  if (isWorking(sid)) {
+    spinning.add(sid)
+    settling.delete(sid)
+    return { cls: 'working' }
+  }
+  if (spinning.delete(sid)) {
+    const until = Math.ceil(now / SPIN_MS) * SPIN_MS
+    settling.set(sid, until)
+    setTimeout(() => invalidate('sidebar', 'headers'), until - now + 30)
+  }
+  const until = settling.get(sid)
+  if (until !== undefined && now < until) return { cls: 'settling', until }
+  settling.delete(sid)
+  return { cls: '' }
+}
+
 /** A live Claude session that is working and doesn't need you. */
 export function isWorking(sid: string): boolean {
   const r = rt(sid)

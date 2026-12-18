@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, focusActive, newCanvas, newConversation, cancelRemove, isWorking, newSession, onAskName, openFolder, openView, REMOVE_MS, removeSession, removingSince,
+  acknowledge, activate, archive, focusActive, newCanvas, newConversation, cancelRemove, newSession, onAskName, openFolder, openView, REMOVE_MS, removeSession, removingSince, spin,
   rename, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
@@ -277,7 +277,10 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
         then?.(v != null)
       })
     : h('span', { class: 'name' }, s.name)
-  if (isWorking(s.id)) { row.classList.add('working'); row.title = 'Working' }
+  const sp = spin(s.id)
+  if (sp.cls) row.classList.add(sp.cls)
+  if (sp.until) row.dataset.until = String(sp.until)
+  if (sp.cls === 'working') row.title = 'Working'
   const since = removingSince(s.id)
   if (since !== undefined) {
     // The ring fills over the countdown, picking up where it was if the list re-renders.

@@ -1,7 +1,7 @@
 // The tiled canvas: split tree, tab groups, dividers, drag and drop.
 
 import {
-  acknowledge, ensureHistory, focusActive, hideView, isWorking, newSession, openFolder, openView, renderEnd, resume,
+  acknowledge, ensureHistory, focusActive, hideView, newSession, openFolder, openView, renderEnd, resume, spin,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
@@ -132,7 +132,8 @@ function tabStrip(c: Canvas, g: Group): HTMLElement {
     const key = vkey(v)
     const { label, glyph, title } = viewLabel(v)
     const pre = v.t !== 's' && v.pre
-    const tab = h('div', { class: 'tab' + (i === g.active ? ' on' : '') + (v.t === 's' && isWorking(v.sid) ? ' working' : ''), role: 'tab', 'aria-selected': String(i === g.active), title, 'data-k': key },
+    const sp: ReturnType<typeof spin> = v.t === 's' ? spin(v.sid) : { cls: '' }
+    const tab = h('div', { class: 'tab' + (i === g.active ? ' on' : '') + (sp.cls ? ' ' + sp.cls : ''), 'data-until': sp.until ? String(sp.until) : null, role: 'tab', 'aria-selected': String(i === g.active), title, 'data-k': key },
       h('span', { class: 'glyph' }, icon(glyph)),
       h('span', { class: 'lbl' + (pre ? ' pre' : '') }, label),
       v.t === 's' ? statusMark(v.sid) : null,

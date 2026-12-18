@@ -180,7 +180,11 @@ body.fullscreen .sb-head { padding-left: 12px; }
 @keyframes spark-turn { to { transform: rotate(360deg); } }
 @keyframes spark-breathe { 50% { opacity: .4; } }
 .working > .glyph svg { animation: spark-turn 2.8s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .working > .glyph svg { animation: spark-breathe 1.8s ease-in-out infinite; } }
+.settling > .glyph svg { animation: spark-turn 2.8s linear forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .working > .glyph svg { animation: spark-breathe 1.8s ease-in-out infinite; }
+  .settling > .glyph svg { animation: none; }
+}
 svg.i.i-agent { fill: #d97757; stroke: none; }
 .row.off .name, .row.off .glyph { color: var(--text3); }
 .row.sess { padding-left: 26px; }
