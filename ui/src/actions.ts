@@ -6,7 +6,7 @@ import {
   type BgTask, type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type View,
   afterRender, attention, basename, cv, invalidate, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
 } from './store'
-import { type RunInfo, type TermView, onTitle, terms, termFor } from './term'
+import { type RunInfo, type TermView, onInput, onTitle, terms, termFor } from './term'
 import { alert, clock, h, icon, prompt, toast } from './ui'
 
 const runToSid = new Map<string, string>()
@@ -225,6 +225,7 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
   runToSid.set(rec.id, sid)
   r.state = 'starting'
   r.agent = 'unknown'
+  r.idle = undefined
   if (r.attn?.kind === 'failed') r.attn = undefined
   r.stopAt = undefined
   await save(true) // the launch intent is durable before anything starts
@@ -351,22 +352,42 @@ export function unarchive(sid: string): void {
   invalidate('sidebar')
 }
 
-export async function deleteSession(sid: string): Promise<void> {
+/** Removes a stopped session at once. Undo is offered briefly; then its saved output is deleted. */
+export function removeSession(sid: string): void {
   const s = sess(sid)
-  if (!s) return
-  if (isLive(sid)) { toast('Stop the session before deleting its history.', true); return }
-  const runs = s.runs.length
-  const r = await alert(
-    `Delete “${s.name}” and its history?`,
-    `Removes ${runs} saved run${runs === 1 ? '' : 's'} of terminal output kept by Still. Project files are not touched${s.kind === 'claude' ? ', and Claude Code keeps its own transcript of the conversation' : ''}.`,
-    ['Delete', 'Cancel'], 0,
-  )
-  if (r !== 0) return
-  await rpc('run.delete', { ids: s.runs.map(x => x.id) })
+  if (!s || isLive(sid)) return
+  const p = proj(s.project)
+  const at = p?.sessions.indexOf(sid) ?? -1
+  const ids = s.runs.map(x => x.id)
+  const shown = Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
+  ws.trash = [...ws.trash ?? [], ...ids]
   forget(sid)
+  toast(`Removed “${s.name}”`, false, {
+    label: 'Undo',
+    run: () => {
+      ws.trash = ws.trash?.filter(x => !ids.includes(x))
+      ws.sessions[sid] = s
+      const q = proj(s.project)
+      if (q && !q.sessions.includes(sid)) q.sessions.splice(at < 0 ? q.sessions.length : Math.min(at, q.sessions.length), 0, sid)
+      save()
+      invalidate('sidebar')
+      if (shown) openView({ t: 's', sid }, 'focus', undefined, false)
+    },
+    done: () => void emptyTrash(ids),
+  })
 }
 
-/** Removes a session from Still. Its saved runs must already be gone. */
+/** Deletes removed sessions' saved output: the given runs, or everything left over from before a quit. */
+export async function emptyTrash(ids = ws.trash ?? []): Promise<void> {
+  const del = ids.filter(x => ws.trash?.includes(x))
+  if (!del.length) return
+  await rpc('run.delete', { ids: del }).catch(() => {})
+  ws.trash = ws.trash?.filter(x => !del.includes(x))
+  if (!ws.trash?.length) ws.trash = undefined
+  save()
+}
+
+/** Takes a session out of Still. Its saved runs are left for the caller. */
 function forget(sid: string): void {
   const s = sess(sid)
   if (!s) return
@@ -403,7 +424,7 @@ function tellClaudeName(sid: string): void {
   const r = rt(sid)
   const t = terms.get(sid)
   const name = r.pendingName
-  if (!name || !t || !r.idle || !promptEmpty(t)) return
+  if (!name || !t || !r.idle || (r.attn && !r.attn.acked) || !promptEmpty(t)) return
   r.pendingName = undefined
   t.term.input('/rename ' + name)
   setTimeout(() => t.term.input('\r'), 300)
@@ -424,18 +445,39 @@ function promptEmpty(t: TermView): boolean {
   return false
 }
 
-// Claude's title is "<status> <name>": ✳ when idle, a spinner while it works.
+// Typing into a session that asks for you answers it: Claude sends no event when a prompt is declined.
+onInput(sid => {
+  const r = rt(sid)
+  if (r.attn && !r.attn.acked && r.attn.kind !== 'failed') acknowledge(sid)
+})
+
+// Claude's title is "<status> <name>": ✳ when idle or waiting on you, a spinner while it works.
+// It is the truth for Working: hooks miss an Esc interrupt, and background subagents fire tool hooks while idle.
 onTitle((sid, title) => {
   const s = sess(sid)
-  if (s?.kind !== 'claude' || !lastRun(s)?.titled) return
+  if (s?.kind !== 'claude') return
   const m = /^(\S)\s+(.+)$/u.exec(title.trim())
   if (!m || /[\p{L}\p{N}]/u.test(m[1])) return
   const r = rt(sid)
-  r.idle = m[1] === '✳'
+  const idle = m[1] === '✳'
+  if (r.idle !== idle) {
+    r.idle = idle
+    if (!idle) r.agent = 'working'
+    else if (r.agent === 'working') { r.agent = 'ready'; if (!isVisible(sid)) r.unseen = true }
+    invalidate('sidebar', 'headers')
+    syncBadge()
+  }
+  if (!lastRun(s)?.titled) return
   if (r.pendingName) { tellClaudeName(sid); return }
   const name = m[2].trim()
   if (name !== s.name) { s.name = name; s.named = true; save(); invalidate('sidebar', 'headers', 'toolbar') }
 })
+
+/** A live Claude session that is working and doesn't need you. */
+export function isWorking(sid: string): boolean {
+  const r = rt(sid)
+  return sess(sid)?.kind === 'claude' && isLive(sid) && r.state !== 'starting' && r.agent === 'working' && !(r.attn && !r.attn.acked)
+}
 
 export function acknowledge(sid: string): void {
   const r = rt(sid)
@@ -634,6 +676,7 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   const r = rt(sid)
   r.state = st.lost ? 'lost' : 'exited'
   r.agent = 'unknown'
+  r.idle = undefined
   for (const k of s.tasks ?? []) if (k.state === 'running') { k.state = 'done'; k.ended = st.ended }
   r.stopAt = undefined
   const t = terms.get(sid)
@@ -771,10 +814,10 @@ function onEvent(sid: string, ev: any): void {
     case 'PreToolUse':
       if (ev.tool === 'AskUserQuestion') { r.agent = 'needs'; raise(sid, 'question', 'Has a question for you', ev.at) }
       else if (ev.tool === 'ExitPlanMode') { r.agent = 'needs'; raise(sid, 'input', 'Plan ready for review', ev.at) }
-      else r.agent = 'working'
+      else if (r.idle === undefined) r.agent = 'working'
       break
     case 'PostToolUse':
-      r.agent = 'working'
+      if (r.idle === undefined || (r.agent === 'needs' && !r.idle)) r.agent = 'working'
       clear()
       break
     case 'Notification': {
@@ -793,6 +836,7 @@ function onEvent(sid: string, ev: any): void {
       break
     case 'SessionEnd':
       r.agent = 'unknown'
+      r.idle = undefined
       break
   }
   invalidate('sidebar', 'headers')
@@ -854,6 +898,7 @@ native.open = sid => { if (sess(sid)) openView({ t: 's', sid }) }
 
 /** Reattaches surviving runs before anything is launched. Dead runs show their saved output. */
 export async function reconcile(): Promise<void> {
+  void emptyTrash()
   const pending: string[] = []
   for (const s of Object.values(ws.sessions)) {
     for (const rec of s.runs) runToSid.set(rec.id, s.id)

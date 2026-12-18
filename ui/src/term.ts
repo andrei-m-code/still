@@ -16,7 +16,7 @@ const dark = matchMedia('(prefers-color-scheme: dark)')
 const PAPER: ITheme = {
   background: '#f4efe4', foreground: '#3a352f', cursor: '#4f6d8f', cursorAccent: '#f4efe4',
   selectionBackground: 'rgba(79,109,143,.2)', selectionInactiveBackground: 'rgba(79,109,143,.1)',
-  scrollbarSliderBackground: 'rgba(58,53,47,.1)', scrollbarSliderHoverBackground: 'rgba(58,53,47,.18)', scrollbarSliderActiveBackground: 'rgba(58,53,47,.24)',
+  scrollbarSliderBackground: 'rgba(58,53,47,.3)', scrollbarSliderHoverBackground: 'rgba(58,53,47,.44)', scrollbarSliderActiveBackground: 'rgba(58,53,47,.54)',
   black: '#3a352f', red: '#a8503f', green: '#5b7740', yellow: '#9a6b22', blue: '#4f6d8f', magenta: '#875c78', cyan: '#3f7774', white: '#ddd5c5',
   brightBlack: '#857b6f', brightRed: '#bb5f4d', brightGreen: '#6c8a4e', brightYellow: '#ae7d33', brightBlue: '#5f7fa3', brightMagenta: '#9a6d8a', brightCyan: '#4f8a86', brightWhite: '#fbf8f1',
 }
@@ -29,18 +29,22 @@ export function termTheme(): ITheme {
     ? {
         background: '#17191b', foreground: '#e3e6e2', cursor: '#d8dfff', cursorAccent: '#17191b',
         selectionBackground: 'rgba(166,189,255,.28)', selectionInactiveBackground: 'rgba(166,189,255,.14)',
-        scrollbarSliderBackground: 'rgba(255,255,255,.1)', scrollbarSliderHoverBackground: 'rgba(255,255,255,.18)', scrollbarSliderActiveBackground: 'rgba(255,255,255,.24)',
+        scrollbarSliderBackground: 'rgba(255,255,255,.3)', scrollbarSliderHoverBackground: 'rgba(255,255,255,.44)', scrollbarSliderActiveBackground: 'rgba(255,255,255,.54)',
         black: '#2a2e31', red: '#f07a7a', green: '#8ccf8c', yellow: '#e3c27a', blue: '#8aaeff', magenta: '#c79bf2', cyan: '#7ccbd6', white: '#d8dcd8',
         brightBlack: '#6b7270', brightRed: '#ff9a9a', brightGreen: '#a8e0a8', brightYellow: '#f0d595', brightBlue: '#a6bdff', brightMagenta: '#d9b5fa', brightCyan: '#9bdce5', brightWhite: '#f4f6f3',
       }
     : {
         background: '#fcfcfa', foreground: '#202320', cursor: '#355cba', cursorAccent: '#fcfcfa',
         selectionBackground: 'rgba(53,92,186,.2)', selectionInactiveBackground: 'rgba(53,92,186,.1)',
-        scrollbarSliderBackground: 'rgba(0,0,0,.1)', scrollbarSliderHoverBackground: 'rgba(0,0,0,.18)', scrollbarSliderActiveBackground: 'rgba(0,0,0,.24)',
+        scrollbarSliderBackground: 'rgba(0,0,0,.28)', scrollbarSliderHoverBackground: 'rgba(0,0,0,.42)', scrollbarSliderActiveBackground: 'rgba(0,0,0,.52)',
         black: '#202320', red: '#c4423a', green: '#2f8a43', yellow: '#a06a00', blue: '#355cba', magenta: '#8b47b8', cyan: '#1a7f8e', white: '#c9ccc6',
         brightBlack: '#7a807a', brightRed: '#d9534a', brightGreen: '#3ba055', brightYellow: '#b98a1a', brightBlue: '#4a72d6', brightMagenta: '#a35dcc', brightCyan: '#2794a3', brightWhite: '#f3f4f1',
       }
 }
+
+/** Hears what the user types into a live session. Set by actions. */
+let inputHook: (sid: string) => void = () => {}
+export function onInput(fn: (sid: string) => void): void { inputHook = fn }
 
 /** Hears terminal titles from live output, never from replays. Set by actions. */
 let titleHook: (sid: string, title: string) => void = () => {}
@@ -115,7 +119,7 @@ export class TermView {
     this.term.unicode.activeVersion = '11'
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (e.metaKey) rpc('open.url', { url: uri }) }))
 
-    this.term.onData(d => { if (this.run && this.live && !this.replaying) send('w', { id: this.run, d }) })
+    this.term.onData(d => { if (this.run && this.live && !this.replaying) { send('w', { id: this.run, d }); inputHook(this.sid) } })
     this.term.onBinary(d => { if (this.run && this.live && !this.replaying) send('wb', { id: this.run, d }) })
     this.term.onTitleChange(t => { this.title = t; if (this.live && !this.replaying) titleHook(this.sid, t) })
     this.term.onScroll(() => this.updateJump())
@@ -256,6 +260,7 @@ export class TermView {
       await new Promise<void>(r => this.term.write(fix, r))
     }
     this.replaying = false
+    if (this.live && this.title) titleHook(this.sid, this.title) // the replay's last title is the current one
     const p = this.pending
     this.pending = []
     for (const b of p) this.term.write(b)
@@ -362,6 +367,7 @@ export class TermView {
   private updateJump(): void {
     const b = this.term.buffer.active
     const away = b.viewportY < b.baseY - 1
+    this.el.classList.toggle('away', away)
     if (away && !this.jump) {
       this.jump = h('button', { class: 'live-jump', onclick: () => { this.term.scrollToBottom(); this.focus() } }, icon('arrowDown'), 'Jump to live')
       this.el.append(this.jump)

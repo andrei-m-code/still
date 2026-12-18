@@ -57,6 +57,7 @@ const paths: Record<string, string> = {
   zoom: 'M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10',
   refresh: 'M13.25 8A5.25 5.25 0 1 1 11.7 4.3M13.25 2.25v2.5h-2.5',
   stop: 'M4.25 4.25h7.5v7.5h-7.5z',
+  trash: 'M2.75 4.25h10.5M6.25 4.25v-1.5h3.5v1.5M4.1 4.25l.65 8.4c.06.8.66 1.35 1.4 1.35h3.7c.74 0 1.34-.55 1.4-1.35l.65-8.4M6.6 7v4.25M9.4 7v4.25',
   play: 'M5 3.25v9.5L12.5 8z',
   eye: 'M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   canvas: 'M2.25 3.25h11.5v9.5H2.25zM2.25 7h11.5M7.5 7v5.75',
@@ -125,12 +126,25 @@ export function prompt(title: string, message: string, fields: Field[], ok = 'OK
 
 let toastEl: HTMLElement | null = null
 let toastTimer = 0
-export function toast(msg: string, err = false): void {
-  toastEl?.remove()
+let toastDone: (() => void) | undefined
+/** A short message at the bottom. An action adds a button; `done` runs once the toast goes without it. */
+export function toast(msg: string, err = false, act?: { label: string; run: () => void; done?: () => void }): void {
+  closeToast()
   toastEl = h('div', { class: 'toast' + (err ? ' err' : ''), role: 'status' }, msg)
+  if (act) {
+    toastEl.append(h('button', { class: 'toast-act', onclick: () => { toastDone = undefined; closeToast(); act.run() } }, act.label))
+    toastDone = act.done
+  }
   document.body.append(toastEl)
+  toastTimer = window.setTimeout(closeToast, act ? 6000 : err ? 5000 : 2600)
+}
+function closeToast(): void {
   clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => { toastEl?.remove(); toastEl = null }, err ? 5000 : 2600)
+  toastEl?.remove()
+  toastEl = null
+  const done = toastDone
+  toastDone = undefined
+  done?.()
 }
 
 export function timeAgo(t: number): string {

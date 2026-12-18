@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 
 // MARK: - Paths
 
@@ -409,4 +410,37 @@ enum Chat {
     }
     return ""
   }
+}
+
+/// Serves image files to the page as still-img:///<absolute path>. Only image types, read off the main thread.
+final class ImageScheme: NSObject, WKURLSchemeHandler {
+  static let types: [String: String] = [
+    "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp",
+    "svg": "image/svg+xml", "bmp": "image/bmp", "ico": "image/x-icon", "tif": "image/tiff", "tiff": "image/tiff",
+    "heic": "image/heic", "heif": "image/heif", "avif": "image/avif",
+  ]
+  private var stopped = Set<ObjectIdentifier>()
+
+  func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+    let id = ObjectIdentifier(task)
+    guard let url = task.request.url, let type = Self.types[url.pathExtension.lowercased()] else {
+      task.didFailWithError(URLError(.unsupportedURL)); return
+    }
+    let path = url.path
+    DispatchQueue.global(qos: .userInitiated).async {
+      var st = stat()
+      let data: Data? = stat(path, &st) == 0 && st.st_size <= 256 << 20 ? FileManager.default.contents(atPath: path) : nil
+      DispatchQueue.main.async {
+        guard self.stopped.remove(id) == nil else { return }
+        guard let data = data else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
+        task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: [
+          "Content-Type": type, "Content-Length": String(data.count), "Cache-Control": "no-store",
+        ])!)
+        task.didReceive(data)
+        task.didFinish()
+      }
+    }
+  }
+
+  func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { stopped.insert(ObjectIdentifier(task)) }
 }

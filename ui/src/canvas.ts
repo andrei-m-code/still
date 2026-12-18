@@ -1,7 +1,7 @@
 // The tiled canvas: split tree, tab groups, dividers, drag and drop.
 
 import {
-  acknowledge, ensureHistory, focusActive, hideView, newSession, openFolder, openView, renderEnd, restart, resume, stop,
+  acknowledge, ensureHistory, focusActive, hideView, isWorking, newSession, openFolder, openView, renderEnd, restart, resume, stop,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
@@ -44,7 +44,7 @@ export function statusMark(sid: string): HTMLElement | null {
   if (r.state === 'starting') return h('span', { class: 'st starting', title: 'Starting' }, h('i'))
   if (!isLive(sid)) return null
   if (s.kind === 'claude') {
-    if (r.agent === 'working') return h('span', { class: 'st working', title: 'Working' }, h('i'))
+    if (r.agent === 'working') return null // the spark turns instead
     if (r.unseen) return h('span', { class: 'st unseen', title: 'Finished while you were away' }, h('i'))
   }
   return null
@@ -132,7 +132,7 @@ function tabStrip(c: Canvas, g: Group): HTMLElement {
     const key = vkey(v)
     const { label, glyph, title } = viewLabel(v)
     const pre = v.t !== 's' && v.pre
-    const tab = h('div', { class: 'tab' + (i === g.active ? ' on' : ''), role: 'tab', 'aria-selected': String(i === g.active), title, 'data-k': key },
+    const tab = h('div', { class: 'tab' + (i === g.active ? ' on' : '') + (v.t === 's' && isWorking(v.sid) ? ' working' : ''), role: 'tab', 'aria-selected': String(i === g.active), title, 'data-k': key },
       h('span', { class: 'glyph' }, icon(glyph)),
       h('span', { class: 'lbl' + (pre ? ' pre' : '') }, label),
       v.t === 's' ? statusMark(v.sid) : null,
@@ -147,7 +147,11 @@ function tabStrip(c: Canvas, g: Group): HTMLElement {
         invalidate('canvas', 'toolbar', 'explorer', 'sidebar')
       })
     })
-    tab.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.x')) toggleZoom(g.id) })
+    // Double-click keeps a preview tab open, as in VS Code; on any other tab it zooms the pane.
+    tab.addEventListener('dblclick', e => {
+      if ((e.target as HTMLElement).closest('.x')) return
+      if (pre) { (v as { pre?: boolean }).pre = false; save(); invalidate('canvas') } else toggleZoom(g.id)
+    })
     tab.addEventListener('auxclick', e => { if (e.button === 1) closeTab(c, key) })
     tab.addEventListener('contextmenu', e => { e.preventDefault(); void popup(tabMenu(c, g, v), e.clientX, e.clientY) })
     strip.append(tab)
@@ -342,6 +346,7 @@ export function dragFrom(e: PointerEvent, get: () => Drag, click?: () => void): 
       document.body.append(ghost)
       document.body.classList.add('dragging')
     }
+    getSelection()?.removeAllRanges()
     ghost!.style.left = ev.clientX + 12 + 'px'
     ghost!.style.top = ev.clientY + 10 + 'px'
     target = hit(ev.clientX, ev.clientY, drop, caret)

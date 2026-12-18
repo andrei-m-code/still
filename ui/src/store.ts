@@ -52,6 +52,8 @@ export interface Workspace {
   explorer: Record<string, ExplorerState>
   settings: Settings
   hiddenRecent: string[]
+  /** Saved runs of removed sessions, deleted once Undo is no longer offered. */
+  trash?: string[]
 }
 
 export const defaultSettings: Settings = {

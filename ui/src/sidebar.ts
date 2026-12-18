@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, deleteSession, focusActive, newCanvas, newConversation, newSession, onAskName, openFolder, openView,
+  acknowledge, activate, archive, focusActive, newCanvas, newConversation, isWorking, newSession, onAskName, openFolder, openView, removeSession,
   rename, restart, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
@@ -121,7 +121,7 @@ function statusText(s: Session): HTMLElement | null {
   if (r.state === 'unreachable') return h('span', { class: 'st dead', title: 'Its worker did not answer. It may still be running.' }, 'Unknown')
   if (isLive(s.id)) {
     if (s.kind === 'claude') {
-      if (r.agent === 'working') return h('span', { class: 'st working' }, h('i'), 'Working')
+      if (r.agent === 'working') return null // the spark turns instead
       if (r.unseen) return h('span', { class: 'st unseen', title: 'Finished while you were away' }, h('i'), 'Done')
       return null
     }
@@ -170,7 +170,7 @@ async function sessionMenu(s: Session): Promise<MenuItem[]> {
   items.push({ sep: true })
   if (s.archived) items.push({ label: 'Unarchive', run: () => unarchive(s.id) })
   else items.push({ label: 'Archive', run: () => archive(s.id) })
-  items.push({ label: 'Delete History…', disabled: live, run: () => deleteSession(s.id) })
+  items.push({ label: 'Remove', icon: 'trash', disabled: live, run: () => removeSession(s.id) })
   return items
 }
 
@@ -266,10 +266,12 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
         then?.(v != null)
       })
     : h('span', { class: 'name' }, s.name)
+  if (isWorking(s.id)) { row.classList.add('working'); row.title = 'Working' }
   const acts = h('span', { class: 'acts' })
   if (live) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
   else if (s.kind === 'claude' && lastRun(s)) acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)))
   else acts.append(ibtn('play', s.kind === 'shell' ? 'New shell' : 'Start', () => start(s.id)))
+  if (!live) acts.append(ibtn('trash', 'Remove', () => removeSession(s.id)))
   acts.append(ibtn('more', 'More', async e => { const el = e.currentTarget as Element; void menuAt(el, await sessionMenu(s)) }))
   const st = statusText(s)
   const tasks = nest ? [] : s.tasks ?? []

@@ -142,21 +142,27 @@ abstract class Base implements DocView {
   }
 }
 
+const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|ico|tiff?|heic|heif|avif)$/i
+
 class FileView extends Base {
   private text = ''
   private reveal = false
+  private source = false
   constructor(root: string, path: string) { super(vkey({ t: 'f', root, path }), root, path) }
   label(): string { return basename(this.path) }
   async load(): Promise<void> {
     const abs = absPath(this.root, this.path)
     const st = await rpc<any>('fs.stat', { path: abs }).catch(() => null)
     if (!st?.exists) {
-      if (this.text) this.setBanner('Deleted from disk. Showing its last content.', true)
+      if (this.text || this.el.classList.contains('pic')) this.setBanner('Deleted from disk. Showing its last content.', true)
       else this.note('This file no longer exists.')
       return
     }
     if (st.mtime === this.mtime) return
     this.mtime = st.mtime
+    const image = IMAGE.test(this.path) && !this.source
+    this.el.classList.toggle('pic', image)
+    if (image) { this.showImage(abs, st.size, st.mtime); return }
     const r = await rpc<any>('fs.read', { path: abs, max: 2 << 20 }).catch((e: Error) => ({ error: e.message }))
     if (r.error) { this.note(r.error === 'Permission denied' ? 'Still can’t read this file. Check its permissions.' : r.error); return }
     if (r.bin) { this.note(`Binary file · ${fmtSize(r.size)}. Open it in another app to view it.`); return }
@@ -176,7 +182,26 @@ class FileView extends Base {
     if (hidden) {
       this.setBanner('Values that look like secrets are hidden.', false, [h('button', { class: 'btn', onclick: () => { this.reveal = true; this.mtime = 0; void this.load() } }, 'Show')])
     } else if (r.trunc) this.setBanner(`Showing the first ${fmtSize(2 << 20)} of ${fmtSize(r.size)}.`, true)
+    else if (IMAGE.test(this.path)) this.setBanner('SVG source', false, [this.toggle('Show Image')])
     else this.setBanner(wt)
+  }
+
+  // Fits the pane, never enlarged past its own size. Click for actual size; transparency shows on a soft checkerboard.
+  private showImage(abs: string, size: number, mtime: number): void {
+    const src = 'still-img://' + abs.split('/').map(encodeURIComponent).join('/') + '?m=' + mtime
+    const img = h('img', { src, alt: basename(this.path), draggable: 'false' }) as HTMLImageElement
+    const frame = h('div', { class: 'pic-frame', title: 'Click to toggle actual size' }, img)
+    frame.addEventListener('click', () => frame.classList.toggle('actual'))
+    img.addEventListener('load', () => {
+      const svg = /\.svg$/i.test(this.path)
+      this.setBanner(`${img.naturalWidth} × ${img.naturalHeight} · ${fmtSize(size)}`, false, svg ? [this.toggle('Show Source')] : [])
+    })
+    img.addEventListener('error', () => { this.setBanner(null); this.note(`Still can’t show this image · ${fmtSize(size)}`) })
+    this.body.replaceChildren(frame)
+  }
+
+  private toggle(label: string): HTMLElement {
+    return h('button', { class: 'btn', onclick: () => { this.source = !this.source; this.mtime = 0; void this.load() } }, label)
   }
 }
 

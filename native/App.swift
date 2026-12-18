@@ -127,6 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     ucc.addUserScript(WKUserScript(source: bootScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
     let cfg = WKWebViewConfiguration()
     cfg.userContentController = ucc
+    cfg.setURLSchemeHandler(ImageScheme(), forURLScheme: "still-img")
     cfg.suppressesIncrementalRendering = true
     cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
     let w = DropWebView(frame: vibrancy.bounds, configuration: cfg)
