@@ -307,8 +307,9 @@ function taskRows(s: Session): HTMLElement | null {
 
 function taskRow(s: Session, t: BgTask): HTMLElement {
   const live = t.state === 'running'
+  // A running subagent's spark turns; a running shell says so.
   const meta = live
-    ? h('span', { class: 'st working' }, h('i'), t.kind === 'agent' ? 'Working' : 'Running')
+    ? (t.kind === 'agent' ? null : h('span', { class: 'st dead' }, 'Running'))
     : h('span', { class: 'st dead' }, t.state === 'stopped' ? 'Stopped' : 'Done')
   const when = (n: number) => new Date(n).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   const title = [
@@ -317,7 +318,7 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
   ].filter(Boolean).join('\n')
   const chat = t.kind === 'agent'
   const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat }) }
-  const row = h('div', { class: 'row task' + (live ? '' : ' off'), title },
+  const row = h('div', { class: 'row task' + (live ? (chat ? ' working' : '') : ' off'), title },
     h('span', { class: 'glyph' }, icon(t.kind === 'agent' ? 'agent' : 'shell')), h('span', { class: 'name' }, t.label), h('span', { class: 'meta' }, meta))
   row.addEventListener('click', () => { if (t.out) showOutput(); else selectFromList(s.id) })
   row.addEventListener('contextmenu', e => {
@@ -377,7 +378,7 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
 
 // Next to the project name: one click starts Claude; right-click offers a shell or a process.
 function newClaudeButton(p: Project): HTMLElement {
-  const b = ibtn('agent', 'New Claude · right-click for a shell or process', () => newSession('claude', { rootId: p.roots[0]?.id }), 'claude')
+  const b = ibtn('agent', 'New Claude · right-click for a shell or process', () => newSession('claude', { rootId: p.roots[0]?.id }))
   b.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); void menuAt(b, newMenu(p)) })
   return b
 }
