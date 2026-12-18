@@ -174,17 +174,31 @@ async function sessionMenu(s: Session): Promise<MenuItem[]> {
   return items
 }
 
+/** The name field being edited. The list doesn't re-render under it; it catches up when editing ends. */
+let editing: HTMLInputElement | null = null
+
 /** An inline name field: Return saves, Escape cancels, clicking away saves. */
 function nameField(value: string, commit: (name: string | null, how: 'key' | 'blur') => void): HTMLInputElement {
   const i = h('input', { class: 'rename', value, spellcheck: 'false' }) as HTMLInputElement
   let done = false
-  const end = (name: string | null, how: 'key' | 'blur') => { if (!done) { done = true; commit(name, how) } }
+  const end = (name: string | null, how: 'key' | 'blur') => {
+    if (done) return
+    done = true
+    if (editing === i) editing = null
+    window.removeEventListener('focus', back)
+    commit(name, how)
+  }
+  // Switching to another app blurs the field too: it stays open. Back in Still, it goes on if it got focus back.
+  const away = () => { if (!done && document.hasFocus() && document.activeElement !== i) end(i.value, 'blur') }
+  const back = () => setTimeout(away, 0)
+  editing = i
+  window.addEventListener('focus', back)
   i.addEventListener('keydown', e => {
     e.stopPropagation()
     if (e.key === 'Enter') { e.preventDefault(); end(i.value, 'key') }
     if (e.key === 'Escape') { e.preventDefault(); end(null, 'key') }
   })
-  i.addEventListener('blur', () => end(i.value, 'blur'))
+  i.addEventListener('blur', () => setTimeout(away, 0))
   for (const ev of ['pointerdown', 'click', 'dblclick']) i.addEventListener(ev, e => e.stopPropagation())
   requestAnimationFrame(() => { i.focus(); i.select() })
   return i
@@ -420,7 +434,7 @@ async function removeProject(p: Project): Promise<void> {
 }
 
 export function renderSessions(): void {
-  if (ws.sidebar.mode !== 'sessions' || !sessionsEl) return
+  if (ws.sidebar.mode !== 'sessions' || !sessionsEl || editing?.isConnected) return
   const sel = selectedSid()
   const out: HTMLElement[] = []
 
