@@ -1,7 +1,7 @@
 // Every action reachable by keyboard and palette.
 
 import {
-  focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, restart, resume, stop,
+  focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, stop,
 } from './actions'
 import { cycleTab, focusDir, moveActive, toggleZoom } from './canvas'
 import { resolveRoot } from './explorer'
@@ -77,7 +77,6 @@ export function runCommand(id: string): void {
     }
     case 'clearTerminal': if (sid) terms.get(sid)?.term.clear(); break
     case 'stopSession': if (sid) void stop(sid); break
-    case 'restartSession': if (sid) void restart(sid); break
     case 'resumeSession': if (sid) void resume(sid); break
     case 'renameSession': {
       if (!sid) break

@@ -41,7 +41,6 @@ export const commands: Cmd[] = [
   { id: 'find', label: 'Find in Pane', key: 'Cmd+F', group: 'Pane' },
   { id: 'clearTerminal', label: 'Clear Scrollback', group: 'Pane' },
   { id: 'stopSession', label: 'Stop Session', group: 'Pane' },
-  { id: 'restartSession', label: 'Restart Session', group: 'Pane' },
   { id: 'resumeSession', label: 'Resume Conversation', group: 'Pane' },
   { id: 'renameSession', label: 'Rename Session', group: 'Pane' },
   { id: 'pinRoot', label: 'Pin Explorer to Current Root', group: 'Files' },

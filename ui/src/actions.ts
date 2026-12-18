@@ -10,7 +10,6 @@ import { type RunInfo, type TermView, onInput, onTitle, terms, termFor } from '.
 import { alert, clock, h, icon, prompt, toast } from './ui'
 
 const runToSid = new Map<string, string>()
-const exitWaiters = new Map<string, () => void>()
 let windowFocused = true
 
 // ------------------------------------------------------------ environment
@@ -303,32 +302,6 @@ export async function stop(sid: string, force = false): Promise<void> {
   await rpc('run.signal', { id: rec.id, sig: 1 }) // hangup, like closing a terminal window
   r.stopAt = Date.now()
   setTimeout(() => { if (isLive(sid) && rt(sid).stopAt) { invalidate('headers'); renderEnd(sid) } }, 5000)
-}
-
-function waitExit(runId: string, ms: number): Promise<boolean> {
-  return new Promise(res => {
-    const t = setTimeout(() => { exitWaiters.delete(runId); res(false) }, ms)
-    exitWaiters.set(runId, () => { clearTimeout(t); res(true) })
-  })
-}
-
-export async function restart(sid: string): Promise<void> {
-  const s = sess(sid)
-  if (!s) return
-  const what = s.kind === 'process' ? `Runs “${s.command}” in ${tildify(s.cwd)}.` : s.kind === 'shell' ? `Starts a new login shell in ${tildify(s.cwd)}.` : `Resumes conversation ${s.claudeId?.slice(0, 8)} in ${tildify(s.cwd)}.`
-  if (isLive(sid)) {
-    const r = await alert(`Restart “${s.name}”?`, `Stops what is running now, then ${what.charAt(0).toLowerCase()}${what.slice(1)}`, ['Restart', 'Cancel'])
-    if (r !== 0) return
-    const rec = lastRun(s)!
-    const done = waitExit(rec.id, 5000)
-    await stop(sid)
-    if (!(await done)) {
-      await stop(sid, true)
-      await waitExit(rec.id, 3000)
-    }
-  }
-  if (s.kind === 'claude') await resume(sid)
-  else await start(sid)
 }
 
 export async function archive(sid: string): Promise<void> {
@@ -666,8 +639,6 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   rec.code = st.code
   rec.sig = st.sig
   rec.lost = st.lost
-  exitWaiters.get(runId)?.()
-  exitWaiters.delete(runId)
   if (lastRun(s)?.id !== runId) { save(); return }
   const r = rt(sid)
   r.state = st.lost ? 'lost' : 'exited'

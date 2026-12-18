@@ -2,7 +2,7 @@
 
 import {
   acknowledge, activate, archive, focusActive, newCanvas, newConversation, cancelRemove, isWorking, newSession, onAskName, openFolder, openView, REMOVE_MS, removeSession, removingSince,
-  rename, restart, resume, start, stop, unarchive,
+  rename, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
 import { dragFrom } from './canvas'
@@ -149,10 +149,8 @@ async function sessionMenu(s: Session): Promise<MenuItem[]> {
     { sep: true },
     { label: 'Rename…', run: () => beginRename(s.id) },
   )
-  if (live) items.push({ label: 'Stop', run: () => stop(s.id) }, { label: 'Force Stop', run: () => stop(s.id, true) })
-  else if (s.kind === 'claude') items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { label: 'New Conversation', run: () => newConversation(s.id) })
-  else items.push({ label: s.kind === 'shell' ? 'New Shell' : 'Start', run: () => start(s.id) })
-  items.push({ label: 'Restart…', run: () => restart(s.id) })
+  if (!live && s.kind === 'claude') items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { label: 'New Conversation', run: () => newConversation(s.id) })
+  else if (!live) items.push({ label: s.kind === 'shell' ? 'New Shell' : 'Start', run: () => start(s.id) })
   if (s.kind === 'process') {
     items.push({ label: 'Edit Command…', run: async () => {
       const v = await prompt('Edit command', `Runs in ${tildify(s.cwd)}. The change applies on the next start.`, [{ label: 'Command', value: s.command, mono: true }], 'Save')

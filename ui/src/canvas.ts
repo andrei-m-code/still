@@ -1,7 +1,7 @@
 // The tiled canvas: split tree, tab groups, dividers, drag and drop.
 
 import {
-  acknowledge, ensureHistory, focusActive, hideView, isWorking, newSession, openFolder, openView, renderEnd, restart, resume, stop,
+  acknowledge, ensureHistory, focusActive, hideView, isWorking, newSession, openFolder, openView, renderEnd, resume,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
@@ -238,10 +238,7 @@ function tabMenu(c: Canvas, g: Group, v: View): MenuItem[] {
     if (s) {
       const live = isLive(s.id)
       if (rt(s.id).attn && !rt(s.id).attn!.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
-      if (live) items.push({ label: s.kind === 'claude' ? 'Stop Claude' : 'Stop', run: () => stop(s.id) })
-      else if (s.kind === 'claude') items.push({ label: 'Resume Conversation', run: () => resume(s.id) })
-      items.push({ label: 'Restart…', run: () => restart(s.id) })
-      items.push({ sep: true })
+      if (!live && s.kind === 'claude') items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { sep: true })
     }
     items.push({ label: 'Hide', key: keyLabel('hidePane'), run: () => closeTab(c, key) })
   } else {
