@@ -302,7 +302,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   acts.append(ibtn('more', 'More', async e => { const el = e.currentTarget as Element; void menuAt(el, await sessionMenu(s)) }))
   const st = statusText(s)
   const tasks = nest ? [] : runningTasks(s)
-  const open = s.tasksOpen !== false
+  const open = s.tasksOpen === true
   const running = tasks.length
   const badge = !open && running ? h('span', { class: 'badge', title: `${running} running in the background` }, running) : null
   row.append(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), name, st || badge ? h('span', { class: 'meta hide-on-hover' }, st, badge) : '', acts)
@@ -328,7 +328,7 @@ const runningTasks = (s: Session): BgTask[] => (s.tasks ?? []).filter(t => t.sta
 
 function taskRows(s: Session): HTMLElement | null {
   const running = runningTasks(s)
-  if (!running.length || s.tasksOpen === false) return null
+  if (!running.length || s.tasksOpen !== true) return null
   return h('div', { class: 'tasks' }, running.map(t => taskRow(s, t)))
 }
 
