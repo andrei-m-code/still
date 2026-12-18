@@ -27,10 +27,11 @@ export interface NativeEvents {
   open(sid: string): void
   focus(on: boolean): void
   fullscreen(on: boolean): void
+  drop(items: { path: string; dir: boolean }[], x: number, y: number): void
 }
 const noop = () => {}
 export const native: NativeEvents = {
-  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, menu: noop, open: noop, focus: noop, fullscreen: noop,
+  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, menu: noop, open: noop, focus: noop, fullscreen: noop, drop: noop,
 }
 w.__still = native
 

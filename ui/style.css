@@ -154,6 +154,7 @@ body.fullscreen .sb-head { padding-left: 12px; }
 }
 .row:hover { background: var(--hover); }
 .row.sel { background: var(--sel); }
+.sess-list { position: relative; }
 .sess-list:focus { outline: none; }
 .sess-list:focus .row.sess.sel { background: var(--sel-key); color: var(--sel-key-text); }
 .sess-list:focus .row.sess.sel .glyph, .sess-list:focus .row.sess.sel .meta, .sess-list:focus .row.sess.sel .acts .ibtn { color: var(--sel-key-text); }
@@ -183,6 +184,8 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .row input.rename { flex: 1; min-width: 0; height: 22px; margin: 0 -4px; padding: 0 4px; border: 0; border-radius: 4px; outline: 2px solid var(--accent); background: var(--bg-raised); }
 
 .proj { height: 28px; font-weight: 590; }
+.row.proj.lifting { opacity: .45; }
+.proj-drop { position: absolute; left: 10px; right: 10px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 3; }
 .proj .chev { width: 12px; height: 12px; color: var(--text3); transition: transform .15s var(--ease); }
 .proj.open .chev { transform: rotate(90deg); }
 .proj .meta { font-weight: 400; }
@@ -194,7 +197,6 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .branch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .badge { font-size: 11px; line-height: 16px; height: 16px; padding: 0 6px; border-radius: 8px; background: var(--seg-bg); color: var(--text2); font-variant-numeric: tabular-nums; }
-.port { font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; }
 .st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
 .st i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
 .st.input { color: var(--warn); }
@@ -355,6 +357,21 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 /* ------------------------------------------------------------------ documents */
 
 .doc:focus, .doc:focus-visible, .row:focus-visible { outline: none; }
+.doc .talk { max-width: 780px; margin: 0 auto; padding: 14px 28px 48px; font: 13px/1.55 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--text); }
+.talk-msg { margin: 14px 0; overflow-wrap: anywhere; }
+.talk-msg.task { background: var(--seg-bg); border-radius: 10px; padding: 10px 14px; }
+.talk-msg.task::before { content: 'Task'; display: block; font-size: 11px; font-weight: 600; color: var(--text3); margin-bottom: 2px; }
+.talk-msg.user { padding-left: 12px; border-left: 2px solid var(--accent); color: var(--text2); }
+.talk-p { white-space: pre-wrap; }
+.talk-p + .talk-p { margin-top: 6px; }
+.talk-p code { font: 12px var(--mono); background: var(--seg-bg); border-radius: 4px; padding: 1px 4px; }
+.talk-code { font: 12px/1.5 var(--mono); background: var(--seg-bg); border-radius: 7px; padding: 8px 11px; margin: 6px 0; white-space: pre; overflow-x: auto; }
+.talk-tool { display: flex; gap: 8px; align-items: baseline; font: 12px/1.5 var(--mono); color: var(--text2); margin-top: 10px; min-width: 0; }
+.talk-tool b { font-weight: 600; color: var(--text); flex: none; }
+.talk-tool b::before { content: '●'; color: var(--ok); margin-right: 7px; font-size: 9px; vertical-align: 1px; }
+.talk-tool span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+.talk-res { font: 11.5px/1.45 var(--mono); color: var(--text3); white-space: pre-wrap; padding-left: 16px; max-height: 4.35em; overflow: hidden; margin: 1px 0 4px; }
+.talk-res.err { color: var(--danger); }
 .doc { position: absolute; inset: 0; overflow: auto; font: 13px/21px var(--mono); -webkit-user-select: text; user-select: text; cursor: text; }
 .doc .banner { position: sticky; top: 0; z-index: 2; font: 12px/18px var(--ui); padding: 7px 14px; background: var(--glass); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--sep); color: var(--text2); display: flex; gap: 10px; align-items: center; -webkit-user-select: none; user-select: none; cursor: default; }
 .doc .banner.warn { color: var(--warn); }
@@ -398,6 +415,13 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .empty .act:hover { background: var(--hover); }
 .empty .act .glyph { color: var(--text2); display: flex; }
 .empty .act kbd { margin-left: auto; font: 12px var(--ui); color: var(--text3); }
+.empty .start { width: 420px; display: flex; flex-direction: column; align-items: center; text-align: center; margin-top: -6vh; }
+.start img { width: 88px; height: 88px; margin-bottom: 18px; -webkit-user-drag: none; }
+.start h2 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; margin: 0 0 8px; }
+.start p { color: var(--text2); font-size: 13px; line-height: 19px; margin: 0 0 22px; max-width: 360px; }
+.start .open { height: 32px; padding: 0 12px 0 16px; border-radius: 8px; font-weight: 590; gap: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.start .open kbd { font: 12px var(--ui); opacity: .7; }
+.start .hint { margin-top: 12px; font-size: 12px; color: var(--text3); }
 .empty .sub { font-size: 11px; font-weight: 600; color: var(--text3); margin: 14px 10px 4px; }
 
 /* ------------------------------------------------------------------ palette & sheets */
@@ -455,7 +479,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .set-body section:first-child { margin-top: 2px; }
 .set-body h4 { font-size: 11px; font-weight: 600; color: var(--text3); margin: 0 0 6px 4px; }
 .set-body .foot { font-size: 12px; color: var(--text3); margin: 10px 4px 0; }
-.card { background: var(--bg-raised); border-radius: 10px; box-shadow: 0 0 0 1px var(--sep); padding: 0 14px; }
+.set-card { background: var(--bg-raised); border-radius: 10px; box-shadow: 0 0 0 1px var(--sep); padding: 0 14px; }
 .set { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 0; border-bottom: 1px solid var(--sep); }
 .set:last-child { border-bottom: 0; }
 .set.col { flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 0 14px; }

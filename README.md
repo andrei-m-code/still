@@ -3,9 +3,10 @@
 A quiet macOS workspace for Claude Code sessions, shells and long-running processes. Sessions keep running when you close a pane or quit the app, and come back exactly where they were.
 
 - **Sessions survive.** Every run lives in its own small worker process, which owns the terminal and keeps a journal of its output. Quit Still, reopen it, and each session reattaches with its scrollback.
-- **Claude-aware.** Still starts Claude with its own session id and per-session hooks, so the sidebar shows when Claude is working, done, or waiting for you. A session expands to show the background shells and subagents Claude started, and a shell's output opens in a live tab. Notifications only appear when Still is in the background. Resume and Start New are one click after a session ends.
+- **Claude-aware.** Still starts Claude with its own session id and per-session hooks, so the sidebar shows when Claude is working, done, or waiting for you. A session expands to show the background shells and subagents Claude started: a shell's output, or a subagent's conversation, opens in a live tab. Notifications only appear when Still is in the background. Resume and Start New are one click after a session ends.
 - **Canvas.** Split panes, tab groups, drag and drop, zoom, and layout undo.
 - **Files and Changes.** A file tree that follows the focused session, read-only previews with highlighting, and Git diffs (unified or side by side).
+- **Projects are folders.** Open one with ⌘O or drop it onto the window, and drag projects to reorder them. Files dropped onto a terminal type their paths.
 - **Themes.** Light, Dark, Auto and Paper, a soft warm theme. Claude sessions start in a matching Claude theme.
 - **Keyboard first.** A command palette, session finder and quick open. Every shortcut can be changed in Settings.
 

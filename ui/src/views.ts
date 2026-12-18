@@ -24,7 +24,7 @@ const docs = new Map<string, DocView>()
 export function docFor(v: Exclude<View, { t: 's' }>): DocView {
   const key = vkey(v)
   let d = docs.get(key)
-  if (!d) docs.set(key, (d = v.t === 'f' ? new FileView(v.root, v.path) : new DiffView(v.root, v.path, v.kind)))
+  if (!d) docs.set(key, (d = v.t === 'f' ? (v.chat ? new ChatView(v.path, v.name ?? 'Conversation') : new FileView(v.root, v.path)) : new DiffView(v.root, v.path, v.kind)))
   return d
 }
 
@@ -101,7 +101,8 @@ abstract class Base implements DocView {
     this.banner?.remove()
     this.banner = undefined
     if (!text) return
-    this.banner = h('div', { class: 'banner' + (warn ? ' warn' : '') }, h('span', { class: 'grow' }, text), ...actions)
+    // The box is right-to-left so long paths lose their start; the text itself stays left-to-right.
+    this.banner = h('div', { class: 'banner' + (warn ? ' warn' : '') }, h('span', { class: 'grow' }, h('bdi', { dir: 'ltr' }, text)), ...actions)
     this.el.prepend(this.banner)
   }
   protected note(text: string): void {
@@ -177,6 +178,53 @@ class FileView extends Base {
     } else if (r.trunc) this.setBanner(`Showing the first ${fmtSize(2 << 20)} of ${fmtSize(r.size)}.`, true)
     else this.setBanner(wt)
   }
+}
+
+// A Claude conversation (a subagent's transcript), read-only and following new messages.
+interface ChatEntry { r: 'u' | 'a' | 'tool' | 'res'; t?: string; n?: string; a?: string; err?: boolean }
+
+class ChatView extends Base {
+  private next = 0
+  private count = 0
+  private first = true
+  constructor(path: string, private readonly name: string) {
+    super(vkey({ t: 'f', root: '/', path }), '/', path)
+    this.body.className = 'talk'
+  }
+  label(): string { return this.name }
+  async load(): Promise<void> {
+    const r = await rpc<{ entries: ChatEntry[]; next: number; reset: boolean; error?: string }>('claude.chat', { path: '/' + this.path, from: this.next }).catch(() => null)
+    if (!r || r.error) { if (!this.count) this.note('This conversation isn’t on disk yet. It appears once the subagent starts writing.'); return }
+    const follow = !this.count || this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 12
+    if (r.reset || !this.count) { this.body.replaceChildren(); this.count = 0; this.first = true }
+    this.next = r.next
+    if (!r.entries.length) return
+    if (!this.count) this.setBanner('Read-only. It follows the subagent as it works.')
+    const frag = document.createDocumentFragment()
+    for (const e of r.entries) frag.append(this.entry(e))
+    this.body.append(frag)
+    this.count += r.entries.length
+    if (follow) this.el.scrollTop = this.el.scrollHeight
+  }
+  private entry(e: ChatEntry): HTMLElement {
+    if (e.r === 'tool') return h('div', { class: 'talk-tool', title: e.a ?? '' }, h('b', null, e.n ?? 'Tool'), h('span', null, e.a ?? ''))
+    if (e.r === 'res') return h('div', { class: 'talk-res' + (e.err ? ' err' : ''), title: e.t ?? '' }, e.t || '(no output)')
+    const cls = e.r === 'a' ? 'talk-msg' : this.first ? 'talk-msg task' : 'talk-msg user'
+    if (e.r === 'u') this.first = false
+    return h('div', { class: cls }, ...prose(e.t ?? ''))
+  }
+}
+
+/** Plain text with ``` fences as code blocks and `spans` as inline code. Never parses HTML. */
+function prose(text: string): Node[] {
+  const out: Node[] = []
+  text.split(/```[^\n]*\n?/).forEach((part, i) => {
+    if (i % 2) { out.push(h('pre', { class: 'talk-code' }, part.replace(/\n$/, ''))); return }
+    const p = h('div', { class: 'talk-p' })
+    part.split(/`([^`\n]+)`/).forEach((s, j) => p.append(j % 2 ? h('code', null, s) : s))
+    if (part.trim()) out.push(p)
+  })
+  return out
 }
 
 class DiffView extends Base {

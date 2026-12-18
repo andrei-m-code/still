@@ -56,7 +56,7 @@ export function openSettings(section: Section = lastSection): void {
   const row = (label: string, hint: string | null, control: HTMLElement | null) =>
     h('div', { class: 'set' }, h('label', null, label, hint ? h('small', null, hint) : null), control)
   const card = (title: string | null, ...rows: (HTMLElement | null)[]) =>
-    h('section', null, title ? h('h4', null, title) : null, h('div', { class: 'card' }, ...rows))
+    h('section', null, title ? h('h4', null, title) : null, h('div', { class: 'set-card' }, ...rows))
 
   // ---- sections
   const themes = () => {

@@ -1,9 +1,10 @@
 // Boot: paint the saved layout at once, then reconnect each session independently.
 
-import { activate, pollPorts, reconcile, refreshRootInfo } from './actions'
+import { activate, reconcile, refreshRootInfo } from './actions'
 import * as actions from './actions'
 import { boot as bootInfo, native, rpc, send } from './bridge'
 import { renderCanvas } from './canvas'
+import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
 import { explorer } from './explorer'
 import { commandFor, keyLabel } from './keymap'
@@ -82,6 +83,16 @@ window.addEventListener('keydown', e => {
 
 native.menu = cmd => runCommand(cmd)
 native.fullscreen = on => { document.body.classList.toggle('fullscreen', on); syncDrag() }
+// Finder drops: over a running terminal the paths are typed, as in Terminal; elsewhere a folder opens as a project.
+native.drop = (items, x, y) => {
+  const group = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('.group')
+  const c = store.cv()
+  const v = group && c ? activeView(findGroup(c, group.dataset.g ?? '')) : undefined
+  const t = v?.t === 's' && store.isLive(v.sid) ? terms.get(v.sid) : undefined
+  if (t) { t.term.paste(items.map(i => (/^[\w@%+=:,./-]+$/.test(i.path) ? i.path : `'${i.path.replace(/'/g, `'\\''`)}'`)).join(' ') + ' '); t.term.focus(); return }
+  const folder = items.find(i => i.dir)
+  if (folder) void actions.openFolder(folder.path)
+}
 const prevFocus = native.focus
 native.focus = on => {
   prevFocus(on)
@@ -108,7 +119,7 @@ function boot(): void {
   renderCanvas()
   syncDrag()
   rpc<{ fullscreen: boolean }>('ready').then(s => { document.body.classList.toggle('fullscreen', !!s?.fullscreen); syncDrag() }).catch(() => {})
-  void reconcile().then(() => pollPorts())
+  void reconcile()
   for (const p of ws.projects) for (const r of p.roots) if (rootById(r.id)) void refreshRootInfo(r.id)
   invalidate('explorer', 'changes')
 }

@@ -61,6 +61,7 @@ $(APP): build/Still build/still-worker build/ui/app.js $(ICON) native/Info.plist
 	cp native/Info.plist $(CONTENTS)/
 	cp -R build/ui $(CONTENTS)/Resources/ui
 	cp $(ICON) $(CONTENTS)/Resources/
+	sips -s format png -Z 176 $(filter %.icns,$(ICON)) --out $(CONTENTS)/Resources/ui/icon.png >/dev/null
 	codesign --force --deep --sign - $(APP) 2>/dev/null
 	@du -sh $(APP) | awk '{print "built " $$2 " (" $$1 ")"}'
 

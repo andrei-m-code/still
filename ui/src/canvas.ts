@@ -3,7 +3,7 @@
 import {
   acknowledge, ensureHistory, focusActive, hideView, newSession, openFolder, openView, renderEnd, restart, resume, stop,
 } from './actions'
-import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate, neighbor, normalize, splitWith, vkey } from './layout'
+import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
   type Canvas, type Group, type Node, type Side, type Split, type View,
@@ -28,7 +28,7 @@ export function viewLabel(v: View): { label: string; glyph: string; title: strin
   const r = rootById(v.root)?.root
   const rel = v.path
   const title = `${rel}${r ? ' · ' + r.name : ''}`
-  if (v.t === 'f' && v.name) return { label: v.name, glyph: 'shell', title: '/' + rel }
+  if (v.t === 'f' && v.name) return { label: v.name, glyph: v.chat ? 'agent' : 'shell', title: '/' + rel }
   if (v.t === 'f') return { label: basename(rel), glyph: 'file', title }
   return { label: basename(rel), glyph: 'diff', title: `${title} · ${v.kind}` }
 }
@@ -70,7 +70,7 @@ export function renderCanvas(): void {
   const c = cv()
   const visible = new Set<string>()
   let content: HTMLElement
-  if (!c) content = welcome()
+  if (!c) content = startScreen()
   else {
     const zg = c.zoom ? findGroup(c, c.zoom) : undefined
     if (c.zoom && !zg) c.zoom = null
@@ -102,7 +102,7 @@ function renderGroup(c: Canvas, g: Group, visible: Set<string>, zoomed: boolean)
     h('div', { class: 'ghead' }, tabStrip(c, g), groupMeta(c, g, v)), body)
   el.addEventListener('pointerdown', () => setFocus(g.id), true)
   if (!v) {
-    body.append(emptyGroup(c, g))
+    body.append(startScreen())
     return el
   }
   const key = vkey(v)
@@ -183,26 +183,14 @@ function groupMeta(c: Canvas, g: Group, v: View | undefined): HTMLElement {
   return h('div', { class: 'gmeta' }, where ? h('span', { class: 'where', title: where }, midTrunc(where, 48)) : null, acts)
 }
 
-function emptyGroup(c: Canvas, g: Group): HTMLElement {
-  const recent = ws.hiddenRecent.map(id => ws.sessions[id]).filter(s => s && !s.archived && !locate(c, 's:' + s.id)).slice(0, 5)
-  const act = (glyph: string, label: string, kb: string, run: () => void) =>
-    h('button', { class: 'act', onclick: run }, h('span', { class: 'glyph' }, icon(glyph)), label, kb ? h('kbd', null, kb) : null)
-  return h('div', { class: 'empty' }, h('div', { class: 'card' },
-    h('h2', null, 'Nothing here yet'),
-    h('p', null, 'Start a session or drag one in from the sidebar. Closing a view never stops what runs in it.'),
-    act('agent', 'New Claude', keyLabel('newClaude'), () => newSession('claude', { gid: g.id })),
-    act('shell', 'New Shell', keyLabel('newShell'), () => newSession('shell', { gid: g.id })),
-    act('process', 'Add Process…', '', () => newSession('process', { gid: g.id })),
-    recent.length ? h('div', { class: 'sub' }, 'Recently hidden') : null,
-    recent.map(s => act(kindIcon(s.kind), s.name, '', () => openView({ t: 's', sid: s.id }, 'here', { gid: g.id }))),
-  ))
-}
-
-function welcome(): HTMLElement {
-  return h('div', { class: 'empty' }, h('div', { class: 'card' },
-    h('h2', null, 'Welcome to Still'),
-    h('p', null, 'A quiet home for Claude, shells and long-running processes. Everything keeps running when you close a view or quit the app.'),
-    h('button', { class: 'act', onclick: () => openFolder() }, h('span', { class: 'glyph' }, icon('folder')), 'Open Folder…'),
+// Every project starts from a folder, so an empty canvas offers exactly that.
+function startScreen(): HTMLElement {
+  return h('div', { class: 'empty' }, h('div', { class: 'start' },
+    h('img', { src: 'icon.png', alt: '', draggable: 'false' }),
+    h('h2', null, 'Start from a folder'),
+    h('p', null, 'Open a folder to make it a project, with its own Claude sessions, shells, files and changes. Everything keeps running when you close a view or quit Still.'),
+    h('button', { class: 'btn primary open', onclick: () => openFolder() }, 'Open Folder…', h('kbd', null, keyLabel('openFolder'))),
+    h('div', { class: 'hint' }, 'or drop a folder onto this window'),
   ))
 }
 

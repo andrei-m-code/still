@@ -183,7 +183,7 @@ static void utf8_cut(char *s, size_t max) {
 // nesting replaced by null and bulky keys dropped. Returns the position after the value.
 #define SLIM_STR 400
 #define SLIM_ITEMS 40
-static const char *slim_drop[] = {"transcript_path", "agent_transcript_path", "cwd", "permission_mode", "session_id",
+static const char *slim_drop[] = {"cwd", "permission_mode", "session_id",
                                   "hook_event_name", "stdout", "stderr", "prompt", "content", "file_text", "prompt_id",
                                   "effort", "context_window", "model", NULL};
 static const char *jslim(const char *p, const char *e, buf_t *out, int depth) {

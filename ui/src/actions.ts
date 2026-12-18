@@ -571,7 +571,6 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   r.agent = 'unknown'
   for (const k of s.tasks ?? []) if (k.state === 'running') { k.state = 'done'; k.ended = st.ended }
   r.stopAt = undefined
-  r.ports = undefined
   const t = terms.get(sid)
   t?.markEnded()
   // Hangup, interrupt and terminate are ordinary ways to stop, whether as a signal or as the 128+n exit code a program reports.
@@ -643,7 +642,11 @@ function trackTasks(s: Session, ev: any): boolean {
       }
       if (agentTool && str(res.agentId)) {
         const t = find(res.agentId)
-        if (t) { t.label = str(inp.description) || t.label; if (res.status && res.status !== 'async_launched') end(t, 'done') }
+        if (t) {
+          t.label = str(inp.description) || t.label
+          t.out = str(res.outputFile) || t.out
+          if (res.status && res.status !== 'async_launched') end(t, 'done')
+        }
         return true
       }
       if (/^(TaskStop|KillShell|KillBash)$/.test(ev.tool)) { end(find(str(inp.task_id) || str(inp.shell_id) || str(res.task_id)), 'stopped'); return true }
@@ -651,7 +654,9 @@ function trackTasks(s: Session, ev: any): boolean {
     case 'SubagentStart': {
       const id = str(d.agent_id)
       if (!id) return false
-      add({ id, kind: 'agent', label: pendingAgents.get(s.id)?.shift() || str(d.agent_type) || 'Agent', detail: str(d.agent_type) })
+      // Subagent transcripts sit next to the session's: <session>/subagents/agent-<id>.jsonl
+      const parent = str(d.transcript_path).replace(/\.jsonl$/, '')
+      add({ id, kind: 'agent', label: pendingAgents.get(s.id)?.shift() || str(d.agent_type) || 'Agent', detail: str(d.agent_type), out: parent ? `${parent}/subagents/agent-${id}.jsonl` : undefined })
       return true
     }
     case 'SubagentStop':
@@ -667,6 +672,7 @@ function trackTasks(s: Session, ev: any): boolean {
         const t = find(str(d.agent_id))
         end(t, 'done')
         if (t && str(d.last_assistant_message)) t.note = d.last_assistant_message
+        if (t && str(d.agent_transcript_path)) t.out = d.agent_transcript_path
       }
       return true
     }
@@ -830,30 +836,6 @@ export function ensureHistory(sid: string): void {
     if (!found && !rec.error) t.writeNote('No saved output')
     renderEnd(sid)
   })
-}
-
-// ------------------------------------------------------------ ports
-
-let portTimer = 0
-export function pollPorts(): void {
-  clearTimeout(portTimer)
-  const pids: Record<string, number> = {}
-  const skipRoot: string[] = []
-  for (const s of Object.values(ws.sessions)) {
-    const rec = lastRun(s)
-    if (rec?.child && isLive(s.id)) { pids[s.id] = rec.child; if (s.kind === 'claude') skipRoot.push(s.id) }
-  }
-  const next = () => { portTimer = window.setTimeout(pollPorts, windowFocused ? 5000 : 15000) }
-  if (!Object.keys(pids).length) { next(); return }
-  rpc<Record<string, number[]>>('ports', { pids, skipRoot }).then(res => {
-    let changed = false
-    for (const sid of Object.keys(pids)) {
-      const p = res[sid]
-      const r = rt(sid)
-      if (JSON.stringify(p ?? null) !== JSON.stringify(r.ports ?? null)) { r.ports = p; changed = true }
-    }
-    if (changed) invalidate('sidebar', 'headers')
-  }).catch(() => {}).finally(next)
 }
 
 export { runToSid }

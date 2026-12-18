@@ -24,7 +24,7 @@ export interface BgTask {
 }
 export type View =
   | { t: 's'; sid: string }
-  | { t: 'f'; root: string; path: string; pre?: boolean; name?: string }
+  | { t: 'f'; root: string; path: string; pre?: boolean; name?: string; chat?: boolean }
   | { t: 'd'; root: string; path: string; kind: 'staged' | 'unstaged' | 'untracked'; pre?: boolean }
 export interface Group { t: 'g'; id: string; tabs: View[]; active: number }
 export interface Split { t: 'split'; dir: 'row' | 'col'; kids: Node[]; sizes: number[] }
@@ -135,7 +135,7 @@ export type RunState = 'none' | 'starting' | 'live' | 'exited' | 'lost' | 'unrea
 export type AgentState = 'working' | 'needs' | 'ready' | 'unknown'
 export interface Attn { kind: 'input' | 'question' | 'failed'; since: number; msg: string; acked?: boolean }
 export interface Rt {
-  state: RunState; agent: AgentState; attn?: Attn; ports?: number[]; unseen?: boolean; stopAt?: number; note?: string
+  state: RunState; agent: AgentState; attn?: Attn; unseen?: boolean; stopAt?: number; note?: string
 }
 const rts = new Map<string, Rt>()
 export function rt(sid: string): Rt {

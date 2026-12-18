@@ -129,7 +129,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     cfg.userContentController = ucc
     cfg.suppressesIncrementalRendering = true
     cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
-    web = WKWebView(frame: vibrancy.bounds, configuration: cfg)
+    let w = DropWebView(frame: vibrancy.bounds, configuration: cfg)
+    // Files and folders dropped from Finder go to the page, which decides by what is under the pointer.
+    w.onDrop = { [weak self] items, pt in
+      guard let self = self, let data = try? JSONSerialization.data(withJSONObject: items), let json = String(data: data, encoding: .utf8) else { return }
+      self.js("__still.drop(\(json), \(pt.x), \(pt.y))")
+    }
+    web = w
     web.autoresizingMask = [.width, .height]
     web.setValue(false, forKey: "drawsBackground")
     if #available(macOS 13.3, *) { web.isInspectable = true }
@@ -138,10 +144,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     web.allowsMagnification = false
     vibrancy.addSubview(web)
     web.loadFileURL(Paths.ui.appendingPathComponent("index.html"), allowingReadAccessTo: Paths.ui)
-    if ProcessInfo.processInfo.environment["STILL_HIDDEN"] == "1" {
+    if hidden {
+      // Transparent and click-through, but floating so it is never occluded: WebKit stops
+      // rendering frames in covered windows.
       window.alphaValue = 0
       window.ignoresMouseEvents = true
-      window.orderBack(nil)
+      window.level = .floating
+      window.collectionBehavior = [.transient, .ignoresCycle, .canJoinAllSpaces]
+      window.orderFrontRegardless()
     } else {
       window.makeKeyAndOrderFront(nil)
     }
@@ -221,8 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       stopQuit,
       item("Quit Still", #selector(NSApplication.terminate(_:)), "q"),
     ])
-    sub("File", [cmd("New Claude", "newClaude"), cmd("New Shell", "newShell"), cmd("Add Process…", "addProcess"), .separator(),
-                 cmd("Open Folder…", "openFolder"), cmd("Quick Open File…", "quickOpen")])
+    sub("File", [cmd("Open Folder…", "openFolder"), cmd("Quick Open File…", "quickOpen")])
     sub("Edit", [
       item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(),
       item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
@@ -381,6 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       let p = s("path"), max = a["max"] as? Int ?? (2 << 20)
       bg { FS.read(p, max: max) }
     case "fs.stat": let p = s("path"); bg { FS.statInfo(p) }
+    case "claude.chat": let p = s("path"), from = a["from"] as? Int ?? 0; bg { Chat.read(p, from: from) }
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
     case "fs.claude": let p = s("path"), u = a["user"] as? Bool ?? false; bg { FS.claudeResources(p, user: u) }
@@ -589,6 +599,7 @@ final class MenuPicker: NSObject {
       i.representedObject = it["id"] as? String
       i.isEnabled = it["enabled"] as? Bool ?? true
       if it["checked"] as? Bool == true { i.state = .on }
+      if let sym = it["icon"] as? String, let img = NSImage(systemSymbolName: sym, accessibilityDescription: nil) { i.image = img }
       if let k = it["key"] as? String, !k.isEmpty {
         var mods: NSEvent.ModifierFlags = []
         var key = k
@@ -607,4 +618,26 @@ final class MenuPicker: NSObject {
     return m
   }
   @objc func pick(_ s: NSMenuItem) { picked = s.representedObject as? String }
+}
+
+/// Takes file drops from Finder instead of letting WebKit navigate to the file.
+final class DropWebView: WKWebView {
+  var onDrop: (([[String: Any]], NSPoint) -> Void)?
+  private func items(_ s: NSDraggingInfo) -> [[String: Any]] {
+    let urls = s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    return urls.map { u in
+      var dir: ObjCBool = false
+      FileManager.default.fileExists(atPath: u.path, isDirectory: &dir)
+      return ["path": u.path, "dir": dir.boolValue]
+    }
+  }
+  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { items(s).isEmpty ? super.draggingEntered(s) : .copy }
+  override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { items(s).isEmpty ? super.draggingUpdated(s) : .copy }
+  override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+    let list = items(s)
+    if list.isEmpty { return super.performDragOperation(s) }
+    let p = convert(s.draggingLocation, from: nil)
+    onDrop?(list, NSPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y))
+    return true
+  }
 }

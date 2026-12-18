@@ -89,6 +89,8 @@ export function ibtn(name: string, title: string, onclick: (e: MouseEvent) => vo
 
 export interface MenuItem {
   label?: string; sep?: boolean; header?: boolean; disabled?: boolean; checked?: boolean; key?: string
+  /** SF Symbol name shown before the label. */
+  icon?: string
   run?: () => void; sub?: MenuItem[]
 }
 
@@ -101,7 +103,7 @@ export async function popup(items: (MenuItem | false | null | undefined)[], x: n
       if (m.sep) return { sep: true }
       const id = String(n++)
       if (m.run) actions.set(id, m.run)
-      return { id, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, sub: m.sub ? ser(m.sub) : undefined }
+      return { id, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, icon: m.icon, sub: m.sub ? ser(m.sub) : undefined }
     })
   const picked = await rpc<string | null>('menu', { items: ser(items), x, y }).catch(() => null)
   if (picked != null) actions.get(picked)?.()

@@ -120,14 +120,12 @@ function statusText(s: Session): HTMLElement | null {
   if (r.state === 'starting') return h('span', { class: 'st starting' }, 'Starting…')
   if (r.state === 'unreachable') return h('span', { class: 'st dead', title: 'Its worker did not answer. It may still be running.' }, 'Unknown')
   if (isLive(s.id)) {
-    const ports = r.ports?.length ? h('span', { class: 'port', title: 'Listening ports' }, r.ports.slice(0, 2).map(p => ':' + p).join(' ')) : null
     if (s.kind === 'claude') {
       if (r.agent === 'working') return h('span', { class: 'st working' }, h('i'), 'Working')
       if (r.unseen) return h('span', { class: 'st unseen', title: 'Finished while you were away' }, h('i'), 'Done')
-      return ports
+      return null
     }
-    if (s.kind === 'process') return ports ?? h('span', { class: 'st dead' }, 'Running')
-    return ports
+    return s.kind === 'process' ? h('span', { class: 'st dead' }, 'Running') : null
   }
   const rec = lastRun(s)
   if (!rec) return null
@@ -139,7 +137,7 @@ function onCanvasAnywhere(sid: string): boolean {
   return Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
 }
 
-function sessionMenu(s: Session): MenuItem[] {
+async function sessionMenu(s: Session): Promise<MenuItem[]> {
   const live = isLive(s.id)
   const r = rt(s.id)
   const items: MenuItem[] = []
@@ -161,7 +159,11 @@ function sessionMenu(s: Session): MenuItem[] {
       if (v && v[0].trim()) { s.command = v[0].trim(); save() }
     } })
   }
-  const ports = r.ports ?? []
+  // Listening ports are looked up only when the menu opens.
+  const child = live ? lastRun(s)?.child : undefined
+  const ports = child
+    ? (await rpc<Record<string, number[]>>('ports', { pids: { [s.id]: child }, skipRoot: s.kind === 'claude' ? [s.id] : [] }).catch(() => ({} as Record<string, number[]>)))[s.id] ?? []
+    : []
   if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: `Open http://localhost:${p}`, run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
   items.push({ sep: true }, { label: 'Reveal Folder in Finder', run: () => rpc('reveal', { path: s.cwd }) })
   if (s.claudeId) items.push({ label: 'Copy Conversation ID', run: () => rpc('clip.write', { text: s.claudeId }) })
@@ -240,7 +242,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   if (live) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
   else if (s.kind === 'claude' && lastRun(s)) acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)))
   else acts.append(ibtn('play', s.kind === 'shell' ? 'New shell' : 'Start', () => start(s.id)))
-  acts.append(ibtn('more', 'More', e => menuAt(e.currentTarget as Element, sessionMenu(s))))
+  acts.append(ibtn('more', 'More', async e => { const el = e.currentTarget as Element; void menuAt(el, await sessionMenu(s)) }))
   const st = statusText(s)
   const tasks = nest ? [] : s.tasks ?? []
   const open = s.tasksOpen !== false
@@ -260,7 +262,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
     })
     row.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts')) beginRename(s.id) })
   }
-  row.addEventListener('contextmenu', e => { e.preventDefault(); void popup(sessionMenu(s), e.clientX, e.clientY) })
+  row.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
   return row
 }
 
@@ -283,14 +285,15 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
     t.label, t.detail && t.detail !== t.label ? t.detail : '', t.note ? '“' + t.note.slice(0, 240) + '”' : '',
     `${t.kind === 'agent' ? 'Subagent' : 'Background shell'} · started ${when(t.started)}${t.ended ? ' · ended ' + when(t.ended) : ''}`,
   ].filter(Boolean).join('\n')
-  const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label }) }
+  const chat = t.kind === 'agent'
+  const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat }) }
   const row = h('div', { class: 'row task' + (live ? '' : ' off'), title },
     h('span', { class: 'glyph' }, icon(t.kind === 'agent' ? 'agent' : 'shell')), h('span', { class: 'name' }, t.label), h('span', { class: 'meta' }, meta))
   row.addEventListener('click', () => { if (t.out) showOutput(); else selectFromList(s.id) })
   row.addEventListener('contextmenu', e => {
     e.preventDefault()
     const items: MenuItem[] = []
-    if (t.out) items.push({ label: 'Show Output', run: showOutput }, { label: 'Reveal Output in Finder', run: () => void rpc('reveal', { path: t.out }) })
+    if (t.out) items.push({ label: chat ? 'Show Conversation' : 'Show Output', run: showOutput }, { label: 'Reveal in Finder', run: () => void rpc('reveal', { path: t.out }) })
     if (t.kind === 'shell' && t.detail) items.push({ label: 'Copy Command', run: () => void rpc('clip.write', { text: t.detail }) })
     if (items.length) items.push({ sep: true })
     items.push({ label: 'Clear Finished', disabled: !s.tasks?.some(k => k.state !== 'running'), run: () => { s.tasks = s.tasks?.filter(k => k.state === 'running'); save(); renderSessions() } })
@@ -299,18 +302,67 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
   return row
 }
 
-function projectMenu(p: Project): MenuItem[] {
+// Projects reorder by dragging their row; a plain click still opens the project.
+function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
+  if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .glyph')) return
+  const y0 = e.clientY
+  let dragging = false
+  let to = -1
+  const line = h('div', { class: 'proj-drop' })
+  const move = (ev: PointerEvent) => {
+    if (!dragging) {
+      if (Math.abs(ev.clientY - y0) < 5) return
+      dragging = true
+      head.classList.add('lifting')
+      document.body.classList.add('dragging')
+      sessionsEl.append(line)
+    }
+    // The drop goes before the first project whose row is below the pointer.
+    const heads = [...sessionsEl.querySelectorAll<HTMLElement>('.row.proj')]
+    to = heads.findIndex(x => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2 })
+    if (to < 0) to = heads.length
+    const last = heads[heads.length - 1]
+    const end = last?.nextElementSibling?.classList.contains('kids') ? last.nextElementSibling as HTMLElement : last
+    const y = to < heads.length ? heads[to].getBoundingClientRect().top : end.getBoundingClientRect().bottom
+    line.style.top = y - sessionsEl.getBoundingClientRect().top + sessionsEl.scrollTop - 1 + 'px'
+  }
+  const up = () => {
+    window.removeEventListener('pointermove', move, true)
+    window.removeEventListener('pointerup', up, true)
+    if (!dragging) return
+    line.remove()
+    document.body.classList.remove('dragging')
+    // Swallow the click that follows the drag so it doesn't also open the project.
+    const swallow = (ev: Event) => { ev.stopPropagation(); ev.preventDefault() }
+    window.addEventListener('click', swallow, { capture: true, once: true })
+    setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+    const from = ws.projects.indexOf(p)
+    const at = to > from ? to - 1 : to
+    if (from >= 0 && at !== from) { ws.projects.splice(from, 1); ws.projects.splice(at, 0, p); save() }
+    renderSessions()
+  }
+  window.addEventListener('pointermove', move, true)
+  window.addEventListener('pointerup', up, true)
+}
+
+function newMenu(p: Project): MenuItem[] {
   const root = p.roots[0]
   return [
     { label: 'New Claude', key: keyLabel('newClaude'), run: () => newSession('claude', { rootId: root?.id }) },
     { label: 'New Shell', key: keyLabel('newShell'), run: () => newSession('shell', { rootId: root?.id }) },
     { label: 'Add Process…', run: () => newSession('process', { rootId: root?.id }) },
+  ]
+}
+
+function projectMenu(p: Project): MenuItem[] {
+  const root = p.roots[0]
+  return [
+    { label: 'Rename…', icon: 'pencil', run: async () => { const v = await prompt('Rename project', '', [{ value: p.name }], 'Rename'); if (v?.[0].trim()) { p.name = v[0].trim(); const c = ws.canvases[p.canvas]; if (c) c.name = p.name; save(); invalidate('sidebar', 'toolbar') } } },
+    { label: 'Reveal in Finder', icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
+    { label: 'Open in Terminal', icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
+    { label: 'Refresh Branch', icon: 'arrow.triangle.branch', run: () => p.roots.forEach(r => refreshRootInfo(r.id)) },
     { sep: true },
-    { label: 'Rename…', run: async () => { const v = await prompt('Rename project', '', [{ value: p.name }], 'Rename'); if (v?.[0].trim()) { p.name = v[0].trim(); const c = ws.canvases[p.canvas]; if (c) c.name = p.name; save(); invalidate('sidebar', 'toolbar') } } },
-    { label: 'Reveal in Finder', run: () => root && rpc('reveal', { path: root.path }) },
-    { label: 'Refresh Branch', run: () => p.roots.forEach(r => refreshRootInfo(r.id)) },
-    { sep: true },
-    { label: 'Remove from Still…', run: () => removeProject(p) },
+    { label: 'Remove', icon: 'trash', run: () => removeProject(p) },
   ]
 }
 
@@ -383,8 +435,9 @@ export function renderSessions(): void {
       h('span', { class: 'name' }, p.name),
       branch ? h('span', { class: 'meta hide-on-hover' }, h('span', { class: 'branch', title: branch }, root.git?.worktree ? 'worktree · ' : '', h('span', null, branch))) : null,
       h('span', { class: 'acts' },
-        ibtn('plus', 'New…', e => menuAt(e.currentTarget as Element, projectMenu(p).slice(0, 3))),
+        ibtn('plus', 'New…', e => menuAt(e.currentTarget as Element, newMenu(p))),
         ibtn('more', 'More', e => menuAt(e.currentTarget as Element, projectMenu(p)))))
+    head.addEventListener('pointerdown', e => dragProject(e, p, head))
     head.addEventListener('click', () => { activate(p.canvas); p.open = true; renderSessions() })
     head.addEventListener('contextmenu', e => { e.preventDefault(); void popup(projectMenu(p), e.clientX, e.clientY) })
     out.push(head)
