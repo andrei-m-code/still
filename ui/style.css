@@ -180,7 +180,6 @@ body.fullscreen .sb-head { padding-left: 12px; }
 @keyframes spark-turn { to { transform: rotate(360deg); } }
 @keyframes spark-breathe { 50% { opacity: .4; } }
 .working > .glyph svg { animation: spark-turn 2.8s linear infinite; }
-.row.task.off .glyph svg.i-agent { opacity: .55; }
 @media (prefers-reduced-motion: reduce) { .working > .glyph svg { animation: spark-breathe 1.8s ease-in-out infinite; } }
 svg.i.i-agent { fill: #d97757; stroke: none; }
 .row.off .name, .row.off .glyph { color: var(--text3); }

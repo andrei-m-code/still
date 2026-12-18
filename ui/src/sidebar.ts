@@ -297,9 +297,9 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   if (!live) acts.append(ibtn('trash', 'Remove', () => removeSession(s.id)))
   acts.append(ibtn('more', 'More', async e => { const el = e.currentTarget as Element; void menuAt(el, await sessionMenu(s)) }))
   const st = statusText(s)
-  const tasks = nest ? [] : s.tasks ?? []
+  const tasks = nest ? [] : runningTasks(s)
   const open = s.tasksOpen !== false
-  const running = tasks.filter(t => t.state === 'running').length
+  const running = tasks.length
   const badge = !open && running ? h('span', { class: 'badge', title: `${running} running in the background` }, running) : null
   row.append(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), name, st || badge ? h('span', { class: 'meta hide-on-hover' }, st, badge) : '', acts)
   if (tasks.length) {
@@ -319,29 +319,26 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   return row
 }
 
-// Background shells and subagents under their Claude session: running first, then the latest finished.
+// Background shells and subagents under their Claude session, while they run. Finished ones leave the list.
+const runningTasks = (s: Session): BgTask[] => (s.tasks ?? []).filter(t => t.state === 'running')
+
 function taskRows(s: Session): HTMLElement | null {
-  const list = s.tasks ?? []
-  if (!list.length || s.tasksOpen === false) return null
-  const running = list.filter(t => t.state === 'running')
-  const finished = list.filter(t => t.state !== 'running').sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).slice(0, 5)
-  return h('div', { class: 'tasks' }, [...running, ...finished].map(t => taskRow(s, t)))
+  const running = runningTasks(s)
+  if (!running.length || s.tasksOpen === false) return null
+  return h('div', { class: 'tasks' }, running.map(t => taskRow(s, t)))
 }
 
 function taskRow(s: Session, t: BgTask): HTMLElement {
-  const live = t.state === 'running'
-  // A running subagent's spark turns; a running shell says so.
-  const meta = live
-    ? (t.kind === 'agent' ? null : h('span', { class: 'st dead' }, 'Running'))
-    : h('span', { class: 'st dead' }, t.state === 'stopped' ? 'Stopped' : 'Done')
-  const when = (n: number) => new Date(n).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  const title = [
-    t.label, t.detail && t.detail !== t.label ? t.detail : '', t.note ? '“' + t.note.slice(0, 240) + '”' : '',
-    `${t.kind === 'agent' ? 'Subagent' : 'Background shell'} · started ${when(t.started)}${t.ended ? ' · ended ' + when(t.ended) : ''}`,
-  ].filter(Boolean).join('\n')
   const chat = t.kind === 'agent'
+  // A running subagent's spark turns; a running shell says so.
+  const meta = chat ? null : h('span', { class: 'st dead' }, 'Running')
+  const when = new Date(t.started).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const title = [
+    t.label, t.detail && t.detail !== t.label ? t.detail : '',
+    `${chat ? 'Subagent' : 'Background shell'} · started ${when}`,
+  ].filter(Boolean).join('\n')
   const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat }) }
-  const row = h('div', { class: 'row task' + (live ? (chat ? ' working' : '') : ' off'), title },
+  const row = h('div', { class: 'row task' + (chat ? ' working' : ''), title },
     h('span', { class: 'glyph' }, icon(t.kind === 'agent' ? 'agent' : 'shell')), h('span', { class: 'name' }, t.label), h('span', { class: 'meta' }, meta))
   row.addEventListener('click', () => { if (t.out) showOutput(); else selectFromList(s.id) })
   row.addEventListener('contextmenu', e => {
@@ -349,9 +346,7 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
     const items: MenuItem[] = []
     if (t.out) items.push({ label: chat ? 'Show Conversation' : 'Show Output', run: showOutput }, { label: 'Reveal in Finder', run: () => void rpc('reveal', { path: t.out }) })
     if (t.kind === 'shell' && t.detail) items.push({ label: 'Copy Command', run: () => void rpc('clip.write', { text: t.detail }) })
-    if (items.length) items.push({ sep: true })
-    items.push({ label: 'Clear Finished', disabled: !s.tasks?.some(k => k.state !== 'running'), run: () => { s.tasks = s.tasks?.filter(k => k.state === 'running'); save(); renderSessions() } })
-    void popup(items, e.clientX, e.clientY)
+    if (items.length) void popup(items, e.clientX, e.clientY)
   })
   return row
 }
