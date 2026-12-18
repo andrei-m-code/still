@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, focusActive, newCanvas, newConversation, isWorking, newSession, onAskName, openFolder, openView, removeSession,
+  acknowledge, activate, archive, focusActive, newCanvas, newConversation, cancelRemove, isWorking, newSession, onAskName, openFolder, openView, REMOVE_MS, removeSession, removingSince,
   rename, restart, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
@@ -281,6 +281,18 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
       })
     : h('span', { class: 'name' }, s.name)
   if (isWorking(s.id)) { row.classList.add('working'); row.title = 'Working' }
+  const since = removingSince(s.id)
+  if (since !== undefined) {
+    // The ring fills over the countdown, picking up where it was if the list re-renders.
+    row.classList.add('removing')
+    row.title = 'Removing · click the ring to cancel'
+    const ring = h('button', { class: 'ibtn ring', title: 'Cancel', 'aria-label': 'Cancel removing', onclick: (e: Event) => { e.stopPropagation(); cancelRemove(s.id) } })
+    ring.innerHTML = '<svg viewBox="0 0 16 16" class="i"><circle class="track" cx="8" cy="8" r="6.5"/>'
+      + `<circle class="bar" cx="8" cy="8" r="6.5" transform="rotate(-90 8 8)" style="animation-duration:${REMOVE_MS}ms;animation-delay:-${Date.now() - since}ms"/>`
+      + '<path d="M6.1 6.1l3.8 3.8M9.9 6.1l-3.8 3.8"/></svg>'
+    row.append(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), name, h('span', { class: 'acts' }, ring))
+    return row
+  }
   const acts = h('span', { class: 'acts' })
   if (live) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
   else if (s.kind === 'claude' && lastRun(s)) acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)))

@@ -192,6 +192,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
 export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'): Promise<boolean> {
   const s = sess(sid)
   if (!s || isLive(sid)) return !!s
+  cancelRemove(sid)
   const r = rt(sid)
   const t = termFor(sid)
   const env = await envInfo().catch(() => null)
@@ -352,39 +353,34 @@ export function unarchive(sid: string): void {
   invalidate('sidebar')
 }
 
-/** Removes a stopped session at once. Undo is offered briefly; then its saved output is deleted. */
+// Removing waits 5 seconds, shown as a filling ring on the session's row; clicking the ring cancels it.
+export const REMOVE_MS = 5000
+const removing = new Map<string, { at: number; timer: number }>()
+
+/** When a pending removal started, if one is pending. */
+export function removingSince(sid: string): number | undefined { return removing.get(sid)?.at }
+
 export function removeSession(sid: string): void {
-  const s = sess(sid)
-  if (!s || isLive(sid)) return
-  const p = proj(s.project)
-  const at = p?.sessions.indexOf(sid) ?? -1
-  const ids = s.runs.map(x => x.id)
-  const shown = Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
-  ws.trash = [...ws.trash ?? [], ...ids]
-  forget(sid)
-  toast(`Removed “${s.name}”`, false, {
-    label: 'Undo',
-    run: () => {
-      ws.trash = ws.trash?.filter(x => !ids.includes(x))
-      ws.sessions[sid] = s
-      const q = proj(s.project)
-      if (q && !q.sessions.includes(sid)) q.sessions.splice(at < 0 ? q.sessions.length : Math.min(at, q.sessions.length), 0, sid)
-      save()
-      invalidate('sidebar')
-      if (shown) openView({ t: 's', sid }, 'focus', undefined, false)
-    },
-    done: () => void emptyTrash(ids),
-  })
+  if (!sess(sid) || isLive(sid) || removing.has(sid)) return
+  const timer = window.setTimeout(() => void finishRemove(sid), REMOVE_MS)
+  removing.set(sid, { at: Date.now(), timer })
+  invalidate('sidebar')
 }
 
-/** Deletes removed sessions' saved output: the given runs, or everything left over from before a quit. */
-export async function emptyTrash(ids = ws.trash ?? []): Promise<void> {
-  const del = ids.filter(x => ws.trash?.includes(x))
-  if (!del.length) return
-  await rpc('run.delete', { ids: del }).catch(() => {})
-  ws.trash = ws.trash?.filter(x => !del.includes(x))
-  if (!ws.trash?.length) ws.trash = undefined
-  save()
+export function cancelRemove(sid: string): void {
+  const r = removing.get(sid)
+  if (!r) return
+  clearTimeout(r.timer)
+  removing.delete(sid)
+  invalidate('sidebar')
+}
+
+async function finishRemove(sid: string): Promise<void> {
+  removing.delete(sid)
+  const s = sess(sid)
+  if (!s || isLive(sid)) { invalidate('sidebar'); return }
+  forget(sid)
+  await rpc('run.delete', { ids: s.runs.map(x => x.id) }).catch(() => {})
 }
 
 /** Takes a session out of Still. Its saved runs are left for the caller. */
@@ -898,7 +894,6 @@ native.open = sid => { if (sess(sid)) openView({ t: 's', sid }) }
 
 /** Reattaches surviving runs before anything is launched. Dead runs show their saved output. */
 export async function reconcile(): Promise<void> {
-  void emptyTrash()
   const pending: string[] = []
   for (const s of Object.values(ws.sessions)) {
     for (const rec of s.runs) runToSid.set(rec.id, s.id)

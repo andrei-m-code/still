@@ -128,25 +128,12 @@ export function prompt(title: string, message: string, fields: Field[], ok = 'OK
 
 let toastEl: HTMLElement | null = null
 let toastTimer = 0
-let toastDone: (() => void) | undefined
-/** A short message at the bottom. An action adds a button; `done` runs once the toast goes without it. */
-export function toast(msg: string, err = false, act?: { label: string; run: () => void; done?: () => void }): void {
-  closeToast()
-  toastEl = h('div', { class: 'toast' + (err ? ' err' : ''), role: 'status' }, msg)
-  if (act) {
-    toastEl.append(h('button', { class: 'toast-act', onclick: () => { toastDone = undefined; closeToast(); act.run() } }, act.label))
-    toastDone = act.done
-  }
-  document.body.append(toastEl)
-  toastTimer = window.setTimeout(closeToast, act ? 6000 : err ? 5000 : 2600)
-}
-function closeToast(): void {
-  clearTimeout(toastTimer)
+export function toast(msg: string, err = false): void {
   toastEl?.remove()
-  toastEl = null
-  const done = toastDone
-  toastDone = undefined
-  done?.()
+  toastEl = h('div', { class: 'toast' + (err ? ' err' : ''), role: 'status' }, msg)
+  document.body.append(toastEl)
+  clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => { toastEl?.remove(); toastEl = null }, err ? 5000 : 2600)
 }
 
 export function timeAgo(t: number): string {

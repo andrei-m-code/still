@@ -167,6 +167,15 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .row:hover .acts { display: flex; }
 .row:hover .meta.hide-on-hover { display: none; }
 .row .acts .ibtn { width: 22px; height: 22px; }
+/* Removing: the row fades and a ring fills over the countdown; the × in it cancels. */
+.row.removing > .glyph, .row.removing > .name { opacity: .4; }
+.row.removing .acts { display: flex; }
+.ring svg circle { fill: none; stroke-width: 1.6; }
+.ring .track { stroke: var(--sep-strong); }
+.ring .bar { stroke: var(--danger); stroke-linecap: round; stroke-dasharray: 40.85; stroke-dashoffset: 40.85; animation: ring-fill linear forwards; }
+.ring svg path { stroke: var(--text2); stroke-width: 1.4; }
+.ring:hover svg path { stroke: var(--text); }
+@keyframes ring-fill { to { stroke-dashoffset: 0; } }
 /* Working: the session's spark turns, in Claude's color. */
 @keyframes spark-turn { to { transform: rotate(360deg); } }
 @keyframes spark-breathe { 50% { opacity: .4; } }
@@ -529,7 +538,6 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 200; padding: 8px 14px; border-radius: 10px; background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(20px); font-size: 12px; max-width: 70vw; animation: rise .18s var(--ease); }
 .toast.err { color: var(--danger); }
-.toast-act { margin-left: 12px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
