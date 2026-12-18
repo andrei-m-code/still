@@ -166,7 +166,6 @@ async function sessionMenu(s: Session): Promise<MenuItem[]> {
     : []
   if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: `Open http://localhost:${p}`, run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
   items.push({ sep: true }, { label: 'Reveal Folder in Finder', run: () => rpc('reveal', { path: s.cwd }) })
-  if (s.claudeId) items.push({ label: 'Copy Conversation ID', run: () => rpc('clip.write', { text: s.claudeId }) })
   items.push({ sep: true })
   if (s.archived) items.push({ label: 'Unarchive', run: () => unarchive(s.id) })
   else items.push({ label: 'Archive', run: () => archive(s.id) })
