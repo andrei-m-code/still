@@ -42,6 +42,10 @@ export function termTheme(): ITheme {
       }
 }
 
+/** Hears terminal titles from live output, never from replays. Set by actions. */
+let titleHook: (sid: string, title: string) => void = () => {}
+export function onTitle(fn: (sid: string, title: string) => void): void { titleHook = fn }
+
 export interface RunInfo {
   id: string; pid: number; child: number; started: number; cols: number; rows: number; rcols: number; rrows: number
   trunc: number; alt: number; kp: number; modes: Record<string, number>; claude: string
@@ -113,7 +117,7 @@ export class TermView {
 
     this.term.onData(d => { if (this.run && this.live && !this.replaying) send('w', { id: this.run, d }) })
     this.term.onBinary(d => { if (this.run && this.live && !this.replaying) send('wb', { id: this.run, d }) })
-    this.term.onTitleChange(t => { this.title = t })
+    this.term.onTitleChange(t => { this.title = t; if (this.live && !this.replaying) titleHook(this.sid, t) })
     this.term.onScroll(() => this.updateJump())
     this.term.attachCustomKeyEventHandler(e => {
       if (e.type !== 'keydown') return true

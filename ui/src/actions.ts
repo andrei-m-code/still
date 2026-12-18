@@ -6,7 +6,7 @@ import {
   type BgTask, type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type View,
   afterRender, attention, basename, cv, invalidate, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
 } from './store'
-import { type RunInfo, terms, termFor } from './term'
+import { type RunInfo, type TermView, onTitle, terms, termFor } from './term'
 import { alert, clock, h, icon, prompt, toast } from './ui'
 
 const runToSid = new Map<string, string>()
@@ -185,6 +185,7 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
   const env = await envInfo().catch(() => null)
   let argv: string[]
   let envKind = 'full'
+  let titled = false
   if (s.kind === 'shell') {
     argv = [env?.shell || boot.shell, '-l']
     envKind = 'login'
@@ -194,16 +195,19 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
     const claude = env?.claude || 'claude'
     const hooks = claudeSettings(env?.claudeTheme)
     const extra = splitArgs(ws.settings.claudeArgs)
+    // Claude shows Still's session name and reports renames back through its terminal title.
+    const name = extra.some(a => a === '-n' || a === '--name' || a.startsWith('--name=')) ? [] : ['--name', s.name]
     if (mode === 'bg' && s.bg) argv = [claude, 'attach', s.bg]
-    else if (mode === 'resume' && s.claudeId) argv = [claude, '--resume', s.claudeId, ...hooks, ...extra]
+    else if (mode === 'resume' && s.claudeId) { argv = [claude, '--resume', s.claudeId, ...name, ...hooks, ...extra]; titled = !!name.length }
     else {
       s.claudeId ??= uuid()
-      argv = [claude, '--session-id', s.claudeId, ...hooks, ...extra]
+      argv = [claude, '--session-id', s.claudeId, ...name, ...hooks, ...extra]
+      titled = !!name.length
     }
   }
   const hadRuns = s.runs.length > 0
   const { cols, rows } = t.size()
-  const rec: RunRec = { id: uid(), started: Date.now(), mode }
+  const rec: RunRec = { id: uid(), started: Date.now(), mode, titled: titled || undefined }
   s.runs.push(rec)
   s.tasks = undefined
   runToSid.set(rec.id, sid)
@@ -365,12 +369,54 @@ function hideEverywhere(sid: string): void {
 
 export function rename(sid: string, name: string): void {
   const s = sess(sid)
-  if (!s || !name.trim()) return
-  s.name = name.trim()
+  name = name.replace(/\s+/g, ' ').trim()
+  if (!s || !name || name === s.name) return
+  s.name = name
   s.named = true
   save()
   invalidate('sidebar', 'headers', 'toolbar')
+  // A running Claude learns the new name with /rename, typed when it's idle with an empty prompt.
+  const rec = lastRun(s)
+  if (s.kind === 'claude' && isLive(sid) && rec?.titled) { rt(sid).pendingName = name; tellClaudeName(sid) }
 }
+
+function tellClaudeName(sid: string): void {
+  const r = rt(sid)
+  const t = terms.get(sid)
+  const name = r.pendingName
+  if (!name || !t || !r.idle || !promptEmpty(t)) return
+  r.pendingName = undefined
+  t.term.input('/rename ' + name)
+  setTimeout(() => t.term.input('\r'), 300)
+}
+
+/** Whether Claude's prompt line holds no typed text. Dim placeholder hints don't count. */
+function promptEmpty(t: TermView): boolean {
+  const b = t.term.buffer.active
+  for (let y = b.length - 1; y >= Math.max(0, b.length - 60); y--) {
+    const line = b.getLine(y)
+    if (!line || !line.translateToString(true).startsWith('❯')) continue
+    for (let x = 1; x < line.length; x++) {
+      const c = line.getCell(x)
+      if (c && c.getChars().trim() && !c.isDim()) return false
+    }
+    return true
+  }
+  return false
+}
+
+// Claude's title is "<status> <name>": ✳ when idle, a spinner while it works.
+onTitle((sid, title) => {
+  const s = sess(sid)
+  if (s?.kind !== 'claude' || !lastRun(s)?.titled) return
+  const m = /^(\S)\s+(.+)$/u.exec(title.trim())
+  if (!m || /[\p{L}\p{N}]/u.test(m[1])) return
+  const r = rt(sid)
+  r.idle = m[1] === '✳'
+  if (r.pendingName) { tellClaudeName(sid); return }
+  const name = m[2].trim()
+  if (name !== s.name) { s.name = name; s.named = true; save(); invalidate('sidebar', 'headers', 'toolbar') }
+})
 
 export function acknowledge(sid: string): void {
   const r = rt(sid)
@@ -721,6 +767,7 @@ function onEvent(sid: string, ev: any): void {
       break
     }
     case 'Stop':
+      if (r.pendingName) setTimeout(() => tellClaudeName(sid), 500)
       r.agent = 'ready'
       clear()
       if (!isVisible(sid)) r.unseen = true

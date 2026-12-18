@@ -1,7 +1,7 @@
 // Every action reachable by keyboard and palette.
 
 import {
-  focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, reopenHidden, restart, resume, stop,
+  focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, restart, resume, stop,
 } from './actions'
 import { cycleTab, focusDir, moveActive, toggleZoom } from './canvas'
 import { resolveRoot } from './explorer'
@@ -83,7 +83,7 @@ export function runCommand(id: string): void {
       if (!sid) break
       const s = sess(sid)!
       prompt('Rename session', '', [{ value: s.name }], 'Rename').then(v => {
-        if (v?.[0].trim()) { s.name = v[0].trim(); s.named = true; save(); invalidate('sidebar', 'headers', 'toolbar') }
+        if (v?.[0].trim()) rename(s.id, v[0])
       })
       break
     }

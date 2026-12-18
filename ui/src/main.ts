@@ -122,6 +122,8 @@ function boot(): void {
   void reconcile()
   for (const p of ws.projects) for (const r of p.roots) if (rootById(r.id)) void refreshRootInfo(r.id)
   invalidate('explorer', 'changes')
+  // Branches change from terminals inside Still too: re-check the current project while Still is active.
+  setInterval(() => { if (document.hasFocus()) proj(cv()?.project ?? '')?.roots.forEach(r => void refreshRootInfo(r.id)) }, 10000)
 }
 
 boot()

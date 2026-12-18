@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, deleteSession, focusActive, newCanvas, newConversation, newSession, openFolder, openView, refreshRootInfo,
+  acknowledge, activate, archive, deleteSession, focusActive, newCanvas, newConversation, newSession, openFolder, openView,
   rename, restart, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
@@ -367,7 +367,6 @@ function projectMenu(p: Project): MenuItem[] {
     { label: 'Rename…', icon: 'pencil', run: async () => { const v = await prompt('Rename project', '', [{ value: p.name }], 'Rename'); if (v?.[0].trim()) { p.name = v[0].trim(); const c = ws.canvases[p.canvas]; if (c) c.name = p.name; save(); invalidate('sidebar', 'toolbar') } } },
     { label: 'Reveal in Finder', icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
     { label: 'Open in Terminal', icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
-    { label: 'Refresh Branch', icon: 'arrow.triangle.branch', run: () => p.roots.forEach(r => refreshRootInfo(r.id)) },
     { sep: true },
     { label: 'Remove', icon: 'trash', run: () => removeProject(p) },
   ]

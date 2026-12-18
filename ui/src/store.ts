@@ -10,6 +10,8 @@ export interface Project { id: string; name: string; roots: Root[]; canvas: stri
 export interface RunRec {
   id: string; started: number; ended?: number; code?: number; sig?: number; lost?: boolean
   child?: number; userStop?: boolean; error?: string; mode?: string
+  /** Claude was started with --name, so its terminal title carries the session name. */
+  titled?: boolean
 }
 export interface Session {
   id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number
@@ -136,6 +138,8 @@ export type AgentState = 'working' | 'needs' | 'ready' | 'unknown'
 export interface Attn { kind: 'input' | 'question' | 'failed'; since: number; msg: string; acked?: boolean }
 export interface Rt {
   state: RunState; agent: AgentState; attn?: Attn; unseen?: boolean; stopAt?: number; note?: string
+  /** A rename made in Still that Claude hasn't been told about yet. */
+  pendingName?: string; idle?: boolean
 }
 const rts = new Map<string, Rt>()
 export function rt(sid: string): Rt {
