@@ -140,6 +140,10 @@ function defaultName(kind: Kind, p: Project): string {
 
 export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string }
 
+/** Set by the sidebar: shows an inline name field for a session. False means it was cancelled. */
+let askName: ((sid: string) => Promise<boolean>) | null = null
+export function onAskName(fn: (sid: string) => Promise<boolean>): void { askName = fn }
+
 export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | undefined> {
   let rootId: string | undefined = o.rootId ?? focusedRootId() ?? ws.projects[0]?.roots[0]?.id
   if (!rootId) rootId = (await openFolder())?.roots[0]?.id
@@ -172,6 +176,14 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   }
   invalidate('canvas', 'sidebar', 'toolbar')
   await new Promise<void>(r => afterRender(r))
+  // A new Claude asks for its name first, so Claude starts with the right one.
+  // Escape cancels the new session, as Escape on a new file's name does in a code editor.
+  if (kind === 'claude' && !o.name && askName && !ws.sidebar.hidden && ws.sidebar.mode === 'sessions' && !await askName(s.id)) {
+    forget(s.id)
+    focusActive()
+    return
+  }
+  if (!sess(s.id)) return
   await start(s.id, 'new')
   afterRender(() => terms.get(s.id)?.focus())
   return s.id
@@ -351,6 +363,13 @@ export async function deleteSession(sid: string): Promise<void> {
   )
   if (r !== 0) return
   await rpc('run.delete', { ids: s.runs.map(x => x.id) })
+  forget(sid)
+}
+
+/** Removes a session from Still. Its saved runs must already be gone. */
+function forget(sid: string): void {
+  const s = sess(sid)
+  if (!s) return
   hideEverywhere(sid)
   const p = proj(s.project)
   if (p) p.sessions = p.sessions.filter(x => x !== sid)
@@ -377,7 +396,7 @@ export function rename(sid: string, name: string): void {
   invalidate('sidebar', 'headers', 'toolbar')
   // A running Claude learns the new name with /rename, typed when it's idle with an empty prompt.
   const rec = lastRun(s)
-  if (s.kind === 'claude' && isLive(sid) && rec?.titled) { rt(sid).pendingName = name; tellClaudeName(sid) }
+  if (s.kind === 'claude' && rec?.titled && !rec.ended) { rt(sid).pendingName = name; tellClaudeName(sid) }
 }
 
 function tellClaudeName(sid: string): void {

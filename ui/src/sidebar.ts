@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, deleteSession, focusActive, newCanvas, newConversation, newSession, openFolder, openView,
+  acknowledge, activate, archive, deleteSession, focusActive, newCanvas, newConversation, newSession, onAskName, openFolder, openView,
   rename, restart, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
@@ -174,12 +174,49 @@ async function sessionMenu(s: Session): Promise<MenuItem[]> {
   return items
 }
 
-let renaming: string | null = null
-function beginRename(sid: string): void {
+/** An inline name field: Return saves, Escape cancels, clicking away saves. */
+function nameField(value: string, commit: (name: string | null, how: 'key' | 'blur') => void): HTMLInputElement {
+  const i = h('input', { class: 'rename', value, spellcheck: 'false' }) as HTMLInputElement
+  let done = false
+  const end = (name: string | null, how: 'key' | 'blur') => { if (!done) { done = true; commit(name, how) } }
+  i.addEventListener('keydown', e => {
+    e.stopPropagation()
+    if (e.key === 'Enter') { e.preventDefault(); end(i.value, 'key') }
+    if (e.key === 'Escape') { e.preventDefault(); end(null, 'key') }
+  })
+  i.addEventListener('blur', () => end(i.value, 'blur'))
+  for (const ev of ['pointerdown', 'click', 'dblclick']) i.addEventListener(ev, e => e.stopPropagation())
+  requestAnimationFrame(() => { i.focus(); i.select() })
+  return i
+}
+
+let renamingProject: string | null = null
+function beginProjectRename(id: string): void {
   if (ws.sidebar.mode !== 'sessions') setMode('sessions')
-  renaming = sid
+  renamingProject = id
   renderSessions()
 }
+function renameProject(p: Project, name: string): void {
+  name = name.replace(/\s+/g, ' ').trim()
+  if (!name || name === p.name) return
+  p.name = name
+  const c = ws.canvases[p.canvas]
+  if (c) c.name = name
+  save()
+  invalidate('sidebar', 'toolbar')
+}
+
+let renaming: string | null = null
+let renamed: ((ok: boolean) => void) | null = null
+function beginRename(sid: string, then?: (ok: boolean) => void): void {
+  if (ws.sidebar.mode !== 'sessions') setMode('sessions')
+  renamed?.(true)
+  renaming = sid
+  renamed = then ?? null
+  renderSessions()
+  sessionsEl.querySelector(`[data-sid="${sid}"]`)?.scrollIntoView({ block: 'nearest' })
+}
+onAskName(sid => new Promise<boolean>(resolve => beginRename(sid, resolve)))
 
 /** Selects a session from the list without taking keyboard focus away from it. */
 function selectFromList(sid: string): void {
@@ -219,24 +256,15 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
     role: 'option', 'data-sid': s.id, 'aria-selected': String(s.id === sel), title: `${s.name} · ${tildify(s.cwd)}${s.command ? '\n' + s.command : ''}`,
   })
   const name = renaming === s.id
-    ? (() => {
-        const i = h('input', { class: 'rename', value: s.name, spellcheck: 'false' }) as HTMLInputElement
-        const done = (ok: boolean, refocus = false) => {
-          if (renaming !== s.id) return
-          renaming = null
-          if (ok) rename(s.id, i.value)
-          renderSessions()
-          if (refocus) sessionsEl.focus({ preventScroll: true })
-        }
-        i.addEventListener('keydown', e => {
-          e.stopPropagation()
-          if (e.key === 'Enter') { e.preventDefault(); done(true, true) }
-          if (e.key === 'Escape') { e.preventDefault(); done(false, true) }
-        })
-        i.addEventListener('blur', () => done(true))
-        requestAnimationFrame(() => { i.focus(); i.select() })
-        return i
-      })()
+    ? nameField(s.name, (v, how) => {
+        renaming = null
+        if (v != null) rename(s.id, v)
+        renderSessions()
+        if (how === 'key') sessionsEl.focus({ preventScroll: true })
+        const then = renamed
+        renamed = null
+        then?.(v != null)
+      })
     : h('span', { class: 'name' }, s.name)
   const acts = h('span', { class: 'acts' })
   if (live) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
@@ -364,7 +392,7 @@ function newMenu(p: Project): MenuItem[] {
 function projectMenu(p: Project): MenuItem[] {
   const root = p.roots[0]
   return [
-    { label: 'Rename…', icon: 'pencil', run: async () => { const v = await prompt('Rename project', '', [{ value: p.name }], 'Rename'); if (v?.[0].trim()) { p.name = v[0].trim(); const c = ws.canvases[p.canvas]; if (c) c.name = p.name; save(); invalidate('sidebar', 'toolbar') } } },
+    { label: 'Rename', icon: 'pencil', run: () => beginProjectRename(p.id) },
     { label: 'Reveal in Finder', icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
     { label: 'Open in Terminal', icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
     { sep: true },
@@ -438,13 +466,16 @@ export function renderSessions(): void {
     const branch = root?.git?.branch
     const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (activeProject === p.id ? ' cur' : ''), title: root ? tildify(root.path) : '' },
       h('span', { class: 'glyph', onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
-      h('span', { class: 'name' }, p.name),
+      renamingProject === p.id
+        ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
+        : h('span', { class: 'name' }, p.name),
       branch ? h('span', { class: 'meta hide-on-hover' }, h('span', { class: 'branch', title: branch }, root.git?.worktree ? 'worktree · ' : '', h('span', null, branch))) : null,
       h('span', { class: 'acts' },
         newClaudeButton(p),
         ibtn('more', 'More', e => menuAt(e.currentTarget as Element, projectMenu(p)))))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
-    head.addEventListener('click', () => { activate(p.canvas); p.open = true; renderSessions() })
+    head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; renderSessions() } })
+    head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph')) beginProjectRename(p.id) })
     head.addEventListener('contextmenu', e => { e.preventDefault(); void popup(projectMenu(p), e.clientX, e.clientY) })
     out.push(head)
     if (!p.open) continue
