@@ -88,8 +88,8 @@ export function renderCanvas(): void {
 // share the board's width, windows keep a landscape shape, and the board scrolls past what fits.
 // Title bars drag to reorder.
 const GAP = 14, TOP = 6, NARROWEST = 200
-const WIDTH = { s: 440, m: 600, l: 860 } as const
-const ASPECT = { s: 2.1, m: 1.6, l: 1.6 } as const
+const WIDTH = { s: 470, m: 600, l: 860 } as const
+const ASPECT = { s: 1.7, m: 1.6, l: 1.6 } as const
 const SIZE_NAMES = { s: 'Small', m: 'Medium', l: 'Large' } as const
 type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
