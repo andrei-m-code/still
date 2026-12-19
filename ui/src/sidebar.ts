@@ -28,9 +28,11 @@ export function buildSidebar(): void {
   sessionsEl = h('div', { class: 'sess-list', tabindex: '-1', role: 'listbox', 'aria-label': 'Sessions' })
   sessionsEl.addEventListener('keydown', listKeys)
   bodyEl = h('div', { class: 'sb-body' })
-  usageEl = h('div', { class: 'usage', hidden: true })
+  usageEl = h('div', { class: 'usage', hidden: true, title: 'Show usage details' })
+  usageEl.addEventListener('click', () => void toggleUsage())
   usageEl.addEventListener('contextmenu', e => {
     e.preventDefault()
+    closeUsage()
     void popup([{ label: 'Hide Usage Limits', run: () => { ws.settings.claudeUsage = false; save(); renderUsage() } }], e.clientX, e.clientY)
   })
   s.replaceChildren(
@@ -60,21 +62,118 @@ function renderUsage(): void {
   if (!usageEl) return
   const u = ws.usage, now = Date.now()
   const list: [string, UsageWindow | undefined][] = u && ws.settings.claudeUsage !== false ? [['Session', u.session], ['Week', u.week]] : []
-  const rows = list.flatMap(([label, w]) => (w ? [usageRow(label, w, now)] : []))
+  const rows = list.flatMap(([label, w]) => (w ? [usageRow(label, w, now, label === 'Week' ? WEEK : SESSION)] : []))
   usageEl.hidden = !rows.length
   usageEl.replaceChildren(...rows)
+  if (!rows.length) closeUsage()
 }
 
-function usageRow(label: string, w: UsageWindow, now: number): HTMLElement {
+const SESSION = 5 * 3600_000, WEEK = 7 * 86400_000
+/** How far through its window a limit is, in percent, from when it resets. */
+const passed = (resets: number, len: number, now: number) => Math.max(0, Math.min(100, (1 - (resets - now) / len) * 100))
+const clampPct = (p: number) => Math.max(0, Math.min(100, Math.round(p)))
+const heat = (pct: number) => (pct >= 90 ? ' hot' : pct >= 75 ? ' warm' : '')
+const longDate = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/** A usage bar with a tick at how much of the window has gone by. */
+function usageBar(pct: number, resets: number, len: number, now: number): HTMLElement {
+  const at = passed(resets, len, now)
+  return h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } }),
+    resets > now ? h('b', { style: { left: `${at}%` } }) : null)
+}
+
+function usageRow(label: string, w: UsageWindow, now: number, len: number): HTMLElement {
   const over = w.resets <= now // it has reset since Claude last reported it
-  const pct = over ? 0 : Math.max(0, Math.min(100, Math.round(w.pct)))
+  const pct = over ? 0 : clampPct(w.pct)
   const when = new Date(w.resets)
   const reset = over ? 'reset' : w.resets - now < 24 * 3600_000 ? `resets in ${span(w.resets - now)}`
     : `resets ${when.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', ...(when.getMinutes() ? { minute: '2-digit' } : {}) })}`
-  return h('div', { class: 'usage-row' + (pct >= 90 ? ' hot' : pct >= 75 ? ' warm' : ''),
-    title: `${label} limit: ${over ? 'reset' : pct + '% used'}\n${over ? 'Reset' : 'Resets'} ${when.toLocaleString(undefined, { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}\nAs of ${new Date(ws.usage!.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` },
+  return h('div', { class: 'usage-row' + heat(pct) },
     h('div', { class: 'usage-line' }, h('span', { class: 'usage-label' }, label), h('span', { class: 'usage-reset' }, reset), h('span', { class: 'usage-pct' }, over ? '—' : `${pct}%`)),
-    h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })))
+    usageBar(pct, w.resets, len, now))
+}
+
+// ------------------------------------------------------------ usage details
+
+interface UsageLimit { kind: string; group: string; name?: string; pct: number; resets?: number; allowance?: number }
+interface UsageDetail { at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: UsageLimit[]; breakdown?: { name: string; pct: number }[] }
+
+let usagePop: HTMLElement | null = null
+const outsideUsage = (e: MouseEvent) => { if (!usagePop?.contains(e.target as Node) && !usageEl.contains(e.target as Node)) closeUsage() }
+const escUsage = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeUsage() } }
+
+function closeUsage(): void {
+  if (!usagePop) return
+  usagePop.remove()
+  usagePop = null
+  usageEl.classList.remove('open')
+  document.removeEventListener('mousedown', outsideUsage, true)
+  document.removeEventListener('keydown', escUsage, true)
+  window.removeEventListener('blur', closeUsage)
+}
+
+async function toggleUsage(): Promise<void> {
+  if (usagePop) return closeUsage()
+  const d = await rpc<UsageDetail | null>('claude.usage').catch(() => null)
+  if (usagePop || usageEl.hidden) return
+  const r = usageEl.getBoundingClientRect()
+  usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': 'Usage limits', style: { left: `${r.left + 8}px`, bottom: `${innerHeight - r.top + 6}px` } },
+    ...usageDetail(d))
+  document.body.append(usagePop)
+  usageEl.classList.add('open')
+  document.addEventListener('mousedown', outsideUsage, true)
+  document.addEventListener('keydown', escUsage, true)
+  window.addEventListener('blur', closeUsage)
+}
+
+/** Every limit Claude Code knows, newest figures first, with a tick for how far the window has gone. */
+function usageDetail(d: UsageDetail | null): HTMLElement[] {
+  const u = ws.usage, now = Date.now()
+  const live = !!u && (!d || u.at > d.at) // a session reported after Claude Code saved its copy
+  const item = (name: string, pctRaw: number, resets: number | undefined, len: number, note?: string) => {
+    const over = !!resets && resets <= now
+    const pct = over ? 0 : clampPct(pctRaw)
+    const sub = note ? [note] : [resets ? `${over ? 'Reset' : 'Resets'} ${resets - now < 24 * 3600_000 && !over ? `in ${span(resets - now)}` : longDate(resets)}` : '']
+    return h('div', { class: 'uitem' + heat(pct) },
+      h('div', { class: 'uitem-top' }, h('span', { class: 'uitem-name' }, name), h('span', { class: 'uitem-pct' }, over ? '—' : `${pct}%`)),
+      resets ? usageBar(pct, resets, len, now) : h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })),
+      h('div', { class: 'uitem-sub' }, sub.filter(Boolean).join(' · ')))
+  }
+  const out: HTMLElement[] = []
+  const at = Math.max(u?.at ?? 0, d?.at ?? 0)
+  out.push(h('div', { class: 'upop-head' }, h('span', null, 'Usage'), at ? h('span', { class: 'upop-at' }, `Updated ${timeAgo(at)}`) : null))
+
+  if (u?.session) {
+    out.push(h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'Current session')),
+      item('All models', u.session.pct, u.session.resets, SESSION)))
+  }
+
+  const weekly = d?.limits?.filter(l => l.group === 'weekly').length ? d.limits.filter(l => l.group === 'weekly')
+    : u?.week ? [{ kind: 'weekly_all', group: 'weekly', pct: u.week.pct, resets: u.week.resets } as UsageLimit] : []
+  if (weekly.length) {
+    const resets = weekly.find(l => l.resets && l.resets > now)?.resets
+    const day = resets ? Math.min(7, Math.floor(passed(resets, WEEK, now) / 100 * 7) + 1) : 0
+    out.push(h('div', { class: 'upop-sec' },
+      h('div', { class: 'upop-sec-h' }, h('span', null, 'Weekly limits'), day ? h('span', { class: 'upop-day', title: `${Math.round(passed(resets!, WEEK, now))}% of the week has gone by` }, `Day ${day} of 7`) : null),
+      ...weekly.map(l => {
+        const all = l.kind === 'weekly_all'
+        const w = all && live && u?.week ? u.week : l
+        return item(all ? 'All models' : l.name ?? l.kind.replace(/_/g, ' '), w.pct, w.resets, WEEK,
+          // A model's own limit usually resets with the weekly one; say only what's different about it.
+          all ? undefined : [l.allowance ? `Up to ${Math.round(l.allowance)}% of the weekly limit` : '', l.resets && l.resets !== resets ? `resets ${longDate(l.resets)}` : '']
+            .filter(Boolean).join(' · ') || undefined)
+      })))
+  }
+
+  const rows = d?.breakdown ?? []
+  if (rows.length) {
+    out.push(h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'This week by product')),
+      h('div', { class: 'ubreak' }, ...rows.flatMap(r => {
+        const zero = clampPct(r.pct) === 0
+        return [h('span', { class: zero ? 'zero' : '' }, r.name), h('span', { class: 'ubreak-pct' + (zero ? ' zero' : '') }, `${clampPct(r.pct)}%`)]
+      }))))
+  }
+  return out
 }
 
 const span = (ms: number) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m` }

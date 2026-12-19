@@ -418,7 +418,8 @@ final class ImageScheme: NSObject, WKURLSchemeHandler {
 }
 
 /// Claude Code caches the plan usage it last fetched in ~/.claude.json (`cachedUsageUtilization`).
-/// Returns only the two limits the sidebar shows, with the time Claude fetched them.
+/// Returns the two limits the sidebar shows, every limit Claude lists (all models, per model) and
+/// this week's use by product, with the time Claude fetched them.
 enum ClaudeUsage {
   static func cached() -> Any {
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: Paths.home + "/.claude.json")),
@@ -433,6 +434,21 @@ enum ClaudeUsage {
             let r = w["resets_at"] as? String, let d = plain.date(from: r) ?? frac.date(from: r) else { return NSNull() }
       return ["pct": pct, "resets": d.timeIntervalSince1970 * 1000]
     }
-    return ["at": at, "session": win("five_hour"), "week": win("seven_day")]
+    let shares = u["weekly_scoped_shares"] as? [[String: Any]] ?? []
+    let limits: [[String: Any]] = (u["limits"] as? [[String: Any]] ?? []).enumerated().compactMap { i, l in
+      guard let pct = l["percent"] as? Double else { return nil }
+      var o: [String: Any] = ["kind": l["kind"] as? String ?? "", "group": l["group"] as? String ?? "", "pct": pct]
+      let scope = l["scope"] as? [String: Any]
+      if let n = (scope?["model"] as? [String: Any])?["display_name"] as? String ?? (scope?["surface"] as? [String: Any])?["display_name"] as? String { o["name"] = n }
+      if let r = l["resets_at"] as? String, let d = plain.date(from: r) ?? frac.date(from: r) { o["resets"] = d.timeIntervalSince1970 * 1000 }
+      if let a = shares.first(where: { $0["limit_index"] as? Int == i })?["allowance_percent_of_weekly"] as? Double { o["allowance"] = a }
+      return o
+    }
+    let rows = (u["seven_day_breakdown"] as? [String: Any])?["rows"] as? [[String: Any]] ?? []
+    let breakdown: [[String: Any]] = rows.compactMap { r in
+      guard let n = r["display_name"] as? String, let p = r["percent_of_limit"] as? Double else { return nil }
+      return ["name": n, "pct": p]
+    }
+    return ["at": at, "session": win("five_hour"), "week": win("seven_day"), "limits": limits, "breakdown": breakdown]
   }
 }
