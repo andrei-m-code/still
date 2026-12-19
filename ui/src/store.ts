@@ -51,10 +51,13 @@ export interface Settings {
 /** Claude's rate limits as its status line last reported them: percent used and when each resets (ms). */
 export interface UsageWindow { pct: number; resets: number }
 export interface Usage { at: number; session?: UsageWindow; week?: UsageWindow }
+/** One weekly window's readings, as [time, percent]: all models, and the model with its own limit. */
+export interface UsageLog { resets: number; all: [number, number][]; model?: [number, number][]; name?: string }
 
 export interface Workspace {
   v: 1
   usage?: Usage
+  usageLog?: UsageLog
   projects: Project[]
   sessions: Record<string, Session>
   canvases: Record<string, Canvas>

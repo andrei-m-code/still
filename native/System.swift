@@ -418,8 +418,8 @@ final class ImageScheme: NSObject, WKURLSchemeHandler {
 }
 
 /// Claude Code caches the plan usage it last fetched in ~/.claude.json (`cachedUsageUtilization`).
-/// Returns the two limits the sidebar shows, every limit Claude lists (all models, per model) and
-/// this week's use by product, with the time Claude fetched them.
+/// Returns the two limits the sidebar shows and every limit Claude lists (all models, per model),
+/// with the time Claude fetched them.
 enum ClaudeUsage {
   static func cached() -> Any {
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: Paths.home + "/.claude.json")),
@@ -444,12 +444,7 @@ enum ClaudeUsage {
       if let a = shares.first(where: { $0["limit_index"] as? Int == i })?["allowance_percent_of_weekly"] as? Double { o["allowance"] = a }
       return o
     }
-    let rows = (u["seven_day_breakdown"] as? [String: Any])?["rows"] as? [[String: Any]] ?? []
-    let breakdown: [[String: Any]] = rows.compactMap { r in
-      guard let n = r["display_name"] as? String, let p = r["percent_of_limit"] as? Double else { return nil }
-      return ["name": n, "pct": p]
-    }
-    return ["at": at, "session": win("five_hour"), "week": win("seven_day"), "limits": limits, "breakdown": breakdown]
+    return ["at": at, "session": win("five_hour"), "week": win("seven_day"), "limits": limits]
   }
 
   /// Claude Code's own /usage command fetches fresh usage and saves it to the same place, without a

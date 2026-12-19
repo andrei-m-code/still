@@ -91,7 +91,7 @@ function usageRow(label: string, w: UsageWindow, now: number, len: number): HTML
 // ------------------------------------------------------------ usage details
 
 interface UsageLimit { kind: string; group: string; name?: string; pct: number; resets?: number; allowance?: number }
-interface UsageDetail { at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: UsageLimit[]; breakdown?: { name: string; pct: number }[] }
+interface UsageDetail { at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: UsageLimit[] }
 
 let usagePop: HTMLElement | null = null
 const outsideUsage = (e: MouseEvent) => { if (!usagePop?.contains(e.target as Node) && !usageEl.contains(e.target as Node)) closeUsage() }
@@ -179,15 +179,74 @@ function usageDetail(d: UsageDetail | null): HTMLElement[] {
       })))
   }
 
-  const rows = d?.breakdown ?? []
-  if (rows.length) {
-    out.push(h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'This week by product')),
-      h('div', { class: 'ubreak' }, ...rows.flatMap(r => {
-        const zero = clampPct(r.pct) === 0
-        return [h('span', { class: zero ? 'zero' : '' }, r.name), h('span', { class: 'ubreak-pct' + (zero ? ' zero' : '') }, `${clampPct(r.pct)}%`)]
-      }))))
-  }
+  const chart = burnup(now)
+  if (chart) out.push(h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'This week')), chart))
   return out
+}
+
+type Pts = [number, number][]
+const CW = 256, CH = 84, CTOP = 10
+
+/** The week's readings as a burn-up: all models, the model with its own limit, and the even pace that
+ *  would use the whole limit by the reset. Usage is 0 when the window opens, so the lines start there;
+ *  the part before Still's first reading is dotted. Hover reads the values at any time. */
+function burnup(now: number): HTMLElement | null {
+  const log = ws.usageLog, end = log?.resets ?? 0, start = end - WEEK
+  const all = log?.all.filter(p => p[0] >= start && p[0] <= now) ?? []
+  if (!log || end <= now || !all.length) return null
+  const model = log.model?.filter(p => p[0] >= start && p[0] <= now) ?? []
+  const x = (t: number) => ((t - start) / WEEK) * CW
+  const y = (p: number) => CTOP + (1 - Math.max(0, Math.min(100, p)) / 100) * (CH - CTOP)
+  const pt = (p: [number, number]) => `${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`
+  const line = (pts: Pts) => 'M' + pts.map(pt).join('L')
+  const known = (pts: Pts): Pts => [...pts, [now, pts[pts.length - 1][1]]] // flat from the last reading to now
+  const guess = (pts: Pts) => `<path class="ub-guess${pts === model ? ' m' : ''}" d="${line([[start, 0], pts[0]])}"/>`
+  const day = 86400_000
+  const days = Array.from({ length: 7 }, (_, i) => `<text class="ub-ax" x="${x(start + (i + .5) * day).toFixed(1)}" y="${CH + 13}" text-anchor="middle">${new Date(start + (i + .5) * day).toLocaleString(undefined, { weekday: 'short' })}</text>`).join('')
+  const a = known(all), m = model.length ? known(model) : null
+  const svg = `<svg width="${CW}" height="${CH + 18}" viewBox="0 0 ${CW} ${CH + 18}" aria-hidden="true">`
+    + [0, 50, 100].map(p => `<line class="ub-grid" x1="0" x2="${CW}" y1="${y(p)}" y2="${y(p)}"/>`).join('')
+    + `<text class="ub-ax" x="0" y="${y(100) - 3}">100%</text><text class="ub-ax" x="0" y="${y(50) - 3}">50%</text>` + days
+    + `<line class="ub-pace" x1="0" y1="${y(0)}" x2="${CW}" y2="${y(100)}"/>`
+    + `<path class="ub-area" d="${line(a)}L${x(now).toFixed(1)} ${y(0)}L${x(a[0][0]).toFixed(1)} ${y(0)}Z"/>`
+    + guess(all) + (m ? guess(model) + `<path class="ub-model" d="${line(m)}"/>` : '')
+    + `<path class="ub-all" d="${line(a)}"/>`
+    + `<circle class="ub-dot" cx="${x(now).toFixed(1)}" cy="${y(a[a.length - 1][1]).toFixed(1)}" r="4"/>`
+    + `<line class="ub-x" x1="0" x2="0" y1="${CTOP - 4}" y2="${y(0)}" visibility="hidden"/></svg>`
+  const box = h('div', { class: 'ub', role: 'img', 'aria-label': `This week: all models at ${clampPct(a[a.length - 1][1])}%, even pace ${Math.round(passed(end, WEEK, now))}%` })
+  box.innerHTML = svg
+  const tip = h('div', { class: 'ub-tip', hidden: true })
+  box.append(tip)
+
+  // The value at t: between readings, along the line; before the first, unknown.
+  const at = (pts: Pts, t: number) => {
+    if (!pts.length || t < pts[0][0]) return null
+    const i = pts.findIndex(p => p[0] >= t)
+    if (i < 0) return pts[pts.length - 1][1]
+    if (i === 0) return pts[0][1]
+    const [t0, v0] = pts[i - 1], [t1, v1] = pts[i]
+    return v0 + (v1 - v0) * (t - t0) / (t1 - t0 || 1)
+  }
+  const cross = box.querySelector('.ub-x') as SVGLineElement
+  box.addEventListener('pointermove', e => {
+    const r = box.getBoundingClientRect()
+    const t = Math.max(start, Math.min(now, start + ((e.clientX - r.left) / CW) * WEEK))
+    const cx = x(t).toFixed(1)
+    cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible')
+    const row = (key: string, name: string, v: number | null) =>
+      h('div', { class: 'ub-row' }, h('i', { class: 'ub-k ' + key }), h('span', null, name), h('b', null, v === null ? '—' : `${clampPct(v)}%`))
+    tip.replaceChildren(h('div', { class: 'ub-when' }, longDate(t)),
+      row('all', 'All models', at(a, t)), ...(m ? [row('m', log.name ?? 'Model', at(m, t))] : []), row('p', 'Even pace', passed(end, WEEK, t)))
+    tip.hidden = false
+    const left = x(t) + 10, w = tip.offsetWidth
+    tip.style.left = `${left + w > CW ? x(t) - 10 - w : left}px`
+  })
+  box.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden') })
+
+  const key = (k: string, name: string) => h('span', null, h('i', { class: 'ub-k ' + k }), name)
+  const since = all[0][0] - start > 3600_000 ? h('div', { class: 'uitem-sub' }, `Recorded from ${longDate(all[0][0])}`) : null
+  return h('div', { class: 'ub-wrap' }, box,
+    h('div', { class: 'ub-leg' }, key('all', 'All models'), m ? key('m', log.name ?? 'Model') : null, key('p', 'Even pace')), since)
 }
 
 const span = (ms: number) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m` }

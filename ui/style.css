@@ -147,9 +147,32 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .uitem-pct { color: var(--text2); font-variant-numeric: tabular-nums; }
 .uitem .usage-bar { height: 4px; margin-top: 1px; }
 .uitem-sub { font-size: 11px; color: var(--text3); }
-.ubreak { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; column-gap: 12px; color: var(--text2); }
-.ubreak-pct { font-variant-numeric: tabular-nums; text-align: right; }
-.ubreak .zero { color: var(--text3); }
+.ub-wrap { display: flex; flex-direction: column; gap: 8px; }
+.ub { position: relative; width: 256px; }
+.ub svg { display: block; overflow: visible; }
+.ub-grid { stroke: var(--sep-strong); stroke-width: 1; shape-rendering: crispEdges; }
+.ub-ax { font-size: 9.5px; fill: var(--text3); font-variant-numeric: tabular-nums; }
+.ub-pace { stroke: var(--text3); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.ub-area { fill: var(--accent); opacity: .1; }
+.ub-all, .ub-model, .ub-guess { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ub-all { stroke: var(--accent); }
+.ub-model { stroke: var(--text2); }
+.ub-guess { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 1 4; opacity: .7; }
+.ub-guess.m { stroke: var(--text2); }
+.ub-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.ub-x { stroke: var(--text3); stroke-width: 1; shape-rendering: crispEdges; }
+.ub-tip { position: absolute; top: -6px; pointer-events: none; padding: 6px 8px; border-radius: 7px; background: var(--bg); box-shadow: var(--shadow);
+  font-size: 11px; white-space: nowrap; display: flex; flex-direction: column; gap: 3px; }
+.ub-tip[hidden] { display: none; }
+.ub-when { color: var(--text3); }
+.ub-row { display: flex; align-items: center; gap: 6px; color: var(--text2); }
+.ub-row span { flex: 1; }
+.ub-row b { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; margin-left: 10px; }
+.ub-leg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--text2); }
+.ub-leg span { display: inline-flex; align-items: center; gap: 5px; }
+.ub-k { display: inline-block; width: 12px; height: 2px; border-radius: 1px; background: var(--accent); flex: none; }
+.ub-k.m { background: var(--text2); }
+.ub-k.p { background: repeating-linear-gradient(90deg, var(--text3) 0 4px, transparent 4px 6px); }
 
 .ibtn { width: 26px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--text2); flex: none; }
 .ibtn[hidden] { display: none; }

@@ -72,15 +72,46 @@ function setUsage(at: number, session?: UsageWindow, week?: UsageWindow): void {
   if (!next.session && !next.week) return
   const same = JSON.stringify([next.session, next.week]) === JSON.stringify([prev?.session, prev?.week])
   ws.usage = next
+  if (week) logUsage(at, week.resets, week.pct)
   if (!same) { save(); invalidate('usage') }
+}
+
+const WEEK = 7 * 86400_000
+
+/** Keeps the readings of the current weekly window for the usage chart. A new point when the whole
+ *  percent changes; while it holds, the last point moves forward, so a jump shows when it happened. */
+function logUsage(at: number, resets: number, all?: number, model?: { name: string; pct: number }): void {
+  let log = ws.usageLog
+  if (resets <= Date.now() || at < resets - WEEK) return
+  if (!log || Math.abs(log.resets - resets) > 3600_000) { // another window
+    if (log && resets < log.resets) return
+    log = ws.usageLog = { resets, all: [] }
+  }
+  const add = (pts: [number, number][], pct: number): boolean => {
+    const n = pts.length, v = Math.round(pct * 10) / 10
+    if (n && at <= pts[n - 1][0]) return false // older than what we have
+    if (n >= 2 && Math.round(pts[n - 1][1]) === Math.round(v) && Math.round(pts[n - 2][1]) === Math.round(v)) pts[n - 1] = [at, pts[n - 1][1]]
+    else pts.push([at, v])
+    return true
+  }
+  let changed = all !== undefined && add(log.all, all)
+  if (model) {
+    if (log.name !== model.name) { log.name = model.name; log.model = [] }
+    changed = add(log.model ??= [], model.pct) || changed
+  }
+  if (changed) save()
 }
 
 /** Claude Code keeps the plan usage it last fetched in its own state file, so the limits show
  *  before any session started by Still has reported them. */
 export async function refreshUsage(fetch = false): Promise<any> {
   if (ws.settings.claudeUsage === false) return null
-  const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
-  if (c) setUsage(c.at, c.session ?? undefined, c.week ?? undefined)
+  const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: any[] } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
+  if (!c) return c
+  setUsage(c.at, c.session ?? undefined, c.week ?? undefined)
+  // The first model with its own weekly limit, such as Fable.
+  const m = c.limits?.find(l => l.group === 'weekly' && l.kind !== 'weekly_all' && l.name && typeof l.pct === 'number')
+  if (m && c.week) logUsage(c.at, c.week.resets, undefined, { name: m.name, pct: m.pct })
   return c
 }
 
