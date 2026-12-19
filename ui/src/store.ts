@@ -41,7 +41,7 @@ export interface Canvas {
 }
 export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
 export interface Settings {
-  theme: 'system' | 'light' | 'dark' | 'paper'; fontSize: number; fontFamily: string; lineHeight: number
+  theme: string; fontSize: number; fontFamily: string; lineHeight: number
   optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
   showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
   claudeArgs: string; claudeTheme?: boolean; claudeUsage?: boolean

@@ -8,23 +8,15 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { b64, rpc, send } from './bridge'
 import { sess, ws } from './store'
+import { termColors, themeById } from './themes'
 import { h, icon } from './ui'
 
 export const MONO = '"Berkeley Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace'
 const dark = matchMedia('(prefers-color-scheme: dark)')
 
-const PAPER: ITheme = {
-  background: '#f8f5ef', foreground: '#33312d', cursor: '#5b6db3', cursorAccent: '#f8f5ef',
-  selectionBackground: 'rgba(91,109,179,.2)', selectionInactiveBackground: 'rgba(91,109,179,.1)',
-  scrollbarSliderBackground: 'rgba(51,49,45,.26)', scrollbarSliderHoverBackground: 'rgba(51,49,45,.4)', scrollbarSliderActiveBackground: 'rgba(51,49,45,.5)',
-  black: '#33312d', red: '#c05a53', green: '#4d8352', yellow: '#9c7226', blue: '#5577bb', magenta: '#8e62b0', cyan: '#357f7c', white: '#e7e1d6',
-  brightBlack: '#8a8479', brightRed: '#cf746d', brightGreen: '#6b9f6f', brightYellow: '#bd9142', brightBlue: '#7090cb', brightMagenta: '#a47ec2', brightCyan: '#53a09c', brightWhite: '#fdfbf7',
-}
-
-export const isPaper = () => document.documentElement.classList.contains('paper')
-
 export function termTheme(): ITheme {
-  if (isPaper()) return PAPER
+  const t = themeById(ws.settings.theme)
+  if (t) return termColors(t)
   return dark.matches
     ? {
         background: '#17191b', foreground: '#e3e6e2', cursor: '#d8dfff', cursorAccent: '#17191b',

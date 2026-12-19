@@ -6,6 +6,7 @@ import {
   type BgTask, type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, attention, basename, cv, invalidate, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
 } from './store'
+import { themeById } from './themes'
 import { type RunInfo, type TermView, onInput, onTitle, terms, termFor } from './term'
 import { alert, clock, h, icon, prompt, toast } from './ui'
 
@@ -20,8 +21,9 @@ export const envInfo = () => (envP ??= rpc('env'))
 /** Claude's own theme, flipped to match Still's appearance. Keeps a daltonized or ANSI variant if the user picked one. */
 function claudeTheme(userTheme: string | null | undefined): string {
   const variant = userTheme?.match(/-(daltonized|ansi)$/)?.[0] ?? ''
-  // Paper: Claude's ANSI theme draws with the terminal palette, so it picks up the warm colors.
-  if (ws.settings.theme === 'paper' && !variant) return 'light-ansi'
+  // Color themes: Claude's ANSI theme draws with the terminal palette, so it matches.
+  const t = themeById(ws.settings.theme)
+  if (t) return (t.dark ? 'dark' : 'light') + (variant || '-ansi')
   return (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') + variant
 }
 

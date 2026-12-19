@@ -542,7 +542,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
   /// Development only (STILL_DEBUG=1): snapshot the page or evaluate script on request from a local tool.
   func installDebugHooks() {
-    DistributedNotificationCenter.default().addObserver(forName: .init("app.still.debug"), object: nil, queue: .main) { [weak self] n in
+    // STILL_DEBUG_CHANNEL=<name> listens on app.still.debug.<name> instead, so two debug copies never both answer.
+    let channel = ProcessInfo.processInfo.environment["STILL_DEBUG_CHANNEL"].map { "app.still.debug." + $0 } ?? "app.still.debug"
+    DistributedNotificationCenter.default().addObserver(forName: .init(channel), object: nil, queue: .main) { [weak self] n in
       guard let self, let info = n.userInfo, let cmd = info["cmd"] as? String, let out = info["out"] as? String else { return }
       let done: (Data) -> Void = { d in try? d.write(to: URL(fileURLWithPath: out + ".tmp")); rename(out + ".tmp", out) }
       switch cmd {

@@ -7,12 +7,12 @@ import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
 import { commands, keyLabel } from './keymap'
 import { basename, dirname, isLive, proj, rootById, rt, ws } from './store'
-import { openSettings, settingSections, settingsIndex } from './settings'
+import { THEME_CHOICES, openSettings, setTheme, settingSections, settingsIndex } from './settings'
 import { showUsage } from './sidebar'
 import { h, icon, kindIcon } from './ui'
 
 type Mode = 'sessions' | 'commands' | 'files'
-const CAP: Record<string, number> = { Sessions: 10, Projects: 5, Canvases: 5, Files: 8, Settings: 6, Usage: 1, Commands: 6 }
+const CAP: Record<string, number> = { Sessions: 10, Projects: 5, Canvases: 5, Files: 8, Settings: 6, Themes: 12, Usage: 1, Commands: 6 }
 interface Item { glyph: string; title: string; sub?: string; kbd?: string; score: number; idx: number[]; run: () => void; group?: string }
 
 function fuzzy(q: string, s: string): { score: number; idx: number[] } | null {
@@ -137,6 +137,10 @@ export function openPalette(mode: Mode = 'sessions'): void {
     for (const x of settingSections) {
       const f = fuzzy(q, x.label)
       if (close(f) || /^settings?|prefer/i.test(q.trim())) out.push({ glyph: 'gear', title: x.label, sub: 'Settings', score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => openSettings(x.id), group: 'Settings' })
+    }
+    for (const t of THEME_CHOICES) {
+      const f = fuzzy(q, `${t.label} theme`)
+      if (close(f) || (words.includes('theme') && words.length === 1)) out.push({ glyph: 'appearance', title: `${t.label} theme`, sub: ws.settings.theme === t.id ? 'Current' : 'Switch theme', score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => setTheme(t.id), group: 'Themes' })
     }
     const u = ws.usage
     if (words.some(w => /^(usage|limits?|quota|week(ly)?|session|fable|plan|reset)/.test(w))) {

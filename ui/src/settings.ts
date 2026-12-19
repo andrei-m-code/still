@@ -2,16 +2,33 @@
 
 import { boot, rpc } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
-import { type Settings, invalidate, save, ws } from './store'
+import { invalidate, save, ws } from './store'
 import { refreshTermThemes, terms } from './term'
 import { h, ibtn, icon } from './ui'
 import { fmtSize } from './views'
 import { refreshUsage } from './actions'
+import { THEMES as COLOR_THEMES, cssVars, swatch, themeById } from './themes'
+
+const THEME_VARS = Object.keys(cssVars(COLOR_THEMES[0]))
 
 export function applyTheme(): void {
-  document.documentElement.classList.toggle('paper', ws.settings.theme === 'paper')
+  const t = themeById(ws.settings.theme)
+  const root = document.documentElement
+  if (t) {
+    root.dataset.theme = t.id
+    for (const [k, v] of Object.entries(cssVars(t))) root.style.setProperty(k, v)
+  } else {
+    delete root.dataset.theme
+    for (const k of THEME_VARS) root.style.removeProperty(k)
+  }
   refreshTermThemes()
-  void rpc('appearance', { theme: ws.settings.theme }).catch(() => {})
+  void rpc('appearance', { theme: t ? (t.dark ? 'dark' : 'light') : ws.settings.theme }).catch(() => {})
+}
+
+export function setTheme(id: string): void {
+  ws.settings.theme = id
+  applyTheme()
+  save()
 }
 
 export type Section = 'general' | 'appearance' | 'terminal' | 'claude' | 'shortcuts' | 'storage'
@@ -25,8 +42,8 @@ const SECTIONS: { id: Section; label: string; icon: string }[] = [
 ]
 let lastSection: Section = 'general'
 
-const THEMES: { id: Settings['theme']; label: string }[] = [
-  { id: 'system', label: 'Auto' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }, { id: 'paper', label: 'Paper' },
+export const THEME_CHOICES: { id: string; label: string }[] = [
+  { id: 'system', label: 'Auto' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }, ...COLOR_THEMES,
 ]
 
 /** Every section's page. `changed` runs after a control changes a setting. */
@@ -59,11 +76,15 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
   // ---- sections
   const themes = () => {
     const wrap = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Theme' })
-    const paint = () => wrap.replaceChildren(...THEMES.map(t =>
-      h('button', { class: 'theme ' + t.id + (st.theme === t.id ? ' on' : ''), role: 'radio', 'aria-checked': String(st.theme === t.id),
+    const paint = () => wrap.replaceChildren(...THEME_CHOICES.map(t => {
+      const c = themeById(t.id)
+      const sw = c ? swatch(c) : null
+      const part = (cls: keyof ReturnType<typeof swatch>) => h('i', { class: cls, style: sw ? `background: ${sw[cls]}` : '' })
+      return h('button', { class: 'theme ' + t.id + (st.theme === t.id ? ' on' : ''), role: 'radio', 'aria-checked': String(st.theme === t.id), title: t.label,
         onclick: () => { st.theme = t.id; applyTheme(); paint(); changed() } },
-        h('span', { class: 'swatch' }, h('i', { class: 'side' }), h('i', { class: 'bar' }), h('i', { class: 'l1' }), h('i', { class: 'l2' })),
-        h('span', { class: 'name' }, t.label))))
+        h('span', { class: 'swatch', style: sw ? `background: ${sw.bg}` : '' }, part('side'), part('bar'), part('l1'), part('l2')),
+        h('span', { class: 'name' }, t.label))
+    }))
     paint()
     return wrap
   }
@@ -119,7 +140,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row('Show hidden files', null, toggle(() => st.showHidden, v => (st.showHidden = v))),
         row('Show ignored files', 'Files matched by .gitignore.', toggle(() => st.showIgnored, v => (st.showIgnored = v))))),
     appearance: () => h('div', null,
-      card(null, h('div', { class: 'set col' }, h('label', null, 'Theme', h('small', null, 'Auto follows the system. Paper is a soft, warm light theme.')), themes()))),
+      card(null, h('div', { class: 'set col' }, h('label', null, 'Theme', h('small', null, 'Auto follows the system. The others also color the terminals, and Claude sessions started afterwards.')), themes()))),
     terminal: () => h('div', null,
       card('Text',
         row('Font', 'Empty uses Berkeley Mono or IBM Plex Mono when installed, otherwise SF Mono.', text(() => st.fontFamily, v => (st.fontFamily = v), 'SF Mono')),
