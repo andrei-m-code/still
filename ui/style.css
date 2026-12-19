@@ -313,9 +313,11 @@ svg.i.i-agent { fill: #d97757; stroke: none; }
 /* ------------------------------------------------------------------ main */
 
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); position: relative; box-shadow: -1px 0 0 var(--sep); }
-#toolbar { height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--sep); }
+#toolbar { height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--sep); }
 body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
-#toolbar .title { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0 4px; }
+#toolbar .title { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0 5px 0 8px; }
+#toolbar .title b, #toolbar .title span { line-height: 16px; }
+#toolbar .title svg { flex: none; width: 13px; height: 13px; margin-left: -2px; }
 #toolbar .title b { font-weight: 650; font-size: 13px; white-space: nowrap; }
 #toolbar .title span { color: var(--text3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #toolbar .drag { flex: 1; align-self: stretch; }

@@ -34,7 +34,7 @@ function renderToolbar(): void {
   tb.replaceChildren(
     ws.sidebar.hidden ? ibtn('sidebar', `Show Sidebar  ${keyLabel('toggleSidebar')}`, () => toggleSidebar()) : '',
     c ? h('button', { class: 'title tbtn', title: `${r ? tildify(r.path) + '\n' : ''}Switch project or canvas`, onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
-      h('b', null, c.name), sub ? h('span', null, sub) : null, r?.git?.branch ? h('span', null, r.git.branch) : null, icon('down', 'dim')) : h('span'),
+      h('b', null, c.name), sub ? h('span', null, sub) : null, r?.git?.branch ? h('span', null, r.git.branch) : null, icon('updown', 'dim')) : h('span'),
     h('div', { class: 'drag', 'data-drag': '1' }),
     h('button', { class: 'search-pill', onclick: () => runCommand('findSession') }, icon('search'), 'Search', h('kbd', null, keyLabel('findSession'))),
   )

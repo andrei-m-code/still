@@ -30,11 +30,6 @@ export function buildSidebar(): void {
   bodyEl = h('div', { class: 'sb-body' })
   usageEl = h('div', { class: 'usage', hidden: true, title: 'Show usage details' })
   usageEl.addEventListener('click', () => void toggleUsage())
-  usageEl.addEventListener('contextmenu', e => {
-    e.preventDefault()
-    closeUsage()
-    void popup([{ label: 'Hide Usage Limits', run: () => { ws.settings.claudeUsage = false; save(); renderUsage() } }], e.clientX, e.clientY)
-  })
   s.replaceChildren(
     h('div', { class: 'sb-head' }, h('div', { class: 'grow', 'data-drag': '1', style: { alignSelf: 'stretch' } }),
       ibtn('sidebar', `Hide Sidebar  ${keyLabel('toggleSidebar')}`, () => toggleSidebar())),

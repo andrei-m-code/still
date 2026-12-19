@@ -138,7 +138,6 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     renderEnd(s.id)
   })
   if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude sessions in this project.'))
-  board.addEventListener('wheel', e => routeWheel(e, board), { capture: true, passive: false })
   const n = Math.max(1, list.length)
   tile(board, n, root.clientWidth, root.clientHeight - 40, size)
   boardSize?.disconnect()
@@ -157,17 +156,32 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     board)
 }
 
-/** The wheel over a window scrolls that window's terminal, focused or not; with ⌥, or over the gaps and
- *  title bars, it scrolls the board. */
-function routeWheel(e: WheelEvent, board: HTMLElement): void {
-  const body = (e.target as Element).closest('.win-body')
-  if (!e.altKey && !body) return // native scrolling
-  e.preventDefault()
-  e.stopPropagation()
-  if (e.altKey) { board.scrollBy({ left: e.deltaX, top: e.deltaY || e.deltaX }); return }
-  const sid = body!.parentElement!.dataset.sid!
-  if (!terms.get(sid)?.wheel(e)) board.scrollBy({ top: e.deltaY })
+/** The wheel scrolls the terminal under the pointer, focused or not, found from where the pointer is
+ *  rather than from the event's target. In the windows view, ⌥ or the gaps and title bars scroll the
+ *  board. In panes it takes over only while the program reads the mouse (Claude full-screen): xterm
+ *  turns small trackpad movements into very few steps there. */
+function routeWheel(e: WheelEvent): void {
+  if (e.ctrlKey) return // pinch zoom
+  const board = document.querySelector<HTMLElement>('.board')
+  const r = board?.getBoundingClientRect()
+  const inBoard = !!r && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom
+  if (inBoard && e.altKey) {
+    e.preventDefault(); e.stopPropagation()
+    board!.scrollBy({ left: e.deltaX, top: e.deltaY || e.deltaX })
+    return
+  }
+  const el = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.classList.contains('term')) as HTMLElement | undefined
+  const t = el?.dataset.sid ? terms.get(el.dataset.sid) : undefined
+  if (!t) return // the board's gaps and title bars, and everything that isn't a terminal: native scrolling
+  if (inBoard) {
+    e.preventDefault(); e.stopPropagation()
+    if (!t.wheel(e)) board!.scrollBy({ top: e.deltaY })
+  } else if (t.readsMouse()) {
+    e.preventDefault(); e.stopPropagation()
+    t.wheel(e)
+  }
 }
+document.addEventListener('wheel', routeWheel, { capture: true, passive: false })
 
 /** A window's title bar: the spark (turning while Claude works), the name and its status. */
 function fillBar(bar: HTMLElement, s: Session): void {

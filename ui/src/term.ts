@@ -92,7 +92,7 @@ export class TermView {
 
   constructor(readonly sid: string) {
     this.host = h('div', { class: 'xt' })
-    this.el = h('div', { class: 'term inert' }, this.host)
+    this.el = h('div', { class: 'term inert', 'data-sid': sid }, this.host)
     const st = ws.settings
     this.term = new Terminal({
       fontFamily: st.fontFamily || MONO,
@@ -176,6 +176,9 @@ export class TermView {
   private wheelRest = 0
   /** Scrolls by a wheel event over this terminal, focused or not: a mouse-reporting app (Claude's full
    *  screen) gets wheel reports at the pointer, and anything else scrolls its scrollback. */
+  /** The program has asked for mouse reports, so the wheel goes to it rather than to the scrollback. */
+  readsMouse(): boolean { return this.opened && this.term.modes.mouseTrackingMode !== 'none' }
+
   wheel(e: WheelEvent): boolean {
     if (!this.opened) return false
     const screen = this.el.querySelector('.xterm-screen')
