@@ -79,7 +79,7 @@ function whereLabel(v: View | undefined): string {
 // ------------------------------------------------------------ rendering
 
 export function renderCanvas(): void {
-  if (moving) { movePending = true; return } // a window is being moved: redraw once it lands
+  if (moving) return // a window is being moved or resized: it redraws when it lands
   const root = document.getElementById('canvas')!
   const c = cv()
   const visible = new Set<string>()
@@ -95,7 +95,6 @@ export function renderCanvas(): void {
 
 // The project's Claude and Codex sessions as windows on a dotted board. A size picks a window width; the columns
 // share the board's width, windows keep a landscape shape, and the board scrolls past what fits.
-// Title bars drag to reorder.
 // Dragging a window's edge or corner starts the custom layout: the board becomes a fine grid of COLS columns
 // and ROWS rows to its height, and each window has a place and a span on it: its edges resize it, and its
 // title bar moves it anywhere. Places and spans are shares of the board, so they follow its size.
@@ -106,7 +105,7 @@ const COLS = 48, ROWS = 32, WIN_MIN_W = 260, WIN_MIN_H = 150
 const SIZE_NAMES = { s: 'Small', m: 'Medium', l: 'Large' } as const
 type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
-let moving = false, movePending = false
+let moving = false
 
 /** `quiet` leaves the toolbar as it is: its slider is being dragged, and already shows the size. */
 export function setGridSize(c: Canvas, size: Size, quiet = false): void {
@@ -349,7 +348,7 @@ function leaveDrag(c: Canvas): void {
   const g = c.gridCustom!
   for (const id of Object.keys(g.by)) if (!onBoard(c, id)) delete g.by[id] // windows that are gone
   save()
-  moving = movePending = false
+  moving = false
   invalidate('canvas', 'toolbar') // the toolbar's controls change, and the terminals fit their new sizes
 }
 
@@ -389,9 +388,10 @@ function sizeWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
   grip.addEventListener('pointercancel', up)
 }
 
-// In the custom layout a window goes wherever it is dropped, on the nearest cell. Windows may overlap; the
-// selected one is on top.
-function moveFree(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement): void {
+// Moving a window by its title bar: it goes wherever it is dropped, on the nearest cell. Like resizing, the
+// first move turns the even tiles into the custom layout. Windows may overlap; the selected one is on top.
+function grabWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement): void {
+  if (e.button !== 0) return
   const bar = e.currentTarget as HTMLElement, sid = win.dataset.sid!
   const x0 = e.clientX, y0 = e.clientY, top0 = board.scrollTop
   let started = false, dx = 0, dy = 0
@@ -399,7 +399,7 @@ function moveFree(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEleme
     dx = ev.clientX - x0
     dy = ev.clientY - y0 + board.scrollTop - top0
     if (!started && Math.hypot(dx, dy) < 4) return
-    if (!started) { started = moving = true; win.classList.add('lifted') }
+    if (!started) { started = moving = true; enterCustom(c, board); win.classList.add('lifted') }
     win.style.transform = `translate(${dx}px, ${dy}px)`
   }
   const up = () => {
@@ -416,81 +416,6 @@ function moveFree(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEleme
     win.classList.remove('lifted')
     place(win, now)
     leaveDrag(c)
-  }
-  try { bar.setPointerCapture(e.pointerId) } catch { /* moves still reach the bar while over it */ }
-  bar.addEventListener('pointermove', move)
-  bar.addEventListener('pointerup', up)
-  bar.addEventListener('pointercancel', up)
-}
-
-// Moving a window: it lifts and follows the pointer, and the others slide out of its way as it passes.
-function grabWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement): void {
-  if (e.button !== 0) return
-  if (c.gridCustom) return moveFree(e, c, board, win)
-  const bar = e.currentTarget as HTMLElement
-  const x0 = e.clientX, y0 = e.clientY
-  let px = x0, py = y0, grabX = 0, grabY = 0, started = false, raf = 0
-  const wins = () => [...board.querySelectorAll<HTMLElement>('.win')].sort((a, b) => +a.style.order - +b.style.order)
-  const local = () => { const r = board.getBoundingClientRect(); return { x: px - r.left + board.scrollLeft, y: py - r.top + board.scrollTop } }
-  const follow = () => {
-    const p = local()
-    win.style.transform = `translate(${p.x - grabX - win.offsetLeft}px, ${p.y - grabY - win.offsetTop}px) scale(1.02)`
-  }
-  const reorder = () => {
-    const list = wins(), from = list.indexOf(win), p = local()
-    let to = list.findIndex(el => el !== win && p.x >= el.offsetLeft && p.x < el.offsetLeft + el.offsetWidth
-      && p.y >= el.offsetTop && p.y < el.offsetTop + el.offsetHeight)
-    const last = list[list.length - 1]
-    if (to < 0 && last !== win && (p.y > last.offsetTop + last.offsetHeight || (p.y >= last.offsetTop && p.x > last.offsetLeft + last.offsetWidth))) to = list.length - 1
-    if (to < 0 || to === from) return
-    // FLIP: note where the others are, reorder, then play each from there to its new place.
-    const others = list.filter(el => el !== win)
-    const before = others.map(el => el.getBoundingClientRect())
-    list.splice(from, 1)
-    list.splice(to, 0, win)
-    list.forEach((el, i) => { el.style.order = String(i) })
-    others.forEach(el => { el.style.transition = 'none'; el.style.transform = '' })
-    others.forEach((el, i) => {
-      const b = el.getBoundingClientRect()
-      const dx = before[i].left - b.left, dy = before[i].top - b.top
-      if (dx || dy) el.style.transform = `translate(${dx}px, ${dy}px)`
-    })
-    void board.offsetWidth
-    others.forEach(el => { el.style.transition = ''; el.style.transform = '' })
-  }
-  const tick = () => {
-    const r = board.getBoundingClientRect()
-    if (py < r.top + 48) board.scrollTop -= 14
-    else if (py > r.bottom - 48) board.scrollTop += 14
-    reorder()
-    follow()
-    raf = requestAnimationFrame(tick)
-  }
-  const move = (ev: PointerEvent) => {
-    px = ev.clientX
-    py = ev.clientY
-    if (started || Math.hypot(px - x0, py - y0) < 4) return
-    started = moving = true
-    const p = local()
-    grabX = p.x - win.offsetLeft
-    grabY = p.y - win.offsetTop
-    win.classList.add('lifted')
-    raf = requestAnimationFrame(tick)
-  }
-  const up = () => {
-    bar.removeEventListener('pointermove', move)
-    bar.removeEventListener('pointerup', up)
-    bar.removeEventListener('pointercancel', up)
-    if (!started) return
-    cancelAnimationFrame(raf)
-    win.classList.remove('lifted')
-    win.style.transform = '' // settles into its slot through the CSS transition
-    c.gridOrder = wins().map(el => el.dataset.sid!)
-    save()
-    setTimeout(() => {
-      moving = false
-      if (movePending) { movePending = false; invalidate('canvas') }
-    }, 260)
   }
   try { bar.setPointerCapture(e.pointerId) } catch { /* moves still reach the bar while over it */ }
   bar.addEventListener('pointermove', move)
