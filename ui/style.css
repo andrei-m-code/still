@@ -137,6 +137,7 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .sb-foot .grow { display: flex; }
 
 .ibtn { width: 26px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--text2); flex: none; }
+.ibtn[hidden] { display: none; }
 .ibtn:hover { background: var(--hover); color: var(--text); }
 .ibtn:active, .ibtn.on { background: var(--press); color: var(--text); }
 .ibtn.accent.on { color: var(--accent); }

@@ -58,6 +58,8 @@ class Explorer {
   el: HTMLElement
   private head = h('div', { class: 'ex-head' })
   private crumb = h('div', { class: 'ex-crumb' })
+  // Shown while any folder is expanded, as in VS Code.
+  private collapser = ibtn('collapse', 'Collapse All', () => { this.state().open = []; save(); this.renderTree() })
   private tree = h('div', { class: 'tree', role: 'tree' })
   private shown: string | null = null
   private timer = 0
@@ -115,12 +117,12 @@ class Explorer {
     this.head.replaceChildren(
       picker,
       ibtn('sparkle', this.claude ? 'Show all files' : 'Show Claude resources', () => { this.claude = !this.claude; this.update(); this.renderTree() }, 'accent' + (this.claude ? ' on' : '')),
+      this.collapser,
       ibtn('pin', pinned ? 'Unpin (follow the active pane)' : `Pin to ${rootName(rootId)}`, () => this.togglePin(rootId), 'accent' + (pinned ? ' on' : '')),
       ibtn('more', 'View options', e => menuAt(e.currentTarget as Element, [
         { label: 'Show Hidden Files', checked: ws.settings.showHidden, run: () => { ws.settings.showHidden = !ws.settings.showHidden; save(); this.renderTree() } },
         { label: 'Show Ignored Files', checked: ws.settings.showIgnored, run: () => { ws.settings.showIgnored = !ws.settings.showIgnored; save(); this.renderTree() } },
         { sep: true },
-        { label: 'Collapse All', run: () => { this.state().open = []; save(); this.renderTree() } },
         { label: 'Refresh', run: () => this.refresh() },
         { label: 'Reveal in Finder', run: () => rpc('reveal', { path: rootPath(rootId) }) },
       ])),
@@ -177,6 +179,7 @@ class Explorer {
   }
 
   private renderTree(): void {
+    this.collapser.hidden = this.claude || !this.shown || !this.state().open.length
     if (!this.shown) return
     if (this.claude) { void this.renderClaude(); return }
     const base = rootPath(this.shown)
