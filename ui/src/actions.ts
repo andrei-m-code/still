@@ -269,7 +269,7 @@ export async function refreshUsage(fetch = false): Promise<any> {
 
 /** Codex records its limits in a conversation after each turn. Read when one finishes, and with Claude's. */
 export async function refreshCodexUsage(): Promise<void> {
-  if (ws.settings.claudeUsage === false || !Object.values(ws.sessions).some(s => s.kind === 'codex')) return
+  if (ws.settings.claudeUsage === false || !(ws.codexUsage || Object.values(ws.sessions).some(s => s.kind === 'codex'))) return
   const c = await rpc<Usage | null>('codex.usage').catch(() => null)
   const prev = ws.codexUsage
   if (!c || (prev && prev.at >= c.at)) return

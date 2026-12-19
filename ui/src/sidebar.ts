@@ -68,7 +68,8 @@ setInterval(() => { if (!document.hidden) renderUsage() }, 60_000)
 function renderUsage(): void {
   if (!usageEl) return
   const now = Date.now(), on = ws.settings.claudeUsage !== false
-  const codex = on && Object.values(ws.sessions).some(s => s.kind === 'codex' && !s.archived) ? ws.codexUsage : undefined
+  // Codex's limits stay once it has been used here, with or without a session of it now. Settings hides them.
+  const codex = on ? ws.codexUsage : undefined
   const group = (name: string, glyph: string, key: Who, u: typeof ws.usage) => {
     const rows = ([['Session', 'session', SESSION], ['Week', 'week', WEEK]] as const).flatMap(([label, k, len]) => {
       const w = shown(`usage.${key}.${k}`) ? u?.[k] : undefined
