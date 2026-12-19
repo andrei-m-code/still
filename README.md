@@ -5,7 +5,7 @@
 <h1 align="center">Still</h1>
 
 <p align="center">
-  A control center for your coding agents on macOS.<br>
+  A fast, native control center for your coding agents on macOS.<br>
   Run Claude Code and Codex side by side, see which one needs you, and quit without losing a session.
 </p>
 
@@ -27,7 +27,8 @@ running it's hard to tell which one is waiting for you. Still gives every sessio
 so nothing ends when a window closes, and puts all of them in one native window with their files, Git changes and
 usage limits.
 
-No Electron and no framework: a Swift shell around a web view, xterm.js, and a tiny C worker per session.
+Native and fast: a Swift shell around a web view, xterm.js, and a tiny C worker per session. No Electron, no
+framework, about 2 MB, and it opens instantly.
 
 ## What you get
 
