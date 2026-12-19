@@ -122,3 +122,7 @@ Data lives in `~/Library/Application Support/Still/`: `workspace.json` holds pro
 Dock icon or dialogs. `STILL_DEBUG=1` exposes the app's internals to `build/still-dbg`, which runs scripts in the
 page and takes snapshots. `make screenshots` uses all three to take the screenshots above from demo projects; see
 [docs/screenshots.md](docs/screenshots.md).
+
+## License
+
+[MIT](LICENSE)
