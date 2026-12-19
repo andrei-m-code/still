@@ -73,11 +73,7 @@ export function renderCanvas(): void {
   let content: HTMLElement
   if (!c) content = startScreen()
   else if (c.grid && c.project) content = renderWindows(c, visible, root)
-  else {
-    const zg = c.zoom ? findGroup(c, c.zoom) : undefined
-    if (c.zoom && !zg) c.zoom = null
-    content = zg ? renderGroup(c, zg, visible, true) : renderNode(c, c.tree, visible)
-  }
+  else content = renderNode(c, c.tree, visible)
   root.replaceChildren(content)
   for (const [k, inst] of mounted) if (!visible.has(k)) { inst.unmount(); mounted.delete(k) }
 }
@@ -287,7 +283,7 @@ function grabWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
 }
 
 function renderNode(c: Canvas, n: Node, visible: Set<string>): HTMLElement {
-  if (n.t === 'g') return renderGroup(c, n, visible, false)
+  if (n.t === 'g') return renderGroup(c, n, visible)
   const el = h('div', { class: 'split ' + (n.dir === 'row' ? 'sx' : 'sy') })
   const kids: HTMLElement[] = []
   n.kids.forEach((k, i) => {
@@ -300,11 +296,11 @@ function renderNode(c: Canvas, n: Node, visible: Set<string>): HTMLElement {
   return el
 }
 
-function renderGroup(c: Canvas, g: Group, visible: Set<string>, zoomed: boolean): HTMLElement {
+function renderGroup(c: Canvas, g: Group, visible: Set<string>): HTMLElement {
   const focused = g.id === c.focus
   const body = h('div', { class: 'gbody' })
   const v = activeView(g)
-  const el = h('div', { class: 'group' + (focused ? ' focused' : '') + (zoomed ? ' zoomed' : ''), 'data-g': g.id },
+  const el = h('div', { class: 'group' + (focused ? ' focused' : ''), 'data-g': g.id },
     h('div', { class: 'ghead' }, tabStrip(c, g), groupMeta(c, g, v)), body)
   el.addEventListener('pointerdown', () => setFocus(g.id), true)
   if (!v) {
@@ -354,17 +350,18 @@ function tabStrip(c: Canvas, g: Group): HTMLElement {
         invalidate('canvas', 'toolbar', 'explorer', 'sidebar')
       })
     })
-    // Double-click keeps a preview tab open, as in VS Code; on any other tab it zooms the pane.
+    // Double-click keeps a preview tab open, as in VS Code.
     tab.addEventListener('dblclick', e => {
-      if ((e.target as HTMLElement).closest('.x')) return
-      if (pre) { (v as { pre?: boolean }).pre = false; save(); invalidate('canvas') } else toggleZoom(g.id)
+      if ((e.target as HTMLElement).closest('.x') || !pre) return
+      ;(v as { pre?: boolean }).pre = false
+      save()
+      invalidate('canvas')
     })
     tab.addEventListener('auxclick', e => { if (e.button === 1) closeTab(c, key) })
     tab.addEventListener('contextmenu', e => { e.preventDefault(); void popup(tabMenu(c, g, v), e.clientX, e.clientY) })
     strip.append(tab)
   })
   const fill = h('div', { class: 'tabfill', 'data-drag': isTopEdge(c, g) ? '1' : null })
-  fill.addEventListener('dblclick', () => toggleZoom(g.id))
   return h('div', { class: 'grow', style: { display: 'flex', minWidth: '0' } }, strip, fill)
 }
 
@@ -398,7 +395,7 @@ function startScreen(): HTMLElement {
   ))
 }
 
-// ------------------------------------------------------------ focus, zoom, closing
+// ------------------------------------------------------------ focus, closing
 
 export function setFocus(gid: string): void {
   const c = cv()
@@ -412,17 +409,6 @@ export function setFocus(gid: string): void {
   }
   save()
   invalidate('toolbar', 'explorer', 'headers', 'sidebar')
-}
-
-export function toggleZoom(gid?: string): void {
-  const c = cv()
-  if (!c) return
-  checkpoint(c)
-  c.zoom = c.zoom ? null : gid ?? c.focus
-  if (c.zoom) c.focus = c.zoom
-  save()
-  invalidate('canvas')
-  requestAnimationFrame(() => requestAnimationFrame(focusActive))
 }
 
 export function closeTab(c: Canvas, key: string): void {
@@ -453,7 +439,6 @@ function tabMenu(c: Canvas, g: Group, v: View): MenuItem[] {
     )
   }
   items.push(
-    { label: c.zoom ? 'Restore Layout' : 'Zoom Pane', run: () => toggleZoom(g.id) },
     { label: 'Close Other Tabs', disabled: g.tabs.length < 2, run: () => { for (const t of [...g.tabs]) if (vkey(t) !== key) closeTab(c, vkey(t)) } },
   )
   return items

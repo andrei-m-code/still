@@ -3,7 +3,7 @@
 import {
   focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, setWindows, stop,
 } from './actions'
-import { cycleTab, focusDir, moveActive, stepGridSize, toggleZoom } from './canvas'
+import { cycleTab, focusDir, moveActive, stepGridSize } from './canvas'
 import { activeView, focusedGroup, groups, redoLayout, undoLayout, vkey } from './layout'
 import { openPalette } from './palette'
 import { openSettings } from './settings'
@@ -44,7 +44,6 @@ export function runCommand(id: string): void {
       break
     }
     case 'reopenHidden': reopenHidden(); break
-    case 'zoom': toggleZoom(); break
     case 'toggleWindows': { const c = cv(); if (c?.project) setWindows(c, !c.grid); break }
     case 'windowsLarger': case 'windowsSmaller': { const c = cv(); if (c?.grid) stepGridSize(c, id === 'windowsLarger' ? 1 : -1); break }
     case 'splitRight': void newSession('shell', { place: 'right' }); break

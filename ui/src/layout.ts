@@ -62,7 +62,6 @@ export function removeKey(c: Canvas, key: string, collapse = true): boolean {
       const near = Math.min(r.i, r.p.kids.length - 1)
       r.p.sizes[near] += size
       if (c.focus === g.id) c.focus = groups(r.p.kids[near])[0].id
-      if (c.zoom === g.id) c.zoom = null
     }
     normalize(c)
   }
@@ -165,7 +164,7 @@ export function neighbor(_c: Canvas, gid: string, dir: Side, rects: Map<string, 
 
 const undo = new Map<string, string[]>()
 const redo = new Map<string, string[]>()
-const snap = (c: Canvas) => JSON.stringify({ tree: c.tree, focus: c.focus, zoom: c.zoom ?? null })
+const snap = (c: Canvas) => JSON.stringify({ tree: c.tree, focus: c.focus })
 
 export function checkpoint(c: Canvas): void {
   const u = undo.get(c.id) ?? []
@@ -178,7 +177,6 @@ function restore(c: Canvas, s: string): void {
   const o = JSON.parse(s)
   c.tree = o.tree
   c.focus = o.focus
-  c.zoom = o.zoom
 }
 export function undoLayout(c: Canvas): boolean {
   const u = undo.get(c.id)

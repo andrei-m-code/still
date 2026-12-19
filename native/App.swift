@@ -240,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     ])
     sub("View", [cmd("Command Palette…", "palette"), cmd("Find Session…", "findSession"), .separator(),
                  cmd("Sessions", "modeSessions"), cmd("Files", "modeFiles"), cmd("Changes", "modeChanges"), .separator(),
-                 cmd("Toggle Sidebar", "toggleSidebar"), cmd("Zoom Pane", "zoom"), .separator(),
+                 cmd("Toggle Sidebar", "toggleSidebar"), .separator(),
                  item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
     let windowMenu: [NSMenuItem] = [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
                                     item("Zoom", #selector(NSWindow.performZoom(_:))), .separator(),
@@ -393,6 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "fs.stat": let p = s("path"); bg { FS.statInfo(p) }
     case "claude.chat": let p = s("path"), from = a["from"] as? Int ?? 0; bg { Chat.read(p, from: from) }
     case "claude.usage": bg { ClaudeUsage.cached() }
+    case "claude.usage.refresh": Env.shared.whenReady { bg { ClaudeUsage.fetch() } }
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
     case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }

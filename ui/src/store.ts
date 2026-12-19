@@ -33,7 +33,7 @@ export interface Split { t: 'split'; dir: 'row' | 'col'; kids: Node[]; sizes: nu
 export type Node = Group | Split
 export interface Canvas {
   id: string; name: string; project: string | null; tree: Node; focus: string
-  zoom?: string | null; lastRoot?: string | null
+  lastRoot?: string | null
   /** The windows view: the project's Claude sessions tiled as windows, and the one in front. */
   grid?: boolean; gridFocus?: string
   /** Window size in that view (medium when unset), and the windows' order. */

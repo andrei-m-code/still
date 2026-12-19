@@ -22,7 +22,6 @@ export const commands: Cmd[] = [
   { id: 'openFolder', label: 'Open Folder', key: 'Cmd+O', group: 'Sessions' },
   { id: 'hidePane', label: 'Hide Pane', key: 'Cmd+W', group: 'Canvas' },
   { id: 'reopenHidden', label: 'Reopen Hidden Pane', key: 'Cmd+Shift+H', group: 'Canvas' },
-  { id: 'zoom', label: 'Zoom Pane', key: 'Cmd+Shift+Enter', group: 'Canvas' },
   { id: 'toggleWindows', label: 'Show Sessions as Windows', key: 'Cmd+Alt+G', group: 'Canvas' },
   { id: 'windowsLarger', label: 'Larger Windows', key: 'Cmd+Alt+=', group: 'Canvas' },
   { id: 'windowsSmaller', label: 'Smaller Windows', key: 'Cmd+Alt+-', group: 'Canvas' },

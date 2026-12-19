@@ -2,7 +2,7 @@
 
 import {
   acknowledge, activate, archive, focusActive, isWorking, newCanvas, newConversation, cancelRemove, newSession, onAskName, openFolder, openView, REMOVE_MS, removeSession, removingSince, setWindows, spin, windowSessions,
-  rename, resume, start, stop, unarchive,
+  refreshUsage, rename, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
 import { dragFrom } from './canvas'
@@ -109,7 +109,7 @@ function closeUsage(): void {
 
 async function toggleUsage(): Promise<void> {
   if (usagePop) return closeUsage()
-  const d = await rpc<UsageDetail | null>('claude.usage').catch(() => null)
+  const d: UsageDetail | null = await refreshUsage()
   if (usagePop || usageEl.hidden) return
   const r = usageEl.getBoundingClientRect()
   usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': 'Usage limits', style: { left: `${r.left + 8}px`, bottom: `${innerHeight - r.top + 6}px` } },
@@ -119,6 +119,17 @@ async function toggleUsage(): Promise<void> {
   document.addEventListener('mousedown', outsideUsage, true)
   document.addEventListener('keydown', escUsage, true)
   window.addEventListener('blur', closeUsage)
+  if (Date.now() - Math.max(d?.at ?? 0, ws.usage?.at ?? 0) > 5 * 60_000) void reloadUsage() // stale: fetch on open
+}
+
+/** Asks Claude Code for fresh usage, then redraws the popup. */
+async function reloadUsage(): Promise<void> {
+  const pop = usagePop
+  if (!pop || pop.classList.contains('loading')) return
+  pop.classList.add('loading')
+  const d: UsageDetail | null = await refreshUsage(true)
+  pop.classList.remove('loading')
+  if (usagePop === pop) pop.replaceChildren(...usageDetail(d))
 }
 
 /** Every limit Claude Code knows, newest figures first, with a tick for how far the window has gone. */
@@ -136,7 +147,8 @@ function usageDetail(d: UsageDetail | null): HTMLElement[] {
   }
   const out: HTMLElement[] = []
   const at = Math.max(u?.at ?? 0, d?.at ?? 0)
-  out.push(h('div', { class: 'upop-head' }, h('span', null, 'Usage'), at ? h('span', { class: 'upop-at' }, `Updated ${timeAgo(at)}`) : null))
+  out.push(h('div', { class: 'upop-head' }, h('span', null, 'Usage'),
+    h('span', { class: 'upop-at' }, at ? `Updated ${timeAgo(at)}` : ''), ibtn('refresh', 'Refresh', () => void reloadUsage())))
 
   if (u?.session) {
     out.push(h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'Current session')),

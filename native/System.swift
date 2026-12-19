@@ -451,4 +451,13 @@ enum ClaudeUsage {
     }
     return ["at": at, "session": win("five_hour"), "week": win("seven_day"), "limits": limits, "breakdown": breakdown]
   }
+
+  /// Claude Code's own /usage command fetches fresh usage and saves it to the same place, without a
+  /// model call and, with --no-session-persistence, without leaving a session behind.
+  static func fetch() -> Any {
+    if let claude = Env.shared.which("claude") {
+      _ = run(claude, ["-p", "/usage", "--no-session-persistence"], cwd: Paths.support.path, timeout: 30)
+    }
+    return cached()
+  }
 }

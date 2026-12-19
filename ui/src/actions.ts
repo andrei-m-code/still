@@ -75,10 +75,11 @@ function setUsage(at: number, session?: UsageWindow, week?: UsageWindow): void {
 
 /** Claude Code keeps the plan usage it last fetched in its own state file, so the limits show
  *  before any session started by Still has reported them. */
-export async function refreshUsage(): Promise<void> {
-  if (ws.settings.claudeUsage === false) return
-  const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null } | null>('claude.usage').catch(() => null)
+export async function refreshUsage(fetch = false): Promise<any> {
+  if (ws.settings.claudeUsage === false) return null
+  const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
   if (c) setUsage(c.at, c.session ?? undefined, c.week ?? undefined)
+  return c
 }
 
 function hooksJson(): string {
@@ -715,7 +716,7 @@ export function isVisible(sid: string): boolean {
     return a.bottom > b.top + 30 && a.top < b.bottom - 30
   }
   const at = locate(c, 's:' + sid)
-  return !!at && at.g.active === at.i && (!c.zoom || c.zoom === at.g.id)
+  return !!at && at.g.active === at.i
 }
 
 export function nextAttention(): void {
