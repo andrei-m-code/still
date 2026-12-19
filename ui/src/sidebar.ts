@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, envInfo, focusActive, isWorking, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
+  acknowledge, activate, archive, envInfo, focusActive, isWorking, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
   backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, sessionLaunch, sessionTheme, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
@@ -373,7 +373,8 @@ function statusText(s: Session): HTMLElement | null {
   const r = rt(s.id)
   if (r.attn && !r.attn.acked) {
     if (r.attn.kind === 'failed') return h('span', { class: 'st failed', title: r.attn.msg }, h('i'), r.attn.msg.replace('Exited with code', 'Exit'))
-    return h('span', { class: 'st input', title: r.attn.msg }, h('i'), r.attn.kind === 'question' ? 'Question' : 'Needs input')
+    const what = r.attn.kind === 'question' ? 'Question' : 'Needs input'
+    return s.muted ? h('span', { class: 'st dead', title: r.attn.msg }, what) : h('span', { class: 'st input', title: r.attn.msg }, h('i'), what)
   }
   if (r.state === 'starting') return h('span', { class: 'st starting' }, 'Starting…')
   if (r.state === 'unreachable') return h('span', { class: 'st dead', title: 'Its worker did not answer. It may still be running.' }, 'Unknown')
@@ -423,6 +424,7 @@ async function sessionMenu(s: Session): Promise<MenuItem[]> {
   if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: `Open http://localhost:${p}`, run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
   items.push({ sep: true }, { label: 'Reveal Folder in Finder', icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
   items.push({ sep: true })
+  items.push(muteItem(s))
   if (s.archived) items.push({ label: 'Unarchive', icon: 'archivebox', run: () => unarchive(s.id) })
   else items.push({ label: 'Archive', icon: 'archivebox', run: () => archive(s.id) })
   items.push({ label: 'Remove', icon: 'trash', disabled: live, run: () => removeSession(s.id) })
@@ -555,12 +557,10 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const st = statusText(s)
   const tasks = nest ? [] : runningTasks(s)
   const open = s.tasksOpen === true
-  const running = tasks.length
-  const badge = !open && running ? h('span', { class: 'badge', title: `${running} running in the background` }, running) : null
   const r = rt(s.id)
   const done = isAgent(s.kind) && isLive(s.id) && !!r.unseen && !isWorking(s.id) && !(r.attn && !r.attn.acked)
   row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? 'Finished while you were away' : null }, icon(kindIcon(s.kind))),
-    name, st || badge ? h('span', { class: 'meta hide-on-hover' }, st, badge) : '', acts)
+    name, st || s.muted ? h('span', { class: 'meta hide-on-hover' }, st, s.muted ? h('span', { class: 'st dead', title: 'Muted' }, icon('mute')) : null) : '', acts)
   if (tasks.length) {
     row.append(h('span', {
       class: 'disc' + (open ? ' open' : ''), title: open ? 'Hide background tasks' : 'Show background tasks',

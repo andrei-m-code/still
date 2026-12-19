@@ -64,6 +64,7 @@ const paths: Record<string, string> = {
   back: 'M10 3.75 5.75 8 10 12.25',
   history: 'M2.25 8a5.75 5.75 0 1 0 1.7-4.1M2.25 2.75v2.5h2.5M8 5v3l2 1.5',
   arrowDown: 'M8 3v10M4 9l4 4 4-4',
+  mute: 'M4.5 11.25V7.5a3.5 3.5 0 0 1 7 0v3.75M3.25 11.25h9.5M7 13.25h2M2.75 2.75l10.5 10.5',
   open: 'M9.5 2.25h4.25V6.5M13.75 2.25 7.5 8.5M12 9.5v4.25H2.25V4H6.5',
 }
 
@@ -98,6 +99,8 @@ export interface MenuItem {
   label?: string; sep?: boolean; header?: boolean; disabled?: boolean; checked?: boolean; key?: string
   /** SF Symbol name shown before the label. */
   icon?: string
+  /** Four colors drawn before the label as a small picture of a theme: background, sidebar, accent, text. */
+  swatch?: string[]
   run?: () => void; sub?: MenuItem[]
   /** A slider over named stops instead of an item: `value` is the stop it starts at, `slide` gets the one it's let go at. */
   slider?: string[]; value?: number; slide?: (stop: number) => void
@@ -113,7 +116,7 @@ export async function popup(items: (MenuItem | false | null | undefined)[], x: n
       const id = String(n++)
       if (m.run) actions.set(id, m.run)
       if (m.slide) actions.set(id, m.slide)
-      return { id, slider: m.slider, value: m.value, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, icon: m.icon, sub: m.sub ? ser(m.sub) : undefined }
+      return { id, slider: m.slider, value: m.value, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, icon: m.icon, swatch: m.swatch, sub: m.sub ? ser(m.sub) : undefined }
     })
   const picked = await rpc<string | null>('menu', { items: ser(items), x, y }).catch(() => null)
   if (picked != null) { const [id, stop] = picked.split(':'); actions.get(id)?.(Number(stop)) }

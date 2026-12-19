@@ -27,6 +27,8 @@ export interface Session {
   model?: string; effort?: string
   /** A color theme of its own. Unset follows the app's. */
   theme?: string
+  /** Never calls for you: no glow, no dot, no notification, and it stays out of the count of sessions that need you. */
+  muted?: boolean
   /** Background shells and subagents Claude started during the current run. */
   tasks?: BgTask[]; tasksOpen?: boolean
 }
@@ -48,6 +50,9 @@ export interface Canvas {
   grid?: boolean; gridFocus?: string
   /** Window size in that view (medium when unset), and the windows' order. */
   gridSize?: 's' | 'l'; gridOrder?: string[]
+  /** The custom layout, once a window has been resized by hand: each window as [columns, rows, column, row] on
+   *  a fine grid that stretches with the board (`by`), and the [columns, rows] of a window with no place yet. */
+  gridCustom?: { def: number[]; by: Record<string, number[]> }
 }
 export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
 export interface Settings {
@@ -242,7 +247,7 @@ function syncSpin(): void {
 
 export function attention(): { sid: string; a: Attn }[] {
   const out: { sid: string; a: Attn }[] = []
-  for (const [sid, r] of rts) if (r.attn && !r.attn.acked && ws.sessions[sid] && !ws.sessions[sid].archived) out.push({ sid, a: r.attn })
+  for (const [sid, r] of rts) if (r.attn && !r.attn.acked && ws.sessions[sid] && !ws.sessions[sid].archived && !ws.sessions[sid].muted) out.push({ sid, a: r.attn })
   const rank = (a: Attn) => (a.kind === 'failed' ? 1 : 0)
   return out.sort((x, y) => rank(x.a) - rank(y.a) || x.a.since - y.a.since)
 }

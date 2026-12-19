@@ -2,7 +2,7 @@
 
 import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
-  sessionLaunch, sessionTheme, setWindows, spin, stop, windowSessions,
+  muteItem, sessionLaunch, sessionTheme, spin, stop, windowSessions,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
@@ -38,7 +38,7 @@ export function statusMark(sid: string): HTMLElement | null {
   const r = rt(sid)
   const s = sess(sid)
   if (!s) return null
-  if (r.attn && !r.attn.acked) {
+  if (r.attn && !r.attn.acked && !(s.muted && r.attn.kind !== 'failed')) {
     const cls = r.attn.kind === 'failed' ? 'failed' : 'input'
     return h('span', { class: 'st ' + cls, title: r.attn.msg }, h('i'))
   }
@@ -54,7 +54,7 @@ export function statusMark(sid: string): HTMLElement | null {
 /** The session asks for an approval or an answer that hasn't been given or seen to yet. */
 function needsYou(sid: string): boolean {
   const a = rt(sid).attn
-  return !!a && !a.acked && a.kind !== 'failed'
+  return !!a && !a.acked && a.kind !== 'failed' && !sess(sid)?.muted
 }
 
 /** The agent finished its work and the window hasn't been selected since. */
@@ -95,9 +95,14 @@ export function renderCanvas(): void {
 // The project's Claude and Codex sessions as windows on a dotted board. A size picks a window width; the columns
 // share the board's width, windows keep a landscape shape, and the board scrolls past what fits.
 // Title bars drag to reorder.
-const GAP = 14, TOP = 6, NARROWEST = 200
+// Dragging a window's edge or corner starts the custom layout: the board becomes a fine grid of COLS columns
+// and ROWS rows to its height, and each window has a place and a span on it: its edges resize it, and its
+// title bar moves it anywhere. Places and spans are shares of the board, so they follow its size.
+// The board reaches LIFT pixels up behind its header, so a glow around the first row isn't cut off.
+const GAP = 14, TOP = 6, LIFT = 28, NARROWEST = 200
 const WIDTH = { s: 470, m: 680, l: 860 } as const
 const ASPECT = { s: 1.7, m: 1.5, l: 1.6 } as const
+const COLS = 48, ROWS = 32, WIN_MIN_W = 260, WIN_MIN_H = 150
 const SIZE_NAMES = { s: 'Small', m: 'Medium', l: 'Large' } as const
 type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
@@ -105,6 +110,7 @@ let moving = false, movePending = false
 
 export function setGridSize(c: Canvas, size: Size): void {
   c.gridSize = size === 'm' ? undefined : size
+  c.gridCustom = undefined // choosing a size leaves the custom layout
   save()
   invalidate('canvas')
   afterRender(() => document.querySelector('.win.focused')?.scrollIntoView({ block: 'nearest' }))
@@ -127,7 +133,8 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     const body = h('div', { class: 'win-body' })
     const bar = h('div', { class: 'win-bar' })
     fillBar(bar, s)
-    const win = h('div', { class: 'win' + (c.gridFocus === s.id ? ' focused' : '') + (needsYou(s.id) ? ' needs' : doneUnseen(s.id) ? ' done' : ''), 'data-sid': s.id, style: { order: String(i) } }, bar, body)
+    const win = h('div', { class: 'win' + (c.gridFocus === s.id ? ' focused' : '') + (needsYou(s.id) ? ' needs' : doneUnseen(s.id) ? ' done' : ''), 'data-sid': s.id, style: { order: String(i) } }, bar, body,
+      (['x', 'y', 'xy'] as const).map(d => h('div', { class: 'win-size ' + d, onpointerdown: (e: PointerEvent) => sizeWindow(e, c, board, win, d) })))
     win.addEventListener('pointerdown', () => {
       if (rt(s.id).unseen) { rt(s.id).unseen = false; invalidate('headers', 'sidebar') } // looked at now
       if (c.gridFocus === s.id) return
@@ -148,21 +155,24 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
   })
   if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude or Codex sessions in this project.'))
   const n = Math.max(1, list.length)
-  tile(board, n, root.clientWidth, root.clientHeight - 40, size)
+  const lay = (w: number, hgt: number) => { tile(board, n, w, hgt, size); if (c.gridCustom) custom(board, c, hgt) }
+  lay(root.clientWidth, root.clientHeight - 40)
   boardSize?.disconnect()
   // The board keeps room for its scrollbar (scrollbar-gutter), so one coming and going can't retile it back and forth.
-  boardSize = new ResizeObserver(() => tile(board, n, board.clientWidth, board.clientHeight, size))
+  boardSize = new ResizeObserver(() => lay(board.clientWidth, board.clientHeight - LIFT))
+  // Scrolled, the windows fade out under the header instead of running into it.
+  board.addEventListener('scroll', () => board.classList.toggle('scrolled', board.scrollTop > 2), { passive: true })
   boardSize.observe(board)
   const name = proj(c.project ?? '')?.name ?? ''
-  const sizes = h('div', { class: 'seg board-size', role: 'radiogroup', 'aria-label': 'Window size' },
+  const sizes = c.gridCustom ? h('button', { class: 'btn', title: 'Back to windows of one size', onclick: () => setGridSize(c, c.gridSize ?? 'm') }, 'Reset Layout')
+    : h('div', { class: 'seg board-size', role: 'radiogroup', 'aria-label': 'Window size' },
     (['s', 'm', 'l'] as const).map(k => h('button', {
       class: k === size ? 'on' : '', role: 'radio', 'aria-checked': String(k === size),
       title: k === 's' ? `Smaller  ${keyLabel('windowsSmaller')}` : k === 'l' ? `Larger  ${keyLabel('windowsLarger')}` : '',
       onclick: () => setGridSize(c, k),
     }, SIZE_NAMES[k])))
   return h('div', { class: 'board-wrap' },
-    h('div', { class: 'board-head' }, h('b', null, name), h('span', null, `${list.length} ${list.length === 1 ? 'window' : 'windows'}`), h('span', { class: 'grow' }),
-      sizes, h('button', { class: 'btn', title: `Back to panes  ${keyLabel('toggleWindows')}`, onclick: () => setWindows(c, false) }, 'Done')),
+    h('div', { class: 'board-head' }, h('b', null, name), h('span', null, `${list.length} ${list.length === 1 ? 'window' : 'windows'}${c.gridCustom ? ' · custom layout' : ''}`), h('span', { class: 'grow' }), sizes),
     board)
 }
 
@@ -239,15 +249,126 @@ function tile(board: HTMLElement, n: number, w: number, hgt: number, size: Size)
   const rowH = Math.max(140, Math.min(Math.round(innerH * 0.75), Math.round(colW / ASPECT[size])))
   const cols = Math.min(n, fit)
   const key = `${cols}:${colW}:${rowH}`
-  if (board.dataset.tile === key) return
+  if (board.dataset.tile === key || board.classList.contains('custom')) { board.dataset.tile = key; return }
   board.dataset.tile = key
   board.style.gridTemplateColumns = `repeat(${cols}, ${colW}px)`
   board.style.gridAutoRows = `${rowH}px`
 }
 
+/** The custom layout: the fine grid, and each window's place and span on it. A window with no place of its
+ *  own (a new session) takes the first room that fits. */
+function custom(board: HTMLElement, c: Canvas, hgt: number): void {
+  const g = c.gridCustom!
+  board.classList.add('custom')
+  board.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`
+  board.style.gridAutoRows = `${rowUnit(hgt)}px`
+  for (const win of board.querySelectorAll<HTMLElement>('.win')) place(win, g.by[win.dataset.sid!] ?? g.def)
+}
+const rowUnit = (hgt: number) => Math.max(8, Math.floor((hgt - TOP) / ROWS))
+function place(win: HTMLElement, [cs, rs, col, row]: number[]): void {
+  const w = Math.min(COLS, cs)
+  win.style.gridColumn = col ? `${Math.min(col, COLS - w + 1)} / span ${w}` : `span ${w}`
+  win.style.gridRow = row ? `${row} / span ${rs}` : `span ${rs}`
+}
+/** The board's cell size, and the cell a window's top left corner is in (the same in both layouts). */
+function cells(board: HTMLElement): { cw: number; rh: number; at(win: HTMLElement, dx?: number, dy?: number): [number, number] } {
+  const cw = (board.clientWidth - GAP) / COLS, rh = rowUnit(board.clientHeight - LIFT)
+  return { cw, rh, at: (win, dx = 0, dy = 0) => [Math.max(1, Math.round((win.offsetLeft + dx - GAP) / cw) + 1), Math.max(1, Math.round((win.offsetTop + dy - LIFT - TOP) / rh) + 1)] }
+}
+/** Leaves the even tiles for the custom layout, with every window where it is and as large as it is. */
+function enterCustom(c: Canvas, board: HTMLElement): void {
+  if (c.gridCustom) return
+  const u = cells(board), by: Record<string, number[]> = {}
+  let def = [16, 16]
+  for (const win of board.querySelectorAll<HTMLElement>('.win')) {
+    def = [Math.max(1, Math.round((win.offsetWidth + GAP) / u.cw)), Math.max(1, Math.round((win.offsetHeight + GAP) / u.rh))]
+    by[win.dataset.sid!] = [...def, ...u.at(win)]
+  }
+  c.gridCustom = { def, by }
+  custom(board, c, board.clientHeight - LIFT)
+}
+function leaveDrag(c: Canvas): void {
+  const g = c.gridCustom!
+  for (const id of Object.keys(g.by)) if (!sess(id)) delete g.by[id] // sessions that are gone
+  save()
+  moving = movePending = false
+  invalidate('canvas') // the header changes, and the terminals fit their new sizes
+}
+
+// Resizing a window by its right edge, bottom edge or corner. The first drag turns the board's even tiles into
+// the custom layout.
+function sizeWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement, dir: 'x' | 'y' | 'xy'): void {
+  if (e.button !== 0) return
+  e.preventDefault()
+  e.stopPropagation()
+  const grip = e.currentTarget as HTMLElement, sid = win.dataset.sid!
+  const x0 = e.clientX, y0 = e.clientY, r0 = win.getBoundingClientRect()
+  let started = false
+  const move = (ev: PointerEvent) => {
+    const dx = ev.clientX - x0, dy = ev.clientY - y0
+    if (!started) {
+      if (Math.hypot(dx, dy) < 3) return
+      started = moving = true
+      enterCustom(c, board)
+      win.classList.add('sizing')
+    }
+    const u = cells(board), g = c.gridCustom!, now = g.by[sid] ??= [...g.def, ...u.at(win)]
+    if (dir !== 'y') now[0] = Math.max(Math.ceil(WIN_MIN_W / u.cw), Math.min(COLS - (now[2] ?? 1) + 1, Math.round((r0.width + GAP + dx) / u.cw)))
+    if (dir !== 'x') now[1] = Math.max(Math.ceil(WIN_MIN_H / u.rh), Math.min(ROWS, Math.round((r0.height + GAP + dy) / u.rh)))
+    place(win, now)
+  }
+  const up = () => {
+    grip.removeEventListener('pointermove', move)
+    grip.removeEventListener('pointerup', up)
+    grip.removeEventListener('pointercancel', up)
+    if (!started) return
+    win.classList.remove('sizing')
+    leaveDrag(c)
+  }
+  try { grip.setPointerCapture(e.pointerId) } catch { /* moves still reach the grip while over it */ }
+  grip.addEventListener('pointermove', move)
+  grip.addEventListener('pointerup', up)
+  grip.addEventListener('pointercancel', up)
+}
+
+// In the custom layout a window goes wherever it is dropped, on the nearest cell. Windows may overlap; the
+// selected one is on top.
+function moveFree(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement): void {
+  const bar = e.currentTarget as HTMLElement, sid = win.dataset.sid!
+  const x0 = e.clientX, y0 = e.clientY, top0 = board.scrollTop
+  let started = false, dx = 0, dy = 0
+  const move = (ev: PointerEvent) => {
+    dx = ev.clientX - x0
+    dy = ev.clientY - y0 + board.scrollTop - top0
+    if (!started && Math.hypot(dx, dy) < 4) return
+    if (!started) { started = moving = true; win.classList.add('lifted') }
+    win.style.transform = `translate(${dx}px, ${dy}px)`
+  }
+  const up = () => {
+    bar.removeEventListener('pointermove', move)
+    bar.removeEventListener('pointerup', up)
+    bar.removeEventListener('pointercancel', up)
+    if (!started) return
+    const u = cells(board), g = c.gridCustom!, now = g.by[sid] ??= [...g.def]
+    const [col, row] = u.at(win, dx, dy)
+    now[2] = Math.min(col, COLS - Math.min(COLS, now[0]) + 1)
+    now[3] = row
+    win.style.transition = 'none'
+    win.style.transform = ''
+    win.classList.remove('lifted')
+    place(win, now)
+    leaveDrag(c)
+  }
+  try { bar.setPointerCapture(e.pointerId) } catch { /* moves still reach the bar while over it */ }
+  bar.addEventListener('pointermove', move)
+  bar.addEventListener('pointerup', up)
+  bar.addEventListener('pointercancel', up)
+}
+
 // Moving a window: it lifts and follows the pointer, and the others slide out of its way as it passes.
 function grabWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement): void {
   if (e.button !== 0) return
+  if (c.gridCustom) return moveFree(e, c, board, win)
   const bar = e.currentTarget as HTMLElement
   const x0 = e.clientX, y0 = e.clientY
   let px = x0, py = y0, grabX = 0, grabY = 0, started = false, raf = 0
@@ -462,7 +583,7 @@ async function tabMenu(c: Canvas, g: Group, v: View): Promise<MenuItem[]> {
       const live = isLive(s.id)
       if (rt(s.id).attn && !rt(s.id).attn!.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
       if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { sep: true })
-      items.push(...(isAgent(s.kind) ? await sessionLaunch(s) : []), sessionTheme(s), { sep: true })
+      items.push(...(isAgent(s.kind) ? await sessionLaunch(s) : []), sessionTheme(s), { sep: true }, muteItem(s))
     }
     items.push({ label: 'Hide', key: keyLabel('hidePane'), run: () => closeTab(c, key) })
   } else {

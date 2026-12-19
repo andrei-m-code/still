@@ -335,10 +335,11 @@ body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
 #toolbar .title b { font-weight: 650; font-size: 13px; white-space: nowrap; }
 #toolbar .title span { color: var(--text3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #toolbar .drag { flex: 1; align-self: stretch; }
-.search-pill { height: 28px; min-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; background: var(--seg-bg); color: var(--text3); margin-left: 6px; }
+.search-pill { height: 32px; min-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; background: var(--seg-bg); color: var(--text3); margin-left: 6px; }
 .search-pill:hover { color: var(--text2); }
-.view-switch { flex: none; }
-.view-switch button { flex: none; width: 36px; height: 24px; display: grid; place-items: center; }
+.view-switch { flex: none; border-radius: 8px; }
+.view-switch button { flex: none; height: 28px; padding: 0 11px 0 9px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.view-switch button svg.i { width: 16px; height: 16px; }
 .view-switch button:disabled { opacity: .35; color: var(--text2); }
 .search-pill kbd { margin-left: auto; font: 11px var(--ui); color: var(--text3); }
 
@@ -615,11 +616,20 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
   background-color: color-mix(in srgb, var(--bg) 94%, var(--text));
   background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text) 16%, transparent) 1px, transparent 1.3px);
   background-size: 18px 18px; }
-.board-head { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 4px 14px 0 16px; font-size: 12px; color: var(--text3); }
+.board-head { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 4px 14px 0 16px; position: relative; z-index: 1; font-size: 12px; color: var(--text3); }
 .board-head b { color: var(--text); font-weight: 590; }
 .board-head .grow { flex: 1; }
-.board { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: grid; gap: 14px; padding: 6px 14px 14px; position: relative;
+.board { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: grid; gap: 14px; margin-top: -28px; padding: 34px 14px 14px; position: relative;
   justify-content: center; align-content: start; }
+.board.scrolled { -webkit-mask-image: linear-gradient(transparent 20px, #000 34px); mask-image: linear-gradient(transparent 20px, #000 34px); }
+.board.custom { gap: 0; padding: 27px 7px 7px; grid-auto-flow: row dense; }
+.board.custom .win { margin: 7px; }
+.board.custom .win.focused { z-index: 2; }
+.win-size { position: absolute; z-index: 3; }
+.win-size.x { top: 30px; right: 0; bottom: 14px; width: 5px; cursor: ew-resize; }
+.win-size.y { left: 0; right: 14px; bottom: 0; height: 5px; cursor: ns-resize; }
+.win-size.xy { right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.win.sizing { z-index: 4; box-shadow: 0 0 0 1.5px var(--accent), 0 12px 32px rgba(0, 0, 0, .16); }
 .board-size { flex: none; }
 .board-size button { flex: none; padding: 0 10px; }
 .board-empty { grid-column: 1 / -1; align-self: center; text-align: center; color: var(--text3); font-size: 13px; }
@@ -632,11 +642,11 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 @media (prefers-reduced-motion: reduce) { .win { transition: box-shadow .16s var(--ease); } }
 .win.focused { box-shadow: 0 0 0 1.5px var(--accent), 0 2px 4px rgba(0, 0, 0, .06), 0 12px 32px rgba(0, 0, 0, .12); }
 /* Waiting for you: a warm ring and a glow that breathes, focused or not. */
-.win.needs { box-shadow: 0 0 0 1.5px var(--warn), 0 0 0 4px color-mix(in srgb, var(--warn) 22%, transparent), 0 0 30px 2px color-mix(in srgb, var(--warn) 50%, transparent);
+.win.needs { box-shadow: 0 0 0 2px var(--warn), 0 0 0 5px color-mix(in srgb, var(--warn) 34%, transparent), 0 0 24px 3px color-mix(in srgb, var(--warn) 80%, transparent);
   animation: win-needs 2.4s ease-in-out infinite; }
-@keyframes win-needs { 50% { box-shadow: 0 0 0 1.5px var(--warn), 0 0 0 4px color-mix(in srgb, var(--warn) 12%, transparent), 0 0 16px 0 color-mix(in srgb, var(--warn) 28%, transparent); } }
+@keyframes win-needs { 50% { box-shadow: 0 0 0 2px var(--warn), 0 0 0 5px color-mix(in srgb, var(--warn) 18%, transparent), 0 0 18px 1px color-mix(in srgb, var(--warn) 45%, transparent); } }
 /* Finished and not looked at yet: a steady glow in the color of the finished dot. */
-.win.done { box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent), 0 0 28px 2px color-mix(in srgb, var(--accent) 42%, transparent); }
+.win.done { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 28%, transparent), 0 0 24px 3px color-mix(in srgb, var(--accent) 70%, transparent); }
 .win-bar { flex: none; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; font-size: 12px; font-weight: 590; color: var(--text3);
   border-bottom: 1px solid var(--sep); cursor: default; -webkit-user-select: none; user-select: none; }
 .win.focused .win-bar { color: var(--text); }

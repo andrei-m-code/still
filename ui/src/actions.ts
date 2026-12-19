@@ -6,8 +6,8 @@ import {
   type BgTask, type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
 } from './store'
-import { THEMES, themeById } from './themes'
-import { type RunInfo, type TermView, onInput, onNotify, onTitle, terms, termFor, themeDark, themeFor } from './term'
+import { type Theme, THEMES, themeById } from './themes'
+import { type RunInfo, type TermView, onInput, onNotify, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
 
 const runToSid = new Map<string, string>()
@@ -115,6 +115,17 @@ export async function effortSlider(kind: Kind, model: string, cur: string, def: 
   }
 }
 
+/** Mutes a session, or lets it call for you again. */
+export const muteItem = (s: Session): MenuItem => ({
+  label: s.muted ? 'Unmute' : 'Mute', icon: s.muted ? 'bell' : 'bell.slash', run: () => {
+    if (s.muted) delete s.muted
+    else { s.muted = true; rt(s.id).unseen = false }
+    save()
+    invalidate('sidebar', 'headers', 'canvas')
+    syncBadge()
+  },
+})
+
 /** A session's own theme, for its menu: Default follows the app's. */
 export function sessionTheme(s: Session): MenuItem {
   const set = (id: string) => {
@@ -124,10 +135,13 @@ export function sessionTheme(s: Session): MenuItem {
     terms.get(s.id)?.colors()
   }
   const cur = themeById(s.theme ?? '')
+  const look = (t: Theme) => [t.bg, t.side, t.accent, t.text]
+  // The app's own theme, or its plain light or dark: only the terminal's colors are known here.
+  const app = themeById(ws.settings.theme), plain = termTheme()
   return { label: cur ? `Theme: ${cur.label}` : 'Theme', sub: [
-    { label: 'Default', checked: !cur, run: () => set('') },
+    { label: 'Default', checked: !cur, swatch: app ? look(app) : [plain.background!, plain.background!, plain.cursor!, plain.foreground!], run: () => set('') },
     { sep: true },
-    ...THEMES.map(t => ({ label: t.label, checked: t === cur, run: () => set(t.id) })),
+    ...THEMES.map(t => ({ label: t.label, checked: t === cur, swatch: look(t), run: () => set(t.id) })),
   ] }
 }
 
@@ -690,7 +704,7 @@ onInput((sid, d) => {
  *  recap when you come back to a session, compaction before the prompt cache expires), and that isn't news. */
 function finished(sid: string): void {
   const r = rt(sid)
-  if (r.turn && !isVisible(sid)) r.unseen = true
+  if (r.turn && !isVisible(sid) && !sess(sid)?.muted) r.unseen = true
   r.turn = false
 }
 
@@ -1117,7 +1131,7 @@ function raise(sid: string, kind: 'input' | 'question', msg: string, at?: number
   if (r.attn && !r.attn.acked && r.attn.kind === kind) { r.attn.msg = msg; return }
   r.attn = { kind, since: at || Date.now(), msg }
   const s = sess(sid)
-  if (s && ws.settings.notifications && !windowFocused) {
+  if (s && !s.muted && ws.settings.notifications && !windowFocused) {
     rpc('notify', { title: `${s.name} · ${proj(s.project)?.name ?? ''}`, body: msg, sid }).catch(() => {})
   }
 }

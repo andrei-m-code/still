@@ -48,11 +48,11 @@ function viewSwitch(c: store.Canvas, projectId: string): HTMLElement {
   const b = (icn: string, label: string, sel: boolean, off = false) => {
     const el = h('button', { class: sel ? 'on' : '', role: 'radio', 'aria-checked': String(sel), 'aria-label': label,
       title: off ? 'Show sessions as windows (needs a Claude or Codex session)' : sel ? label : `${label}  ${key}`,
-      onclick: () => { if (!sel) actions.setWindows(c, !on) } }, icon(icn))
+      onclick: () => { if (!sel) actions.setWindows(c, !on) } }, icon(icn), label)
     el.disabled = off
     return el
   }
-  return h('div', { class: 'seg view-switch', role: 'radiogroup', 'aria-label': 'View' }, b('canvas', 'Panes', !on), b('windows', 'Windows', on, none))
+  return h('div', { class: 'seg view-switch', role: 'radiogroup', 'aria-label': 'View' }, b('canvas', 'Standard', !on), b('windows', 'Windows', on, none))
 }
 
 // ------------------------------------------------------------ window drag regions

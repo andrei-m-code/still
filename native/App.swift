@@ -18,7 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
   func applicationDidFinishLaunching(_ n: Notification) {
     if Paths.custom == nil, let bid = Bundle.main.bundleIdentifier,
-       let other = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first(where: { $0 != .current }) {
+       let other = NSRunningApplication.runningApplications(withBundleIdentifier: bid)
+         .first(where: { $0 != .current && $0.activationPolicy == .regular }) { // a hidden test copy doesn't count
       other.activate()
       NSApp.terminate(nil)
       return
@@ -662,6 +663,7 @@ final class MenuPicker: NSObject {
       i.isEnabled = it["enabled"] as? Bool ?? true
       if it["checked"] as? Bool == true { i.state = .on }
       if let sym = it["icon"] as? String, let img = NSImage(systemSymbolName: sym, accessibilityDescription: nil) { i.image = img }
+      if let sw = it["swatch"] as? [String], sw.count == 4 { i.image = Self.swatch(sw.map(Self.color)) }
       if let k = it["key"] as? String, !k.isEmpty {
         var mods: NSEvent.ModifierFlags = []
         var key = k
@@ -680,6 +682,24 @@ final class MenuPicker: NSObject {
     return m
   }
   @objc func pick(_ s: NSMenuItem) { picked = s.representedObject as? String }
+
+  private static func color(_ hex: String) -> NSColor {
+    let v = UInt32(hex.dropFirst(), radix: 16) ?? 0
+    return NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+  }
+  /// A theme in small: its background with the sidebar on the left and two lines of text, in the accent and text colors.
+  private static func swatch(_ c: [NSColor]) -> NSImage {
+    NSImage(size: NSSize(width: 30, height: 20), flipped: true) { r in
+      let box = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+      box.addClip()
+      c[0].setFill(); r.fill()
+      c[1].setFill(); NSRect(x: 0, y: 0, width: 9, height: 20).fill()
+      c[2].setFill(); NSBezierPath(roundedRect: NSRect(x: 13, y: 6, width: 12, height: 2.5), xRadius: 1.25, yRadius: 1.25).fill()
+      c[3].withAlphaComponent(0.55).setFill(); NSBezierPath(roundedRect: NSRect(x: 13, y: 11.5, width: 8, height: 2.5), xRadius: 1.25, yRadius: 1.25).fill()
+      NSColor.gray.withAlphaComponent(0.35).setStroke(); box.lineWidth = 1; box.stroke()
+      return true
+    }
+  }
 }
 
 /// Takes file drops from Finder instead of letting WebKit navigate to the file.
