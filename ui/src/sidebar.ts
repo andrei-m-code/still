@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, focusActive, newCanvas, newConversation, cancelRemove, newSession, onAskName, openFolder, openView, REMOVE_MS, removeSession, removingSince, setWindows, spin, windowSessions,
+  acknowledge, activate, archive, focusActive, isWorking, newCanvas, newConversation, cancelRemove, newSession, onAskName, openFolder, openView, REMOVE_MS, removeSession, removingSince, setWindows, spin, windowSessions,
   rename, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
@@ -341,7 +341,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const running = tasks.length
   const badge = !open && running ? h('span', { class: 'badge', title: `${running} running in the background` }, running) : null
   const r = rt(s.id)
-  const done = s.kind === 'claude' && isLive(s.id) && !!r.unseen && r.agent !== 'working' && !(r.attn && !r.attn.acked)
+  const done = s.kind === 'claude' && isLive(s.id) && !!r.unseen && !isWorking(s.id) && !(r.attn && !r.attn.acked)
   row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? 'Finished while you were away' : null }, icon(kindIcon(s.kind))),
     name, st || badge ? h('span', { class: 'meta hide-on-hover' }, st, badge) : '', acts)
   if (tasks.length) {

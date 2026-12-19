@@ -525,9 +525,11 @@ export function setWindows(c: Canvas, on: boolean): void {
 }
 
 /** A live Claude session that is working and doesn't need you. */
+/** Claude is busy: on its own turn, or with a subagent it started still running in the background. */
 export function isWorking(sid: string): boolean {
-  const r = rt(sid)
-  return sess(sid)?.kind === 'claude' && isLive(sid) && r.state !== 'starting' && r.agent === 'working' && !(r.attn && !r.attn.acked)
+  const s = sess(sid), r = rt(sid)
+  if (s?.kind !== 'claude' || !isLive(sid) || r.state === 'starting' || (r.attn && !r.attn.acked)) return false
+  return r.agent === 'working' || !!s.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
 }
 
 export function acknowledge(sid: string): void {
