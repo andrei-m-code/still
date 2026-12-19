@@ -95,6 +95,7 @@ export function activate(canvasId: string): void {
   if (c.project) { const p = proj(c.project); if (p) p.open = true }
   save()
   invalidate('canvas', 'sidebar', 'toolbar', 'explorer', 'changes')
+  afterRender(seeVisible)
 }
 
 export async function openFolder(path?: string): Promise<Project | undefined> {
@@ -450,10 +451,19 @@ function promptEmpty(t: TermView): boolean {
 }
 
 // Typing into a session that asks for you answers it: Claude sends no event when a prompt is declined.
-onInput(sid => {
+onInput((sid, d) => {
   const r = rt(sid)
+  if (d.includes('\r')) r.turn = true
   if (r.attn && !r.attn.acked && r.attn.kind !== 'failed') acknowledge(sid)
 })
+
+/** Work ended. It earns the finished dot only if something started it: Claude also works on its own (a
+ *  recap when you come back to a session, compaction before the prompt cache expires), and that isn't news. */
+function finished(sid: string): void {
+  const r = rt(sid)
+  if (r.turn && !isVisible(sid)) r.unseen = true
+  r.turn = false
+}
 
 // Claude's title is "<status> <name>": ✳ when idle or waiting on you, a spinner while it works.
 // It is the truth for Working: hooks miss an Esc interrupt, and background subagents fire tool hooks while idle.
@@ -465,9 +475,10 @@ onTitle((sid, title) => {
   const r = rt(sid)
   const idle = m[1] === '✳'
   if (r.idle !== idle) {
+    if (r.idle === undefined && !idle) r.turn = true // joined mid-work, after a relaunch
     r.idle = idle
     if (!idle) r.agent = 'working'
-    else if (r.agent === 'working') { r.agent = 'ready'; if (!isVisible(sid)) r.unseen = true }
+    else if (r.agent === 'working') { r.agent = 'ready'; finished(sid) }
     invalidate('sidebar', 'headers')
     syncBadge()
   }
@@ -522,6 +533,7 @@ export function setWindows(c: Canvas, on: boolean): void {
   save()
   invalidate('canvas', 'sidebar', 'toolbar')
   afterRender(focusActive)
+  afterRender(seeVisible)
 }
 
 /** A live Claude session that is working and doesn't need you. */
@@ -669,9 +681,24 @@ export function reopenHidden(): void {
   if (sid) openView({ t: 's', sid }, 'here')
 }
 
+/** Clears the finished dot of every session now in view. */
+function seeVisible(): void {
+  for (const s of Object.values(ws.sessions)) {
+    const r = rt(s.id)
+    if (r.unseen && isVisible(s.id)) { r.unseen = false; invalidate('sidebar', 'headers') }
+  }
+}
+
 export function isVisible(sid: string): boolean {
   const c = cv()
   if (!c || !windowFocused) return false
+  if (c.grid) { // a window on the board, scrolled into view
+    const win = document.querySelector(`.board .win[data-sid="${CSS.escape(sid)}"]`)
+    const board = win?.closest('.board')
+    if (!win || !board) return false
+    const a = win.getBoundingClientRect(), b = board.getBoundingClientRect()
+    return a.bottom > b.top + 30 && a.top < b.bottom - 30
+  }
   const at = locate(c, 's:' + sid)
   return !!at && at.g.active === at.i && (!c.zoom || c.zoom === at.g.id)
 }
@@ -867,7 +894,10 @@ function onEvent(sid: string, ev: any): void {
   lastEv.set(sid, key)
   const r = rt(sid)
   const clear = () => { if (r.attn && r.attn.kind !== 'failed') r.attn = undefined }
+  const running = () => s.tasks?.filter(t => t.state === 'running').length ?? 0
+  const before = running()
   if (trackTasks(s, ev)) save()
+  if (running() < before) r.turn = true // Claude reports a finished background task in a turn of its own
   switch (ev.event) {
     case 'SessionStart':
       if (typeof ev.session === 'string' && /^[0-9a-f-]{36}$/.test(ev.session) && ev.session !== s.claudeId) {
@@ -879,15 +909,18 @@ function onEvent(sid: string, ev: any): void {
       break
     case 'UserPromptSubmit':
       r.agent = 'working'
+      r.turn = true
       r.unseen = false
       clear()
       break
     case 'PreToolUse':
+      r.turn = true
       if (ev.tool === 'AskUserQuestion') { r.agent = 'needs'; raise(sid, 'question', 'Has a question for you', ev.at) }
       else if (ev.tool === 'ExitPlanMode') { r.agent = 'needs'; raise(sid, 'input', 'Plan ready for review', ev.at) }
       else if (r.idle === undefined) r.agent = 'working'
       break
     case 'PostToolUse':
+      r.turn = true
       if (r.idle === undefined || (r.agent === 'needs' && !r.idle)) r.agent = 'working'
       clear()
       break
@@ -903,7 +936,7 @@ function onEvent(sid: string, ev: any): void {
       if (r.pendingName) setTimeout(() => tellClaudeName(sid), 500)
       r.agent = 'ready'
       clear()
-      if (!isVisible(sid)) r.unseen = true
+      finished(sid)
       break
     case 'SessionEnd':
       r.agent = 'unknown'
@@ -957,9 +990,7 @@ native.closed = async id => {
 native.focus = on => {
   windowFocused = on
   if (on) {
-    const c = cv()
-    const v = c && activeView(focusedGroup(c))
-    if (v?.t === 's' && rt(v.sid).unseen) { rt(v.sid).unseen = false; invalidate('sidebar', 'headers') }
+    seeVisible()
     invalidate('changes')
   }
 }

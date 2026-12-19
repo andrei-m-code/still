@@ -149,6 +149,8 @@ export interface Rt {
   state: RunState; agent: AgentState; attn?: Attn; unseen?: boolean; stopAt?: number; note?: string
   /** A rename made in Still that Claude hasn't been told about yet. */
   pendingName?: string; idle?: boolean
+  /** Something started the current work: a prompt, Enter, a tool, a background task ending. */
+  turn?: boolean
 }
 const rts = new Map<string, Rt>()
 export function rt(sid: string): Rt {

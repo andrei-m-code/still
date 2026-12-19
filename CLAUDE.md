@@ -28,6 +28,7 @@ macOS app for running Claude Code sessions, shells and processes that outlive th
 - `native/App.swift`: window, webview, menus, the rpc switch (`rpc` handler with reply) and fire-and-forget messages (`still` handler). `Runs.swift` spawns and attaches workers. `System.swift` covers the environment, file system, Git and ports.
 - `ui/src`: `store.ts` holds state and persistence. `actions.ts` covers session lifecycle and Claude events. `layout.ts` is the split tree. `canvas.ts` renders panes and tabs. `term.ts` handles xterm and replay. `views.ts` has the file and diff views. The sidebar is split across `sidebar.ts`, `explorer.ts` and `changes.ts`. The rest are `palette.ts`, `settings.ts`, `keymap.ts` and `commands.ts`.
 - Claude sessions start with `--session-id <uuid>` and `--settings <hooks json>`. They resume with `--resume <id>`. Nothing is written to the user's Claude config.
+- Claude also works on its own while idle: a recap when a session regains terminal focus after a while, and compaction about 54 minutes after its last turn. Its title shows the spinner then, so the spark turns, but the finished dot needs a real turn (`turn` in the runtime: a prompt, Enter, a tool, or a background task ending).
 - The `--settings` JSON also sets `statusLine` to `still-worker statusline [user command]`: it forwards the status line JSON (its `rate_limits` feed the sidebar's usage limits) and then runs the user's own status line, found in the project's or user's settings, on the same input.
 
 ## Conventions

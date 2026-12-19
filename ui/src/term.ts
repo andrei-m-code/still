@@ -43,8 +43,8 @@ export function termTheme(): ITheme {
 }
 
 /** Hears what the user types into a live session. Set by actions. */
-let inputHook: (sid: string) => void = () => {}
-export function onInput(fn: (sid: string) => void): void { inputHook = fn }
+let inputHook: (sid: string, d: string) => void = () => {}
+export function onInput(fn: (sid: string, d: string) => void): void { inputHook = fn }
 
 /** Hears terminal titles from live output, never from replays. Set by actions. */
 let titleHook: (sid: string, title: string) => void = () => {}
@@ -122,7 +122,7 @@ export class TermView {
     this.term.onData(d => {
       if (!this.run || !this.live || this.replaying) return
       send('w', { id: this.run, d })
-      if (!d.startsWith('\x1b[<') && !d.startsWith('\x1b[M')) inputHook(this.sid) // mouse reports aren't typing
+      if (!d.startsWith('\x1b[<') && !d.startsWith('\x1b[M')) inputHook(this.sid, d) // mouse reports aren't typing
     })
     this.term.onBinary(d => { if (this.run && this.live && !this.replaying) send('wb', { id: this.run, d }) })
     this.term.onTitleChange(t => { this.title = t; if (this.live && !this.replaying) titleHook(this.sid, t) })
