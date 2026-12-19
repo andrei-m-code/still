@@ -410,6 +410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "codex.usage": Env.shared.whenReady { bg { Codex.usage() } }
     case "codex.usage.history": Env.shared.whenReady { bg { Codex.history() } }
     case "codex.models": Env.shared.whenReady { bg { Codex.models() } }
+    case "agent.defaults": let codex = s("kind") == "codex"; Env.shared.whenReady { bg { codex ? Codex.defaults() : Codex.claudeDefaults() } }
     case "codex.session": let id = s("id"); Env.shared.whenReady { bg { Codex.session(id) } }
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
@@ -604,12 +605,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 /// Builds an NSMenu from the page's description and records the chosen item.
 final class MenuPicker: NSObject {
   var picked: String?
+  private weak var root: NSMenu?
+  private var names: [ObjectIdentifier: (NSTextField, [String], String)] = [:]
+
+  /// A row with a slider over named stops: the title, the stop's name, and the slider under them.
+  /// Letting go picks "<id>:<stop>" and closes the menu.
+  private func slider(_ title: String, _ id: String, _ stops: [String], _ value: Int) -> NSMenuItem {
+    let v = NSView(frame: NSRect(x: 0, y: 0, width: 230, height: 48))
+    let label = NSTextField(labelWithString: title), name = NSTextField(labelWithString: stops.indices.contains(value) ? stops[value] : "")
+    label.font = .menuFont(ofSize: 13)
+    name.font = .menuFont(ofSize: 13)
+    name.textColor = .secondaryLabelColor
+    name.alignment = .right
+    label.frame = NSRect(x: 14, y: 26, width: 80, height: 18)
+    name.frame = NSRect(x: 94, y: 26, width: 122, height: 18)
+    let s = NSSlider(value: Double(value), minValue: 0, maxValue: Double(max(1, stops.count - 1)), target: self, action: #selector(slide(_:)))
+    s.numberOfTickMarks = stops.count
+    s.allowsTickMarkValuesOnly = true
+    s.controlSize = .small
+    s.frame = NSRect(x: 14, y: 4, width: 202, height: 22)
+    s.setAccessibilityLabel(title)
+    names[ObjectIdentifier(s)] = (name, stops, id)
+    v.addSubview(label); v.addSubview(name); v.addSubview(s)
+    let i = NSMenuItem()
+    i.view = v
+    return i
+  }
+  @objc private func slide(_ s: NSSlider) {
+    guard let (name, stops, id) = names[ObjectIdentifier(s)] else { return }
+    let n = min(stops.count - 1, max(0, Int(s.doubleValue.rounded())))
+    name.stringValue = stops[n]
+    guard NSApp.currentEvent?.type == .leftMouseUp else { return }
+    picked = "\(id):\(n)"
+    root?.cancelTracking()
+  }
+
   func build(_ items: [[String: Any]]) -> NSMenu {
     let m = NSMenu()
+    if root == nil { root = m }
     m.autoenablesItems = false
     for it in items {
       if it["sep"] as? Bool == true { m.addItem(.separator()); continue }
       let title = it["title"] as? String ?? ""
+      if let stops = it["slider"] as? [String], !stops.isEmpty {
+        m.addItem(slider(title, it["id"] as? String ?? "", stops, it["value"] as? Int ?? 0))
+        continue
+      }
       if let h = it["header"] as? Bool, h {
         if #available(macOS 14.0, *) { m.addItem(NSMenuItem.sectionHeader(title: title)) }
         else { let i = NSMenuItem(title: title, action: nil, keyEquivalent: ""); i.isEnabled = false; m.addItem(i) }

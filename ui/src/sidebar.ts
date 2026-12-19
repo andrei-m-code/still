@@ -2,7 +2,7 @@
 
 import {
   acknowledge, activate, archive, envInfo, focusActive, isWorking, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
-  backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, sessionModels, start, stop, unarchive,
+  backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, sessionLaunch, sessionTheme, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
 import { type DragSide, dragFrom, removeRing } from './canvas'
@@ -403,9 +403,8 @@ async function sessionMenu(s: Session): Promise<MenuItem[]> {
     { label: 'Open Here', run: () => openView({ t: 's', sid: s.id }, 'here') },
     { label: 'Open to the Right', run: () => { const c = cv(); if (c) openView({ t: 's', sid: s.id }, 'here', { gid: c.focus, side: 'right' }) } },
     { sep: true },
-    { label: 'Rename…', run: () => beginRename(s.id) },
+    { label: 'Rename…', icon: 'pencil', run: () => beginRename(s.id) },
   )
-  if (isAgent(s.kind)) items.push({ label: 'Model', sub: await sessionModels(s) })
   if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { label: 'New Conversation', run: () => newConversation(s.id) })
   else if (!live) items.push({ label: s.kind === 'shell' ? 'New Shell' : 'Start', run: () => start(s.id) })
   if (s.kind === 'process') {
@@ -414,16 +413,18 @@ async function sessionMenu(s: Session): Promise<MenuItem[]> {
       if (v && v[0].trim()) { s.command = v[0].trim(); save() }
     } })
   }
+  items.push({ sep: true }, ...(isAgent(s.kind) ? await sessionLaunch(s) : []), sessionTheme(s))
   // Listening ports are looked up only when the menu opens.
-  const child = live ? lastRun(s)?.child : undefined
+  // Not for Codex: it listens on a port of its own, which is no page to open.
+  const child = live && s.kind !== 'codex' ? lastRun(s)?.child : undefined
   const ports = child
     ? (await rpc<Record<string, number[]>>('ports', { pids: { [s.id]: child }, skipRoot: s.kind === 'claude' ? [s.id] : [] }).catch(() => ({} as Record<string, number[]>)))[s.id] ?? []
     : []
   if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: `Open http://localhost:${p}`, run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
-  items.push({ sep: true }, { label: 'Reveal Folder in Finder', run: () => rpc('reveal', { path: s.cwd }) })
+  items.push({ sep: true }, { label: 'Reveal Folder in Finder', icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
   items.push({ sep: true })
-  if (s.archived) items.push({ label: 'Unarchive', run: () => unarchive(s.id) })
-  else items.push({ label: 'Archive', run: () => archive(s.id) })
+  if (s.archived) items.push({ label: 'Unarchive', icon: 'archivebox', run: () => unarchive(s.id) })
+  else items.push({ label: 'Archive', icon: 'archivebox', run: () => archive(s.id) })
   items.push({ label: 'Remove', icon: 'trash', disabled: live, run: () => removeSession(s.id) })
   return items
 }
@@ -699,7 +700,7 @@ void envInfo().then(e => { if (e.codex) { hasCodex = true; invalidate('sidebar')
 
 // Next to the project name: one click starts Claude (or Codex, when installed); right-click offers a shell or a process.
 function newClaudeButton(p: Project): HTMLElement {
-  const b = ibtn('agent', 'New Claude · right-click for a shell or process', () => newSession('claude', { rootId: p.roots[0]?.id }))
+  const b = ibtn('agent', 'New Claude · right-click for Codex or a shell', () => newSession('claude', { rootId: p.roots[0]?.id }))
   b.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); void menuAt(b, newMenu(p)) })
   return b
 }
@@ -710,7 +711,6 @@ function newMenu(p: Project): MenuItem[] {
     { label: 'New Claude', key: keyLabel('newClaude'), run: () => newSession('claude', { rootId: root?.id }) },
     { label: 'New Codex', key: keyLabel('newCodex'), run: () => newSession('codex', { rootId: root?.id }) },
     { label: 'New Shell', key: keyLabel('newShell'), run: () => newSession('shell', { rootId: root?.id }) },
-    { label: 'Add Process…', run: () => newSession('process', { rootId: root?.id }) },
   ]
 }
 

@@ -2,7 +2,7 @@
 
 import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
-  sessionModels, setWindows, spin, stop, windowSessions,
+  sessionLaunch, sessionTheme, setWindows, spin, stop, windowSessions,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
@@ -461,8 +461,8 @@ async function tabMenu(c: Canvas, g: Group, v: View): Promise<MenuItem[]> {
     if (s) {
       const live = isLive(s.id)
       if (rt(s.id).attn && !rt(s.id).attn!.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
-      if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) })
-      if (isAgent(s.kind)) items.push({ label: 'Model', sub: await sessionModels(s) }, { sep: true })
+      if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { sep: true })
+      items.push(...(isAgent(s.kind) ? await sessionLaunch(s) : []), sessionTheme(s), { sep: true })
     }
     items.push({ label: 'Hide', key: keyLabel('hidePane'), run: () => closeTab(c, key) })
   } else {

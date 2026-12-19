@@ -23,8 +23,10 @@ export interface Session {
   id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number
   command?: string; claudeId?: string; claudeIds?: string[]; bg?: string; runs: RunRec[]
   archived?: number; pinned?: boolean; named?: boolean
-  /** The model chosen for this session. Unset follows Settings. */
-  model?: string
+  /** The model and effort chosen for this session. Unset follows Settings. */
+  model?: string; effort?: string
+  /** A color theme of its own. Unset follows the app's. */
+  theme?: string
   /** Background shells and subagents Claude started during the current run. */
   tasks?: BgTask[]; tasksOpen?: boolean
 }
@@ -53,8 +55,8 @@ export interface Settings {
   optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
   showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
   claudeArgs: string; claudeTheme?: boolean; claudeUsage?: boolean; codexArgs: string
-  /** The model new sessions start with. Empty leaves the choice to Claude or Codex. */
-  claudeModel?: string; codexModel?: string
+  /** The model and effort new sessions start with. Empty leaves the choice to Claude or Codex. */
+  claudeModel?: string; codexModel?: string; claudeEffort?: string; codexEffort?: string
   /** Sidebar pieces turned off in Settings: `btn.claude`, `btn.codex`, `usage.claude.session`, `usage.claude.week`,
    *  `usage.codex.session`, `usage.codex.week`. */
   hide?: string[]
@@ -175,7 +177,7 @@ export interface Rt {
   state: RunState; agent: AgentState; attn?: Attn; unseen?: boolean; stopAt?: number; note?: string
   /** A rename made in Still that the agent hasn't been told about yet. */
   pendingName?: string; idle?: boolean
-  /** A model chosen in Still for a running agent: it waits for the agent to be idle, then restarts it. */
+  /** A model or effort chosen in Still for a running agent: it waits for the agent to be idle, then restarts it. */
   pendingModel?: 'wait' | 'restart'
   /** Something started the current work: a prompt, Enter, a tool, a background task ending. */
   turn?: boolean

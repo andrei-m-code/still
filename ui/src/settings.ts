@@ -4,9 +4,9 @@ import { boot, rpc } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
 import { type Kind, invalidate, save, setShown, shown, ws } from './store'
 import { refreshTermThemes, terms } from './term'
-import { h, ibtn, icon, menuAt } from './ui'
+import { type MenuItem, h, ibtn, icon, menuAt } from './ui'
 import { fmtSize } from './views'
-import { modelMenu, models, refreshUsage } from './actions'
+import { defaultEffort, defaultModel, effortName, effortSlider, modelMenu, modelName, refreshUsage } from './actions'
 import { THEMES as COLOR_THEMES, cssVars, sidebarVars, swatch, themeById } from './themes'
 
 const THEME_VARS = Object.keys(cssVars(COLOR_THEMES[0]))
@@ -75,16 +75,22 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     i.addEventListener('keydown', e => e.stopPropagation())
     return unit ? h('span', { class: 'unit' }, i, h('span', null, unit)) : i
   }
-  // A pop-up button over a native menu of the agent's models.
-  const model = (kind: Kind, get: () => string, set: (v: string) => void) => {
-    const own = kind === 'codex' ? 'Codex’s Default' : 'Claude’s Default'
+  // A pop-up button over a native menu. With nothing chosen the agent's own default applies, and the button names it.
+  const picks: (() => void)[] = []
+  const pick = (get: () => string, set: (v: string) => void, def: () => Promise<string>, label: (v: string) => string | Promise<string>,
+    menu: (cur: string, def: string, set: (v: string) => void) => Promise<MenuItem[]>) => {
     const name = h('span')
     const b = h('button', { class: 'btn pick' }, name, icon('chev'))
-    const paint = async () => { const m = get(); name.textContent = m ? (await models(kind)).find(x => x.id === m)?.name ?? m : own }
-    b.addEventListener('click', async () => void menuAt(b, await modelMenu(kind, get(), own, v => { set(v); void paint(); changed() })))
+    const paint = async () => { const v = get(), d = v ? '' : await def(); name.textContent = v ? await label(v) : d ? `Default (${await label(d)})` : 'Default' }
+    b.addEventListener('click', async () => void menuAt(b, await menu(get(), await def(), v => { set(v); for (const p of picks) p(); changed() })))
+    picks.push(() => void paint())
     void paint()
     return b
   }
+  const model = (kind: Kind, get: () => string, set: (v: string) => void) =>
+    pick(get, set, () => defaultModel(kind, true), v => modelName(kind, v), (cur, def, to) => modelMenu(kind, cur, def, to))
+  const effort = (kind: Kind, of: () => string, get: () => string, set: (v: string) => void) =>
+    pick(get, set, () => defaultEffort(kind, of(), true), effortName, async (cur, def, to) => [await effortSlider(kind, of() || await defaultModel(kind, true), cur, def, to)])
   const show = (key: string, topic: 'sidebar' | 'usage') => toggle(() => shown(key), v => { setShown(key, v); invalidate(topic) })
   const row = (label: string, hint: string | null, control: HTMLElement | null) =>
     h('div', { class: 'set' }, h('label', null, label, hint ? h('small', null, hint) : null), control)
@@ -181,14 +187,16 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row('Match Still’s theme', 'Starts Claude in its light or dark theme to match Still, keeping your colorblind or ANSI variant.', toggle(() => st.claudeTheme !== false, v => (st.claudeTheme = v))),
         row('Usage limits', 'Shows how much of your session and weekly limits you’ve used, and when they reset, at the bottom of the sidebar. They come from Claude Code’s own usage data and its status line, so they update while a session runs; your own status line keeps working. Codex’s limits show too, once it has run here.', toggle(() => st.claudeUsage !== false, v => { st.claudeUsage = v; invalidate('usage'); if (v) void refreshUsage() }))),
       card('Launch',
-        row('Model', 'New sessions start with it. A session’s menu picks another for that session; a running one restarts into its conversation.', model('claude', () => st.claudeModel ?? '', v => (st.claudeModel = v))),
+        row('Model', 'New sessions start with it. A session’s menu picks its own; a running one restarts into its conversation.', model('claude', () => st.claudeModel ?? '', v => (st.claudeModel = v))),
+        row('Effort', 'How hard Claude thinks. More is slower and uses more of your limits.', effort('claude', () => st.claudeModel ?? '', () => st.claudeEffort ?? '', v => (st.claudeEffort = v))),
         row('Extra arguments', 'Added to every new or resumed Claude session.', text(() => st.claudeArgs, v => (st.claudeArgs = v), '--effort high', true))),
       h('p', { class: 'foot' }, 'Changes apply to sessions started afterwards.')),
     codex: () => h('div', null,
       card(null,
         h('p', { class: 'foot' }, 'Still follows Codex through its terminal: the title tells when it works, waits for you or is done, and which conversation to resume. Both are set for each session Still starts; your Codex configuration is left as it is.')),
       card('Launch',
-        row('Model', 'New sessions start with it. A session’s menu picks another for that session; a running one restarts into its conversation.', model('codex', () => st.codexModel ?? '', v => (st.codexModel = v))),
+        row('Model', 'New sessions start with it. A session’s menu picks its own; a running one restarts into its conversation.', model('codex', () => st.codexModel ?? '', v => (st.codexModel = v))),
+        row('Effort', 'How hard Codex thinks. The levels are those of the model above.', effort('codex', () => st.codexModel ?? '', () => st.codexEffort ?? '', v => (st.codexEffort = v))),
         row('Extra arguments', 'Added to every new or resumed Codex session.', text(() => st.codexArgs, v => (st.codexArgs = v), '--search', true))),
       h('p', { class: 'foot' }, 'Changes apply to sessions started afterwards.')),
     shortcuts: keys,

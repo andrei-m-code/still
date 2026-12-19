@@ -99,10 +99,12 @@ export interface MenuItem {
   /** SF Symbol name shown before the label. */
   icon?: string
   run?: () => void; sub?: MenuItem[]
+  /** A slider over named stops instead of an item: `value` is the stop it starts at, `slide` gets the one it's let go at. */
+  slider?: string[]; value?: number; slide?: (stop: number) => void
 }
 
 export async function popup(items: (MenuItem | false | null | undefined)[], x: number, y: number): Promise<void> {
-  const actions = new Map<string, () => void>()
+  const actions = new Map<string, (stop: number) => void>()
   let n = 0
   const ser = (list: (MenuItem | false | null | undefined)[]): any[] =>
     list.filter(Boolean).map(it => {
@@ -110,10 +112,11 @@ export async function popup(items: (MenuItem | false | null | undefined)[], x: n
       if (m.sep) return { sep: true }
       const id = String(n++)
       if (m.run) actions.set(id, m.run)
-      return { id, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, icon: m.icon, sub: m.sub ? ser(m.sub) : undefined }
+      if (m.slide) actions.set(id, m.slide)
+      return { id, slider: m.slider, value: m.value, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, icon: m.icon, sub: m.sub ? ser(m.sub) : undefined }
     })
   const picked = await rpc<string | null>('menu', { items: ser(items), x, y }).catch(() => null)
-  if (picked != null) actions.get(picked)?.()
+  if (picked != null) { const [id, stop] = picked.split(':'); actions.get(id)?.(Number(stop)) }
 }
 
 export function menuAt(el: Element, items: (MenuItem | false | null | undefined)[]): Promise<void> {

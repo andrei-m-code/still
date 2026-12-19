@@ -486,14 +486,39 @@ enum Codex {
     return NSNull()
   }
 
-  /// The models Codex lists in its own picker, from the list it caches.
+  /// The models Codex lists in its own picker, each with its effort levels, from the list it caches.
   static func models() -> Any {
     guard let d = FileManager.default.contents(atPath: "\(home)/models_cache.json"),
           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let all = o["models"] as? [[String: Any]] else { return [] }
-    return all.filter { $0["visibility"] as? String == "list" }.compactMap { m -> [String: String]? in
+    return all.filter { $0["visibility"] as? String == "list" }.compactMap { m -> [String: Any]? in
       guard let id = m["slug"] as? String else { return nil }
-      return ["id": id, "name": m["display_name"] as? String ?? id]
+      let efforts = (m["supported_reasoning_levels"] as? [[String: Any]] ?? []).compactMap { $0["effort"] as? String }
+      return ["id": id, "name": m["display_name"] as? String ?? id, "efforts": efforts, "effort": m["default_reasoning_level"] as? String ?? ""]
     }
+  }
+
+  /// The model and effort Codex uses when it's given none: the top of its config.toml.
+  static func defaults() -> Any {
+    var out: [String: String] = [:]
+    let text = (try? String(contentsOfFile: "\(home)/config.toml", encoding: .utf8)) ?? ""
+    for line in text.split(separator: "\n") {
+      if line.hasPrefix("[") { break }
+      let kv = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+      guard kv.count == 2, kv[1].count > 2, kv[1].hasPrefix("\""), kv[1].hasSuffix("\"") else { continue }
+      if kv[0] == "model" { out["model"] = String(kv[1].dropFirst().dropLast()) }
+      if kv[0] == "model_reasoning_effort" { out["effort"] = String(kv[1].dropFirst().dropLast()) }
+    }
+    return out
+  }
+
+  /// The same for Claude, from its user settings: `efforts` are the levels it keeps per model.
+  static func claudeDefaults() -> Any {
+    guard let d = FileManager.default.contents(atPath: Paths.home + "/.claude/settings.json"),
+          let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [String: Any]() }
+    var out: [String: Any] = [:]
+    if let m = o["model"] as? String { out["model"] = m }
+    out["efforts"] = (o["modelSettings"] as? [String: [String: Any]] ?? [:]).compactMapValues { $0["effortLevel"] as? String }
+    return out
   }
 
   /// The weekly limit over the last week, as `[time, percent, resets]` (ms): every reading the week's

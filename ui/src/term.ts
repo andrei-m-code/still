@@ -7,15 +7,19 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { b64, rpc, send } from './bridge'
-import { sess, ws } from './store'
-import { termColors, themeById } from './themes'
+import { type Session, sess, ws } from './store'
+import { cssVars, termColors, themeById } from './themes'
 import { h, icon } from './ui'
 
 export const MONO = '"Berkeley Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace'
 const dark = matchMedia('(prefers-color-scheme: dark)')
 
-export function termTheme(): ITheme {
-  const t = themeById(ws.settings.theme)
+/** The theme a session draws in: its own, else the app's. */
+export const themeFor = (s?: Session): string => s?.theme || ws.settings.theme
+export const themeDark = (id: string): boolean => themeById(id)?.dark ?? dark.matches
+
+export function termTheme(id = ws.settings.theme): ITheme {
+  const t = themeById(id)
   if (t) return termColors(t)
   return dark.matches
     ? {
@@ -257,8 +261,13 @@ export class TermView {
     const st = ws.settings.minContrast
     const s = sess(this.sid)
     const rec = s?.kind === 'claude' ? s.runs[s.runs.length - 1] : undefined
-    this.term.options.minimumContrastRatio = !rec || rec.dark === dark.matches ? st : Math.max(st, 4.5)
-    this.term.options.theme = termTheme()
+    const id = themeFor(s)
+    this.term.options.minimumContrastRatio = !rec || rec.dark === themeDark(id) ? st : Math.max(st, 4.5)
+    this.term.options.theme = termTheme(id)
+    // A theme of its own colors the whole view, so what Still draws over the terminal reads on it too.
+    const own = id !== ws.settings.theme ? themeById(id) : undefined
+    for (const k of [...Object.keys(cssVars(themeById('paper')!)), 'background', 'color']) this.el.style.removeProperty(k)
+    if (own) for (const [k, v] of Object.entries({ ...cssVars(own), background: own.bg, color: own.text })) this.el.style.setProperty(k, v)
   }
 
   // ---------------------------------------------------------- runs

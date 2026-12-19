@@ -6,8 +6,8 @@ import {
   type BgTask, type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
 } from './store'
-import { themeById } from './themes'
-import { type RunInfo, type TermView, onInput, onNotify, onTitle, terms, termFor } from './term'
+import { THEMES, themeById } from './themes'
+import { type RunInfo, type TermView, onInput, onNotify, onTitle, terms, termFor, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
 
 const runToSid = new Map<string, string>()
@@ -19,17 +19,16 @@ let envP: Promise<{ shell: string; claude: string | null; codex?: string | null;
 export const envInfo = () => (envP ??= rpc('env'))
 
 /** Claude's own theme, flipped to match Still's appearance. Keeps a daltonized or ANSI variant if the user picked one. */
-function claudeTheme(userTheme: string | null | undefined): string {
+function claudeTheme(userTheme: string | null | undefined, s: Session): string {
   const variant = userTheme?.match(/-(daltonized|ansi)$/)?.[0] ?? ''
   // Color themes: Claude's ANSI theme draws with the terminal palette, so it matches.
-  const t = themeById(ws.settings.theme)
-  if (t) return (t.dark ? 'dark' : 'light') + (variant || '-ansi')
-  return (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') + variant
+  const id = themeFor(s)
+  return (themeDark(id) ? 'dark' : 'light') + (themeById(id) ? variant || '-ansi' : variant)
 }
 
-function claudeSettings(userTheme: string | null | undefined, own: StatusLine | null): string[] {
+function claudeSettings(s: Session, userTheme: string | null | undefined, own: StatusLine | null): string[] {
   const cfg: Record<string, unknown> = {}
-  if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme)
+  if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme, s)
   if (ws.settings.claudeHooks) cfg.hooks = JSON.parse(hooksJson()).hooks
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
   if (ws.settings.claudeUsage !== false) {
@@ -45,22 +44,44 @@ const CODEX_CFG = [
   '-c', 'tui.notifications=true', '-c', 'tui.notification_method="osc9"', '-c', 'tui.notification_condition="always"',
 ]
 
-// ------------------------------------------------------------ models
+// ------------------------------------------------------------ models and effort
 
-export interface Model { id: string; name: string }
+export interface Model { id: string; name: string; efforts?: string[]; effort?: string }
 // Aliases: Claude resolves each to its latest version.
 const CLAUDE_MODELS: Model[] = [{ id: 'fable', name: 'Fable' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }]
 /** The models to offer: Claude's aliases, or the list Codex keeps for its own picker. */
 export const models = (k: Kind): Promise<Model[]> => (k === 'codex' ? rpc<Model[]>('codex.models').catch(() => []) : Promise.resolve(CLAUDE_MODELS))
+export const modelName = async (k: Kind, id: string): Promise<string> => (await models(k)).find(m => m.id === id)?.name ?? id
 
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+export const effortName = (e: string): string => (e === 'xhigh' ? 'Extra High' : e.charAt(0).toUpperCase() + e.slice(1))
+
+const setting = (k: Kind, key: 'Model' | 'Effort'): string => ws.settings[`${k === 'codex' ? 'codex' : 'claude'}${key}`] ?? ''
 /** The model a session starts with: its own, or the one set for its agent in Settings. Empty leaves it to the agent. */
-export const modelOf = (s: Session): string => s.model ?? (s.kind === 'codex' ? ws.settings.codexModel : ws.settings.claudeModel) ?? ''
+export const modelOf = (s: Session): string => s.model ?? setting(s.kind, 'Model')
+export const effortOf = (s: Session): string => s.effort ?? setting(s.kind, 'Effort')
 
-/** A menu of an agent's models: `first` picks none, then the list, then any other by name. */
-export async function modelMenu(kind: Kind, cur: string, first: string, set: (model: string) => void): Promise<MenuItem[]> {
+/** What the agent's own configuration says it uses when it's given no model or effort. */
+interface Own { model?: string; effort?: string; efforts?: Record<string, string> }
+const own = (k: Kind): Promise<Own> => rpc<Own>('agent.defaults', { kind: k }).then(o => o ?? {}, () => ({}))
+
+/** The model a session gets when it names none: the one in Settings (unless `agent` asks past it), else the agent's own. */
+export const defaultModel = async (k: Kind, agent = false): Promise<string> => (!agent && setting(k, 'Model')) || (await own(k)).model || ''
+/** The same for effort, on `model`. Claude keeps a level per model, by full name; Codex's models each have one to fall back on. */
+export async function defaultEffort(k: Kind, model: string, agent = false): Promise<string> {
+  if (!agent && setting(k, 'Effort')) return setting(k, 'Effort')
+  const o = await own(k)
+  model ||= o.model ?? ''
+  if (k === 'codex') return o.effort || (await models(k)).find(m => m.id === model)?.effort || ''
+  const ids = Object.keys(o.efforts ?? {}).filter(id => id === model || id.startsWith(`claude-${model}-`)).sort()
+  return (model && o.efforts?.[ids[ids.length - 1]]) || ''
+}
+
+/** A menu of an agent's models. The first item picks none and says which model that comes to, `def`; any other can be named. */
+export async function modelMenu(kind: Kind, cur: string, def: string, set: (model: string) => void): Promise<MenuItem[]> {
   const list = await models(kind)
   return [
-    { label: first, checked: !cur, run: () => set('') },
+    { label: def ? `Default (${await modelName(kind, def)})` : 'Default', checked: !cur, run: () => set('') },
     { sep: true },
     ...list.map(m => ({ label: m.name, checked: m.id === cur, run: () => set(m.id) })),
     ...(cur && !list.some(m => m.id === cur) ? [{ label: cur, checked: true }] : []),
@@ -72,29 +93,64 @@ export async function modelMenu(kind: Kind, cur: string, first: string, set: (mo
   ]
 }
 
-/** The models a session can run on. The first follows Settings, and says which model that is. */
-export async function sessionModels(s: Session): Promise<MenuItem[]> {
-  const def = s.kind === 'codex' ? ws.settings.codexModel : ws.settings.claudeModel
-  const name = def && ((await models(s.kind)).find(m => m.id === def)?.name ?? def)
-  return modelMenu(s.kind, s.model ?? '', name ? `Default (${name})` : 'Default', m => setModel(s.id, m))
+/** A session's model and effort, for its menu: the model by name, with the others under it, and the effort slider. */
+export async function sessionLaunch(s: Session): Promise<MenuItem[]> {
+  const def = await defaultModel(s.kind), model = s.model || def
+  return [
+    { label: model ? `Model: ${await modelName(s.kind, model)}` : 'Model', sub: await modelMenu(s.kind, s.model ?? '', def, m => setLaunch(s.id, 'model', m)) },
+    await effortSlider(s.kind, model, s.effort ?? '', await defaultEffort(s.kind, model), e => setLaunch(s.id, 'effort', e)),
+  ]
 }
 
-/** Extra arguments that name a model win over Still's choice. */
-const modelArgs = (s: Session, extra: string[]): string[] => {
-  const m = modelOf(s)
-  return !m || extra.some(a => a === '-m' || a === '--model' || a.startsWith('--model=')) ? [] : ['--model', m]
+/** A slider over the effort levels of `model`, for a menu. With none chosen it rests on the default, `def`, and
+ *  letting go there chooses none again. An unknown default gets a stop of its own. */
+export async function effortSlider(kind: Kind, model: string, cur: string, def: string, set: (effort: string) => void): Promise<MenuItem> {
+  const listed = kind === 'codex' ? (await models(kind)).find(m => m.id === model)?.efforts : undefined
+  const list = [...(listed?.length ? listed : kind === 'codex' ? EFFORTS.slice(0, 4) : EFFORTS)]
+  for (const e of [def, cur]) if (e && !list.includes(e)) list.push(e)
+  const stops = def ? list : ['', ...list]
+  return {
+    label: 'Effort', value: stops.indexOf(cur || def), slide: n => set(stops[n] === def ? '' : stops[n]),
+    slider: stops.map(e => (!e ? 'Default' : e === def ? `${effortName(e)} (Default)` : effortName(e))),
+  }
 }
 
-/** Sets a session's model; empty follows Settings. A running agent takes a model only when it starts (its own
- *  /model also rewrites the user's default), so it restarts into the same conversation once it's idle. */
-export async function setModel(sid: string, model: string): Promise<void> {
+/** A session's own theme, for its menu: Default follows the app's. */
+export function sessionTheme(s: Session): MenuItem {
+  const set = (id: string) => {
+    if (id) s.theme = id
+    else delete s.theme
+    save()
+    terms.get(s.id)?.colors()
+  }
+  const cur = themeById(s.theme ?? '')
+  return { label: cur ? `Theme: ${cur.label}` : 'Theme', sub: [
+    { label: 'Default', checked: !cur, run: () => set('') },
+    { sep: true },
+    ...THEMES.map(t => ({ label: t.label, checked: t === cur, run: () => set(t.id) })),
+  ] }
+}
+
+/** The model and effort as arguments. Extra arguments that name either win over Still's choice. */
+function launchArgs(s: Session, extra: string[]): string[] {
+  const m = modelOf(s), e = effortOf(s)
+  const has = (re: RegExp) => extra.some(a => re.test(a))
+  return [
+    ...(m && !has(/^(-m|--model(=.*)?)$/) ? ['--model', m] : []),
+    ...(!e || has(/^--effort(=.*)?$|model_reasoning_effort/) ? [] : s.kind === 'codex' ? ['-c', `model_reasoning_effort="${e}"`] : ['--effort', e]),
+  ]
+}
+
+/** Sets a session's model or effort; empty follows Settings. A running agent takes them only when it starts
+ *  (its own /model also rewrites the user's default), so it restarts into the same conversation once it's idle. */
+export async function setLaunch(sid: string, key: 'model' | 'effort', v: string): Promise<void> {
   const s = sess(sid)
-  if (!s || !isAgent(s.kind) || (s.model ?? '') === model) return
+  if (!s || !isAgent(s.kind) || (s[key] ?? '') === v) return
   const live = isLive(sid) && lastRun(s)?.mode !== 'bg'
   const tasks = live ? (s.tasks ?? []).filter(k => k.state === 'running').length : 0
-  if (tasks && await alert(`Restart “${s.name}” to switch models?`, `The conversation resumes, but ${tasks === 1 ? 'its background task stops' : `its ${tasks} background tasks stop`}.`, ['Restart', 'Cancel']) !== 0) return
-  if (model) s.model = model
-  else delete s.model
+  if (tasks && await alert(`Restart “${s.name}” to switch its ${key}?`, `The conversation resumes, but ${tasks === 1 ? 'its background task stops' : `its ${tasks} background tasks stop`}.`, ['Restart', 'Cancel']) !== 0) return
+  if (v) s[key] = v
+  else delete s[key]
   save()
   if (live) { rt(sid).pendingModel = 'wait'; switchModel(sid) }
 }
@@ -398,15 +454,15 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
   } else if (s.kind === 'codex') {
     const cmd = [env?.codex || 'codex', ...(mode === 'resume' && s.claudeId ? ['resume', s.claudeId] : [])]
     const extra = splitArgs(ws.settings.codexArgs)
-    argv = [...cmd, ...CODEX_CFG, ...modelArgs(s, extra), ...extra]
+    argv = [...cmd, ...CODEX_CFG, ...launchArgs(s, extra), ...extra]
     titled = true
     // Codex names a thread itself, after the first prompt. A name chosen here goes to it with /rename.
     r.pendingName = mode !== 'resume' && s.named ? s.name : undefined
   } else {
     const claude = env?.claude || 'claude'
-    const hooks = claudeSettings(env?.claudeTheme, ws.settings.claudeUsage !== false ? await ownStatusLine(s.cwd) : null)
+    const hooks = claudeSettings(s, env?.claudeTheme, ws.settings.claudeUsage !== false ? await ownStatusLine(s.cwd) : null)
     const args = splitArgs(ws.settings.claudeArgs)
-    const extra = [...modelArgs(s, args), ...args]
+    const extra = [...launchArgs(s, args), ...args]
     // Claude shows Still's session name and reports renames back through its terminal title.
     const name = extra.some(a => a === '-n' || a === '--name' || a.startsWith('--name=')) ? [] : ['--name', s.name]
     if (mode === 'bg' && s.bg) argv = [claude, 'attach', s.bg]
@@ -419,7 +475,7 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
   }
   const hadRuns = s.runs.length > 0
   const { cols, rows } = t.size()
-  const ctheme = s.kind !== 'claude' || mode === 'bg' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme) : env?.claudeTheme ?? undefined
+  const ctheme = s.kind !== 'claude' || mode === 'bg' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme, s) : env?.claudeTheme ?? undefined
   const rec: RunRec = { id: uid(), started: Date.now(), mode, titled: titled || undefined, dark: ctheme ? ctheme.startsWith('dark') : undefined }
   s.runs.push(rec)
   t.colors()
@@ -1040,7 +1096,7 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   invalidate('sidebar', 'headers', 'toolbar')
   syncBadge()
   if (s.kind === 'claude' && !rec.userStop && rec.mode !== 'bg' && !st.lost && !quiet) void checkBackgrounded(sid)
-  // Stopped to switch models: back into the conversation, or a new one if nothing was said yet.
+  // Stopped to switch model or effort: back into the conversation, or a new one if nothing was said yet.
   if (again) void (async () => start(sid, s.claudeId && await hasTranscript(s) ? 'resume' : 'new'))()
 }
 
