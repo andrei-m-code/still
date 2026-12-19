@@ -8,7 +8,7 @@ A quiet macOS workspace for Claude Code sessions, shells and long-running proces
 - **Windows view.** A project with two or more Claude sessions can show them all at once as windows tiled on a dotted board (the windows button next to the project, or ⌥⌘G). Small, Medium and Large (⌥⌘- and ⌥⌘=) set the window size, and the tiling follows the window's width. Drag a title bar to move a window; the others slide out of its way. Picking a session in the sidebar brings its window forward, and double-clicking a title opens it in the panes again.
 - **Files and Changes.** A file tree that follows the focused session, read-only previews with highlighting, and Git diffs (unified or side by side).
 - **Projects are folders.** Open one with ⌘O or drop it onto the window, and drag projects to reorder them. Files dropped onto a terminal type their paths.
-- **Themes.** Auto, Light and Dark, plus soft color themes: Paper, Mist, Rose, Sage and Lilac, and dark Midnight, Graphite, Forest and Plum. They color the terminals too, and Claude sessions start in a matching Claude theme.
+- **Themes.** Auto, Light and Dark, plus soft color themes: Paper, Mist and Sage, Harbor and Ink with a dark sidebar beside a light work area, and dark Midnight, Graphite, Forest and Plum. They color the terminals too, and Claude sessions start in a matching Claude theme.
 - **Keyboard first.** One search (⌘K) finds sessions, projects, files in the current project, settings, usage and commands. A command palette and quick open too. Every shortcut can be changed in Settings.
 
 ## Build

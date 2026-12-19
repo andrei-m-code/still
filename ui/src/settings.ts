@@ -7,7 +7,7 @@ import { refreshTermThemes, terms } from './term'
 import { h, ibtn, icon } from './ui'
 import { fmtSize } from './views'
 import { refreshUsage } from './actions'
-import { THEMES as COLOR_THEMES, cssVars, swatch, themeById } from './themes'
+import { THEMES as COLOR_THEMES, cssVars, sidebarVars, swatch, themeById } from './themes'
 
 const THEME_VARS = Object.keys(cssVars(COLOR_THEMES[0]))
 
@@ -20,6 +20,12 @@ export function applyTheme(): void {
   } else {
     delete root.dataset.theme
     for (const k of THEME_VARS) root.style.removeProperty(k)
+  }
+  // A dark sidebar beside a light work area: the sidebar gets its own colors.
+  const side = document.getElementById('sidebar')
+  if (side) {
+    side.removeAttribute('style')
+    for (const [k, v] of Object.entries((t && sidebarVars(t)) ?? {})) side.style.setProperty(k, v)
   }
   refreshTermThemes()
   void rpc('appearance', { theme: t ? (t.dark ? 'dark' : 'light') : ws.settings.theme }).catch(() => {})

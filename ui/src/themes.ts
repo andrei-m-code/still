@@ -9,6 +9,8 @@ export interface Theme {
   bg: string; raised: string; side: string; text: string; text2: string; text3: string; accent: string
   /** Terminal colors: black, red, green, yellow, blue, magenta, cyan, white, then the bright eight. */
   ansi: string[]
+  /** A dark sidebar beside the light work area. */
+  sb?: { bg: string; text: string; text2: string; text3: string; accent: string }
 }
 
 export const THEMES: Theme[] = [
@@ -16,12 +18,14 @@ export const THEMES: Theme[] = [
     ansi: ['#2e3135', '#c0504d', '#3f845a', '#9a6a1c', '#4a6fb5', '#8d5bb0', '#2f8086', '#e6e6e3', '#7c8086', '#cf645f', '#529b6e', '#b0812e', '#6488c9', '#a473c3', '#43989e', '#fcfcfb'] },
   { id: 'mist', label: 'Mist', dark: false, bg: '#eef2f6', raised: '#f8fafc', side: '#e0e6ee', text: '#1f2933', text2: '#55606d', text3: '#7d8896', accent: '#2e7891',
     ansi: ['#1f2933', '#bf4540', '#2f8050', '#91650f', '#2f62b3', '#8a4fb0', '#217b8a', '#dce3eb', '#687483', '#d05a54', '#3e9763', '#a97b22', '#4a7bc8', '#a067c3', '#2f93a3', '#fbfcfd'] },
-  { id: 'rose', label: 'Rose', dark: false, bg: '#faf4f4', raised: '#fffbfb', side: '#f1e4e5', text: '#3a2c30', text2: '#725f68', text3: '#98868d', accent: '#b0527a',
-    ansi: ['#3a2c30', '#bd4545', '#4a8259', '#99651f', '#4f6cb0', '#a84e88', '#357d7c', '#efe3e4', '#86737a', '#cf5d5d', '#5c996b', '#b17c32', '#6884c6', '#bf68a0', '#4a9594', '#fffbfb'] },
   { id: 'sage', label: 'Sage', dark: false, bg: '#f2f4ef', raised: '#fafbf8', side: '#e3e8de', text: '#28302a', text2: '#5b685e', text3: '#828d84', accent: '#457657',
     ansi: ['#28302a', '#b24e3e', '#3e7a51', '#8f6d1e', '#4a67a5', '#855996', '#317777', '#e2e7dd', '#717d75', '#c66558', '#529266', '#a88534', '#6381bd', '#9d72ae', '#468f8f', '#fbfcfa'] },
-  { id: 'lilac', label: 'Lilac', dark: false, bg: '#f5f3f9', raised: '#fcfbfe', side: '#e8e4f1', text: '#2d2a3a', text2: '#615c76', text3: '#8a85a0', accent: '#6857b6',
-    ansi: ['#2d2a3a', '#be4958', '#3e835f', '#97681e', '#4f65bf', '#8a4fb7', '#2f7b8a', '#e7e3f0', '#7b7690', '#d2616d', '#539d76', '#b08232', '#697fd3', '#a36bcc', '#4595a4', '#fdfcff'] },
+  { id: 'harbor', label: 'Harbor', dark: false, bg: '#f7f8fa', raised: '#ffffff', side: '#1e2636', text: '#1f2430', text2: '#5a6170', text3: '#8a909b', accent: '#3b6bd0',
+    sb: { bg: '#1e2636', text: '#e4e9f2', text2: '#a6b0c3', text3: '#78839a', accent: '#8fb0ff' },
+    ansi: ['#1f2430', '#c0453f', '#2f7f4f', '#93650f', '#3363b8', '#8a4fb0', '#217b8a', '#e3e6ec', '#6a7180', '#d05a54', '#3e9763', '#a97b22', '#4b7cc9', '#a067c3', '#2f93a3', '#ffffff'] },
+  { id: 'ink', label: 'Ink', dark: false, bg: '#fafafa', raised: '#ffffff', side: '#25262a', text: '#222326', text2: '#5f6066', text3: '#8e8f95', accent: '#b8502b',
+    sb: { bg: '#25262a', text: '#ececee', text2: '#a9aab0', text3: '#7b7c83', accent: '#f0a07a' },
+    ansi: ['#222326', '#c0443d', '#3a7f4e', '#94670f', '#3f68b5', '#8b4fae', '#257b86', '#e6e6e8', '#6e6f75', '#d25b53', '#4c9862', '#ab7d22', '#5a82cb', '#a268c2', '#38939e', '#ffffff'] },
   { id: 'midnight', label: 'Midnight', dark: true, bg: '#10151f', raised: '#171d29', side: '#0b0f17', text: '#dfe5f0', text2: '#98a3b8', text3: '#68738a', accent: '#7aa2ff',
     ansi: ['#1f2838', '#f07f86', '#7fcf9b', '#e8c477', '#7aa2ff', '#c39bff', '#6fd0d8', '#c9d1df', '#6f7b93', '#ff9aa0', '#9be3b3', '#f5d595', '#9bbcff', '#d6b6ff', '#8fe3ea', '#f3f6fb'] },
   { id: 'graphite', label: 'Graphite', dark: true, bg: '#1b1b1c', raised: '#232324', side: '#141415', text: '#e6e3de', text2: '#a5a19a', text3: '#75716b', accent: '#f0a85a',
@@ -52,7 +56,7 @@ export function cssVars(t: Theme): Record<string, string> {
       ? '0 0 0 .5px rgba(255, 255, 255, .1), 0 12px 36px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3)'
       : `0 0 0 .5px ${rgba(t.text, .12)}, 0 10px 32px ${rgba(t.text, .12)}, 0 2px 6px ${rgba(t.text, .05)}`,
     '--glass': rgba(t.raised, d ? .84 : .86), '--seg-bg': rgba(t.text, .06), '--seg-on': d ? 'rgba(255, 255, 255, .12)' : t.raised,
-    '--side': rgba(t.side, d ? .82 : .74),
+    '--side': rgba(t.side, d ? .95 : .74),
     '--tk-s': t.ansi[2], '--tk-k': t.ansi[5], '--tk-n': t.ansi[3], '--tk-t': t.ansi[6], '--tk-r': t.ansi[1],
   }
 }
@@ -67,6 +71,15 @@ export function termColors(t: Theme): ITheme {
   }
   NAMES.forEach((n, i) => { o[n] = t.ansi[i]; o['bright' + n[0].toUpperCase() + n.slice(1)] = t.ansi[i + 8] })
   return o
+}
+
+/** The sidebar's own variables, for themes with a dark sidebar: the dark rules applied to its colors. */
+export function sidebarVars(t: Theme): Record<string, string> | null {
+  if (!t.sb) return null
+  const v = cssVars({ ...t, ...t.sb, raised: mix(t.sb.bg, t.sb.text, .07), side: t.sb.bg, dark: true })
+  const keep = ['--bg', '--bg-raised', '--text', '--text2', '--text3', '--accent', '--accent-soft', '--sep', '--sep-strong', '--hover', '--press',
+    '--sel', '--sel-key', '--glass', '--seg-bg', '--seg-on', '--shadow']
+  return { ...Object.fromEntries(keep.map(k => [k, v[k]])), '--side': rgba(t.sb.bg, .97), color: t.sb.text }
 }
 
 /** The settings preview: sidebar, toolbar and two lines of text. */
