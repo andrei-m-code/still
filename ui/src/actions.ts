@@ -622,6 +622,19 @@ export function removeSession(sid: string): void {
   invalidate('sidebar', 'headers')
 }
 
+/** Remove from a session's menu. A running session is stopped first, once you agree: its work is cut off. */
+export async function stopAndRemove(sid: string): Promise<void> {
+  const s = sess(sid)
+  if (!s) return
+  if (isLive(sid)) {
+    const r = await alert(`Stop and remove “${s.name}”?`, 'The running process is stopped first. The removal can still be cancelled for a few seconds.', ['Stop and Remove', 'Cancel'], 0)
+    if (r !== 0) return
+    await stop(sid)
+    for (let i = 0; i < 60 && isLive(sid); i++) await new Promise(done => setTimeout(done, 100))
+  }
+  removeSession(sid)
+}
+
 export function cancelRemove(sid: string): void {
   const r = removing.get(sid)
   if (!r) return

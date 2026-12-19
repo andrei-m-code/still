@@ -2,7 +2,7 @@
 
 import {
   acknowledge, activate, archive, envInfo, focusActive, isWorking, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
-  backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, sessionLaunch, sessionTheme, start, stop, unarchive,
+  backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
 import { type DragSide, dragFrom, removeRing } from './canvas'
@@ -423,7 +423,7 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   items.push(muteItem(s))
   if (s.archived) items.push({ label: 'Unarchive', icon: 'archivebox', run: () => unarchive(s.id) })
   else items.push({ label: 'Archive', icon: 'archivebox', run: () => archive(s.id) })
-  items.push({ label: 'Remove', icon: 'trash', disabled: live, run: () => removeSession(s.id) })
+  items.push({ label: 'Remove', icon: 'trash', run: () => stopAndRemove(s.id) })
   return items
 }
 
