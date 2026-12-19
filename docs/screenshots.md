@@ -7,8 +7,8 @@ takes them again:
 make screenshots
 ```
 
-It writes three images to `docs/screenshots` in about five minutes: `midnight.png` (the windows view, with a
-waiting and a finished window glowing), `paper.png` (split panes) and `harbor.png` (Claude and Codex side by side,
+It writes three images to `docs/screenshots` in about five minutes: `midnight.png` (the windows view in a custom
+layout, with a waiting and a finished window glowing and two windows in themes of their own), `paper.png` (split panes) and `harbor.png` (Claude and Codex side by side,
 with Codex's usage open). You need Claude Code and Codex installed and signed in. The nine demo sessions ask
 read-only questions, Claude on Haiku and Codex at low effort, so they cost little and change nothing.
 
@@ -32,7 +32,7 @@ folder, and the script says yes: that leaves three entries for `/private/tmp/sti
    - `paper`: lays out Claude on the left, `Checkout.tsx` and the server on the right.
    - `harbor`: switches to Harbor, puts orbit-api's Claude and Codex side by side, and opens Codex's usage.
    - `midnight`: switches to Midnight, resumes the acme-web sessions so the agents draw in the dark theme, and
-     opens the windows view at Medium. It asks one Claude to run a command, so that window waits and glows, and
+     opens the windows view in a custom layout, with two windows in their own themes. It asks one Claude to run a command, so that window waits and glows, and
      marks one Codex as finished and not looked at.
 4. It snapshots the page after `paper`, `harbor` and `midnight`.
 5. `scripts/frame.swift` puts each snapshot in a macOS window: sidebar material, rounded corners, traffic

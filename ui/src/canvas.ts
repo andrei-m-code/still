@@ -184,6 +184,8 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
  *  mouse (Claude full-screen): xterm turns small trackpad movements into very few steps there. */
 function routeWheel(e: WheelEvent): void {
   if (e.ctrlKey) return // pinch zoom
+  // Something lies over the canvas there (Settings, the search, a popup): it scrolls, not the terminal under it.
+  if (!document.elementFromPoint(e.clientX, e.clientY)?.closest('#canvas')) return
   const board = document.querySelector<HTMLElement>('.board')
   const r = board?.getBoundingClientRect()
   const inBoard = !!r && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom

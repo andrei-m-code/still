@@ -118,7 +118,7 @@ const shots = {
     return document.querySelector('.upop') ? 'ready' : 'no popup'
   },
 
-  // Midnight: the windows view. The agents restart (Resume) so they draw in the dark theme. Then one Claude
+  // Midnight: the windows view in a custom layout. The agents restart (Resume) so they draw in the dark theme. Then one Claude
   // asks to run a command, which makes its window glow, and one Codex counts as finished and not looked at.
   async midnight() {
     if (document.querySelector('.upop')) document.querySelector('.usage-group[data-who="codex"]').click()
@@ -126,6 +126,9 @@ const shots = {
     const plan = PLAN.filter(([p]) => p === 'acme-web'), acme = plan.map(p => ids()[p[2]])
     for (const id of acme) await S.actions.stop(id)
     await until(() => acme.every(id => !S.terms.get(id)?.live), 15000)
+    // Two windows get a color theme of their own. Set before they restart, so the agents draw in it.
+    S.store.ws.sessions[ids()['Free shipping']].theme = 'forest'
+    S.store.ws.sessions[ids()['Cart totals']].theme = 'plum'
     for (const id of acme) { await S.actions.resume(id); await sleep(300) }
     await until(() => plan.every(([, kind, name]) => S.terms.get(ids()[name])?.live && (kind === 'codex' ? /\? for shortcuts|Ask Codex/.test(screen(ids()[name])) && !/Trust this folder/.test(screen(ids()[name])) : answered(ids()[name]))), 60000)
     await sleep(2000)
@@ -136,7 +139,10 @@ const shots = {
     S.actions.activate(p.canvas)
     if (!c.grid) S.runCommand('toggleWindows')
     await sleep(1000)
-    ;[...document.querySelectorAll('.board-head button')].find(b => b.textContent.trim() === 'Medium')?.click()
+    // The custom layout: [columns, rows, column, row] on the board's 48 by 32 grid. One tall window, and five around it.
+    const at = { 'Checkout flow': [22, 32, 1, 1], 'Price formatting': [13, 10, 23, 1], 'Dark mode': [13, 10, 36, 1],
+      'Free shipping': [13, 10, 23, 11], 'Cart totals': [13, 10, 36, 11], 'Header links': [26, 12, 23, 21] }
+    c.gridCustom = { def: [13, 10], by: Object.fromEntries(Object.entries(at).map(([name, v]) => [ids()[name], v])) }
     c.gridFocus = ids()['Checkout flow']
     S.store.invalidate('canvas')
     await sleep(2500)
