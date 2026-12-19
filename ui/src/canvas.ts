@@ -13,6 +13,7 @@ import {
 import { terms, termFor } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup } from './ui'
 import { absPath, copyPath, docFor, dropDoc } from './views'
+import { sessionMenu } from './sidebar'
 import { rpc } from './bridge'
 
 const mounted = new Map<string, { unmount(): void }>()
@@ -133,7 +134,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     const body = h('div', { class: 'win-body' })
     const bar = h('div', { class: 'win-bar' })
     fillBar(bar, s)
-    bar.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionItems(s), e.clientX, e.clientY) })
+    bar.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
     const win = h('div', { class: 'win' + (c.gridFocus === s.id ? ' focused' : '') + (needsYou(s.id) ? ' needs' : doneUnseen(s.id) ? ' done' : ''), 'data-sid': s.id, style: { order: String(i) } }, bar, body,
       (['x', 'y', 'xy'] as const).map(d => h('div', { class: 'win-size ' + d, onpointerdown: (e: PointerEvent) => sizeWindow(e, c, board, win, d) })))
     win.addEventListener('pointerdown', () => {

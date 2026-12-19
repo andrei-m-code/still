@@ -394,18 +394,13 @@ function onCanvasAnywhere(sid: string): boolean {
   return Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
 }
 
-async function sessionMenu(s: Session): Promise<MenuItem[]> {
+/** A session's menu: in the list here, and on its window in the windows view. */
+export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   const live = isLive(s.id)
   const r = rt(s.id)
   const items: MenuItem[] = []
   if (r.attn && !r.attn.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
-  items.push(
-    { label: 'Open', run: () => openView({ t: 's', sid: s.id }) },
-    { label: 'Open Here', run: () => openView({ t: 's', sid: s.id }, 'here') },
-    { label: 'Open to the Right', run: () => { const c = cv(); if (c) openView({ t: 's', sid: s.id }, 'here', { gid: c.focus, side: 'right' }) } },
-    { sep: true },
-    { label: 'Rename…', icon: 'pencil', run: () => beginRename(s.id) },
-  )
+  items.push({ label: 'Rename…', icon: 'pencil', run: () => beginRename(s.id) })
   if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { label: 'New Conversation', run: () => newConversation(s.id) })
   else if (!live) items.push({ label: s.kind === 'shell' ? 'New Shell' : 'Start', run: () => start(s.id) })
   if (s.kind === 'process') {
