@@ -135,13 +135,14 @@ export function sessionTheme(s: Session): MenuItem {
     terms.get(s.id)?.colors()
   }
   const cur = themeById(s.theme ?? '')
-  const look = (t: Theme) => [t.bg, t.side, t.accent, t.text]
+  const look = (t: Theme) => [t.bg, t.sb ? t.bg : t.side, t.accent, t.text]
   // The app's own theme, or its plain light or dark: only the terminal's colors are known here.
   const app = themeById(ws.settings.theme), plain = termTheme()
   return { label: cur ? `Theme: ${cur.label}` : 'Theme', sub: [
     { label: 'Default', checked: !cur, swatch: app ? look(app) : [plain.background!, plain.background!, plain.cursor!, plain.foreground!], run: () => set('') },
     { sep: true },
-    ...THEMES.map(t => ({ label: t.label, checked: t === cur, swatch: look(t), run: () => set(t.id) })),
+    // Themes that differ from another by their sidebar alone look the same in a terminal, and are left out.
+    ...THEMES.filter(t => !t.sb || t === cur).map(t => ({ label: t.label, checked: t === cur, swatch: look(t), run: () => set(t.id) })),
   ] }
 }
 

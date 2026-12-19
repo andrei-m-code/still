@@ -133,6 +133,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     const body = h('div', { class: 'win-body' })
     const bar = h('div', { class: 'win-bar' })
     fillBar(bar, s)
+    bar.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionItems(s), e.clientX, e.clientY) })
     const win = h('div', { class: 'win' + (c.gridFocus === s.id ? ' focused' : '') + (needsYou(s.id) ? ' needs' : doneUnseen(s.id) ? ' done' : ''), 'data-sid': s.id, style: { order: String(i) } }, bar, body,
       (['x', 'y', 'xy'] as const).map(d => h('div', { class: 'win-size ' + d, onpointerdown: (e: PointerEvent) => sizeWindow(e, c, board, win, d) })))
     win.addEventListener('pointerdown', () => {
@@ -574,17 +575,22 @@ export function closeTab(c: Canvas, key: string): void {
   hideView(key, c)
 }
 
+/** What a session's tab and its window offer about the session itself: its model, effort, theme and mute. */
+async function sessionItems(s: Session): Promise<MenuItem[]> {
+  const items: MenuItem[] = []
+  if (rt(s.id).attn && !rt(s.id).attn!.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
+  if (!isLive(s.id) && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { sep: true })
+  if (isAgent(s.kind)) items.push(...await sessionLaunch(s), { sep: true })
+  items.push(sessionTheme(s), { sep: true }, muteItem(s))
+  return items
+}
+
 async function tabMenu(c: Canvas, g: Group, v: View): Promise<MenuItem[]> {
   const key = vkey(v)
   const items: MenuItem[] = []
   if (v.t === 's') {
     const s = sess(v.sid)
-    if (s) {
-      const live = isLive(s.id)
-      if (rt(s.id).attn && !rt(s.id).attn!.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
-      if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { sep: true })
-      items.push(...(isAgent(s.kind) ? await sessionLaunch(s) : []), sessionTheme(s), { sep: true }, muteItem(s))
-    }
+    if (s) items.push(...await sessionItems(s))
     items.push({ label: 'Hide', key: keyLabel('hidePane'), run: () => closeTab(c, key) })
   } else {
     if (v.pre) items.push({ label: 'Keep Open', run: () => { v.pre = false; save(); invalidate('canvas') } })

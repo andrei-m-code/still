@@ -414,7 +414,8 @@ async function sessionMenu(s: Session): Promise<MenuItem[]> {
       if (v && v[0].trim()) { s.command = v[0].trim(); save() }
     } })
   }
-  items.push({ sep: true }, ...(isAgent(s.kind) ? await sessionLaunch(s) : []), sessionTheme(s))
+  if (isAgent(s.kind)) items.push({ sep: true }, ...await sessionLaunch(s))
+  items.push({ sep: true }, sessionTheme(s))
   // Listening ports are looked up only when the menu opens.
   // Not for Codex: it listens on a port of its own, which is no page to open.
   const child = live && s.kind !== 'codex' ? lastRun(s)?.child : undefined
