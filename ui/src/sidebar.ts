@@ -604,14 +604,14 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
   window.addEventListener('pointerup', up, true)
 }
 
-// Shows the project's Claude sessions as windows, once it has two or more. Stays visible, lit, while on.
+// Shows the project's Claude sessions as windows, once it has one. Stays visible, lit, while on.
 function windowsButton(p: Project): HTMLElement | null {
   const c = ws.canvases[p.canvas]
   if (!c) return null
   const on = !!c.grid
   const b = ibtn('windows', on ? `Back to panes  ${keyLabel('toggleWindows')}` : `Show sessions as windows  ${keyLabel('toggleWindows')}`,
     () => { activate(p.canvas); setWindows(c, !on) }, on ? 'on' : '')
-  if (!on && windowSessions(p.id).length < 2) { b.disabled = true; b.title = 'Show sessions as windows (needs two Claude sessions)' }
+  if (!on && !windowSessions(p.id).length) { b.disabled = true; b.title = 'Show sessions as windows (needs a Claude session)' }
   return b
 }
 
