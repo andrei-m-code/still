@@ -12,6 +12,8 @@ export interface RunRec {
   child?: number; userStop?: boolean; error?: string; mode?: string
   /** Claude was started with --name, so its terminal title carries the session name. */
   titled?: boolean
+  /** Claude started in a dark theme. It keeps drawing in it until it restarts. */
+  dark?: boolean
 }
 export interface Session {
   id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number

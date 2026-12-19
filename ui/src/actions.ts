@@ -273,8 +273,10 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
   }
   const hadRuns = s.runs.length > 0
   const { cols, rows } = t.size()
-  const rec: RunRec = { id: uid(), started: Date.now(), mode, titled: titled || undefined }
+  const ctheme = s.kind !== 'claude' || mode === 'bg' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme) : env?.claudeTheme ?? undefined
+  const rec: RunRec = { id: uid(), started: Date.now(), mode, titled: titled || undefined, dark: ctheme ? ctheme.startsWith('dark') : undefined }
   s.runs.push(rec)
+  t.colors()
   s.tasks = undefined
   runToSid.set(rec.id, sid)
   r.state = 'starting'

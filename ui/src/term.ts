@@ -110,6 +110,7 @@ export class TermView {
     this.term.loadAddon(new Unicode11Addon())
     this.term.unicode.activeVersion = '11'
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (e.metaKey) rpc('open.url', { url: uri }) }))
+    this.colors()
 
     this.term.onData(d => {
       if (!this.run || !this.live || this.replaying) return
@@ -236,9 +237,18 @@ export class TermView {
     o.fontSize = st.fontSize
     o.lineHeight = st.lineHeight
     o.macOptionIsMeta = st.optionMeta
-    o.minimumContrastRatio = st.minContrast
-    o.theme = termTheme()
+    this.colors()
     this.scheduleFit(0)
+  }
+
+  /** Claude draws in the theme it started with. Started in the other brightness (or unknown), its faint
+   *  colors are raised until they read on this background. */
+  colors(): void {
+    const st = ws.settings.minContrast
+    const s = sess(this.sid)
+    const rec = s?.kind === 'claude' ? s.runs[s.runs.length - 1] : undefined
+    this.term.options.minimumContrastRatio = !rec || rec.dark === dark.matches ? st : Math.max(st, 4.5)
+    this.term.options.theme = termTheme()
   }
 
   // ---------------------------------------------------------- runs
@@ -446,5 +456,5 @@ export function termFor(sid: string): TermView {
   return t
 }
 
-export function refreshTermThemes(): void { for (const t of terms.values()) t.term.options.theme = termTheme() }
+export function refreshTermThemes(): void { for (const t of terms.values()) t.colors() }
 dark.addEventListener('change', refreshTermThemes)
