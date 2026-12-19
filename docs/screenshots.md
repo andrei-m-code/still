@@ -1,32 +1,40 @@
 # Screenshots
 
-The README screenshots come from demo projects and demo Claude sessions, never from your own. One command
+The README screenshots come from demo projects and demo Claude and Codex sessions, never from your own. One command
 takes them again:
 
 ```sh
 make screenshots
 ```
 
-It writes `docs/screenshots/paper.png` (split panes, Paper) and `docs/screenshots/midnight.png` (the windows
-view, Midnight) in about three minutes. You need Claude Code installed and signed in. The six demo sessions
-run on Haiku with read-only questions, so they cost little and change nothing.
+It writes three images to `docs/screenshots` in about five minutes: `midnight.png` (the windows view, with a
+waiting and a finished window glowing), `paper.png` (split panes) and `harbor.png` (Claude and Codex side by side,
+with Codex's usage open). You need Claude Code and Codex installed and signed in. The nine demo sessions ask
+read-only questions, Claude on Haiku and Codex at low effort, so they cost little and change nothing.
+
+The usage limits in the pictures are made up, not your account's. Codex asks once whether to trust each demo
+folder, and the script says yes: that leaves three entries for `/private/tmp/still-shots/demo/…` in
+`~/.codex/config.toml`, which is why the folder is the same on every run.
 
 ## What it does
 
-`scripts/screenshots.sh` runs everything in a temporary folder under `/tmp` and removes it afterwards:
+`scripts/screenshots.sh` runs everything in `/tmp/still-shots` and removes it afterwards:
 
 1. `scripts/demo-projects.sh` writes three small Git repositories, committed as "Demo": `acme-web` (a
    React shop), `orbit-api` (Go) and `pixel-notes` (Swift).
 2. It starts a hidden copy of `build/Still.app` with its own data folder and debug channel, so it never shows
    on screen and never touches your Still or its sessions.
 3. `scripts/screenshots.js` drives the page through `build/still-dbg`, one step at a time:
-   - `setup`: adds the projects, picks Haiku and the Paper theme.
-   - `ask`: starts six Claude sessions, trusts each new folder, asks each a question, and waits for the answers.
+   - `setup`: adds the projects, picks Haiku and asking before commands for Claude, low effort for Codex, and the Paper theme.
+   - `ask`: starts five Claude and four Codex sessions, trusts each new folder, asks each a question, and waits
+     for the answers.
    - `server`: starts `python3 -m http.server` as the dev server process and sends it a few requests.
    - `paper`: lays out Claude on the left, `Checkout.tsx` and the server on the right.
-   - `midnight`: switches to Midnight, resumes the acme-web sessions so Claude draws in its dark theme, and
-     opens the windows view at Medium.
-4. It snapshots the page after `paper` and after `midnight`.
+   - `harbor`: switches to Harbor, puts orbit-api's Claude and Codex side by side, and opens Codex's usage.
+   - `midnight`: switches to Midnight, resumes the acme-web sessions so the agents draw in the dark theme, and
+     opens the windows view at Medium. It asks one Claude to run a command, so that window waits and glows, and
+     marks one Codex as finished and not looked at.
+4. It snapshots the page after `paper`, `harbor` and `midnight`.
 5. `scripts/frame.swift` puts each snapshot in a macOS window: sidebar material, rounded corners, traffic
    lights and a soft shadow on a gradient card. The images come out 1800 px wide.
 6. On exit, even after an error, it stops the sessions, stops the copy, and deletes the demo sessions'
@@ -34,7 +42,8 @@ run on Haiku with read-only questions, so they cost little and change nothing.
 
 ## Changing it
 
-- **Other questions, names or layouts:** edit `PLAN`, `paper()` or `midnight()` in `scripts/screenshots.js`.
+- **Other questions, names or layouts:** edit `PLAN`, `paper()`, `harbor()` or `midnight()` in
+  `scripts/screenshots.js`. The usage numbers are in `demoUsage()`.
   A canvas is `{ t: 'split', dir, sizes, kids }` with groups `{ t: 'g', id, tabs, active }`, and a tab is
   `{ t: 's', sid }` for a session or `{ t: 'f', root, path }` for a file.
 - **Another theme:** `S.setTheme('<id>')` with an id from `ui/src/themes.ts`. Claude keeps the theme it started

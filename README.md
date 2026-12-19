@@ -5,8 +5,8 @@
 <h1 align="center">Still</h1>
 
 <p align="center">
-  A quiet macOS workspace for Claude Code sessions, shells and dev servers.<br>
-  They keep running when you close a pane or quit the app, and come back exactly where they were.
+  A control center for your coding agents on macOS.<br>
+  Run Claude Code and Codex side by side, see which one needs you, and quit without losing a session.
 </p>
 
 <p align="center">
@@ -17,44 +17,38 @@
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/midnight.png" alt="Still in the Midnight theme: four Claude sessions tiled as windows on a dotted board">
+  <img src="docs/screenshots/midnight.png" alt="Still in the Midnight theme: three Claude and three Codex sessions tiled as windows. One glows amber because it is waiting for an answer, one glows blue because it has finished.">
 </p>
 
 ## Why Still
 
-Claude Code is happiest in a terminal, and terminals are fragile: close the tab and the session is gone, and with
-a few of them going at once it's hard to tell which one is waiting for you. Still gives every session a small
-worker process of its own, so nothing ends because a window closed, and puts all of them, with their files and
-Git changes, in one native window.
+Agents live in terminals, and terminals are fragile: close the tab and the session is gone, and with five of them
+running it's hard to tell which one is waiting for you. Still gives every session its own small worker process,
+so nothing ends when a window closes, and puts all of them in one native window with their files, Git changes and
+usage limits.
 
 No Electron and no framework: a Swift shell around a web view, xterm.js, and a tiny C worker per session.
 
-## Features
+## What you get
 
-- **Sessions survive.** Each run lives in its own worker, which owns the terminal and keeps a journal of its
-  output. Quit Still, reopen it, and every session reattaches with its scrollback.
-- **Made for Claude Code.** The sidebar shows when Claude is working (its spark spins), done (a small dot), or
-  waiting for you. A session opens up to show the background shells and subagents Claude started, each in a live
-  tab. Resume or start fresh in one click. Renaming in Claude renames the session, and the other way round.
-- **Codex too.** Codex sessions run next to Claude's in the same project, with the same working, done and waiting
-  marks, resume, two-way renaming and usage limits.
-- **Usage at a glance.** Your session and weekly limits sit at the bottom of the sidebar, with when they reset and
-  how far through the week you are. Click for every limit, including per-model ones, and a burn-up chart of the
-  week against an even pace.
-- **Windows view.** Show all of a project's Claude and Codex sessions at once, tiled as windows on a dotted board, in three
-  sizes. Drag a window to reorder; the others slide out of its way.
-- **Panes and tabs.** Split panes, tab groups, drag and drop, and layout undo.
-- **Files and Changes.** A file tree that follows the focused session, previews with highlighting and images, and
-  Git diffs, unified or side by side.
-- **Projects are folders.** Open one with ⌘O or drop it on the window. Dev servers and other long-running
-  commands run as processes next to your sessions.
-- **Themes.** Auto, Light and Dark, and soft color themes: Paper, Mist and Sage; Harbor and Ink with a dark
-  sidebar beside a light work area; and dark Midnight, Graphite, Forest and Plum. They color the terminals too, and
-  Claude starts in a matching theme.
-- **Keyboard first.** ⌘K searches sessions, projects, files, settings and commands. Every shortcut can be changed
-  in Settings.
+- **Claude Code and Codex, together.** Both run in the same project with the same marks for working, finished and
+  waiting, one-click resume, and names that stay in sync with the agent's own.
+- **You see who needs you.** A session waiting for an answer glows amber, and one that finished while you were
+  elsewhere glows blue until you look. ⌘J jumps to the next one.
+- **Windows view.** Every agent in a project at once, tiled as windows in three sizes. Drag to reorder.
+- **Usage limits.** Session and weekly limits for each provider sit in the sidebar. Click one for the details and
+  a burn-up chart of the week against an even pace.
+- **Sessions survive.** Quit Still, reopen it, and every session reattaches with its scrollback.
+- **The rest of the desk.** Split panes and tabs, a file tree with previews, Git diffs, shells, and dev servers
+  that run next to your agents.
+- **Yours to set up.** Light, dark and nine color themes that color the terminals too, ⌘K to search everything, and every shortcut can be
+  changed.
 
 <br>
+
+<p align="center">
+  <img src="docs/screenshots/harbor.png" alt="Still in the Harbor theme: Claude and Codex reviewing the same file side by side, with Codex's usage limits and week chart open">
+</p>
 
 <p align="center">
   <img src="docs/screenshots/paper.png" alt="Still in the Paper theme: a Claude session on the left, the file it is discussing and a running dev server on the right">

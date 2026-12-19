@@ -1,11 +1,13 @@
 #!/bin/sh
-# Takes the README screenshots, docs/screenshots/{paper,midnight}.png, from demo projects and demo Claude
-# sessions in a hidden Still with its own data folder. Nothing comes from your projects or your Still.
+# Takes the README screenshots, docs/screenshots/{midnight,paper,harbor}.png, from demo projects and demo Claude
+# and Codex sessions in a hidden Still with its own data folder. Nothing comes from your projects or your Still.
 # Run it with `make screenshots`. See docs/screenshots.md.
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-WORK=$(cd "$(mktemp -d /tmp/still-shots.XXXXXX)" && pwd -P) # its real path is the one Claude records
+# Always the same folder: Codex saves its trust in a folder under its path, so it is asked once, not every run.
+rm -rf /tmp/still-shots && mkdir /tmp/still-shots
+WORK=$(cd /tmp/still-shots && pwd -P) # its real path is the one Claude records
 DEMO=$WORK/demo
 OUT=$ROOT/docs/screenshots
 PORT=5179
@@ -34,7 +36,7 @@ APP_PID=$!
 sleep 3
 
 echo "projects: $(step "setup(['$DEMO/acme-web', '$DEMO/orbit-api', '$DEMO/pixel-notes'])")"
-echo "asking Claude (Haiku, read-only questions)..."
+echo "asking Claude (Haiku) and Codex (low effort), read-only questions..."
 step "ask()"
 step "server($PORT)" >/dev/null
 for p in / /src/pages/Checkout.tsx /src/lib/cart.ts /src/components/Header.tsx / /src/lib/format.ts /index.html; do
@@ -44,11 +46,14 @@ done
 
 step "paper()" >/dev/null
 build/still-dbg snap "$WORK/paper.png"
+step "harbor()"
+build/still-dbg snap "$WORK/harbor.png"
 echo "resuming the windows in the dark theme..."
-step "midnight()" >/dev/null
+step "midnight()"
 build/still-dbg snap "$WORK/midnight.png"
 
 # The sidebar material under each page (the snapshot leaves it transparent), then the backdrop gradient.
 swift scripts/frame.swift "$WORK/paper.png" "$OUT/paper.png" '#e4e4e2' 0 '#e8edf6' '#f4ecef'
+swift scripts/frame.swift "$WORK/harbor.png" "$OUT/harbor.png" '#1e2636' 0 '#e6ecf5' '#eef0f7'
 swift scripts/frame.swift "$WORK/midnight.png" "$OUT/midnight.png" '#24262d' 1 '#1a2140' '#3b2a4a'
-echo "wrote docs/screenshots/paper.png and docs/screenshots/midnight.png"
+echo "wrote docs/screenshots/midnight.png, paper.png and harbor.png"

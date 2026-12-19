@@ -11,42 +11,67 @@ const screen = id => {
 }
 const until = async (ok, ms) => { for (const end = Date.now() + ms; Date.now() < end && !ok();) await sleep(250); return ok() }
 const answered = id => /\bfor \d+s\b/.test(screen(id)) // Claude's "✻ Cooked for 7s · done 12:45 AM"
+const rt = id => S.store.rt(id)
 
-// The Claude sessions: project, name, and a question that only reads. acme-web's four are the windows.
+// The sessions: project, agent, name, and a question that only reads. acme-web's six are the windows.
 const PLAN = [
-  ['acme-web', 'Checkout flow', 'Read src/pages/Checkout.tsx and suggest three improvements to how it handles payment errors. Show the most important one as a short code snippet. Do not change any files.'],
-  ['acme-web', 'Dark mode', 'In five short bullets, how would you add a dark mode toggle to src/components/Header.tsx? Do not change any files.'],
-  ['acme-web', 'Price formatting', 'Explain what src/lib/format.ts does and point out one edge case in formatDiscount. Keep it short. Do not change any files.'],
-  ['acme-web', 'Free shipping', 'Does src/lib/cart.ts duplicate the threshold in src/lib/constants.ts? Answer briefly with the fix as a two-line diff. Do not change any files.'],
-  ['orbit-api', 'Rate limiting', 'Review internal/limit/limit.go for memory growth over time and suggest a fix in a few sentences. Do not change any files.'],
-  ['pixel-notes', 'Sync conflicts', 'What happens in merge() in Sources/PixelNotes/Sync.swift when two devices edit the same note at the same second? Keep it brief. Do not change any files.'],
+  ['acme-web', 'claude', 'Checkout flow', 'Read src/pages/Checkout.tsx and suggest three improvements to how it handles payment errors. Show the most important one as a short code snippet. Do not change any files.'],
+  ['acme-web', 'codex', 'Price formatting', 'Explain what src/lib/format.ts does and point out one edge case in formatDiscount. Keep it short. Do not change any files.'],
+  ['acme-web', 'claude', 'Dark mode', 'In five short bullets, how would you add a dark mode toggle to src/components/Header.tsx? Do not change any files.'],
+  ['acme-web', 'codex', 'Free shipping', 'Does src/lib/cart.ts duplicate the threshold in src/lib/constants.ts? Answer briefly with the fix as a two-line diff. Do not change any files.'],
+  ['acme-web', 'claude', 'Cart totals', 'In src/lib/cart.ts, what does shipping() return for an empty cart, and is that right? Answer in three sentences. Do not change any files.'],
+  ['acme-web', 'codex', 'Header links', 'Read src/components/Header.tsx and name two accessibility problems, each with a one-line fix. Do not change any files.'],
+  ['orbit-api', 'claude', 'Rate limiting', 'Review internal/limit/limit.go for memory growth over time and suggest a fix in a few sentences. Do not change any files.'],
+  ['orbit-api', 'codex', 'Limiter review', 'Review internal/limit/limit.go: is the limit off by one? Answer in a few sentences with the fix as a short diff. Do not change any files.'],
+  ['pixel-notes', 'claude', 'Sync conflicts', 'What happens in merge() in Sources/PixelNotes/Sync.swift when two devices edit the same note at the same second? Keep it brief. Do not change any files.'],
 ]
+const done = new Set() // Codex sessions seen working and then ready again
+const finished = ([, kind, name]) => kind === 'codex' ? done.has(ids()[name]) : answered(ids()[name])
 const ids = () => (window.__shots ??= {})
+
+// Usage limits for the pictures, in place of the account's own. Codex's week keeps its real reset time, so
+// Still doesn't replace the chart with the account's readings.
+function demoUsage() {
+  const now = Date.now(), H = 3600e3, D = 24 * H, ws = S.store.ws
+  const resets = ws.codexUsage?.week && ws.codexUsage.week.resets > now ? ws.codexUsage.week.resets : now + 3.2 * D
+  ws.usage = { at: now, session: { pct: 38, resets: now + 2.4 * H }, week: { pct: 46, resets: now + 2.6 * D } }
+  ws.codexUsage = { at: now, session: { pct: 22, resets: now + 3.1 * H }, week: { pct: 31, resets } }
+  const start = resets - 7 * D, all = []
+  for (let i = 0; i <= 40; i++) { const f = i / 40; all.push([start + f * (now - start), Math.round(31 * (0.55 * f + 0.45 * f * f * f) * 10) / 10]) }
+  ws.codexUsageLog = { resets, all }
+  S.store.invalidate('usage')
+}
 
 const shots = {
   async setup(dirs) {
     for (const d of dirs) { await S.actions.openFolder(d); await sleep(300) }
-    S.store.ws.settings.claudeArgs = '--model haiku'
+    S.store.ws.settings.claudeArgs = '--model haiku --permission-mode default' // so it asks before running a command
+    S.store.ws.settings.codexArgs = '-c model_reasoning_effort="low"'
     S.store.save()
     S.setTheme('paper') // before Claude starts: it keeps the theme it starts in
     return S.store.ws.projects.map(p => p.name).join(', ')
   },
 
   async ask() {
-    for (const [p, name, question] of PLAN) {
-      const id = await S.actions.newSession('claude', { rootId: proj(p).roots[0].id, name })
+    for (const [p, kind, name, question] of PLAN) {
+      const id = await S.actions.newSession(kind, { rootId: proj(p).roots[0].id, name })
       ids()[name] = id
       const t = S.terms.get(id)
-      await until(() => /Trust this folder|❯/.test(screen(id)), 30000)
-      if (/Trust this folder/.test(screen(id))) { // once per new folder, with No selected
-        t.term.input('\x1b[B'); await sleep(400); t.term.input('\r')
-        await until(() => !/Trust this folder/.test(screen(id)) && /❯/.test(screen(id)), 30000)
+      const prompt = kind === 'codex' ? /Ask Codex|\? for shortcuts/ : /❯/
+      await until(() => /Trust this folder/.test(screen(id)) || prompt.test(screen(id)), 30000)
+      await sleep(1500) // let the screen settle before typing
+      if (/Trust this folder/.test(screen(id))) { // once per new folder: Claude has No selected, Codex has Trust
+        if (kind === 'claude') { t.term.input('\x1b[B'); await sleep(400) }
+        t.term.input('\r')
+        await until(() => !/Trust this folder/.test(screen(id)) && prompt.test(screen(id)), 30000)
         await sleep(1500)
       }
+      if (kind === 'codex') { await until(() => !rt(id).pendingName, 15000); await sleep(2500) } // Still names the thread first
       t.term.input(question); await sleep(500); t.term.input('\r')
+      if (kind === 'codex') void until(() => rt(id).agent === 'working', 20000).then(() => until(() => rt(id).agent === 'ready', 170000)).then(ok => { if (ok) done.add(id) })
     }
-    await until(() => PLAN.every(([, name]) => answered(ids()[name])), 180000)
-    return PLAN.map(([, name]) => `${name}: ${answered(ids()[name]) ? 'answered' : 'no answer'}`).join('\n')
+    await until(() => PLAN.every(finished), 180000)
+    return PLAN.map(p => `${p[2]}: ${finished(p) ? 'answered' : 'no answer'}`).join('\n')
   },
 
   async server(port) {
@@ -60,7 +85,7 @@ const shots = {
     const p = proj('acme-web'), c = S.store.ws.canvases[p.canvas], root = p.roots[0].id, x = ids()
     c.grid = undefined
     c.tree = { t: 'split', dir: 'row', sizes: [0.56, 0.44], kids: [
-      { t: 'g', id: 'ga', tabs: [{ t: 's', sid: x['Checkout flow'] }, { t: 's', sid: x['Dark mode'] }], active: 0 },
+      { t: 'g', id: 'ga', tabs: [{ t: 's', sid: x['Checkout flow'] }, { t: 's', sid: x['Price formatting'] }], active: 0 },
       { t: 'split', dir: 'col', sizes: [0.6, 0.4], kids: [
         { t: 'g', id: 'gb', tabs: [{ t: 'f', root, path: 'src/pages/Checkout.tsx' }, { t: 'f', root, path: 'src/lib/format.ts' }], active: 0 },
         { t: 'g', id: 'gc', tabs: [{ t: 's', sid: x.dev }], active: 0 }] }] }
@@ -69,17 +94,44 @@ const shots = {
     S.actions.activate(p.canvas)
     S.store.invalidate('canvas', 'sidebar')
     await sleep(1500)
+    demoUsage()
     return 'ready'
   },
 
-  // Midnight: the windows view. Claude restarts (Resume) so it draws in its dark theme.
+  // Harbor: Claude and Codex side by side on orbit-api, with Codex's usage open.
+  async harbor() {
+    S.setTheme('harbor')
+    const p = proj('orbit-api'), c = S.store.ws.canvases[p.canvas], x = ids()
+    c.grid = undefined
+    c.tree = { t: 'split', dir: 'row', sizes: [0.5, 0.5], kids: [
+      { t: 'g', id: 'ga', tabs: [{ t: 's', sid: x['Rate limiting'] }], active: 0 },
+      { t: 'g', id: 'gb', tabs: [{ t: 's', sid: x['Limiter review'] }], active: 0 }] }
+    c.focus = 'ga'
+    S.store.save()
+    S.actions.activate(p.canvas)
+    S.store.invalidate('canvas', 'sidebar')
+    await sleep(1500)
+    demoUsage()
+    await sleep(300)
+    document.querySelector('.usage-group[data-who="codex"]').click()
+    await sleep(1200)
+    return document.querySelector('.upop') ? 'ready' : 'no popup'
+  },
+
+  // Midnight: the windows view. The agents restart (Resume) so they draw in the dark theme. Then one Claude
+  // asks to run a command, which makes its window glow, and one Codex counts as finished and not looked at.
   async midnight() {
+    if (document.querySelector('.upop')) document.querySelector('.usage-group[data-who="codex"]').click()
     S.setTheme('midnight')
-    const acme = PLAN.filter(([p]) => p === 'acme-web').map(([, name]) => ids()[name])
+    const plan = PLAN.filter(([p]) => p === 'acme-web'), acme = plan.map(p => ids()[p[2]])
     for (const id of acme) await S.actions.stop(id)
     await until(() => acme.every(id => !S.terms.get(id)?.live), 15000)
     for (const id of acme) { await S.actions.resume(id); await sleep(300) }
-    await until(() => acme.every(id => S.terms.get(id)?.live && answered(id)), 60000)
+    await until(() => plan.every(([, kind, name]) => S.terms.get(ids()[name])?.live && (kind === 'codex' ? /\? for shortcuts|Ask Codex/.test(screen(ids()[name])) && !/Trust this folder/.test(screen(ids()[name])) : answered(ids()[name]))), 60000)
+    await sleep(2000)
+    const asks = ids()['Dark mode']
+    S.terms.get(asks).term.input('Run `npm test` now, with no other steps.'); await sleep(500); S.terms.get(asks).term.input('\r')
+    await until(() => !!rt(asks).attn, 45000)
     const p = proj('acme-web'), c = S.store.ws.canvases[p.canvas]
     S.actions.activate(p.canvas)
     if (!c.grid) S.runCommand('toggleWindows')
@@ -88,7 +140,13 @@ const shots = {
     c.gridFocus = ids()['Checkout flow']
     S.store.invalidate('canvas')
     await sleep(2500)
-    return 'ready'
+    for (const id of acme) rt(id).unseen = id === ids()['Price formatting']
+    demoUsage()
+    S.store.invalidate('headers', 'sidebar')
+    await sleep(600)
+    document.querySelectorAll('.win.needs').forEach(w => { w.style.animation = 'none' }) // the glow at its brightest
+    await sleep(300)
+    return rt(asks).attn ? 'ready' : 'ready, but Claude asked for nothing'
   },
 
   async cleanup() {
