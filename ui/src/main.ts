@@ -9,7 +9,7 @@ import { runCommand } from './commands'
 import { explorer } from './explorer'
 import { commandFor, keyLabel } from './keymap'
 import { buildSidebar, toggleSidebar } from './sidebar'
-import { applyTheme } from './settings'
+import { applyTheme, setTheme } from './settings'
 import * as store from './store'
 import { cv, invalidate, on, proj, rootById, tildify, ws } from './store'
 import { terms } from './term'
@@ -129,4 +129,4 @@ function boot(): void {
 boot()
 
 // STILL_DEBUG=1 exposes internals for scripted checks during development.
-if (bootInfo.debug) (window as any).__s = { actions, store, terms, runCommand }
+if (bootInfo.debug) (window as any).__s = { actions, store, terms, runCommand, setTheme }
