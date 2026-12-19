@@ -56,14 +56,14 @@ class Changes {
   private collapsed = new Set<string>()
 
   async update(force: boolean): Promise<void> {
-    const { rootId, pinned } = resolveRoot()
+    const { rootId } = resolveRoot()
     const changedRoot = rootId !== this.shown
     this.shown = rootId
     clearTimeout(this.timer)
     if (changedRoot) this.render()
     const fresh = rootId && byRoot.get(rootId)
     if (rootId && (force || changedRoot || !fresh || Date.now() - fresh.at > 2500)) await this.fetch(rootId)
-    this.render(pinned)
+    this.render()
     if (document.hasFocus()) this.timer = window.setTimeout(() => { if (this.el.isConnected) void this.update(false) }, 4000)
   }
 
@@ -80,7 +80,7 @@ class Changes {
     if (JSON.stringify(st.items) !== before) { invalidate('explorer'); refreshDocs() }
   }
 
-  private render(pinned = false): void {
+  private render(): void {
     const rootId = this.shown
     const r = rootId ? rootById(rootId)?.root : undefined
     if (!rootId || !r) { this.el.replaceChildren(h('div', { class: 'empty-side' }, 'Open a folder to see its changes.')); return }
@@ -91,7 +91,7 @@ class Changes {
       st && (st.ahead || st.behind) ? h('span', { class: 'badge num', title: 'Ahead / behind upstream' }, `↑${st.ahead} ↓${st.behind}`) : null,
       h('span', { class: 'grow' }),
       ibtn('refresh', 'Refresh', () => this.update(true)))
-    const crumb = h('div', { class: 'ex-crumb' }, h('span', { class: 'ell' }, pinned ? `Pinned · ${r.name}` : r.git?.worktree ? 'Worktree checkout' : tildify(r.path)))
+    const crumb = h('div', { class: 'ex-crumb' }, h('span', { class: 'ell' }, r.git?.worktree ? 'Worktree checkout' : tildify(r.path)))
     if (!st) { this.el.replaceChildren(head, crumb); return }
     if (st.error) {
       const msg = /not a git repository/i.test(st.error) ? 'This folder is not a Git repository.' : st.error
@@ -105,7 +105,7 @@ class Changes {
       const items = st.items.filter(i => i.kind === kind)
       if (!items.length) continue
       const closed = this.collapsed.has(kind)
-      out.push(h('div', { class: 'sec', style: { marginTop: '8px' }, onclick: () => { closed ? this.collapsed.delete(kind) : this.collapsed.add(kind); this.render(pinned) } },
+      out.push(h('div', { class: 'sec', style: { marginTop: '8px' }, onclick: () => { closed ? this.collapsed.delete(kind) : this.collapsed.add(kind); this.render() } },
         h('span', { class: 'grow' }, label), h('span', { class: 'badge' }, items.length)))
       if (closed) continue
       for (const it of items) out.push(this.row(rootId, it))

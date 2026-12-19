@@ -1,11 +1,11 @@
-// Files: one stable tree that follows deliberate focus, or stays pinned.
+// Files: one stable tree that follows deliberate focus.
 
 import { newSession, openView } from './actions'
 import { boot, rpc, send } from './bridge'
 import { dragFrom, viewLabel } from './canvas'
 import { gitMarks } from './changes'
 import { activeView, focusedGroup, locate, vkey } from './layout'
-import { type ExplorerState, type View, basename, cv, invalidate, proj, rootById, save, sess, tildify, ws } from './store'
+import { type ExplorerState, type View, cv, invalidate, proj, rootById, save, sess, tildify, ws } from './store'
 import { terms } from './term'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup } from './ui'
 import { absPath, copyPath, dropDoc } from './views'
@@ -13,19 +13,18 @@ import { absPath, copyPath, dropDoc } from './views'
 interface Entry { n: string; d: boolean; l?: boolean; ig?: boolean; out?: boolean }
 
 /** Which root the explorer shows, and why. */
-export function resolveRoot(): { rootId: string | null; why: string; pinned: boolean } {
+export function resolveRoot(): { rootId: string | null; why: string } {
   const c = cv()
-  if (!c) return { rootId: null, why: '', pinned: false }
-  if (c.pin && (rootById(c.pin) || c.pin === '~')) return { rootId: c.pin, why: 'Pinned', pinned: true }
+  if (!c) return { rootId: null, why: '' }
   const v = activeView(focusedGroup(c))
   if (v) {
     const rid = v.t === 's' ? sess(v.sid)?.root : v.root
-    if (rid && rootById(rid)) return { rootId: rid, why: `Following ${viewLabel(v).label}`, pinned: false }
+    if (rid && rootById(rid)) return { rootId: rid, why: `Following ${viewLabel(v).label}` }
   }
-  if (c.lastRoot && rootById(c.lastRoot)) return { rootId: c.lastRoot, why: 'Last used here', pinned: false }
+  if (c.lastRoot && rootById(c.lastRoot)) return { rootId: c.lastRoot, why: 'Last used here' }
   const p = c.project ? proj(c.project) : undefined
   const r = p?.roots[0] ?? ws.projects[0]?.roots[0]
-  return { rootId: r?.id ?? null, why: '', pinned: false }
+  return { rootId: r?.id ?? null, why: '' }
 }
 
 const rootPath = (id: string): string | undefined => (id === '~' ? boot.home : rootById(id)?.root.path)
@@ -65,8 +64,6 @@ class Explorer {
   private timer = 0
   private gen = 0
   private cache = new Map<string, Entry[]>()
-  private claude = false
-  private userRes = false
 
   constructor() {
     this.el = h('div', { class: 'explorer' }, this.head, this.crumb, this.tree)
@@ -79,8 +76,8 @@ class Explorer {
   }
 
   update(): void {
-    const { rootId, why, pinned } = resolveRoot()
-    this.renderHead(rootId, why, pinned)
+    const { rootId, why } = resolveRoot()
+    this.renderHead(rootId, why)
     if (rootId !== this.shown) {
       clearTimeout(this.timer)
       this.tree.classList.add('stale')
@@ -101,24 +98,18 @@ class Explorer {
     void this.load()
   }
 
-  private renderHead(rootId: string | null, why: string, pinned: boolean): void {
-    const c = cv()
-    if (!rootId || !c) {
+  private renderHead(rootId: string | null, why: string): void {
+    if (!rootId || !cv()) {
       this.head.replaceChildren(h('span', { class: 'rootname dim' }, 'No folder'))
       this.crumb.replaceChildren()
       return
     }
     const r = rootById(rootId)?.root
-    const picker = h('button', { class: 'tbtn', style: { paddingLeft: '0', minWidth: '0', flex: '1', justifyContent: 'flex-start' }, title: r ? tildify(r.path) : '~',
-      onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, this.pickerMenu(rootId, pinned)) },
-      h('span', { class: 'rootname ell' }, rootName(rootId)),
-      r?.git?.branch ? h('span', { class: 'branch' }, h('span', null, r.git.branch)) : null,
-      icon('down', 'dim'))
     this.head.replaceChildren(
-      picker,
-      ibtn('sparkle', this.claude ? 'Show all files' : 'Show Claude resources', () => { this.claude = !this.claude; this.update(); this.renderTree() }, 'accent' + (this.claude ? ' on' : '')),
+      h('span', { class: 'rootname ell', title: r ? tildify(r.path) : '~' }, rootName(rootId)),
+      r?.git?.branch ? h('span', { class: 'branch' }, h('span', null, r.git.branch)) : '',
+      h('span', { class: 'grow' }),
       this.collapser,
-      ibtn('pin', pinned ? 'Unpin (follow the active pane)' : `Pin to ${rootName(rootId)}`, () => this.togglePin(rootId), 'accent' + (pinned ? ' on' : '')),
       ibtn('more', 'View options', e => menuAt(e.currentTarget as Element, [
         { label: 'Show Hidden Files', checked: ws.settings.showHidden, run: () => { ws.settings.showHidden = !ws.settings.showHidden; save(); this.renderTree() } },
         { label: 'Show Ignored Files', checked: ws.settings.showIgnored, run: () => { ws.settings.showIgnored = !ws.settings.showIgnored; save(); this.renderTree() } },
@@ -127,28 +118,7 @@ class Explorer {
         { label: 'Reveal in Finder', run: () => rpc('reveal', { path: rootPath(rootId) }) },
       ])),
     )
-    this.crumb.replaceChildren(h('span', { class: 'ell' }, pinned ? `Pinned · ${rootName(rootId)}` : why))
-  }
-
-  private pickerMenu(rootId: string, pinned: boolean): MenuItem[] {
-    const c = cv()!
-    const items: MenuItem[] = [
-      { label: 'Follow Active Pane', checked: !pinned, run: () => { c.pin = null; save(); this.update() } },
-      { label: `Pin ${rootName(rootId)}`, checked: pinned, run: () => this.togglePin(rootId) },
-      { sep: true }, { label: 'Project Roots', header: true },
-    ]
-    for (const p of ws.projects) for (const r of p.roots) items.push({ label: r.name + (r.git?.branch ? `  ·  ${r.git.branch}` : ''), checked: r.id === rootId, run: () => { c.pin = r.id; save(); this.update() } })
-    items.push({ label: 'Home (~)', checked: rootId === '~', run: () => { c.pin = '~'; save(); this.update() } })
-    return items
-  }
-
-  private togglePin(rootId: string): void {
-    const c = cv()
-    if (!c) return
-    c.pin = c.pin ? null : rootId
-    save()
-    this.update()
-    invalidate('changes')
+    this.crumb.replaceChildren(h('span', { class: 'ell' }, why))
   }
 
   private async list(dir: string): Promise<Entry[]> {
@@ -179,9 +149,8 @@ class Explorer {
   }
 
   private renderTree(): void {
-    this.collapser.hidden = this.claude || !this.shown || !this.state().open.length
+    this.collapser.hidden = !this.shown || !this.state().open.length
     if (!this.shown) return
-    if (this.claude) { void this.renderClaude(); return }
     const base = rootPath(this.shown)
     if (!base) return
     const st = this.state()
@@ -277,38 +246,6 @@ class Explorer {
     return items
   }
 
-  private async renderClaude(): Promise<void> {
-    const base = this.shown ? rootPath(this.shown) : undefined
-    if (!base) return
-    const g = ++this.gen
-    const list = await rpc<{ path: string; kind: string; scope: string }[]>('fs.claude', { path: base, user: this.userRes }).catch(() => [])
-    if (g !== this.gen) return
-    const out: HTMLElement[] = []
-    const kinds = ['Instructions', 'Skill', 'Agent', 'Command', 'Settings', 'MCP servers']
-    for (const k of kinds) {
-      const items = list.filter(x => x.kind === k)
-      if (!items.length) continue
-      out.push(h('div', { class: 'sec' }, k === 'Skill' ? 'Skills' : k === 'Agent' ? 'Agents' : k === 'Command' ? 'Commands' : k))
-      for (const it of items) {
-        const inHome = it.scope === 'user'
-        const rootId = inHome ? '~' : this.shown!
-        const rel = inHome ? it.path.slice(boot.home.length + 1) : it.path.slice(base.length + 1)
-        const name = k === 'Skill' ? basename(it.path.slice(0, it.path.lastIndexOf('/'))) : basename(it.path)
-        const row = h('div', { class: 'tr', style: { paddingLeft: '10px' }, title: tildify(it.path) },
-          icon(k === 'Skill' ? 'sparkle' : 'file', 'ic'), h('span', { class: 'nm' }, name),
-          inHome ? h('span', { class: 'lk', style: { marginLeft: 'auto' } }, 'user') : null)
-        row.addEventListener('click', () => openPreview({ t: 'f', root: rootId, path: rel }))
-        row.addEventListener('dblclick', () => openPreview({ t: 'f', root: rootId, path: rel }, true))
-        out.push(row)
-      }
-    }
-    if (!out.length) out.push(h('div', { class: 'empty-side' }, 'No Claude instructions, skills, agents or settings in this folder.'))
-    out.push(h('div', { class: 'empty-side', style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '14px 8px' } },
-      h('button', { class: 'toggle' + (this.userRes ? ' on' : ''), role: 'switch', 'aria-checked': String(this.userRes), onclick: () => { this.userRes = !this.userRes; void this.renderClaude() } }),
-      h('span', null, 'Include user-level resources (~/.claude)')))
-    out.push(h('div', { class: 'empty-side', style: { paddingTop: '0' } }, 'Listed for inspection only. Nothing here is loaded or run by Still. Open a file in your editor to change it.'))
-    this.tree.replaceChildren(...out)
-  }
 }
 
 /** Types a quoted path into the focused terminal without pressing Enter. Asks first across projects. */

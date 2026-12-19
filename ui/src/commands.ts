@@ -4,7 +4,6 @@ import {
   focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, setWindows, stop,
 } from './actions'
 import { cycleTab, focusDir, moveActive, toggleZoom } from './canvas'
-import { resolveRoot } from './explorer'
 import { activeView, focusedGroup, groups, redoLayout, undoLayout, vkey } from './layout'
 import { openPalette } from './palette'
 import { openSettings } from './settings'
@@ -85,14 +84,6 @@ export function runCommand(id: string): void {
       prompt('Rename session', '', [{ value: s.name }], 'Rename').then(v => {
         if (v?.[0].trim()) rename(s.id, v[0])
       })
-      break
-    }
-    case 'pinRoot': {
-      if (!c) break
-      const { rootId, pinned } = resolveRoot()
-      c.pin = pinned ? null : rootId
-      save()
-      invalidate('explorer', 'changes')
       break
     }
     case 'newCanvas':

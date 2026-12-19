@@ -122,9 +122,7 @@ function statusText(s: Session): HTMLElement | null {
   if (r.state === 'unreachable') return h('span', { class: 'st dead', title: 'Its worker did not answer. It may still be running.' }, 'Unknown')
   if (isLive(s.id)) {
     if (s.kind === 'claude') {
-      if (r.agent === 'working') return null // the spark turns instead
-      if (r.unseen) return h('span', { class: 'st unseen', title: 'Finished while you were away' }, h('i'), 'Done')
-      return null
+      return null // the spark turns while working, and wears a dot when it finished unseen
     }
     return s.kind === 'process' ? h('span', { class: 'st dead' }, 'Running') : null
   }
@@ -305,7 +303,10 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const open = s.tasksOpen === true
   const running = tasks.length
   const badge = !open && running ? h('span', { class: 'badge', title: `${running} running in the background` }, running) : null
-  row.append(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), name, st || badge ? h('span', { class: 'meta hide-on-hover' }, st, badge) : '', acts)
+  const r = rt(s.id)
+  const done = s.kind === 'claude' && isLive(s.id) && !!r.unseen && r.agent !== 'working' && !(r.attn && !r.attn.acked)
+  row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? 'Finished while you were away' : null }, icon(kindIcon(s.kind))),
+    name, st || badge ? h('span', { class: 'meta hide-on-hover' }, st, badge) : '', acts)
   if (tasks.length) {
     row.append(h('span', {
       class: 'disc' + (open ? ' open' : ''), title: open ? 'Hide background tasks' : 'Show background tasks',

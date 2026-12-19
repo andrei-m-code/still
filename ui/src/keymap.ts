@@ -44,7 +44,6 @@ export const commands: Cmd[] = [
   { id: 'stopSession', label: 'Stop Session', group: 'Pane' },
   { id: 'resumeSession', label: 'Resume Conversation', group: 'Pane' },
   { id: 'renameSession', label: 'Rename Session', group: 'Pane' },
-  { id: 'pinRoot', label: 'Pin Explorer to Current Root', group: 'Files' },
   { id: 'newCanvas', label: 'New Canvas', group: 'Canvas' },
   { id: 'stopAll', label: 'Stop All Sessions and Quit', group: 'General' },
 ]

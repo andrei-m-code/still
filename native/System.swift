@@ -231,34 +231,6 @@ enum FS {
     }
     return out
   }
-
-  /// Claude Code project and user resources: instructions, skills, agents, commands, settings.
-  static func claudeResources(_ root: String, user: Bool) -> [[String: Any]] {
-    var out: [[String: Any]] = []
-    let fm = FileManager.default
-    func add(_ p: String, _ kind: String, _ scope: String) {
-      var d: ObjCBool = false
-      if fm.fileExists(atPath: p, isDirectory: &d), !d.boolValue { out.append(["path": p, "kind": kind, "scope": scope]) }
-    }
-    func scan(_ base: String, _ scope: String) {
-      add("\(base)/CLAUDE.md", "Instructions", scope)
-      add("\(base)/CLAUDE.local.md", "Instructions", scope)
-      add("\(base)/AGENTS.md", "Instructions", scope)
-      let c = scope == "user" ? base : "\(base)/.claude"
-      if scope != "user" { add("\(c)/CLAUDE.md", "Instructions", scope) }
-      add("\(c)/settings.json", "Settings", scope)
-      add("\(c)/settings.local.json", "Settings", scope)
-      if scope != "user" { add("\(base)/.mcp.json", "MCP servers", scope) }
-      for s in (try? fm.contentsOfDirectory(atPath: "\(c)/skills")) ?? [] { add("\(c)/skills/\(s)/SKILL.md", "Skill", scope) }
-      for a in (try? fm.contentsOfDirectory(atPath: "\(c)/agents")) ?? [] where a.hasSuffix(".md") { add("\(c)/agents/\(a)", "Agent", scope) }
-      if let en = fm.enumerator(atPath: "\(c)/commands") {
-        for case let f as String in en where f.hasSuffix(".md") { add("\(c)/commands/\(f)", "Command", scope) }
-      }
-    }
-    scan(root, "project")
-    if user { scan("\(NSHomeDirectory())/.claude", "user") }
-    return out
-  }
 }
 
 // MARK: - Git

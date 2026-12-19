@@ -39,7 +39,6 @@ const paths: Record<string, string> = {
   down: 'M3.75 6 8 10.25 12.25 6',
   plus: 'M8 3v10M3 8h10',
   close: 'M4.25 4.25l7.5 7.5M11.75 4.25l-7.5 7.5',
-  pin: 'M8 10v4.25M5 2.25h6M6 2.25v3.5L4.25 8.5v1.5h7.5V8.5L10 5.75v-3.5',
   collapse: 'M5.25 2.75h7c.83 0 1.5.67 1.5 1.5v7M4.25 5.25h5.5c.83 0 1.5.67 1.5 1.5v5.5c0 .83-.67 1.5-1.5 1.5h-5.5c-.83 0-1.5-.67-1.5-1.5v-5.5c0-.83.67-1.5 1.5-1.5zM5 9.5h4',
   split: 'M2.25 3.25h11.5v9.5H2.25zM8 3.25v9.5',
   splitDown: 'M2.25 3.25h11.5v9.5H2.25zM2.25 8h11.5',
@@ -66,7 +65,6 @@ const paths: Record<string, string> = {
   history: 'M2.25 8a5.75 5.75 0 1 0 1.7-4.1M2.25 2.75v2.5h2.5M8 5v3l2 1.5',
   arrowDown: 'M8 3v10M4 9l4 4 4-4',
   open: 'M9.5 2.25h4.25V6.5M13.75 2.25 7.5 8.5M12 9.5v4.25H2.25V4H6.5',
-  sparkle: 'M8 1.75 9.4 6.6l4.85 1.4-4.85 1.4L8 14.25 6.6 9.4 1.75 8 6.6 6.6z',
 }
 
 // Claude's own mark, in its own color, wherever Claude appears.

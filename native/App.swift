@@ -394,7 +394,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "claude.chat": let p = s("path"), from = a["from"] as? Int ?? 0; bg { Chat.read(p, from: from) }
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
-    case "fs.claude": let p = s("path"), u = a["user"] as? Bool ?? false; bg { FS.claudeResources(p, user: u) }
     case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }
     case "git.status": let p = s("path"); Env.shared.whenReady { bg { Git.status(p) } }
     case "git.diff": let p = s("root"), f = s("path"), kind = s("kind"); Env.shared.whenReady { bg { Git.diff(p, f, kind) } }
