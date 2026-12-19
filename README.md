@@ -17,7 +17,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/paper.png" alt="Still in the Paper theme: a Claude session on the left, the file it is discussing and a running dev server on the right">
+  <img src="docs/screenshots/midnight.png" alt="Still in the Midnight theme: four Claude sessions tiled as windows on a dotted board">
 </p>
 
 ## Why Still
@@ -55,7 +55,7 @@ No Electron and no framework: a Swift shell around a web view, xterm.js, and a t
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/midnight.png" alt="Still in the Midnight theme: four Claude sessions tiled as windows on a dotted board">
+  <img src="docs/screenshots/paper.png" alt="Still in the Paper theme: a Claude session on the left, the file it is discussing and a running dev server on the right">
 </p>
 
 ## Install
