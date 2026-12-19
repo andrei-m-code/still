@@ -84,12 +84,14 @@ export function renderCanvas(): void {
 
 // ------------------------------------------------------------ windows view
 
-// The project's Claude sessions as windows on a dotted board. A size picks how many rows fit on screen;
-// columns follow the width, and the board scrolls past that. Title bars drag to reorder.
-const GAP = 14, TOP = 6
-const ROWS = { s: 3, m: 2, l: 1 } as const
+// The project's Claude sessions as windows on a dotted board. A size picks a window width; the columns
+// share the board's width, windows keep a landscape shape, and the board scrolls past what fits.
+// Title bars drag to reorder.
+const GAP = 14, TOP = 6, NARROWEST = 200
+const WIDTH = { s: 440, m: 600, l: 860 } as const
+const ASPECT = { s: 2.1, m: 1.6, l: 1.6 } as const
 const SIZE_NAMES = { s: 'Small', m: 'Medium', l: 'Large' } as const
-type Size = keyof typeof ROWS
+type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
 let moving = false, movePending = false
 
@@ -136,6 +138,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     renderEnd(s.id)
   })
   if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude sessions in this project.'))
+  board.addEventListener('wheel', e => routeWheel(e, board), { capture: true, passive: false })
   const n = Math.max(1, list.length)
   tile(board, n, root.clientWidth, root.clientHeight - 40, size)
   boardSize?.disconnect()
@@ -154,6 +157,18 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     board)
 }
 
+/** The wheel over a window scrolls that window's terminal, focused or not; with ⌥, or over the gaps and
+ *  title bars, it scrolls the board. */
+function routeWheel(e: WheelEvent, board: HTMLElement): void {
+  const body = (e.target as Element).closest('.win-body')
+  if (!e.altKey && !body) return // native scrolling
+  e.preventDefault()
+  e.stopPropagation()
+  if (e.altKey) { board.scrollBy({ left: e.deltaX, top: e.deltaY || e.deltaX }); return }
+  const sid = body!.parentElement!.dataset.sid!
+  if (!terms.get(sid)?.wheel(e)) board.scrollBy({ top: e.deltaY })
+}
+
 /** A window's title bar: the spark (turning while Claude works), the name and its status. */
 function fillBar(bar: HTMLElement, s: Session): void {
   const sp = spin(s.id)
@@ -164,14 +179,18 @@ function fillBar(bar: HTMLElement, s: Session): void {
   bar.replaceChildren(h('span', { class: 'glyph' }, icon('agent')), h('span', { class: 'name' }, s.name), statusMark(s.id) ?? '')
 }
 
-/** Rows of a fixed share of the screen; as many columns as keep the windows about square. */
+/** Large has a column fewer than Medium. Small keeps Medium's width or a little less, never under
+ *  WIDTH.s, and is shorter. Windows are no taller than three quarters of the board. */
 function tile(board: HTMLElement, n: number, w: number, hgt: number, size: Size): void {
-  const per = ROWS[size]
   const innerW = w - 2 * GAP, innerH = hgt - GAP - TOP
-  const rowH = Math.max(160, Math.floor((innerH - GAP * (per - 1)) / per))
-  const cols = Math.min(n, Math.max(1, Math.round((innerW + GAP) / (rowH + GAP))))
-  const fit = Math.max(1, Math.round((innerW + GAP) / (rowH + GAP)))
-  const colW = Math.max(220, Math.floor((innerW - GAP * (fit - 1)) / fit))
+  const medium = Math.max(1, Math.round((innerW + GAP) / (WIDTH.m + GAP)))
+  let fit = size === 'l' ? Math.max(1, medium - 1)
+    : size === 'm' ? medium
+    : Math.max(medium, Math.floor((innerW + GAP) / (WIDTH.s + GAP)))
+  fit = Math.max(1, Math.min(fit, Math.floor((innerW + GAP) / (NARROWEST + GAP))))
+  const colW = Math.floor((innerW - GAP * (fit - 1)) / fit)
+  const rowH = Math.max(140, Math.min(Math.round(innerH * 0.75), Math.round(colW / ASPECT[size])))
+  const cols = Math.min(n, fit)
   const key = `${cols}:${colW}:${rowH}`
   if (board.dataset.tile === key) return
   board.dataset.tile = key

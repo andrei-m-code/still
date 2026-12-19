@@ -119,7 +119,11 @@ export class TermView {
     this.term.unicode.activeVersion = '11'
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (e.metaKey) rpc('open.url', { url: uri }) }))
 
-    this.term.onData(d => { if (this.run && this.live && !this.replaying) { send('w', { id: this.run, d }); inputHook(this.sid) } })
+    this.term.onData(d => {
+      if (!this.run || !this.live || this.replaying) return
+      send('w', { id: this.run, d })
+      if (!d.startsWith('\x1b[<') && !d.startsWith('\x1b[M')) inputHook(this.sid) // mouse reports aren't typing
+    })
     this.term.onBinary(d => { if (this.run && this.live && !this.replaying) send('wb', { id: this.run, d }) })
     this.term.onTitleChange(t => { this.title = t; if (this.live && !this.replaying) titleHook(this.sid, t) })
     this.term.onScroll(() => this.updateJump())
@@ -168,6 +172,30 @@ export class TermView {
   }
 
   focus(): void { if (this.opened) this.term.focus() }
+
+  private wheelRest = 0
+  /** Scrolls by a wheel event over this terminal, focused or not: a mouse-reporting app (Claude's full
+   *  screen) gets wheel reports at the pointer, and anything else scrolls its scrollback. */
+  wheel(e: WheelEvent): boolean {
+    if (!this.opened) return false
+    const screen = this.el.querySelector('.xterm-screen')
+    const r = screen?.getBoundingClientRect()
+    if (!r?.height) return false
+    const cellH = r.height / this.term.rows
+    this.wheelRest += e.deltaMode === 1 ? e.deltaY * cellH : e.deltaMode === 2 ? e.deltaY * r.height : e.deltaY
+    const lines = Math.trunc(this.wheelRest / cellH)
+    this.wheelRest -= lines * cellH
+    if (!lines) return true
+    if (this.term.modes.mouseTrackingMode !== 'none') {
+      if (!this.run || !this.live || this.replaying) return true
+      const col = Math.min(this.term.cols, Math.max(1, Math.ceil((e.clientX - r.left) / (r.width / this.term.cols))))
+      const row = Math.min(this.term.rows, Math.max(1, Math.ceil((e.clientY - r.top) / cellH)))
+      const one = `\x1b[<${lines < 0 ? 64 : 65};${col};${row}M`
+      send('w', { id: this.run, d: one.repeat(Math.min(Math.abs(lines), 10)) })
+    } else if (this.term.buffer.active.type === 'normal') this.term.scrollLines(lines)
+    else return false
+    return true
+  }
 
   dispose(): void {
     if (this.run) send('detach', { id: this.run })
