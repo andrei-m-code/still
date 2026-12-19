@@ -122,6 +122,13 @@ async function toggleUsage(): Promise<void> {
   if (Date.now() - Math.max(d?.at ?? 0, ws.usage?.at ?? 0) > 5 * 60_000) void reloadUsage() // stale: fetch on open
 }
 
+/** Opens the usage details, from search. */
+export function showUsage(): void {
+  if (ws.settings.claudeUsage === false) { openSettings('claude', 'Usage limits'); return }
+  if (ws.sidebar.hidden) toggleSidebar()
+  if (!usagePop) requestAnimationFrame(() => void toggleUsage())
+}
+
 /** Asks Claude Code for fresh usage, then redraws the popup. */
 async function reloadUsage(): Promise<void> {
   const pop = usagePop

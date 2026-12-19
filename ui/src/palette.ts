@@ -1,4 +1,5 @@
-// Command palette: sessions (⌘K), commands (⇧⌘P, or ">"), files (⌘P).
+// Command palette. ⌘K searches everything: sessions, projects, files in the current project, settings,
+// usage and commands. ⇧⌘P (or ">") runs a command, ⌘P opens a file.
 
 import { activate, openView } from './actions'
 import { rpc } from './bridge'
@@ -6,9 +7,12 @@ import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
 import { commands, keyLabel } from './keymap'
 import { basename, dirname, isLive, proj, rootById, rt, ws } from './store'
+import { openSettings, settingSections, settingsIndex } from './settings'
+import { showUsage } from './sidebar'
 import { h, icon, kindIcon } from './ui'
 
 type Mode = 'sessions' | 'commands' | 'files'
+const CAP: Record<string, number> = { Sessions: 10, Projects: 5, Canvases: 5, Files: 8, Settings: 6, Usage: 1, Commands: 6 }
 interface Item { glyph: string; title: string; sub?: string; kbd?: string; score: number; idx: number[]; run: () => void; group?: string }
 
 function fuzzy(q: string, s: string): { score: number; idx: number[] } | null {
@@ -54,7 +58,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
   let sel = 0
   let files: string[] | null = null
   const root = resolveRoot().rootId
-  input.placeholder = mode === 'commands' ? 'Run a command…' : mode === 'files' ? `Open a file in ${root ? rootById(root)?.root.name ?? '' : 'the workspace'}…` : 'Find a session, project or canvas…'
+  input.placeholder = mode === 'commands' ? 'Run a command…' : mode === 'files' ? `Open a file in ${root ? rootById(root)?.root.name ?? '' : 'the workspace'}…` : 'Search sessions, files, settings and commands…'
   if (mode === 'commands') input.value = '>'
 
   const close = (refocus = true) => {
@@ -100,15 +104,57 @@ export function openPalette(mode: Mode = 'sessions'): void {
         const f = fuzzy(q, c.name)
         if (f) out.push({ glyph: 'canvas', title: c.name, sub: 'Canvas', ...f, score: f.score - 1, run: () => activate(c.id), group: 'Canvases' })
       }
+      if (q.trim()) everything(q, out)
     }
-    if (input.value.replace(/^>/, '').trim()) out.sort((a, b) => b.score - a.score)
-    return out.slice(0, 200)
+    if (!input.value.replace(/^>/, '').trim()) return out.slice(0, 200)
+    if (m !== 'sessions') return out.sort((a, b) => b.score - a.score).slice(0, 200)
+    // Grouped: the strongest group first, each sorted and capped.
+    const groups = new Map<string, Item[]>()
+    for (const it of out) { const g = it.group ?? ''; if (!groups.has(g)) groups.set(g, []); groups.get(g)!.push(it) }
+    const best = (l: Item[]) => Math.max(...l.map(x => x.score))
+    return [...groups.entries()].sort((a, b) => best(b[1]) - best(a[1]))
+      .flatMap(([g, l]) => l.sort((a, b) => b.score - a.score).slice(0, CAP[g] ?? 8))
+  }
+
+  /** The rest of the workspace for a typed query: files in the current project, settings, usage and
+   *  commands. Only close matches, so scattered letters in long names don't crowd the list. */
+  const everything = (q: string, out: Item[]) => {
+    const close = (f: { score: number } | null) => !!f && f.score >= q.replace(/\s/g, '').length * 2.5
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    if (files) {
+      let n = 0
+      for (const p of files) {
+        const f = fuzzy(q, basename(p)) ?? fuzzy(q, p)
+        if (close(f)) out.push({ glyph: 'file', title: basename(p), sub: dirname(p), ...f!, idx: fuzzy(q, basename(p))?.idx ?? [], score: f!.score - 2, run: () => root && openPreview({ t: 'f', root, path: p }, true), group: 'Files' })
+        if (++n > 20000) break
+      }
+    }
+    for (const r of settingsIndex()) {
+      const f = fuzzy(q, r.label)
+      const inHint = words.every(w => `${r.label} ${r.hint} ${r.sectionLabel}`.toLowerCase().includes(w))
+      if (close(f) || inHint) out.push({ glyph: 'gear', title: r.label, sub: `Settings · ${r.sectionLabel}`, score: close(f) ? f!.score : 0, idx: close(f) ? f!.idx : [], run: () => openSettings(r.section, r.label), group: 'Settings' })
+    }
+    for (const x of settingSections) {
+      const f = fuzzy(q, x.label)
+      if (close(f) || /^settings?|prefer/i.test(q.trim())) out.push({ glyph: 'gear', title: x.label, sub: 'Settings', score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => openSettings(x.id), group: 'Settings' })
+    }
+    const u = ws.usage
+    if (words.some(w => /^(usage|limits?|quota|week(ly)?|session|fable|plan|reset)/.test(w))) {
+      const parts = [u?.session ? `Session ${Math.round(u.session.pct)}%` : '', u?.week ? `Week ${Math.round(u.week.pct)}%` : ''].filter(Boolean)
+      out.push({ glyph: 'gauge', title: 'Usage limits', sub: parts.join(' · ') || 'Claude Code', score: 30, idx: [], run: () => showUsage(), group: 'Usage' })
+    }
+    for (const c of commands) {
+      const f = fuzzy(q, c.label)
+      if (close(f)) out.push({ glyph: 'chev', title: c.label, sub: c.group, kbd: keyLabel(c.id), ...f!, score: f!.score - 1, run: () => runCommand(c.id), group: 'Commands' })
+    }
   }
 
   const render = () => {
     items = compute()
     sel = Math.min(sel, Math.max(0, items.length - 1))
-    list.replaceChildren(...items.map((it, i) => {
+    const grouped = mode !== 'commands' && mode !== 'files' && !input.value.startsWith('>') && !!input.value.trim()
+    list.replaceChildren(...items.flatMap((it, i) => {
+      const head = grouped && it.group !== items[i - 1]?.group ? [h('div', { class: 'gh' }, it.group ?? '')] : []
       const el = h('div', { class: 'it' + (i === sel ? ' on' : ''), role: 'option', 'aria-selected': String(i === sel) },
         h('span', { class: 'glyph' }, icon(it.glyph)),
         h('span', { class: 't' }, ...marked(it.title, it.idx)),
@@ -116,13 +162,13 @@ export function openPalette(mode: Mode = 'sessions'): void {
         it.kbd ? h('kbd', null, it.kbd) : null)
       el.addEventListener('mousemove', () => { if (sel !== i) { sel = i; paint() } })
       el.addEventListener('click', () => { close(false); it.run() })
-      return el
+      return [...head, el]
     }))
     if (!items.length && (input.value.replace(/^>/, '').trim() || mode === 'files')) list.replaceChildren(h('div', { class: 'none' }, files === null && mode === 'files' ? 'Loading files…' : 'No matches'))
   }
   const paint = () => {
     list.querySelectorAll('.it').forEach((el, i) => el.classList.toggle('on', i === sel))
-    ;(list.children[sel] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' })
+    ;(list.querySelectorAll('.it')[sel] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' })
   }
 
   input.addEventListener('input', () => { sel = 0; render() })
@@ -138,7 +184,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
   input.focus()
   render()
 
-  if (mode === 'files' && root) {
+  if (root && mode !== 'commands') {
     const path = root === '~' ? null : rootById(root)?.root.path
     const cached = fileCache.get(root)
     if (cached && Date.now() - cached.at < 30000) { files = cached.files; render() }

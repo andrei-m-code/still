@@ -9,7 +9,7 @@ A quiet macOS workspace for Claude Code sessions, shells and long-running proces
 - **Files and Changes.** A file tree that follows the focused session, read-only previews with highlighting, and Git diffs (unified or side by side).
 - **Projects are folders.** Open one with ⌘O or drop it onto the window, and drag projects to reorder them. Files dropped onto a terminal type their paths.
 - **Themes.** Light, Dark, Auto and Paper, a soft warm theme. Claude sessions start in a matching Claude theme.
-- **Keyboard first.** A command palette, session finder and quick open. Every shortcut can be changed in Settings.
+- **Keyboard first.** One search (⌘K) finds sessions, projects, files in the current project, settings, usage and commands. A command palette and quick open too. Every shortcut can be changed in Settings.
 
 ## Build
 

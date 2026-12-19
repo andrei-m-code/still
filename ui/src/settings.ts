@@ -14,7 +14,7 @@ export function applyTheme(): void {
   void rpc('appearance', { theme: ws.settings.theme }).catch(() => {})
 }
 
-type Section = 'general' | 'appearance' | 'terminal' | 'claude' | 'shortcuts' | 'storage'
+export type Section = 'general' | 'appearance' | 'terminal' | 'claude' | 'shortcuts' | 'storage'
 const SECTIONS: { id: Section; label: string; icon: string }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'appearance', label: 'Appearance', icon: 'appearance' },
@@ -29,12 +29,9 @@ const THEMES: { id: Settings['theme']; label: string }[] = [
   { id: 'system', label: 'Auto' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }, { id: 'paper', label: 'Paper' },
 ]
 
-export function openSettings(section: Section = lastSection): void {
-  const overlay = document.getElementById('overlay')!
-  const prev = document.activeElement as HTMLElement | null
+/** Every section's page. `changed` runs after a control changes a setting. */
+function builders(changed: () => void): Record<Section, () => HTMLElement> {
   const st = ws.settings
-  const close = () => { overlay.replaceChildren(); prev?.focus?.() }
-  const changed = () => { save(); for (const t of terms.values()) t.applySettings(); invalidate('explorer') }
 
   // ---- controls
   const toggle = (get: () => boolean, set: (v: boolean) => void) => {
@@ -142,6 +139,32 @@ export function openSettings(section: Section = lastSection): void {
     shortcuts: keys,
     storage,
   }
+  return build
+}
+
+export interface SettingRow { section: Section; sectionLabel: string; label: string; hint: string }
+let index: SettingRow[] | null = null
+
+/** Every setting by name, read once from the pages themselves, for search. */
+export function settingsIndex(): SettingRow[] {
+  if (index) return index
+  const b = builders(() => {})
+  index = SECTIONS.filter(x => x.id !== 'shortcuts').flatMap(x =>
+    [...b[x.id]().querySelectorAll('.set > label')].map(l => ({
+      section: x.id, sectionLabel: x.label,
+      label: (l.firstChild?.textContent ?? '').trim(), hint: l.querySelector('small')?.textContent ?? '',
+    })))
+  return index
+}
+
+export const settingSections = SECTIONS
+
+export function openSettings(section: Section = lastSection, focus?: string): void {
+  const overlay = document.getElementById('overlay')!
+  const prev = document.activeElement as HTMLElement | null
+  const close = () => { overlay.replaceChildren(); prev?.focus?.() }
+  const changed = () => { save(); for (const t of terms.values()) t.applySettings(); invalidate('explorer') }
+  const build = builders(changed)
 
   // ---- layout
   const nav = h('nav', { class: 'set-nav', role: 'tablist', 'aria-label': 'Settings sections' })
@@ -171,4 +194,11 @@ export function openSettings(section: Section = lastSection): void {
   sheet.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } })
   show(section)
   ;(nav.querySelector('.on') as HTMLElement)?.focus()
+  // From search: scroll to the setting and mark it briefly.
+  const row = focus ? [...pane.querySelectorAll<HTMLElement>('.set')].find(r => r.querySelector('label')?.firstChild?.textContent?.trim() === focus) : undefined
+  if (row) {
+    row.scrollIntoView({ block: 'center' })
+    row.classList.add('found')
+    setTimeout(() => row.classList.remove('found'), 1600)
+  }
 }
