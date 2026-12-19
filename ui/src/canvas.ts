@@ -6,8 +6,8 @@ import {
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
-  type Canvas, type Group, type Node, type Side, type Split, type View,
-  basename, cv, invalidate, isLive, on, proj, rootById, rt, save, sess, tildify, ws,
+  type Canvas, type Group, type Node, type Session, type Side, type Split, type View,
+  afterRender, basename, cv, invalidate, isLive, on, proj, rootById, rt, save, sess, tildify, ws,
 } from './store'
 import { terms, termFor } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup } from './ui'
@@ -66,6 +66,7 @@ function whereLabel(v: View | undefined): string {
 // ------------------------------------------------------------ rendering
 
 export function renderCanvas(): void {
+  if (moving) { movePending = true; return } // a window is being moved: redraw once it lands
   const root = document.getElementById('canvas')!
   const c = cv()
   const visible = new Set<string>()
@@ -83,21 +84,40 @@ export function renderCanvas(): void {
 
 // ------------------------------------------------------------ windows view
 
-// The project's Claude sessions as windows on a dotted board, tiled to the canvas and re-tiled as it resizes.
-const GAP = 14
+// The project's Claude sessions as windows on a dotted board. A size picks how many rows fit on screen;
+// columns follow the width, and the board scrolls past that. Title bars drag to reorder.
+const GAP = 14, TOP = 6
+const ROWS = { s: 3, m: 2, l: 1 } as const
+const SIZE_NAMES = { s: 'Small', m: 'Medium', l: 'Large' } as const
+type Size = keyof typeof ROWS
 let boardSize: ResizeObserver | undefined
+let moving = false, movePending = false
+
+export function setGridSize(c: Canvas, size: Size): void {
+  c.gridSize = size === 'm' ? undefined : size
+  save()
+  invalidate('canvas')
+  afterRender(() => document.querySelector('.win.focused')?.scrollIntoView({ block: 'nearest' }))
+}
+export function stepGridSize(c: Canvas, by: 1 | -1): void {
+  const order: Size[] = ['s', 'm', 'l']
+  const i = order.indexOf(c.gridSize ?? 'm') + by
+  if (i >= 0 && i < order.length) setGridSize(c, order[i])
+}
 
 function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTMLElement {
-  const list = windowSessions(c.project)
+  const rank = (id: string) => { const i = c.gridOrder?.indexOf(id) ?? -1; return i < 0 ? Infinity : i }
+  const list = windowSessions(c.project).map((s, i) => ({ s, i }))
+    .sort((a, b) => (rank(a.s.id) - rank(b.s.id)) || a.i - b.i).map(x => x.s)
+  const size: Size = c.gridSize ?? 'm'
   const board = h('div', { class: 'board' })
-  for (const s of list) {
+  list.forEach((s, i) => {
     const key = vkey({ t: 's', sid: s.id })
     visible.add(key)
-    const sp = spin(s.id)
     const body = h('div', { class: 'win-body' })
-    const bar = h('div', { class: 'win-bar' + (sp.cls ? ' ' + sp.cls : ''), 'data-until': sp.until ? String(sp.until) : null, title: 'Double-click to open it in the panes' },
-      h('span', { class: 'glyph' }, icon('agent')), h('span', { class: 'name' }, s.name), statusMark(s.id))
-    const win = h('div', { class: 'win' + (c.gridFocus === s.id ? ' focused' : ''), 'data-sid': s.id }, bar, body)
+    const bar = h('div', { class: 'win-bar' })
+    fillBar(bar, s)
+    const win = h('div', { class: 'win' + (c.gridFocus === s.id ? ' focused' : ''), 'data-sid': s.id, style: { order: String(i) } }, bar, body)
     win.addEventListener('pointerdown', () => {
       if (c.gridFocus === s.id) return
       c.gridFocus = s.id
@@ -106,6 +126,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
       win.classList.add('focused')
       invalidate('sidebar')
     }, true)
+    bar.addEventListener('pointerdown', e => grabWindow(e, c, board, win))
     bar.addEventListener('dblclick', () => { c.grid = undefined; openView({ t: 's', sid: s.id }) })
     board.append(win)
     const t = termFor(s.id)
@@ -113,35 +134,123 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     mounted.set(key, t)
     ensureHistory(s.id)
     renderEnd(s.id)
-  }
+  })
   if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude sessions in this project.'))
   const n = Math.max(1, list.length)
-  tile(board, n, root.clientWidth, root.clientHeight - 36)
+  tile(board, n, root.clientWidth, root.clientHeight - 40, size)
   boardSize?.disconnect()
-  boardSize = new ResizeObserver(() => tile(board, n, board.clientWidth, board.clientHeight))
+  boardSize = new ResizeObserver(() => tile(board, n, board.clientWidth, board.clientHeight, size))
   boardSize.observe(board)
   const name = proj(c.project ?? '')?.name ?? ''
+  const sizes = h('div', { class: 'seg board-size', role: 'radiogroup', 'aria-label': 'Window size' },
+    (['s', 'm', 'l'] as const).map(k => h('button', {
+      class: k === size ? 'on' : '', role: 'radio', 'aria-checked': String(k === size),
+      title: k === 's' ? `Smaller  ${keyLabel('windowsSmaller')}` : k === 'l' ? `Larger  ${keyLabel('windowsLarger')}` : '',
+      onclick: () => setGridSize(c, k),
+    }, SIZE_NAMES[k])))
   return h('div', { class: 'board-wrap' },
     h('div', { class: 'board-head' }, h('b', null, name), h('span', null, `${list.length} ${list.length === 1 ? 'window' : 'windows'}`), h('span', { class: 'grow' }),
-      h('button', { class: 'btn', title: `Back to panes  ${keyLabel('toggleWindows')}`, onclick: () => setWindows(c, false) }, 'Done')),
+      sizes, h('button', { class: 'btn', title: `Back to panes  ${keyLabel('toggleWindows')}`, onclick: () => setWindows(c, false) }, 'Done')),
     board)
 }
 
-/** Picks the column count that gives each window the most room at a terminal-friendly shape. */
-function tile(board: HTMLElement, n: number, w: number, hgt: number): void {
-  let best = 1, score = -1
-  for (let cols = 1; cols <= n; cols++) {
-    const rows = Math.ceil(n / cols)
-    const cw = (w - GAP * (cols + 1)) / cols, ch = (hgt - GAP * (rows + 1)) / rows
-    const s = Math.min(cw, ch * 1.6) * Math.min(ch, cw / 1.6)
-    if (s > score) { score = s; best = cols }
+/** A window's title bar: the spark (turning while Claude works), the name and its status. */
+function fillBar(bar: HTMLElement, s: Session): void {
+  const sp = spin(s.id)
+  bar.className = 'win-bar' + (sp.cls ? ' ' + sp.cls : '')
+  if (sp.until) bar.dataset.until = String(sp.until)
+  else delete bar.dataset.until
+  bar.title = 'Drag to move · double-click to open in the panes'
+  bar.replaceChildren(h('span', { class: 'glyph' }, icon('agent')), h('span', { class: 'name' }, s.name), statusMark(s.id) ?? '')
+}
+
+/** Rows of a fixed share of the screen; as many columns as keep the windows about square. */
+function tile(board: HTMLElement, n: number, w: number, hgt: number, size: Size): void {
+  const per = ROWS[size]
+  const innerW = w - 2 * GAP, innerH = hgt - GAP - TOP
+  const rowH = Math.max(160, Math.floor((innerH - GAP * (per - 1)) / per))
+  const cols = Math.min(n, Math.max(1, Math.round((innerW + GAP) / (rowH + GAP))))
+  const fit = Math.max(1, Math.round((innerW + GAP) / (rowH + GAP)))
+  const colW = Math.max(220, Math.floor((innerW - GAP * (fit - 1)) / fit))
+  const key = `${cols}:${colW}:${rowH}`
+  if (board.dataset.tile === key) return
+  board.dataset.tile = key
+  board.style.gridTemplateColumns = `repeat(${cols}, ${colW}px)`
+  board.style.gridAutoRows = `${rowH}px`
+}
+
+// Moving a window: it lifts and follows the pointer, and the others slide out of its way as it passes.
+function grabWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement): void {
+  if (e.button !== 0) return
+  const bar = e.currentTarget as HTMLElement
+  const x0 = e.clientX, y0 = e.clientY
+  let px = x0, py = y0, grabX = 0, grabY = 0, started = false, raf = 0
+  const wins = () => [...board.querySelectorAll<HTMLElement>('.win')].sort((a, b) => +a.style.order - +b.style.order)
+  const local = () => { const r = board.getBoundingClientRect(); return { x: px - r.left + board.scrollLeft, y: py - r.top + board.scrollTop } }
+  const follow = () => {
+    const p = local()
+    win.style.transform = `translate(${p.x - grabX - win.offsetLeft}px, ${p.y - grabY - win.offsetTop}px) scale(1.02)`
   }
-  const cols = String(best), rows = String(Math.ceil(n / best))
-  if (board.dataset.cols === cols && board.dataset.rows === rows) return
-  board.dataset.cols = cols
-  board.dataset.rows = rows
-  board.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`
-  board.style.gridTemplateRows = `repeat(${rows}, minmax(180px, 1fr))`
+  const reorder = () => {
+    const list = wins(), from = list.indexOf(win), p = local()
+    let to = list.findIndex(el => el !== win && p.x >= el.offsetLeft && p.x < el.offsetLeft + el.offsetWidth
+      && p.y >= el.offsetTop && p.y < el.offsetTop + el.offsetHeight)
+    const last = list[list.length - 1]
+    if (to < 0 && last !== win && (p.y > last.offsetTop + last.offsetHeight || (p.y >= last.offsetTop && p.x > last.offsetLeft + last.offsetWidth))) to = list.length - 1
+    if (to < 0 || to === from) return
+    // FLIP: note where the others are, reorder, then play each from there to its new place.
+    const others = list.filter(el => el !== win)
+    const before = others.map(el => el.getBoundingClientRect())
+    list.splice(from, 1)
+    list.splice(to, 0, win)
+    list.forEach((el, i) => { el.style.order = String(i) })
+    others.forEach(el => { el.style.transition = 'none'; el.style.transform = '' })
+    others.forEach((el, i) => {
+      const b = el.getBoundingClientRect()
+      const dx = before[i].left - b.left, dy = before[i].top - b.top
+      if (dx || dy) el.style.transform = `translate(${dx}px, ${dy}px)`
+    })
+    void board.offsetWidth
+    others.forEach(el => { el.style.transition = ''; el.style.transform = '' })
+  }
+  const tick = () => {
+    const r = board.getBoundingClientRect()
+    if (py < r.top + 48) board.scrollTop -= 14
+    else if (py > r.bottom - 48) board.scrollTop += 14
+    reorder()
+    follow()
+    raf = requestAnimationFrame(tick)
+  }
+  const move = (ev: PointerEvent) => {
+    px = ev.clientX
+    py = ev.clientY
+    if (started || Math.hypot(px - x0, py - y0) < 4) return
+    started = moving = true
+    const p = local()
+    grabX = p.x - win.offsetLeft
+    grabY = p.y - win.offsetTop
+    win.classList.add('lifted')
+    raf = requestAnimationFrame(tick)
+  }
+  const up = () => {
+    bar.removeEventListener('pointermove', move)
+    bar.removeEventListener('pointerup', up)
+    bar.removeEventListener('pointercancel', up)
+    if (!started) return
+    cancelAnimationFrame(raf)
+    win.classList.remove('lifted')
+    win.style.transform = '' // settles into its slot through the CSS transition
+    c.gridOrder = wins().map(el => el.dataset.sid!)
+    save()
+    setTimeout(() => {
+      moving = false
+      if (movePending) { movePending = false; invalidate('canvas') }
+    }, 260)
+  }
+  try { bar.setPointerCapture(e.pointerId) } catch { /* moves still reach the bar while over it */ }
+  bar.addEventListener('pointermove', move)
+  bar.addEventListener('pointerup', up)
+  bar.addEventListener('pointercancel', up)
 }
 
 function renderNode(c: Canvas, n: Node, visible: Set<string>): HTMLElement {
@@ -544,6 +653,10 @@ function refreshHeaders(): void {
     if (head) head.replaceWith(h('div', { class: 'ghead' }, tabStrip(c, g), groupMeta(c, g, activeView(g))))
   }
   for (const g of groups(c.tree)) { const v = activeView(g); if (v?.t === 's') renderEnd(v.sid) }
+  if (c.grid) for (const bar of document.querySelectorAll<HTMLElement>('.win[data-sid] > .win-bar')) {
+    const s = sess(bar.parentElement!.dataset.sid!)
+    if (s) fillBar(bar, s)
+  }
 }
 
 on('canvas', renderCanvas)

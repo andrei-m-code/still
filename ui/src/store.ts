@@ -36,6 +36,8 @@ export interface Canvas {
   zoom?: string | null; lastRoot?: string | null
   /** The windows view: the project's Claude sessions tiled as windows, and the one in front. */
   grid?: boolean; gridFocus?: string
+  /** Window size in that view (medium when unset), and the windows' order. */
+  gridSize?: 's' | 'l'; gridOrder?: string[]
 }
 export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
 export interface Settings {

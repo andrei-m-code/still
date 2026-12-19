@@ -24,6 +24,8 @@ export const commands: Cmd[] = [
   { id: 'reopenHidden', label: 'Reopen Hidden Pane', key: 'Cmd+Shift+H', group: 'Canvas' },
   { id: 'zoom', label: 'Zoom Pane', key: 'Cmd+Shift+Enter', group: 'Canvas' },
   { id: 'toggleWindows', label: 'Show Sessions as Windows', key: 'Cmd+Alt+G', group: 'Canvas' },
+  { id: 'windowsLarger', label: 'Larger Windows', key: 'Cmd+Alt+=', group: 'Canvas' },
+  { id: 'windowsSmaller', label: 'Smaller Windows', key: 'Cmd+Alt+-', group: 'Canvas' },
   { id: 'splitRight', label: 'New Shell to the Right', key: 'Cmd+D', group: 'Canvas' },
   { id: 'splitDown', label: 'New Shell Below', key: 'Cmd+Shift+D', group: 'Canvas' },
   { id: 'focusLeft', label: 'Focus Pane Left', key: 'Cmd+Alt+Left', group: 'Canvas' },
@@ -66,6 +68,8 @@ export function eventKey(e: KeyboardEvent): string {
   else if (e.code === 'Slash') k = '/'
   else if (e.code === 'Backslash') k = '\\'
   else if (e.code === 'Backquote') k = '`'
+  else if (e.code === 'Equal') k = '='
+  else if (e.code === 'Minus') k = '-'
   else if (k.startsWith('Arrow')) k = k.slice(5)
   else if (k === ' ') k = 'Space'
   else if (k.length === 1) k = k.toUpperCase()
