@@ -914,13 +914,15 @@ function onEvent(sid: string, ev: any): void {
   const before = running()
   if (trackTasks(s, ev)) save()
   if (running() < before) r.turn = true // Claude reports a finished background task in a turn of its own
+  // Claude moves to a new conversation id on /clear, a resume and a rewind (a fork), and only the first
+  // sends SessionStart; every event carries the current id, so Resume always reopens the latest one.
+  if (typeof ev.session === 'string' && /^[0-9a-f-]{36}$/.test(ev.session) && ev.session !== s.claudeId) {
+    if (s.claudeId) (s.claudeIds ??= []).push(s.claudeId)
+    s.claudeId = ev.session
+    save()
+  }
   switch (ev.event) {
     case 'SessionStart':
-      if (typeof ev.session === 'string' && /^[0-9a-f-]{36}$/.test(ev.session) && ev.session !== s.claudeId) {
-        if (s.claudeId) (s.claudeIds ??= []).push(s.claudeId)
-        s.claudeId = ev.session
-        save()
-      }
       r.agent = 'ready'
       break
     case 'UserPromptSubmit':
