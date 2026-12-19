@@ -58,7 +58,7 @@ framework, about 2 MB, and it opens instantly.
 
 ## Install
 
-1. Download `Still-0.0.1.dmg` from [Releases](https://github.com/andrei-m-code/still/releases/latest), open it,
+1. Download `Still-0.0.2.dmg` from [Releases](https://github.com/andrei-m-code/still/releases/latest), open it,
    and drag Still to Applications.
 2. Still isn't notarized yet, so macOS stops the first launch. Open **System Settings › Privacy & Security** and
    click **Open Anyway** next to the message about Still. Or, in Terminal:
