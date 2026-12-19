@@ -392,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       bg { FS.read(p, max: max) }
     case "fs.stat": let p = s("path"); bg { FS.statInfo(p) }
     case "claude.chat": let p = s("path"), from = a["from"] as? Int ?? 0; bg { Chat.read(p, from: from) }
+    case "claude.usage": bg { ClaudeUsage.cached() }
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
     case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }

@@ -57,13 +57,28 @@ function noteUsage(rl: any): void {
   if (!rl || typeof rl !== 'object') return
   const win = (w: any): UsageWindow | undefined =>
     typeof w?.used_percentage === 'number' && typeof w?.resets_at === 'number' ? { pct: w.used_percentage, resets: w.resets_at * 1000 } : undefined
+  setUsage(Date.now(), win(rl.five_hour), win(rl.seven_day))
+}
+
+/** Takes limits measured at `at`, unless Still already has newer ones. A window that wasn't
+ *  reported keeps its last value until it resets. */
+function setUsage(at: number, session?: UsageWindow, week?: UsageWindow): void {
   const now = Date.now(), prev = ws.usage
+  if (prev && prev.at > at) return
   const keep = (w?: UsageWindow) => (w && w.resets > now ? w : undefined)
-  const next: Usage = { at: now, session: win(rl.five_hour) ?? keep(prev?.session), week: win(rl.seven_day) ?? keep(prev?.week) }
+  const next: Usage = { at, session: session ?? keep(prev?.session), week: week ?? keep(prev?.week) }
   if (!next.session && !next.week) return
   const same = JSON.stringify([next.session, next.week]) === JSON.stringify([prev?.session, prev?.week])
   ws.usage = next
   if (!same) { save(); invalidate('usage') }
+}
+
+/** Claude Code keeps the plan usage it last fetched in its own state file, so the limits show
+ *  before any session started by Still has reported them. */
+export async function refreshUsage(): Promise<void> {
+  if (ws.settings.claudeUsage === false) return
+  const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null } | null>('claude.usage').catch(() => null)
+  if (c) setUsage(c.at, c.session ?? undefined, c.week ?? undefined)
 }
 
 function hooksJson(): string {
@@ -992,14 +1007,17 @@ native.focus = on => {
   if (on) {
     seeVisible()
     invalidate('changes')
+    void refreshUsage()
   }
 }
+setInterval(() => { if (!document.hidden) void refreshUsage() }, 60_000)
 native.open = sid => { if (sess(sid)) openView({ t: 's', sid }) }
 
 // ------------------------------------------------------------ startup reconciliation
 
 /** Reattaches surviving runs before anything is launched. Dead runs show their saved output. */
 export async function reconcile(): Promise<void> {
+  void refreshUsage()
   const pending: string[] = []
   for (const s of Object.values(ws.sessions)) {
     for (const rec of s.runs) runToSid.set(rec.id, s.id)

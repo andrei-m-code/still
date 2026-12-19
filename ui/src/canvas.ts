@@ -1,7 +1,7 @@
 // The tiled canvas: split tree, tab groups, dividers, drag and drop.
 
 import {
-  acknowledge, ensureHistory, focusActive, hideView, newSession, openFolder, openView, renderEnd, resume, setWindows, spin, windowSessions,
+  acknowledge, ensureHistory, focusActive, hideView, openFolder, openView, renderEnd, resume, setWindows, spin, windowSessions,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
@@ -368,13 +368,6 @@ function groupMeta(c: Canvas, g: Group, v: View | undefined): HTMLElement {
     acts.append(ibtn('open', 'Open in Editor', () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
   }
   acts.append(
-    ibtn('split', 'Split', e => menuAt(e.currentTarget as Element, [
-      { label: 'New Claude to the Right', run: () => newSession('claude', { place: 'right', gid: g.id }) },
-      { label: 'New Shell to the Right', run: () => newSession('shell', { place: 'right', gid: g.id }) },
-      { sep: true },
-      { label: 'New Claude Below', run: () => newSession('claude', { place: 'bottom', gid: g.id }) },
-      { label: 'New Shell Below', run: () => newSession('shell', { place: 'bottom', gid: g.id }) },
-    ])),
     ibtn('more', 'More', e => { if (v) menuAt(e.currentTarget as Element, tabMenu(c, g, v)) }),
   )
   return h('div', { class: 'gmeta' }, where ? h('span', { class: 'where', title: where }, midTrunc(where, 48)) : null, acts)

@@ -416,3 +416,23 @@ final class ImageScheme: NSObject, WKURLSchemeHandler {
 
   func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { stopped.insert(ObjectIdentifier(task)) }
 }
+
+/// Claude Code caches the plan usage it last fetched in ~/.claude.json (`cachedUsageUtilization`).
+/// Returns only the two limits the sidebar shows, with the time Claude fetched them.
+enum ClaudeUsage {
+  static func cached() -> Any {
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: Paths.home + "/.claude.json")),
+          let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let c = root["cachedUsageUtilization"] as? [String: Any],
+          let at = c["fetchedAtMs"] as? Double,
+          let u = c["utilization"] as? [String: Any] else { return NSNull() }
+    let plain = ISO8601DateFormatter(), frac = ISO8601DateFormatter()
+    frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    func win(_ key: String) -> Any {
+      guard let w = u[key] as? [String: Any], let pct = w["utilization"] as? Double,
+            let r = w["resets_at"] as? String, let d = plain.date(from: r) ?? frac.date(from: r) else { return NSNull() }
+      return ["pct": pct, "resets": d.timeIntervalSince1970 * 1000]
+    }
+    return ["at": at, "session": win("five_hour"), "week": win("seven_day")]
+  }
+}

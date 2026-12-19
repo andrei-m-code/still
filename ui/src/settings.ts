@@ -6,6 +6,7 @@ import { type Settings, invalidate, save, ws } from './store'
 import { refreshTermThemes, terms } from './term'
 import { h, ibtn, icon } from './ui'
 import { fmtSize } from './views'
+import { refreshUsage } from './actions'
 
 export function applyTheme(): void {
   document.documentElement.classList.toggle('paper', ws.settings.theme === 'paper')
@@ -134,7 +135,7 @@ export function openSettings(section: Section = lastSection): void {
       card(null,
         row('Status from hooks', 'Passes per-session hooks with --settings so Still can show when Claude is working, done or waiting, plus its background shells and subagents. Nothing is written to your Claude configuration.', toggle(() => st.claudeHooks, v => (st.claudeHooks = v))),
         row('Match Still’s theme', 'Starts Claude in its light or dark theme to match Still, keeping your colorblind or ANSI variant.', toggle(() => st.claudeTheme !== false, v => (st.claudeTheme = v))),
-        row('Usage limits', 'Shows how much of your session and weekly limits you’ve used, and when they reset, at the bottom of the sidebar. Claude reports them through its status line, so they update while a session runs; your own status line keeps working.', toggle(() => st.claudeUsage !== false, v => { st.claudeUsage = v; invalidate('usage') }))),
+        row('Usage limits', 'Shows how much of your session and weekly limits you’ve used, and when they reset, at the bottom of the sidebar. They come from Claude Code’s own usage data and its status line, so they update while a session runs; your own status line keeps working.', toggle(() => st.claudeUsage !== false, v => { st.claudeUsage = v; invalidate('usage'); if (v) void refreshUsage() }))),
       card('Launch',
         row('Extra arguments', 'Added to every new or resumed Claude session.', text(() => st.claudeArgs, v => (st.claudeArgs = v), '--model opus', true))),
       h('p', { class: 'foot' }, 'Changes apply to sessions started afterwards.')),

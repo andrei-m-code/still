@@ -30,6 +30,7 @@ macOS app for running Claude Code sessions, shells and processes that outlive th
 - Claude sessions start with `--session-id <uuid>` and `--settings <hooks json>`. They resume with `--resume <id>`. Nothing is written to the user's Claude config.
 - Claude also works on its own while idle: a recap when a session regains terminal focus after a while, and compaction about 54 minutes after its last turn. Its title shows the spinner then, so the spark turns, but the finished dot needs a real turn (`turn` in the runtime: a prompt, Enter, a tool, or a background task ending).
 - The `--settings` JSON also sets `statusLine` to `still-worker statusline [user command]`: it forwards the status line JSON (its `rate_limits` feed the sidebar's usage limits) and then runs the user's own status line, found in the project's or user's settings, on the same input.
+- Usage limits also come from `cachedUsageUtilization` in `~/.claude.json` (the `claude.usage` rpc), read at startup, on focus and every minute, so they show before any session reports. The newest measurement wins.
 
 ## Conventions
 
