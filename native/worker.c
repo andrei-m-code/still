@@ -190,6 +190,8 @@ static void utf8_cut(char *s, size_t max) {
 static const char *slim_drop[] = {"cwd", "permission_mode", "session_id",
                                   "hook_event_name", "stdout", "stderr", "prompt", "content", "file_text", "prompt_id",
                                   "effort", "context_window", "model", NULL};
+// The status line's model and effort are small, and say what the session runs on: they stay.
+static int slim_status;
 static const char *jslim(const char *p, const char *e, buf_t *out, int depth) {
   p = ws(p, e);
   if (p >= e) return NULL;
@@ -220,6 +222,7 @@ static const char *jslim(const char *p, const char *e, buf_t *out, int depth) {
         if (p >= e || *p != ':') return NULL;
         p++;
         for (int i = 0; slim_drop[i]; i++) if (!strcmp(key, slim_drop[i])) skip = 1;
+        if (slim_status && (!strcmp(key, "effort") || !strcmp(key, "model"))) skip = n >= SLIM_ITEMS;
       }
       if (skip) { if (!(p = jskip(p, e))) return NULL; continue; }
       if (n++) buf_put(out, ",", 1);
@@ -323,6 +326,7 @@ static int statusline_main(const char *cmd) {
   if (sock && in.len && strlen(sock) < sizeof a.sun_path) {
     buf_t out = {0};
     buf_put(&out, "{\"event\":\"StatusLine\",\"data\":", 29);
+    slim_status = 1;
     if (jslim((char *)in.p, (char *)in.p + in.len, &out, 4) && out.len < (32u << 10)) {
       char ts[48];
       snprintf(ts, sizeof ts, ",\"at\":%llu}", (unsigned long long)now_ms());

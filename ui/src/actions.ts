@@ -73,8 +73,12 @@ export async function defaultEffort(k: Kind, model: string, agent = false): Prom
   const o = await own(k)
   model ||= o.model ?? ''
   if (k === 'codex') return o.effort || (await models(k)).find(m => m.id === model)?.effort || ''
-  const ids = Object.keys(o.efforts ?? {}).filter(id => id === model || id.startsWith(`claude-${model}-`)).sort()
-  return (model && o.efforts?.[ids[ids.length - 1]]) || ''
+  // Its settings first, then what it reported the last time it ran on that model with no effort given.
+  for (const known of [o.efforts ?? {}, ws.efforts ?? {}]) {
+    const ids = Object.keys(known).filter(id => id === model || id.startsWith(`claude-${model}-`)).sort()
+    if (model && ids.length) return known[ids[ids.length - 1]]
+  }
+  return ''
 }
 
 /** A menu of an agent's models. The first item picks none and says which model that comes to, `def`; any other can be named. */
@@ -98,7 +102,8 @@ export async function sessionLaunch(s: Session): Promise<MenuItem[]> {
   const def = await defaultModel(s.kind), model = s.model || def
   return [
     { label: model ? `Model: ${await modelName(s.kind, model)}` : 'Model', sub: await modelMenu(s.kind, s.model ?? '', def, m => setLaunch(s.id, 'model', m)) },
-    await effortSlider(s.kind, model, s.effort ?? '', await defaultEffort(s.kind, model), e => setLaunch(s.id, 'effort', e)),
+    // A running session that was given no effort says itself what its default came to.
+    await effortSlider(s.kind, model, s.effort ?? '', (!effortOf(s) && isLive(s.id) && rt(s.id).effort) || await defaultEffort(s.kind, model), e => setLaunch(s.id, 'effort', e)),
   ]
 }
 
@@ -135,11 +140,11 @@ export function sessionTheme(s: Session): MenuItem {
     terms.get(s.id)?.colors()
   }
   const cur = themeById(s.theme ?? '')
-  const look = (t: Theme) => [t.bg, t.sb ? t.bg : t.side, t.accent, t.text]
+  const look = (t: Theme) => [t.bg, t.text, t.accent, t.ansi[2], t.ansi[3], t.ansi[4]]
   // The app's own theme, or its plain light or dark: only the terminal's colors are known here.
   const app = themeById(ws.settings.theme), plain = termTheme()
   return { label: cur ? `Theme: ${cur.label}` : 'Theme', sub: [
-    { label: 'Default', checked: !cur, swatch: app ? look(app) : [plain.background!, plain.background!, plain.cursor!, plain.foreground!], run: () => set('') },
+    { label: 'Default', checked: !cur, swatch: app ? look(app) : [plain.background!, plain.foreground!, plain.cursor!, plain.green!, plain.yellow!, plain.blue!], run: () => set('') },
     { sep: true },
     // Themes that differ from another by their sidebar alone look the same in a terminal, and are left out.
     ...THEMES.filter(t => !t.sb || t === cur).map(t => ({ label: t.label, checked: t === cur, swatch: look(t), run: () => set(t.id) })),
@@ -500,6 +505,7 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
   r.agent = 'unknown'
   r.idle = undefined
   r.pendingModel = undefined
+  r.effort = undefined
   if (r.attn?.kind === 'failed') r.attn = undefined
   r.stopAt = undefined
   await save(true) // the launch intent is durable before anything starts
@@ -1210,10 +1216,19 @@ function trackTasks(s: Session, ev: any): boolean {
   return false
 }
 
+/** Claude's status line names the model and effort in use. With no effort asked for, that is the model's default. */
+function noteEffort(s: Session, d: any): void {
+  const level = d?.effort?.level, id = d?.model?.id
+  if (typeof level !== 'string' || typeof id !== 'string') return
+  rt(s.id).effort = level
+  if (effortOf(s) || splitArgs(ws.settings.claudeArgs).some(a => a.startsWith('--effort'))) return
+  if (ws.efforts?.[id] !== level) { (ws.efforts ??= {})[id] = level; save() }
+}
+
 function onEvent(sid: string, ev: any): void {
   const s = sess(sid)
   if (!s || typeof ev?.event !== 'string') return
-  if (ev.event === 'StatusLine') { noteUsage(ev.data?.rate_limits); return }
+  if (ev.event === 'StatusLine') { noteUsage(ev.data?.rate_limits); noteEffort(s, ev.data); return }
   const key = `${ev.event}:${ev.at}:${ev.use ?? ev.agent ?? ''}`
   if (lastEv.get(sid) === key) return
   lastEv.set(sid, key)

@@ -663,7 +663,7 @@ final class MenuPicker: NSObject {
       i.isEnabled = it["enabled"] as? Bool ?? true
       if it["checked"] as? Bool == true { i.state = .on }
       if let sym = it["icon"] as? String, let img = NSImage(systemSymbolName: sym, accessibilityDescription: nil) { i.image = img }
-      if let sw = it["swatch"] as? [String], sw.count == 4 { i.image = Self.swatch(sw.map(Self.color)) }
+      if let sw = it["swatch"] as? [String], sw.count == 6 { i.image = Self.swatch(sw.map(Self.color)) }
       if let k = it["key"] as? String, !k.isEmpty {
         var mods: NSEvent.ModifierFlags = []
         var key = k
@@ -687,15 +687,18 @@ final class MenuPicker: NSObject {
     let v = UInt32(hex.dropFirst(), radix: 16) ?? 0
     return NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
   }
-  /// A theme in small: its background with the sidebar on the left and two lines of text, in the accent and text colors.
+  /// A terminal in small: its background, a prompt mark and cursor in the accent color, and a few words of
+  /// output in the text color and three of its own colors.
   private static func swatch(_ c: [NSColor]) -> NSImage {
-    NSImage(size: NSSize(width: 30, height: 20), flipped: true) { r in
+    NSImage(size: NSSize(width: 34, height: 22), flipped: true) { r in
       let box = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
       box.addClip()
       c[0].setFill(); r.fill()
-      c[1].setFill(); NSRect(x: 0, y: 0, width: 9, height: 20).fill()
-      c[2].setFill(); NSBezierPath(roundedRect: NSRect(x: 13, y: 6, width: 12, height: 2.5), xRadius: 1.25, yRadius: 1.25).fill()
-      c[3].withAlphaComponent(0.55).setFill(); NSBezierPath(roundedRect: NSRect(x: 13, y: 11.5, width: 8, height: 2.5), xRadius: 1.25, yRadius: 1.25).fill()
+      let word = { (x: CGFloat, y: CGFloat, w: CGFloat, col: NSColor) in col.setFill(); NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: 2), xRadius: 1, yRadius: 1).fill() }
+      word(4, 4.5, 3, c[2]); word(9, 4.5, 11, c[1])
+      word(4, 8.5, 7, c[3]); word(13, 8.5, 9, c[1].withAlphaComponent(0.55)); word(24, 8.5, 5, c[4])
+      word(4, 12.5, 12, c[1].withAlphaComponent(0.55)); word(18, 12.5, 6, c[5])
+      word(4, 16.5, 3, c[2]); c[2].setFill(); NSRect(x: 9, y: 15.5, width: 2.5, height: 4).fill()
       NSColor.gray.withAlphaComponent(0.35).setStroke(); box.lineWidth = 1; box.stroke()
       return true
     }

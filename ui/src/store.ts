@@ -76,6 +76,8 @@ export interface Workspace {
   v: 1
   usage?: Usage
   usageLog?: UsageLog
+  /** The effort Claude reported for a model (by full name) when it was given none: its default there. */
+  efforts?: Record<string, string>
   /** Codex's limits, as its latest conversation recorded them. */
   codexUsage?: Usage
   /** Codex's weekly readings, for its burn-up chart. */
@@ -184,6 +186,8 @@ export interface Rt {
   pendingName?: string; idle?: boolean
   /** A model or effort chosen in Still for a running agent: it waits for the agent to be idle, then restarts it. */
   pendingModel?: 'wait' | 'restart'
+  /** The effort Claude's status line last reported for this run. */
+  effort?: string
   /** Something started the current work: a prompt, Enter, a tool, a background task ending. */
   turn?: boolean
 }

@@ -99,7 +99,7 @@ export interface MenuItem {
   label?: string; sep?: boolean; header?: boolean; disabled?: boolean; checked?: boolean; key?: string
   /** SF Symbol name shown before the label. */
   icon?: string
-  /** Four colors drawn before the label as a small picture of a theme: background, sidebar, accent, text. */
+  /** Six colors drawn before the label as a small picture of a terminal: background, text, accent, then three of its colors. */
   swatch?: string[]
   run?: () => void; sub?: MenuItem[]
   /** A slider over named stops instead of an item: `value` is the stop it starts at, `slide` gets the one it's let go at. */
