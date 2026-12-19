@@ -1,7 +1,8 @@
 // The tiled canvas: split tree, tab groups, dividers, drag and drop.
 
 import {
-  acknowledge, ensureHistory, focusActive, hideView, openFolder, openView, renderEnd, resume, setWindows, spin, windowSessions,
+  acknowledge, cancelRemove, ensureHistory, focusActive, hideView, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
+  setWindows, spin, stop, windowSessions,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
@@ -180,14 +181,34 @@ function routeWheel(e: WheelEvent): void {
 }
 document.addEventListener('wheel', routeWheel, { capture: true, passive: false })
 
-/** A window's title bar: the spark (turning while Claude works), the name and its status. */
+/** A window's title bar: the spark (turning while Claude works), the name, its status, and Stop, or
+ *  Resume and Remove. */
 function fillBar(bar: HTMLElement, s: Session): void {
   const sp = spin(s.id)
   bar.className = 'win-bar' + (sp.cls ? ' ' + sp.cls : '')
   if (sp.until) bar.dataset.until = String(sp.until)
   else delete bar.dataset.until
   bar.title = 'Drag to move · double-click to open in the panes'
-  bar.replaceChildren(h('span', { class: 'glyph' }, icon('agent')), h('span', { class: 'name' }, s.name), statusMark(s.id) ?? '')
+  const since = removingSince(s.id)
+  bar.parentElement?.classList.toggle('removing', since !== undefined)
+  const acts = h('span', { class: 'win-acts' })
+  if (since !== undefined) acts.append(removeRing(s.id, since))
+  else if (isLive(s.id)) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
+  else acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)), ibtn('trash', 'Remove', () => removeSession(s.id)))
+  // The buttons aren't part of the bar's drag and double-click.
+  acts.addEventListener('pointerdown', e => e.stopPropagation())
+  acts.addEventListener('dblclick', e => e.stopPropagation())
+  bar.replaceChildren(h('span', { class: 'glyph' }, icon('agent')), h('span', { class: 'name' }, s.name), statusMark(s.id) ?? '', acts)
+}
+
+/** The countdown before a session is removed: a ring that fills, picking up where it was after a
+ *  redraw. Clicking it cancels. */
+export function removeRing(sid: string, since: number): HTMLElement {
+  const ring = h('button', { class: 'ibtn ring', title: 'Cancel', 'aria-label': 'Cancel removing', onclick: (e: Event) => { e.stopPropagation(); cancelRemove(sid) } })
+  ring.innerHTML = '<svg viewBox="0 0 16 16" class="i"><circle class="track" cx="8" cy="8" r="6.5"/>'
+    + `<circle class="bar" cx="8" cy="8" r="6.5" transform="rotate(-90 8 8)" style="animation-duration:${REMOVE_MS}ms;animation-delay:-${Date.now() - since}ms"/>`
+    + '<path d="M6.1 6.1l3.8 3.8M9.9 6.1l-3.8 3.8"/></svg>'
+  return ring
 }
 
 /** Large has a column fewer than Medium. Small keeps Medium's width or a little less, never under

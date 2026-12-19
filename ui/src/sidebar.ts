@@ -1,11 +1,11 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, focusActive, isWorking, newCanvas, newConversation, cancelRemove, newSession, onAskName, openFolder, openView, REMOVE_MS, removeSession, removingSince, setWindows, spin, windowSessions,
+  acknowledge, activate, archive, focusActive, isWorking, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, setWindows, spin, windowSessions,
   refreshUsage, rename, resume, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
-import { dragFrom } from './canvas'
+import { dragFrom, removeRing } from './canvas'
 import { changes } from './changes'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
@@ -435,11 +435,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
     // The ring fills over the countdown, picking up where it was if the list re-renders.
     row.classList.add('removing')
     row.title = 'Removing · click the ring to cancel'
-    const ring = h('button', { class: 'ibtn ring', title: 'Cancel', 'aria-label': 'Cancel removing', onclick: (e: Event) => { e.stopPropagation(); cancelRemove(s.id) } })
-    ring.innerHTML = '<svg viewBox="0 0 16 16" class="i"><circle class="track" cx="8" cy="8" r="6.5"/>'
-      + `<circle class="bar" cx="8" cy="8" r="6.5" transform="rotate(-90 8 8)" style="animation-duration:${REMOVE_MS}ms;animation-delay:-${Date.now() - since}ms"/>`
-      + '<path d="M6.1 6.1l3.8 3.8M9.9 6.1l-3.8 3.8"/></svg>'
-    row.append(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), name, h('span', { class: 'acts' }, ring))
+    row.append(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), name, h('span', { class: 'acts' }, removeRing(s.id, since)))
     return row
   }
   const acts = h('span', { class: 'acts' })

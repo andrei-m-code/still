@@ -393,7 +393,7 @@ export function removeSession(sid: string): void {
   if (!sess(sid) || isLive(sid) || removing.has(sid)) return
   const timer = window.setTimeout(() => void finishRemove(sid), REMOVE_MS)
   removing.set(sid, { at: Date.now(), timer })
-  invalidate('sidebar')
+  invalidate('sidebar', 'headers')
 }
 
 export function cancelRemove(sid: string): void {
@@ -401,13 +401,13 @@ export function cancelRemove(sid: string): void {
   if (!r) return
   clearTimeout(r.timer)
   removing.delete(sid)
-  invalidate('sidebar')
+  invalidate('sidebar', 'headers')
 }
 
 async function finishRemove(sid: string): Promise<void> {
   removing.delete(sid)
   const s = sess(sid)
-  if (!s || isLive(sid)) { invalidate('sidebar'); return }
+  if (!s || isLive(sid)) { invalidate('sidebar', 'headers'); return }
   forget(sid)
   await rpc('run.delete', { ids: s.runs.map(x => x.id) }).catch(() => {})
 }
