@@ -867,7 +867,7 @@ export function windowSessions(projectId: string | null): Session[] {
 
 export function setWindows(c: Canvas, on: boolean): void {
   c.grid = on || undefined
-  if (on && !windowSessions(c.project).some(s => s.id === c.gridFocus)) {
+  if (on && !windowSessions(c.project).some(s => s.id === c.gridFocus) && !c.gridViews?.some(x => vkey(x) === c.gridFocus)) {
     const v = activeView(focusedGroup(c))
     c.gridFocus = v?.t === 's' && isAgent(sess(v.sid)?.kind) ? v.sid : windowSessions(c.project)[0]?.id
   }
@@ -966,6 +966,31 @@ export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid
     }
   }
   let c = cv()
+  // In the windows view a file or a diff opens as a window of its own on the board. A preview (a single click in
+  // the file list) takes the place of the preview before it.
+  if (c?.grid && v.t !== 's' && !place) {
+    const list = c.gridViews ??= []
+    if (!list.some(x => vkey(x) === key)) {
+      const old = v.pre ? list.findIndex(x => x.pre) : -1
+      if (old < 0) list.push(v)
+      else {
+        const was = vkey(list[old]), g = c.gridCustom
+        list[old] = v
+        if (g?.by[was]) { g.by[key] = g.by[was]; delete g.by[was] }
+        if (c.gridOrder) c.gridOrder = c.gridOrder.map(id => id === was ? key : id)
+      }
+    }
+    c.gridFocus = key
+    if (c.gridCustom) c.gridCustom.z = [...(c.gridCustom.z ?? []).filter(id => id !== key), key]
+    save()
+    invalidate('canvas', 'sidebar', 'explorer')
+    afterRender(() => {
+      const win = [...document.querySelectorAll<HTMLElement>('.win')].find(w => w.dataset.sid === key)
+      win?.scrollIntoView({ block: 'nearest' })
+      if (takeFocus) (win?.querySelector('.doc') as HTMLElement | null)?.focus()
+    })
+    return
+  }
   if (c && !place) {
     const at = locate(c, key)
     if (at) {
@@ -999,7 +1024,12 @@ function after(v: View, takeFocus = true): void {
 export function focusActive(): void {
   const c = cv()
   if (!c) return
-  if (c.grid) { const sid = c.gridFocus ?? windowSessions(c.project)[0]?.id; if (sid) terms.get(sid)?.focus(); return }
+  if (c.grid) {
+    const sid = c.gridFocus ?? windowSessions(c.project)[0]?.id
+    if (sid && terms.get(sid)) terms.get(sid)!.focus()
+    else (document.querySelector('.win.focused .doc') as HTMLElement | null)?.focus() // a file's window
+    return
+  }
   const v = activeView(focusedGroup(c))
   if (v?.t === 's') terms.get(v.sid)?.focus()
   else if (v) (document.querySelector('.group.focused .doc') as HTMLElement | null)?.focus()

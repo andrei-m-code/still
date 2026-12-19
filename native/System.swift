@@ -200,6 +200,24 @@ enum FS {
     return ["text": text, "size": size, "trunc": size > max, "mtime": mtime]
   }
 
+  /// Saves an edited file in place, keeping its mode and links. With `mtime`, only if the file hasn't changed
+  /// on disk since it was read.
+  static func write(_ path: String, text: String, mtime: Double?) -> [String: Any] {
+    var st = stat()
+    guard stat(path, &st) == 0 else { return ["error": "This file no longer exists."] }
+    if (st.st_mode & S_IFMT) == S_IFDIR { return ["error": "Is a folder"] }
+    let now = Double(st.st_mtimespec.tv_sec) * 1000 + Double(st.st_mtimespec.tv_nsec) / 1e6
+    if let m = mtime, abs(m - now) > 1 { return ["conflict": true] }
+    guard let h = FileHandle(forWritingAtPath: path) else { return ["error": "Still can’t write this file. Check its permissions."] }
+    defer { try? h.close() }
+    do {
+      try h.truncate(atOffset: 0)
+      try h.write(contentsOf: Data(text.utf8))
+      try h.synchronize()
+    } catch { return ["error": error.localizedDescription] }
+    return ["mtime": statInfo(path)["mtime"] ?? now]
+  }
+
   static func statInfo(_ path: String) -> [String: Any] {
     var st = stat()
     guard stat(path, &st) == 0 else { return ["exists": false] }

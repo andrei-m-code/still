@@ -458,6 +458,12 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .doc .banner.warn { color: var(--warn); }
 .doc .banner .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .code { display: table; min-width: 100%; padding: 8px 0 40px; tab-size: 4; }
+/* Editing in place: the text area takes the document's room, under the banner. */
+.doc.editing { display: flex; flex-direction: column; overflow: hidden; }
+.doc.editing .banner { position: static; flex: none; }
+.doc.editing .code { display: block; flex: 1; min-height: 0; padding: 0; }
+.doc textarea.edit { display: block; width: 100%; height: 100%; box-sizing: border-box; margin: 0; border: 0; outline: 0; resize: none; padding: 8px 14px 40px;
+  background: transparent; color: var(--text); font: inherit; white-space: pre; tab-size: 4; caret-color: var(--accent); }
 .ln { display: table-row; }
 .ln > span { display: table-cell; white-space: pre; padding: 0 16px 0 0; }
 .ln > .n { width: 1%; min-width: 48px; text-align: right; color: var(--text3); padding: 0 14px 0 16px; -webkit-user-select: none; user-select: none; opacity: .75; }
@@ -638,6 +644,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .win-size.xy:hover::after { opacity: 1; border-color: var(--accent); }
 .win-size.x:hover, .win-size.y:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .win.sizing { z-index: 4; box-shadow: 0 0 0 1.5px var(--accent), 0 12px 32px rgba(0, 0, 0, .16); }
+.win-bar .name.pre { font-style: italic; }
 .board-size { flex: none; }
 .board-size button { flex: none; padding: 0 10px; }
 .board-empty { grid-column: 1 / -1; align-self: center; text-align: center; color: var(--text3); font-size: 13px; }

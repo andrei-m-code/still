@@ -42,6 +42,8 @@ export const commands: Cmd[] = [
   { id: 'redoLayout', label: 'Redo Layout Change', key: 'Cmd+Shift+Z', group: 'Canvas' },
   { id: 'returnToTerminal', label: 'Return to Terminal', key: 'Cmd+Escape', group: 'Canvas' },
   { id: 'find', label: 'Find in Pane', key: 'Cmd+F', group: 'Pane' },
+  { id: 'editFile', label: 'Edit File', key: 'Cmd+E', group: 'Pane' },
+  { id: 'openInEditor', label: 'Open File in Editor', key: 'Cmd+Shift+E', group: 'Pane' },
   { id: 'clearTerminal', label: 'Clear Scrollback', group: 'Pane' },
   { id: 'stopSession', label: 'Stop Session', group: 'Pane' },
   { id: 'resumeSession', label: 'Resume Conversation', group: 'Pane' },

@@ -1,11 +1,11 @@
-// Read-only documents: file previews and Git diffs.
+// Documents: file previews, with plain editing in place, and Git diffs.
 
 import { goBack, focusActive } from './actions'
 import { boot, rpc } from './bridge'
 import { esc, highlight } from './highlight'
 import { vkey } from './layout'
 import { type View, basename, rootById } from './store'
-import { h, icon, toast } from './ui'
+import { alert, h, icon, toast } from './ui'
 
 export interface DocView {
   key: string
@@ -17,6 +17,10 @@ export interface DocView {
   openFind(): void
   refresh(): void
   label(): string
+  /** Starts editing in place, where the document can be edited. */
+  edit?(): void
+  /** Edits not saved yet. */
+  dirty?: boolean
 }
 
 const docs = new Map<string, DocView>()
@@ -31,6 +35,13 @@ export function docFor(v: Exclude<View, { t: 's' }>): DocView {
 export function dropDoc(key: string): void {
   docs.get(key)?.dispose()
   docs.delete(key)
+}
+
+/** Asks before a document with unsaved edits is closed. Resolves to whether to go on. */
+export async function mayClose(key: string): Promise<boolean> {
+  const d = docs.get(key)
+  if (!d?.dirty) return true
+  return await alert(`Discard your changes to ${d.label()}?`, 'They haven’t been saved.', ['Discard', 'Cancel'], 0) === 0
 }
 
 export function refreshDocs(): void {
@@ -148,18 +159,29 @@ class FileView extends Base {
   private text = ''
   private reveal = false
   private source = false
+  // Editing in place: a plain text area over the same text. ⌘S saves, Esc leaves.
+  private editable = false
+  private area?: HTMLTextAreaElement
+  private stale = false
+  dirty = false
   constructor(root: string, path: string) { super(vkey({ t: 'f', root, path }), root, path) }
   label(): string { return basename(this.path) }
   async load(): Promise<void> {
     const abs = absPath(this.root, this.path)
     const st = await rpc<any>('fs.stat', { path: abs }).catch(() => null)
+    if (this.area) { // being edited: the text stays, and a change on disk is only pointed out
+      if (!this.stale && (!st?.exists || st.mtime !== this.mtime)) { this.stale = true; this.editBanner() }
+      return
+    }
     if (!st?.exists) {
+      this.editable = false
       if (this.text || this.el.classList.contains('pic')) this.setBanner('Deleted from disk. Showing its last content.', true)
       else this.note('This file no longer exists.')
       return
     }
     if (st.mtime === this.mtime) return
     this.mtime = st.mtime
+    this.editable = false // until the text is read again, whole
     const image = IMAGE.test(this.path) && !this.source
     this.el.classList.toggle('pic', image)
     if (image) { this.showImage(abs, st.size, st.mtime); return }
@@ -184,6 +206,60 @@ class FileView extends Base {
     } else if (r.trunc) this.setBanner(`Showing the first ${fmtSize(2 << 20)} of ${fmtSize(r.size)}.`, true)
     else if (IMAGE.test(this.path)) this.setBanner('SVG source', false, [this.toggle('Show Image')])
     else this.setBanner(wt)
+    this.editable = !hidden && !r.trunc && this.root !== '/' // whole, as it is on disk, and not an output log
+  }
+
+  edit(): void {
+    if (this.area) { this.area.focus(); return }
+    if (!this.editable) { toast('This file can’t be edited here.', true); return }
+    const area = this.area = h('textarea', { class: 'edit', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', wrap: 'off', 'aria-label': `Edit ${this.label()}` }) as HTMLTextAreaElement
+    area.value = this.text
+    area.addEventListener('input', () => { if (!this.dirty) { this.dirty = true; this.editBanner() } })
+    area.addEventListener('keydown', e => {
+      if (e.metaKey && !e.shiftKey && !e.altKey && e.code === 'KeyS') { e.preventDefault(); e.stopPropagation(); void this.save() }
+      else if (e.key === 'Escape' && !e.metaKey) { e.preventDefault(); e.stopPropagation(); void this.leave() }
+      else if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); document.execCommand('insertText', false, '\t') }
+    })
+    const top = this.el.scrollTop
+    this.body.replaceChildren(area)
+    this.el.classList.add('editing')
+    this.editBanner()
+    area.setSelectionRange(0, 0)
+    area.scrollTop = top
+    area.focus()
+  }
+  private editBanner(): void {
+    const b = (label: string, run: () => void, primary = false) => h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: run }, label)
+    if (this.stale) this.setBanner('This file changed on disk while you were editing.', true, [b('Overwrite', () => void this.save(true)), b('Reload', () => this.done())])
+    else if (this.dirty) this.setBanner('Edited', false, [b('Save', () => void this.save(), true), b('Discard', () => void this.leave())])
+    else this.setBanner('Editing', false, [b('Done', () => void this.leave())])
+  }
+  private async save(over = false): Promise<void> {
+    const area = this.area
+    if (!area || (!this.dirty && !over)) return
+    const text = area.value
+    const r = await rpc<any>('fs.write', { path: absPath(this.root, this.path), text, mtime: over ? undefined : this.mtime }).catch((e: Error) => ({ error: e.message }))
+    if (r.conflict) { this.stale = true; this.editBanner(); return }
+    if (r.error) { toast(r.error, true); return }
+    this.mtime = r.mtime
+    this.text = text
+    this.stale = false
+    this.dirty = area.value !== text // typed on while it saved
+    this.editBanner()
+  }
+  /** Esc and Done: back to the preview, after asking about edits that aren't saved. */
+  private async leave(): Promise<void> {
+    if (this.dirty && await alert(`Discard your changes to ${this.label()}?`, 'They haven’t been saved.', ['Discard', 'Keep Editing'], 0) !== 0) { this.area?.focus(); return }
+    this.done()
+  }
+  private done(): void {
+    const had = this.el.contains(document.activeElement)
+    this.area = undefined
+    this.dirty = this.stale = false
+    this.el.classList.remove('editing')
+    this.mtime = 0
+    void this.load()
+    if (had) this.focus()
   }
 
   // Fits the pane, never enlarged past its own size. Click for actual size; transparency shows on a soft checkerboard.

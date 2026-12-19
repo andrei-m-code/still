@@ -4,7 +4,7 @@ import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
   muteItem, sessionLaunch, sessionTheme, spin, stop, windowSessions,
 } from './actions'
-import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
+import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
   type Canvas, type Group, type Node, type Session, type Side, type Split, type View,
@@ -12,7 +12,7 @@ import {
 } from './store'
 import { terms, termFor } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup } from './ui'
-import { absPath, copyPath, docFor, dropDoc } from './views'
+import { absPath, copyPath, docFor, dropDoc, mayClose } from './views'
 import { sessionMenu } from './sidebar'
 import { rpc } from './bridge'
 
@@ -124,37 +124,46 @@ export function stepGridSize(c: Canvas, by: 1 | -1): void {
 
 function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTMLElement {
   const rank = (id: string) => { const i = c.gridOrder?.indexOf(id) ?? -1; return i < 0 ? Infinity : i }
-  const list = windowSessions(c.project).map((s, i) => ({ s, i }))
-    .sort((a, b) => (rank(a.s.id) - rank(b.s.id)) || a.i - b.i).map(x => x.s)
+  type Win = { id: string; s?: Session; v?: Exclude<View, { t: 's' }> }
+  const all: Win[] = [...windowSessions(c.project).map(s => ({ id: s.id, s })), ...(c.gridViews ?? []).map(v => ({ id: vkey(v), v }))]
+  const list = all.map((w, i) => ({ w, i })).sort((a, b) => (rank(a.w.id) - rank(b.w.id)) || a.i - b.i).map(x => x.w)
   const size: Size = c.gridSize ?? 'm'
   const board = h('div', { class: 'board' })
-  list.forEach((s, i) => {
-    const key = vkey({ t: 's', sid: s.id })
+  list.forEach(({ id, s, v }, i) => {
+    const key = s ? vkey({ t: 's', sid: s.id }) : id
     visible.add(key)
-    const body = h('div', { class: 'win-body' })
+    const body = h('div', { class: s ? 'win-body' : 'win-body gbody' })
     const bar = h('div', { class: 'win-bar' })
-    fillBar(bar, s)
-    bar.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
-    const win = h('div', { class: 'win' + (c.gridFocus === s.id ? ' focused' : '') + (needsYou(s.id) ? ' needs' : doneUnseen(s.id) ? ' done' : ''), 'data-sid': s.id, style: { order: String(i) } }, bar, body,
+    if (s) {
+      fillBar(bar, s)
+      bar.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
+    } else fillDocBar(bar, c, v!)
+    const win = h('div', { class: 'win' + (c.gridFocus === id ? ' focused' : '') + (s && needsYou(id) ? ' needs' : s && doneUnseen(id) ? ' done' : ''), 'data-sid': id, style: { order: String(i) } }, bar, body,
       (['x', 'y', 'xy'] as const).map(d => h('div', { class: 'win-size ' + d, onpointerdown: (e: PointerEvent) => sizeWindow(e, c, board, win, d) })))
     win.addEventListener('pointerdown', () => {
-      if (rt(s.id).unseen) { rt(s.id).unseen = false; invalidate('headers', 'sidebar') } // looked at now
-      if (c.gridFocus === s.id) { raise(c, board, s.id); return }
-      c.gridFocus = s.id
-      raise(c, board, s.id)
+      if (s && rt(id).unseen) { rt(id).unseen = false; invalidate('headers', 'sidebar') } // looked at now
+      if (c.gridFocus === id) { raise(c, board, id); return }
+      c.gridFocus = id
+      raise(c, board, id)
       save()
       board.querySelectorAll('.win.focused').forEach(w => w.classList.remove('focused'))
       win.classList.add('focused')
       invalidate('sidebar')
     }, true)
     bar.addEventListener('pointerdown', e => grabWindow(e, c, board, win))
-    bar.addEventListener('dblclick', () => { c.grid = undefined; openView({ t: 's', sid: s.id }) })
+    bar.addEventListener('dblclick', () => { c.grid = undefined; openView(s ? { t: 's', sid: id } : v!) })
     board.append(win)
-    const t = termFor(s.id)
+    if (!s) {
+      const d = docFor(v!)
+      d.mount(body)
+      mounted.set(key, d)
+      return
+    }
+    const t = termFor(id)
     t.mount(body)
     mounted.set(key, t)
-    ensureHistory(s.id)
-    renderEnd(s.id)
+    ensureHistory(id)
+    renderEnd(id)
   })
   if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude or Codex sessions in this project.'))
   const n = Math.max(1, list.length)
@@ -231,6 +240,34 @@ function fillBar(bar: HTMLElement, s: Session): void {
   bar.replaceChildren(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name' }, s.name), statusMark(s.id) ?? '', acts)
 }
 
+/** What a file's tab and its window offer: Edit, for a file that can be edited in place, and Open in Editor. */
+function docButtons(v: Exclude<View, { t: 's' }>): HTMLElement[] {
+  const out: HTMLElement[] = []
+  if (v.t === 'f' && !v.chat && v.root !== '/') out.push(ibtn('pencil', `Edit  ${keyLabel('editFile')}`, () => docFor(v).edit?.()))
+  out.push(ibtn('open', `Open in Editor  ${keyLabel('openInEditor')}`, () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
+  return out
+}
+
+/** The title bar of a file's or a diff's window: its name, where it is, and Close. */
+function fillDocBar(bar: HTMLElement, c: Canvas, v: Exclude<View, { t: 's' }>): void {
+  const l = viewLabel(v), key = vkey(v)
+  bar.title = 'Drag to move · double-click to open in the panes'
+  const acts = h('span', { class: 'win-acts' }, ...docButtons(v), ibtn('close', 'Close', async () => {
+    if (!await mayClose(key)) return
+    c.gridViews = c.gridViews?.filter(x => vkey(x) !== key)
+    if (c.gridCustom) delete c.gridCustom.by[key]
+    if (c.gridFocus === key) c.gridFocus = undefined
+    if (!locate(c, key)) dropDoc(key)
+    save()
+    invalidate('canvas', 'sidebar', 'explorer')
+  }))
+  acts.addEventListener('pointerdown', e => e.stopPropagation())
+  acts.addEventListener('dblclick', e => e.stopPropagation())
+  bar.replaceChildren(h('span', { class: 'glyph' }, icon(l.glyph)), h('span', { class: 'name' + (v.pre ? ' pre' : ''), title: l.title }, l.label), acts)
+}
+/** Whether a window with this id is still on the board: a session, or a file opened there. */
+const onBoard = (c: Canvas, id: string) => !!sess(id) || !!c.gridViews?.some(v => vkey(v) === id)
+
 /** The countdown before a session is removed: a ring that fills, picking up where it was after a
  *  redraw. Clicking it cancels. */
 export function removeRing(sid: string, since: number): HTMLElement {
@@ -278,7 +315,7 @@ function stack(c: Canvas, board: HTMLElement): void {
 function raise(c: Canvas, board: HTMLElement, sid: string): void {
   const g = c.gridCustom
   if (!g || g.z?.[g.z.length - 1] === sid) return
-  g.z = [...(g.z ?? []).filter(id => id !== sid && sess(id)), sid]
+  g.z = [...(g.z ?? []).filter(id => id !== sid && onBoard(c, id)), sid]
   stack(c, board)
   save()
 }
@@ -307,7 +344,7 @@ function enterCustom(c: Canvas, board: HTMLElement): void {
 }
 function leaveDrag(c: Canvas): void {
   const g = c.gridCustom!
-  for (const id of Object.keys(g.by)) if (!sess(id)) delete g.by[id] // sessions that are gone
+  for (const id of Object.keys(g.by)) if (!onBoard(c, id)) delete g.by[id] // windows that are gone
   save()
   moving = movePending = false
   invalidate('canvas') // the header changes, and the terminals fit their new sizes
@@ -551,9 +588,7 @@ function groupMeta(c: Canvas, g: Group, v: View | undefined): HTMLElement {
   const home = c.project ? rootById(rid)?.project.id === c.project && rootById(rid)?.project.roots[0]?.id === rid : false
   const where = home ? '' : whereLabel(v)
   const acts = h('div', { class: 'acts' })
-  if (v && v.t !== 's') {
-    acts.append(ibtn('open', 'Open in Editor', () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
-  }
+  if (v && v.t !== 's') acts.append(...docButtons(v))
   acts.append(
     ibtn('more', 'More', async e => { const el = e.currentTarget as Element; if (v) void menuAt(el, await tabMenu(c, g, v)) }),
   )
@@ -587,8 +622,11 @@ export function setFocus(gid: string): void {
   invalidate('toolbar', 'explorer', 'headers', 'sidebar')
 }
 
-export function closeTab(c: Canvas, key: string): void {
-  if (key.startsWith('f:') || key.startsWith('d:')) dropDoc(key)
+export async function closeTab(c: Canvas, key: string): Promise<void> {
+  if (key.startsWith('f:') || key.startsWith('d:')) {
+    if (!await mayClose(key)) return
+    dropDoc(key)
+  }
   hideView(key, c)
 }
 

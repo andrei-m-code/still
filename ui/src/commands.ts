@@ -8,7 +8,7 @@ import { activeView, focusedGroup, groups, redoLayout, undoLayout, vkey } from '
 import { openPalette } from './palette'
 import { openSettings } from './settings'
 import { setMode, toggleSidebar } from './sidebar'
-import { cv, invalidate, save, sess } from './store'
+import { type View, cv, invalidate, save, sess, ws } from './store'
 import { terms } from './term'
 import { prompt } from './ui'
 import { rpc } from './bridge'
@@ -17,6 +17,15 @@ function focusedSession(): string | undefined {
   const c = cv()
   const v = c && activeView(focusedGroup(c))
   return v?.t === 's' ? v.sid : undefined
+}
+
+/** The file or diff in the focused pane, or in the selected window of the windows view. */
+function focusedDoc(): Exclude<View, { t: 's' }> | undefined {
+  const c = cv()
+  if (!c) return undefined
+  if (c.grid) return c.gridViews?.find(v => vkey(v) === c.gridFocus)
+  const v = activeView(focusedGroup(c))
+  return v && v.t !== 's' ? v : undefined
 }
 
 export function runCommand(id: string): void {
@@ -69,11 +78,19 @@ export function runCommand(id: string): void {
       break
     }
     case 'find': {
-      if (sid) terms.get(sid)?.openFind()
-      else {
-        const v = c && activeView(focusedGroup(c))
-        if (v && v.t !== 's') import('./views').then(m => m.docFor(v).openFind())
-      }
+      const v = focusedDoc()
+      if (v) import('./views').then(m => m.docFor(v).openFind())
+      else if (sid) terms.get(sid)?.openFind()
+      break
+    }
+    case 'editFile': {
+      const v = focusedDoc()
+      if (v) import('./views').then(m => m.docFor(v).edit?.())
+      break
+    }
+    case 'openInEditor': {
+      const v = focusedDoc()
+      if (v) import('./views').then(m => rpc('open.file', { path: m.absPath(v.root, v.path), app: ws.settings.editor }))
       break
     }
     case 'clearTerminal': if (sid) terms.get(sid)?.term.clear(); break

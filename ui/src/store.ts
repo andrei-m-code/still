@@ -48,6 +48,9 @@ export interface Canvas {
   lastRoot?: string | null
   /** The windows view: the project's Claude and Codex sessions tiled as windows, and the one in front. */
   grid?: boolean; gridFocus?: string
+  /** Files and diffs opened in the windows view: windows on the board beside the sessions'. Layout, order and
+   *  selection name them by their view key. */
+  gridViews?: Exclude<View, { t: 's' }>[]
   /** Window size in that view (medium when unset), and the windows' order. */
   gridSize?: 's' | 'l'; gridOrder?: string[]
   /** The custom layout, once a window has been resized by hand: each window as [columns, rows, column, row] on

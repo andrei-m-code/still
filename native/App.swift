@@ -458,7 +458,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       reply(true)
     case "open.file":
       let u = URL(fileURLWithPath: s("path"))
-      if let app = a["app"] as? String, !app.isEmpty, let au = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app) ?? appURL(named: app) {
+      // The editor named in Settings; with none named, a code editor that is installed, before the system's
+      // choice for the file's type (which is often Xcode).
+      let named = (a["app"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      let editor = named.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) ?? appURL(named: $0) }
+        ?? (named == nil ? ["Visual Studio Code", "Cursor", "Zed", "Sublime Text"].lazy.compactMap { self.appURL(named: $0) }.first : nil)
+      if let au = editor {
         NSWorkspace.shared.open([u], withApplicationAt: au, configuration: NSWorkspace.OpenConfiguration())
       } else {
         NSWorkspace.shared.open(u)

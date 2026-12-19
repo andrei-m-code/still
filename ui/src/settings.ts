@@ -168,7 +168,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row('Codex session', null, show('usage.codex.session', 'usage')),
         row('Codex week', null, show('usage.codex.week', 'usage'))),
       card('Files',
-        row('External editor', 'App name or bundle ID used by Open in Editor. Empty uses the system default.', text(() => st.editor, v => (st.editor = v), 'Visual Studio Code')),
+        row('External editor', 'App name or bundle ID used by Open in Editor. Empty uses Visual Studio Code, Cursor, Zed or Sublime Text if one is installed, else the system default.', text(() => st.editor, v => (st.editor = v), 'Automatic')),
         row('Show hidden files', null, toggle(() => st.showHidden, v => (st.showHidden = v))),
         row('Show ignored files', 'Files matched by .gitignore.', toggle(() => st.showIgnored, v => (st.showIgnored = v))))),
     appearance: () => h('div', null,
