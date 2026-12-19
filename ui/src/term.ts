@@ -14,11 +14,11 @@ export const MONO = '"Berkeley Mono", "IBM Plex Mono", ui-monospace, "SF Mono", 
 const dark = matchMedia('(prefers-color-scheme: dark)')
 
 const PAPER: ITheme = {
-  background: '#f4efe4', foreground: '#3a352f', cursor: '#4f6d8f', cursorAccent: '#f4efe4',
-  selectionBackground: 'rgba(79,109,143,.2)', selectionInactiveBackground: 'rgba(79,109,143,.1)',
-  scrollbarSliderBackground: 'rgba(58,53,47,.3)', scrollbarSliderHoverBackground: 'rgba(58,53,47,.44)', scrollbarSliderActiveBackground: 'rgba(58,53,47,.54)',
-  black: '#3a352f', red: '#a8503f', green: '#5b7740', yellow: '#9a6b22', blue: '#4f6d8f', magenta: '#875c78', cyan: '#3f7774', white: '#ddd5c5',
-  brightBlack: '#857b6f', brightRed: '#bb5f4d', brightGreen: '#6c8a4e', brightYellow: '#ae7d33', brightBlue: '#5f7fa3', brightMagenta: '#9a6d8a', brightCyan: '#4f8a86', brightWhite: '#fbf8f1',
+  background: '#f8f5ef', foreground: '#33312d', cursor: '#5b6db3', cursorAccent: '#f8f5ef',
+  selectionBackground: 'rgba(91,109,179,.2)', selectionInactiveBackground: 'rgba(91,109,179,.1)',
+  scrollbarSliderBackground: 'rgba(51,49,45,.26)', scrollbarSliderHoverBackground: 'rgba(51,49,45,.4)', scrollbarSliderActiveBackground: 'rgba(51,49,45,.5)',
+  black: '#33312d', red: '#c05a53', green: '#4d8352', yellow: '#9c7226', blue: '#5577bb', magenta: '#8e62b0', cyan: '#357f7c', white: '#e7e1d6',
+  brightBlack: '#8a8479', brightRed: '#cf746d', brightGreen: '#6b9f6f', brightYellow: '#bd9142', brightBlue: '#7090cb', brightMagenta: '#a47ec2', brightCyan: '#53a09c', brightWhite: '#fdfbf7',
 }
 
 export const isPaper = () => document.documentElement.classList.contains('paper')
