@@ -104,6 +104,8 @@ export interface MenuItem {
   run?: () => void; sub?: MenuItem[]
   /** A slider over named stops instead of an item: `value` is the stop it starts at, `slide` gets the one it's let go at. */
   slider?: string[]; value?: number; slide?: (stop: number) => void
+  /** Pictures to pick from, laid out as a grid: `value` is the chosen one, and `slide` gets the one clicked. */
+  grid?: { title: string; swatch: string[] }[]
 }
 
 export async function popup(items: (MenuItem | false | null | undefined)[], x: number, y: number): Promise<void> {
@@ -116,7 +118,7 @@ export async function popup(items: (MenuItem | false | null | undefined)[], x: n
       const id = String(n++)
       if (m.run) actions.set(id, m.run)
       if (m.slide) actions.set(id, m.slide)
-      return { id, slider: m.slider, value: m.value, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, icon: m.icon, swatch: m.swatch, sub: m.sub ? ser(m.sub) : undefined }
+      return { id, slider: m.slider, grid: m.grid, value: m.value, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, icon: m.icon, swatch: m.swatch, sub: m.sub ? ser(m.sub) : undefined }
     })
   const picked = await rpc<string | null>('menu', { items: ser(items), x, y }).catch(() => null)
   if (picked != null) { const [id, stop] = picked.split(':'); actions.get(id)?.(Number(stop)) }

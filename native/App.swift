@@ -632,6 +632,39 @@ final class MenuPicker: NSObject {
     i.view = v
     return i
   }
+  /// A row of pictures to pick from, three across, each with its name under it and a ring around the chosen one.
+  /// A click picks "<id>:<cell>" and closes the menu.
+  private func grid(_ id: String, _ cells: [[String: Any]], _ value: Int) -> NSMenuItem {
+    let w: CGFloat = 132, h: CGFloat = 62, gap: CGFloat = 12, pad: CGFloat = 14, label: CGFloat = 20, cols = 3
+    let rows = (cells.count + cols - 1) / cols
+    let v = NSView(frame: NSRect(x: 0, y: 0, width: pad * 2 + CGFloat(cols) * w + CGFloat(cols - 1) * gap, height: 8 + CGFloat(rows) * (h + label + 6)))
+    for (n, cell) in cells.enumerated() {
+      let colors = (cell["swatch"] as? [String] ?? []).map(Self.color)
+      guard colors.count == 6 else { continue }
+      let x = pad + CGFloat(n % cols) * (w + gap), top = 6 + CGFloat(n / cols) * (h + label + 6)
+      let b = NSButton(image: Self.swatch(colors, ring: n == value), target: self, action: #selector(cellPicked(_:)))
+      b.isBordered = false
+      b.imageScaling = .scaleNone
+      b.tag = n
+      b.identifier = NSUserInterfaceItemIdentifier(id)
+      b.frame = NSRect(x: x, y: v.frame.height - top - h, width: w, height: h)
+      let title = cell["title"] as? String ?? ""
+      b.setAccessibilityLabel(title)
+      let name = NSTextField(labelWithString: title)
+      name.font = .menuFont(ofSize: 12)
+      name.textColor = n == value ? .labelColor : .secondaryLabelColor
+      name.alignment = .center
+      name.frame = NSRect(x: x, y: v.frame.height - top - h - label, width: w, height: 16)
+      v.addSubview(b); v.addSubview(name)
+    }
+    let i = NSMenuItem()
+    i.view = v
+    return i
+  }
+  @objc private func cellPicked(_ b: NSButton) {
+    picked = "\(b.identifier?.rawValue ?? ""):\(b.tag)"
+    root?.cancelTracking()
+  }
   @objc private func slide(_ s: NSSlider) {
     guard let (name, stops, id) = names[ObjectIdentifier(s)] else { return }
     let n = min(stops.count - 1, max(0, Int(s.doubleValue.rounded())))
@@ -652,6 +685,10 @@ final class MenuPicker: NSObject {
         m.addItem(slider(title, it["id"] as? String ?? "", stops, it["value"] as? Int ?? 0))
         continue
       }
+      if let cells = it["grid"] as? [[String: Any]], !cells.isEmpty {
+        m.addItem(grid(it["id"] as? String ?? "", cells, it["value"] as? Int ?? -1))
+        continue
+      }
       if let h = it["header"] as? Bool, h {
         if #available(macOS 14.0, *) { m.addItem(NSMenuItem.sectionHeader(title: title)) }
         else { let i = NSMenuItem(title: title, action: nil, keyEquivalent: ""); i.isEnabled = false; m.addItem(i) }
@@ -664,6 +701,8 @@ final class MenuPicker: NSObject {
       if it["checked"] as? Bool == true { i.state = .on }
       if let sym = it["icon"] as? String, let img = NSImage(systemSymbolName: sym, accessibilityDescription: nil) { i.image = img }
       if let sw = it["swatch"] as? [String], sw.count == 6 { i.image = Self.swatch(sw.map(Self.color)) }
+      // macOS 27 hides menu images unless an item asks for its own.
+      if #available(macOS 27.0, *), i.image != nil { i.preferredImageVisibility = .visible }
       if let k = it["key"] as? String, !k.isEmpty {
         var mods: NSEvent.ModifierFlags = []
         var key = k
@@ -687,19 +726,32 @@ final class MenuPicker: NSObject {
     let v = UInt32(hex.dropFirst(), radix: 16) ?? 0
     return NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
   }
-  /// A terminal in small: its background, a prompt mark and cursor in the accent color, and a few words of
-  /// output in the text color and three of its own colors.
-  private static func swatch(_ c: [NSColor]) -> NSImage {
-    NSImage(size: NSSize(width: 34, height: 22), flipped: true) { r in
-      let box = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+  /// A terminal in small: a prompt, a command and a few lines of output in the theme's own colors.
+  /// The colors are background, text, accent, green, yellow and blue.
+  private static func swatch(_ c: [NSColor], ring: Bool = false) -> NSImage {
+    NSImage(size: NSSize(width: 132, height: 62), flipped: true) { r in
+      let box = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
       box.addClip()
       c[0].setFill(); r.fill()
-      let word = { (x: CGFloat, y: CGFloat, w: CGFloat, col: NSColor) in col.setFill(); NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: 2), xRadius: 1, yRadius: 1).fill() }
-      word(4, 4.5, 3, c[2]); word(9, 4.5, 11, c[1])
-      word(4, 8.5, 7, c[3]); word(13, 8.5, 9, c[1].withAlphaComponent(0.55)); word(24, 8.5, 5, c[4])
-      word(4, 12.5, 12, c[1].withAlphaComponent(0.55)); word(18, 12.5, 6, c[5])
-      word(4, 16.5, 3, c[2]); c[2].setFill(); NSRect(x: 9, y: 15.5, width: 2.5, height: 4).fill()
-      NSColor.gray.withAlphaComponent(0.35).setStroke(); box.lineWidth = 1; box.stroke()
+      let font = NSFont.monospacedSystemFont(ofSize: 9, weight: .medium)
+      let lines: [[(String, NSColor)]] = [
+        [("❯ ", c[2]), ("npm test", c[1])],
+        [("✓ ", c[3]), ("12 passed", c[1].withAlphaComponent(0.7))],
+        [("! ", c[4]), ("1 skipped ", c[1].withAlphaComponent(0.7)), ("ui.ts", c[5])],
+        [("❯ ", c[2])],
+      ]
+      for (n, line) in lines.enumerated() {
+        var x: CGFloat = 9
+        let y = 6 + CGFloat(n) * 12.5
+        for (text, color) in line {
+          let part = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+          part.draw(at: NSPoint(x: x, y: y))
+          x += part.size().width
+        }
+        if n == lines.count - 1 { c[2].setFill(); NSRect(x: x, y: y + 1, width: 5.5, height: 10.5).fill() }
+      }
+      if ring { NSColor.controlAccentColor.setStroke(); box.lineWidth = 5 } else { NSColor.gray.withAlphaComponent(0.35).setStroke(); box.lineWidth = 1 }
+      box.stroke()
       return true
     }
   }

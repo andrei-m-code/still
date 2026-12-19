@@ -143,12 +143,15 @@ export function sessionTheme(s: Session): MenuItem {
   const look = (t: Theme) => [t.bg, t.text, t.accent, t.ansi[2], t.ansi[3], t.ansi[4]]
   // The app's own theme, or its plain light or dark: only the terminal's colors are known here.
   const app = themeById(ws.settings.theme), plain = termTheme()
-  return { label: cur ? `Theme: ${cur.label}` : 'Theme', sub: [
-    { label: 'Default', checked: !cur, swatch: app ? look(app) : [plain.background!, plain.foreground!, plain.cursor!, plain.green!, plain.yellow!, plain.blue!], run: () => set('') },
-    { sep: true },
-    // Themes that differ from another by their sidebar alone look the same in a terminal, and are left out.
-    ...THEMES.filter(t => !t.sb || t === cur).map(t => ({ label: t.label, checked: t === cur, swatch: look(t), run: () => set(t.id) })),
-  ] }
+  // Themes that differ from another by their sidebar alone look the same in a terminal, and are left out.
+  const list = THEMES.filter(t => !t.sb || t === cur)
+  return { label: cur ? `Theme: ${cur.label}` : 'Theme', sub: [{
+    value: cur ? list.indexOf(cur) + 1 : 0, slide: n => set(list[n - 1]?.id ?? ''),
+    grid: [
+      { title: 'Default', swatch: app ? look(app) : [plain.background!, plain.foreground!, plain.cursor!, plain.green!, plain.yellow!, plain.blue!] },
+      ...list.map(t => ({ title: t.label, swatch: look(t) })),
+    ],
+  }] }
 }
 
 /** The model and effort as arguments. Extra arguments that name either win over Still's choice. */
