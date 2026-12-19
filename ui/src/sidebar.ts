@@ -561,7 +561,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const r = rt(s.id)
   const done = isAgent(s.kind) && isLive(s.id) && !!r.unseen && !isWorking(s.id) && !(r.attn && !r.attn.acked)
   row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? 'Finished while you were away' : null }, icon(kindIcon(s.kind))),
-    name, st || s.muted ? h('span', { class: 'meta hide-on-hover' }, st, s.muted ? h('span', { class: 'st dead', title: 'Muted' }, icon('mute')) : null) : '', acts)
+    name, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
   if (tasks.length) {
     row.append(h('span', {
       class: 'disc' + (open ? ' open' : ''), title: open ? 'Hide background tasks' : 'Show background tasks',

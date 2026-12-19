@@ -138,8 +138,9 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
       (['x', 'y', 'xy'] as const).map(d => h('div', { class: 'win-size ' + d, onpointerdown: (e: PointerEvent) => sizeWindow(e, c, board, win, d) })))
     win.addEventListener('pointerdown', () => {
       if (rt(s.id).unseen) { rt(s.id).unseen = false; invalidate('headers', 'sidebar') } // looked at now
-      if (c.gridFocus === s.id) return
+      if (c.gridFocus === s.id) { raise(c, board, s.id); return }
       c.gridFocus = s.id
+      raise(c, board, s.id)
       save()
       board.querySelectorAll('.win.focused').forEach(w => w.classList.remove('focused'))
       win.classList.add('focused')
@@ -264,6 +265,19 @@ function custom(board: HTMLElement, c: Canvas, hgt: number): void {
   board.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`
   board.style.gridAutoRows = `${rowUnit(hgt)}px`
   for (const win of board.querySelectorAll<HTMLElement>('.win')) place(win, g.by[win.dataset.sid!] ?? g.def)
+  stack(c, board)
+}
+/** Overlapping windows lie in the order they were last selected, the selected one on top. */
+function stack(c: Canvas, board: HTMLElement): void {
+  const z = c.gridCustom?.z ?? []
+  for (const win of board.querySelectorAll<HTMLElement>('.win')) win.style.setProperty('--z', String(win.dataset.sid === c.gridFocus ? z.length + 1 : z.indexOf(win.dataset.sid!) + 1))
+}
+function raise(c: Canvas, board: HTMLElement, sid: string): void {
+  const g = c.gridCustom
+  if (!g || g.z?.[g.z.length - 1] === sid) return
+  g.z = [...(g.z ?? []).filter(id => id !== sid && sess(id)), sid]
+  stack(c, board)
+  save()
 }
 const rowUnit = (hgt: number) => Math.max(8, Math.floor((hgt - TOP) / ROWS))
 function place(win: HTMLElement, [cs, rs, col, row]: number[]): void {

@@ -52,7 +52,7 @@ export interface Canvas {
   gridSize?: 's' | 'l'; gridOrder?: string[]
   /** The custom layout, once a window has been resized by hand: each window as [columns, rows, column, row] on
    *  a fine grid that stretches with the board (`by`), and the [columns, rows] of a window with no place yet. */
-  gridCustom?: { def: number[]; by: Record<string, number[]> }
+  gridCustom?: { def: number[]; by: Record<string, number[]>; /** Back to front: the windows last selected. */ z?: string[] }
 }
 export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
 export interface Settings {
