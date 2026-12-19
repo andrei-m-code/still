@@ -1,40 +1,124 @@
-# Still
+<p align="center">
+  <img src="docs/icon.png" width="128" height="128" alt="Still app icon">
+</p>
 
-A quiet macOS workspace for Claude Code sessions, shells and long-running processes. Sessions keep running when you close a pane or quit the app, and come back exactly where they were.
+<h1 align="center">Still</h1>
 
-- **Sessions survive.** Every run lives in its own small worker process, which owns the terminal and keeps a journal of its output. Quit Still, reopen it, and each session reattaches with its scrollback.
-- **Claude-aware.** Still starts Claude with its own session id and per-session hooks, so the sidebar shows when Claude is working, done, or waiting for you. A session expands to show the background shells and subagents Claude started: a shell's output, or a subagent's conversation, opens in a live tab. Notifications only appear when Still is in the background. Resume and Start New are one click after a session ends. The bottom of the sidebar shows how much of your session and weekly limits you've used, when they reset and how far through the week you are, from Claude Code's own usage data and its status line (your own status line still runs). Click it for every limit, including per-model ones, and this week's use by product; turn it off in Settings.
-- **Canvas.** Split panes, tab groups, drag and drop, zoom, and layout undo.
-- **Windows view.** A project with two or more Claude sessions can show them all at once as windows tiled on a dotted board (the windows button next to the project, or ⌥⌘G). Small, Medium and Large (⌥⌘- and ⌥⌘=) set the window size, and the tiling follows the window's width. Drag a title bar to move a window; the others slide out of its way. Picking a session in the sidebar brings its window forward, and double-clicking a title opens it in the panes again.
-- **Files and Changes.** A file tree that follows the focused session, read-only previews with highlighting, and Git diffs (unified or side by side).
-- **Projects are folders.** Open one with ⌘O or drop it onto the window, and drag projects to reorder them. Files dropped onto a terminal type their paths.
-- **Themes.** Auto, Light and Dark, plus soft color themes: Paper, Mist and Sage, Harbor and Ink with a dark sidebar beside a light work area, and dark Midnight, Graphite, Forest and Plum. They color the terminals too, and Claude sessions start in a matching Claude theme.
-- **Keyboard first.** One search (⌘K) finds sessions, projects, files in the current project, settings, usage and commands. A command palette and quick open too. Every shortcut can be changed in Settings.
+<p align="center">
+  A quiet macOS workspace for Claude Code sessions, shells and dev servers.<br>
+  They keep running when you close a pane or quit the app, and come back exactly where they were.
+</p>
+
+<p align="center">
+  <a href="https://github.com/andrei-m-code/still/releases/latest"><b>Download for macOS</b></a>
+  &nbsp;·&nbsp; macOS 13 or later &nbsp;·&nbsp; Apple silicon and Intel &nbsp;·&nbsp; about 2 MB
+</p>
+
+<br>
+
+<p align="center">
+  <img src="docs/screenshots/paper.png" alt="Still in the Paper theme: a Claude session on the left, the file it is discussing and a running dev server on the right">
+</p>
+
+## Why Still
+
+Claude Code is happiest in a terminal, and terminals are fragile: close the tab and the session is gone, and with
+a few of them going at once it's hard to tell which one is waiting for you. Still gives every session a small
+worker process of its own, so nothing ends because a window closed, and puts all of them, with their files and
+Git changes, in one native window.
+
+No Electron and no framework: a Swift shell around a web view, xterm.js, and a tiny C worker per session.
+
+## Features
+
+- **Sessions survive.** Each run lives in its own worker, which owns the terminal and keeps a journal of its
+  output. Quit Still, reopen it, and every session reattaches with its scrollback.
+- **Made for Claude Code.** The sidebar shows when Claude is working (its spark spins), done (a small dot), or
+  waiting for you. A session opens up to show the background shells and subagents Claude started, each in a live
+  tab. Resume or start fresh in one click. Renaming in Claude renames the session, and the other way round.
+- **Usage at a glance.** Your session and weekly limits sit at the bottom of the sidebar, with when they reset and
+  how far through the week you are. Click for every limit, including per-model ones, and a burn-up chart of the
+  week against an even pace.
+- **Windows view.** Show all of a project's Claude sessions at once, tiled as windows on a dotted board, in three
+  sizes. Drag a window to reorder; the others slide out of its way.
+- **Panes and tabs.** Split panes, tab groups, drag and drop, and layout undo.
+- **Files and Changes.** A file tree that follows the focused session, previews with highlighting and images, and
+  Git diffs, unified or side by side.
+- **Projects are folders.** Open one with ⌘O or drop it on the window. Dev servers and other long-running
+  commands run as processes next to your sessions.
+- **Themes.** Auto, Light and Dark, and soft color themes: Paper, Mist and Sage; Harbor and Ink with a dark
+  sidebar beside a light work area; and dark Midnight, Graphite, Forest and Plum. They color the terminals too, and
+  Claude starts in a matching theme.
+- **Keyboard first.** ⌘K searches sessions, projects, files, settings and commands. Every shortcut can be changed
+  in Settings.
+
+<br>
+
+<p align="center">
+  <img src="docs/screenshots/midnight.png" alt="Still in the Midnight theme: four Claude sessions tiled as windows on a dotted board">
+</p>
+
+## Install
+
+1. Download `Still-0.0.1.dmg` from [Releases](https://github.com/andrei-m-code/still/releases/latest), open it,
+   and drag Still to Applications.
+2. Still isn't notarized yet, so macOS stops the first launch. Open **System Settings › Privacy & Security** and
+   click **Open Anyway** next to the message about Still. Or, in Terminal:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Still.app
+   ```
+
+Claude sessions need [Claude Code](https://code.claude.com/docs/en/overview) installed and signed in. Shells and
+processes work without it.
+
+## Shortcuts
+
+| | |
+| --- | --- |
+| ⌘K | Search everything |
+| ⌘O | Open a folder as a project |
+| ⇧⌘T / ⌘T | New Claude session / new shell |
+| ⌘D / ⇧⌘D | New shell to the right / below |
+| ⌥⌘G | Show the project's sessions as windows |
+| ⌘J | Next session that needs you |
+| ⌘1 ⌘2 ⌘3 | Sessions, Files, Changes |
+| ⌘B | Toggle the sidebar |
+| ⌘W / ⇧⌘H | Hide the pane / bring it back |
+| ⌘Z | Undo a layout change |
 
 ## Build
 
 Requires macOS 13 or later, the Xcode command line tools (`swiftc`, `clang`) and Node 18 or later.
 
 ```sh
-make            # build/Still.app (about 2 MB)
+make            # build/Still.app
 make run        # build and open it
 make install    # copy to /Applications
 make check      # type-check the UI
+make release    # a universal app, zipped and in a disk image, in build/release
 ```
 
-With full Xcode, `make ACTOOL=$(xcrun --find actool)` builds the layered Icon Composer icon instead of the flat one (about 1.5 MB larger).
+With full Xcode, `make ACTOOL=$(xcrun --find actool)` builds the layered Icon Composer icon instead of the flat one.
 
-## Layout
+## How it works
 
 | Path | What |
 | --- | --- |
-| `native/worker.c` | `still-worker`: one per run. Daemonizes, owns the PTY, serves a Unix socket, journals output, records exit. Also the Claude hook forwarder. |
-| `native/*.swift` | The AppKit shell: window, WKWebView, menus, native dialogs, process spawning, file system and Git access. |
-| `ui/src/*.ts` | The interface: vanilla TypeScript with xterm.js, bundled by esbuild. |
-| `scripts/icon.swift` | Draws the app icon. |
+| `native/worker.c` | `still-worker`, one per run. Daemonizes, owns the PTY, serves a Unix socket, journals output and records the exit. Also forwards Claude's hooks and status line to the app. |
+| `native/*.swift` | The AppKit shell: window, web view, menus, native dialogs, process spawning, files and Git. |
+| `ui/src/*.ts` | The interface: plain TypeScript with xterm.js, bundled by esbuild. |
+| `scripts/` | The app icon, the README screenshots, and a small debug client. |
 
-Data lives in `~/Library/Application Support/Still/`: `workspace.json` holds projects, sessions and layout, and `runs/` holds each run's socket, journal and exit status. History is stored unencrypted, with owner-only permissions.
+Claude sessions start with their own session id and a `--settings` file for Still's hooks and status line. Still
+writes nothing to your Claude configuration, and your own status line keeps running.
 
-## Debugging
+Data lives in `~/Library/Application Support/Still/`: `workspace.json` holds projects, sessions and layout, and
+`runs/` holds each run's socket, output journal and exit status. Output is stored unencrypted, readable only by you.
 
-`STILL_DATA_DIR=<dir>` runs Still against a separate data folder, and `STILL_HIDDEN=1` runs it without any visible window, Dock icon or dialogs. `STILL_DEBUG=1 build/Still.app/Contents/MacOS/Still` exposes app internals as `window.__s` in the page, and accepts snapshot and eval requests from a local tool over a distributed notification (`app.still.debug`). Neither is active in normal launches.
+## Development
+
+`STILL_DATA_DIR=<dir>` runs Still against a separate data folder, and `STILL_HIDDEN=1` runs it with no window,
+Dock icon or dialogs. `STILL_DEBUG=1` exposes the app's internals to `build/still-dbg`, which runs scripts in the
+page and takes snapshots. `make screenshots` uses all three to take the screenshots above from demo projects; see
+[docs/screenshots.md](docs/screenshots.md).

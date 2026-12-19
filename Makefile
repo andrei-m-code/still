@@ -4,7 +4,7 @@ SWIFT    := $(wildcard native/*.swift)
 UI       := $(wildcard ui/src/*.ts) ui/index.html ui/style.css
 TARGET   := arm64-apple-macos13.0
 
-.PHONY: all run check clean install
+.PHONY: all run check clean install screenshots release
 
 all: $(APP)
 
@@ -68,6 +68,15 @@ $(APP): build/Still build/still-worker build/ui/app.js $(ICON) native/Info.plist
 check: node_modules/.ok
 	npx tsc --noEmit -p .
 
+# Talks to a copy started with STILL_DEBUG=1: `build/still-dbg eval <js>` and `build/still-dbg snap <png>`.
+build/still-dbg: scripts/dbg.swift
+	@mkdir -p build
+	swiftc -O -o $@ $<
+
+# The README screenshots, from demo projects in a hidden copy. See docs/screenshots.md.
+screenshots: $(APP) build/still-dbg
+	sh scripts/screenshots.sh
+
 # Quits only the interface. Sessions keep running in their workers.
 run: $(APP)
 	-@osascript -e 'tell application id "app.still.desktop" to quit' 2>/dev/null; sleep 0.5
@@ -78,6 +87,26 @@ install: $(APP)
 	rm -rf /Applications/Still.app
 	cp -R $(APP) /Applications/Still.app
 	@echo "installed /Applications/Still.app"
+
+# A universal (Apple silicon and Intel) app for a GitHub release: zipped, in a disk image, with checksums.
+# Signed ad hoc, like every build: not notarized.
+VERSION = $(shell plutil -extract CFBundleShortVersionString raw native/Info.plist)
+REL := build/release
+
+release: $(APP)
+	rm -rf $(REL)
+	mkdir -p $(REL)/dmg
+	swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 -o $(REL)/Still-x86_64 $(SWIFT) -framework AppKit -framework WebKit -framework UserNotifications
+	clang -O2 -Wall -Wextra -Wno-unused-parameter -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -o $(REL)/still-worker native/worker.c
+	cp -R $(APP) $(REL)/Still.app
+	lipo -create build/Still $(REL)/Still-x86_64 -output $(REL)/Still.app/Contents/MacOS/Still
+	cp $(REL)/still-worker $(REL)/Still.app/Contents/MacOS/still-worker
+	codesign --force --deep --sign - $(REL)/Still.app
+	cd $(REL) && ditto -c -k --keepParent Still.app Still-$(VERSION).zip
+	cp -R $(REL)/Still.app $(REL)/dmg/ && ln -s /Applications $(REL)/dmg/Applications
+	hdiutil create -quiet -volname Still -srcfolder $(REL)/dmg -format UDZO -ov $(REL)/Still-$(VERSION).dmg
+	cd $(REL) && shasum -a 256 Still-$(VERSION).dmg Still-$(VERSION).zip > SHA256SUMS
+	@cd $(REL) && ls -lh Still-$(VERSION).* | awk '{print "release " $$NF " (" $$5 ")"}'
 
 clean:
 	rm -rf build
