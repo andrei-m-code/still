@@ -36,10 +36,12 @@ No Electron and no framework: a Swift shell around a web view, xterm.js, and a t
 - **Made for Claude Code.** The sidebar shows when Claude is working (its spark spins), done (a small dot), or
   waiting for you. A session opens up to show the background shells and subagents Claude started, each in a live
   tab. Resume or start fresh in one click. Renaming in Claude renames the session, and the other way round.
+- **Codex too.** Codex sessions run next to Claude's in the same project, with the same working, done and waiting
+  marks, resume, two-way renaming and usage limits.
 - **Usage at a glance.** Your session and weekly limits sit at the bottom of the sidebar, with when they reset and
   how far through the week you are. Click for every limit, including per-model ones, and a burn-up chart of the
   week against an even pace.
-- **Windows view.** Show all of a project's Claude sessions at once, tiled as windows on a dotted board, in three
+- **Windows view.** Show all of a project's Claude and Codex sessions at once, tiled as windows on a dotted board, in three
   sizes. Drag a window to reorder; the others slide out of its way.
 - **Panes and tabs.** Split panes, tab groups, drag and drop, and layout undo.
 - **Files and Changes.** A file tree that follows the focused session, previews with highlighting and images, and
@@ -69,8 +71,8 @@ No Electron and no framework: a Swift shell around a web view, xterm.js, and a t
    xattr -dr com.apple.quarantine /Applications/Still.app
    ```
 
-Claude sessions need [Claude Code](https://code.claude.com/docs/en/overview) installed and signed in. Shells and
-processes work without it.
+Claude sessions need [Claude Code](https://code.claude.com/docs/en/overview) installed and signed in, and Codex
+sessions the Codex CLI (the one inside the Codex desktop app is found too). Shells and processes work without either.
 
 ## Shortcuts
 
@@ -79,6 +81,7 @@ processes work without it.
 | ⌘K | Search everything |
 | ⌘O | Open a folder as a project |
 | ⇧⌘T / ⌘T | New Claude session / new shell |
+| ⇧⌘X | New Codex session |
 | ⌘D / ⇧⌘D | New shell to the right / below |
 | ⌥⌘G | Show the project's sessions as windows |
 | ⌘J | Next session that needs you |
@@ -112,6 +115,10 @@ With full Xcode, `make ACTOOL=$(xcrun --find actool)` builds the layered Icon Co
 
 Claude sessions start with their own session id and a `--settings` file for Still's hooks and status line. Still
 writes nothing to your Claude configuration, and your own status line keeps running.
+
+Codex sessions start with a few `-c` settings for the run: a terminal title that carries Codex's state, thread id
+and thread name, and terminal notifications for what it asks. Still reads those, and writes nothing to your Codex
+configuration.
 
 Data lives in `~/Library/Application Support/Still/`: `workspace.json` holds projects, sessions and layout, and
 `runs/` holds each run's socket, output journal and exit status. Output is stored unencrypted, readable only by you.

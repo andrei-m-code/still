@@ -18,6 +18,7 @@ export const commands: Cmd[] = [
   { id: 'toggleSidebar', label: 'Toggle Sidebar', key: 'Cmd+B', group: 'Sidebar' },
   { id: 'newShell', label: 'New Shell', key: 'Cmd+T', group: 'Sessions' },
   { id: 'newClaude', label: 'New Claude', key: 'Cmd+Shift+T', group: 'Sessions' },
+  { id: 'newCodex', label: 'New Codex', key: 'Cmd+Shift+X', group: 'Sessions' },
   { id: 'addProcess', label: 'Add Process', group: 'Sessions' },
   { id: 'openFolder', label: 'Open Folder', key: 'Cmd+O', group: 'Sessions' },
   { id: 'hidePane', label: 'Hide Pane', key: 'Cmd+W', group: 'Canvas' },

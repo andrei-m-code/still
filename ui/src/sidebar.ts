@@ -1,17 +1,17 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, focusActive, isWorking, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, setWindows, spin, windowSessions,
-  refreshUsage, rename, resume, start, stop, unarchive,
+  acknowledge, activate, archive, envInfo, focusActive, isWorking, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
+  backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, sessionModels, start, stop, unarchive,
 } from './actions'
 import { rpc } from './bridge'
-import { dragFrom, removeRing } from './canvas'
+import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes } from './changes'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type Project, type Session, type UsageWindow, attention, cv, invalidate, isLive, lastRun, on, proj, rt, save, sess, tildify, ws,
+  type BgTask, type Project, type Session, type UsageWindow, attention, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, sess, setShown, shown, tildify, ws,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, timeAgo } from './ui'
 import { openSettings } from './settings'
@@ -28,8 +28,19 @@ export function buildSidebar(): void {
   sessionsEl = h('div', { class: 'sess-list', tabindex: '-1', role: 'listbox', 'aria-label': 'Sessions' })
   sessionsEl.addEventListener('keydown', listKeys)
   bodyEl = h('div', { class: 'sb-body' })
-  usageEl = h('div', { class: 'usage', hidden: true, title: 'Show usage details' })
-  usageEl.addEventListener('click', () => void toggleUsage())
+  usageEl = h('div', { class: 'usage', hidden: true })
+  // Right-click picks which limits show, without a trip to Settings.
+  usageEl.addEventListener('contextmenu', e => {
+    e.preventDefault()
+    closeUsage()
+    const pick = (label: string, key: string): MenuItem => ({ label, checked: shown(key), run: () => { setShown(key, !shown(key)); save(); invalidate('usage') } })
+    void popup([
+      pick('Claude Session', 'usage.claude.session'), pick('Claude Week', 'usage.claude.week'),
+      pick('Codex Session', 'usage.codex.session'), pick('Codex Week', 'usage.codex.week'),
+      { sep: true },
+      { label: 'Set Up Usage View…', run: () => openSettings('general', 'Claude session') },
+    ], e.clientX, e.clientY)
+  })
   s.replaceChildren(
     h('div', { class: 'sb-head' }, h('div', { class: 'grow', 'data-drag': '1', style: { alignSelf: 'stretch' } }),
       ibtn('sidebar', `Hide Sidebar  ${keyLabel('toggleSidebar')}`, () => toggleSidebar())),
@@ -52,15 +63,24 @@ let usageEl: HTMLElement
 on('usage', () => renderUsage())
 setInterval(() => { if (!document.hidden) renderUsage() }, 60_000)
 
-/** Claude's session and weekly limits, as its status line last reported them, above the footer. */
+/** Each agent's session and weekly limits above the footer, under its mark: Claude's as its status line last
+ *  reported them, Codex's once a Codex session here has. */
 function renderUsage(): void {
   if (!usageEl) return
-  const u = ws.usage, now = Date.now()
-  const list: [string, UsageWindow | undefined][] = u && ws.settings.claudeUsage !== false ? [['Session', u.session], ['Week', u.week]] : []
-  const rows = list.flatMap(([label, w]) => (w ? [usageRow(label, w, now, label === 'Week' ? WEEK : SESSION)] : []))
-  usageEl.hidden = !rows.length
-  usageEl.replaceChildren(...rows)
-  if (!rows.length) closeUsage()
+  const now = Date.now(), on = ws.settings.claudeUsage !== false
+  const codex = on && Object.values(ws.sessions).some(s => s.kind === 'codex' && !s.archived) ? ws.codexUsage : undefined
+  const group = (name: string, glyph: string, key: Who, u: typeof ws.usage) => {
+    const rows = ([['Session', 'session', SESSION], ['Week', 'week', WEEK]] as const).flatMap(([label, k, len]) => {
+      const w = shown(`usage.${key}.${k}`) ? u?.[k] : undefined
+      return w ? [usageRow(label, w, now, len)] : []
+    })
+    return rows.length ? [h('div', { class: 'usage-group' + (usageWho === key && usagePop ? ' open' : ''), 'data-who': key, title: `Show ${name} usage details`, onclick: () => void toggleUsage(key) },
+      h('span', { class: 'usage-who', 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows))] : []
+  }
+  const groups = [...group('Claude', 'agent', 'claude', on ? ws.usage : undefined), ...group('Codex', 'codex', 'codex', codex)]
+  usageEl.hidden = !groups.length
+  usageEl.replaceChildren(...groups)
+  if (usagePop && !groups.some(g => g.dataset.who === usageWho)) closeUsage()
 }
 
 const SESSION = 5 * 3600_000, WEEK = 7 * 86400_000
@@ -93,7 +113,11 @@ function usageRow(label: string, w: UsageWindow, now: number, len: number): HTML
 interface UsageLimit { kind: string; group: string; name?: string; pct: number; resets?: number; allowance?: number }
 interface UsageDetail { at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: UsageLimit[] }
 
+/** Each agent has its own details: the popup opens for the group that was clicked. */
+type Who = 'claude' | 'codex'
 let usagePop: HTMLElement | null = null
+let usageWho: Who = 'claude'
+const groupEl = (who: Who) => usageEl.querySelector<HTMLElement>(`.usage-group[data-who="${who}"]`)
 const outsideUsage = (e: MouseEvent) => { if (!usagePop?.contains(e.target as Node) && !usageEl.contains(e.target as Node)) closeUsage() }
 const escUsage = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeUsage() } }
 
@@ -101,61 +125,85 @@ function closeUsage(): void {
   if (!usagePop) return
   usagePop.remove()
   usagePop = null
-  usageEl.classList.remove('open')
+  usageEl.querySelector('.usage-group.open')?.classList.remove('open')
   document.removeEventListener('mousedown', outsideUsage, true)
   document.removeEventListener('keydown', escUsage, true)
   window.removeEventListener('blur', closeUsage)
 }
 
-async function toggleUsage(): Promise<void> {
-  if (usagePop) return closeUsage()
-  const d: UsageDetail | null = await refreshUsage()
-  if (usagePop || usageEl.hidden) return
-  const r = usageEl.getBoundingClientRect()
-  usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': 'Usage limits', style: { left: `${r.left + 8}px`, bottom: `${innerHeight - r.top + 6}px` } },
-    ...usageDetail(d))
+async function toggleUsage(who: Who): Promise<void> {
+  const same = usagePop && usageWho === who
+  closeUsage()
+  if (same) return
+  usageWho = who
+  const d: UsageDetail | null = who === 'claude' ? await refreshUsage() : null
+  const g = groupEl(who)
+  if (usagePop || usageWho !== who || !g) return
+  const r = g.getBoundingClientRect()
+  usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': 'Usage limits', style: { left: `${r.left + 8}px`, bottom: `${innerHeight - r.top + 8}px` } },
+    ...(who === 'claude' ? usageDetail(d) : codexDetail()))
   document.body.append(usagePop)
-  usageEl.classList.add('open')
+  g.classList.add('open')
   document.addEventListener('mousedown', outsideUsage, true)
   document.addEventListener('keydown', escUsage, true)
   window.addEventListener('blur', closeUsage)
-  if (Date.now() - Math.max(d?.at ?? 0, ws.usage?.at ?? 0) > 5 * 60_000) void reloadUsage() // stale: fetch on open
+  if (who === 'claude' && Date.now() - Math.max(d?.at ?? 0, ws.usage?.at ?? 0) > 5 * 60_000) void reloadUsage() // stale: fetch on open
 }
 
 /** Opens the usage details, from search. */
 export function showUsage(): void {
   if (ws.settings.claudeUsage === false) { openSettings('claude', 'Usage limits'); return }
   if (ws.sidebar.hidden) toggleSidebar()
-  if (!usagePop) requestAnimationFrame(() => void toggleUsage())
+  if (!usagePop) requestAnimationFrame(() => { const g = usageEl.querySelector<HTMLElement>('.usage-group'); if (g) void toggleUsage(g.dataset.who as Who) })
 }
 
-/** Asks Claude Code for fresh usage, then redraws the popup. */
+/** Asks Claude Code for fresh usage, or reads Codex's latest, then redraws the popup. */
 async function reloadUsage(): Promise<void> {
-  const pop = usagePop
+  const pop = usagePop, who = usageWho
   if (!pop || pop.classList.contains('loading')) return
   pop.classList.add('loading')
-  const d: UsageDetail | null = await refreshUsage(true)
+  const d: UsageDetail | null = who === 'claude' ? await refreshUsage(true) : (await refreshCodexUsage(), null)
   pop.classList.remove('loading')
-  if (usagePop === pop) pop.replaceChildren(...usageDetail(d))
+  if (usagePop === pop) pop.replaceChildren(...(who === 'claude' ? usageDetail(d) : codexDetail()))
+}
+
+const upopHead = (name: string, glyph: string, at: number) => h('div', { class: 'upop-head' }, icon(glyph), h('span', null, name),
+  h('span', { class: 'upop-at' }, at ? `Updated ${timeAgo(at)}` : ''), ibtn('refresh', 'Refresh', () => void reloadUsage()))
+
+function usageItem(name: string, pctRaw: number, resets: number | undefined, len: number, now: number, note?: string): HTMLElement {
+  const over = !!resets && resets <= now
+  const pct = over ? 0 : clampPct(pctRaw)
+  const sub = note ? [note] : [resets ? `${over ? 'Reset' : 'Resets'} ${resets - now < 24 * 3600_000 && !over ? `in ${span(resets - now)}` : longDate(resets)}` : '']
+  return h('div', { class: 'uitem' + heat(pct) },
+    h('div', { class: 'uitem-top' }, h('span', { class: 'uitem-name' }, name), h('span', { class: 'uitem-pct' }, over ? '—' : `${pct}%`)),
+    resets ? usageBar(pct, resets, len, now) : h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })),
+    h('div', { class: 'uitem-sub' }, sub.filter(Boolean).join(' · ')))
+}
+
+/** Codex's two limits, as its latest conversation recorded them. */
+function codexDetail(): HTMLElement[] {
+  const x = ws.codexUsage, now = Date.now()
+  const chart = ws.codexUsageLog ? burnup(now, ws.codexUsageLog) : null
+  const resets = x?.week && x.week.resets > now ? x.week.resets : 0
+  const day = resets ? Math.min(7, Math.floor(passed(resets, WEEK, now) / 100 * 7) + 1) : 0
+  const out: (HTMLElement | null)[] = [upopHead('Codex', 'codex', x?.at ?? 0),
+    x?.session ? h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'Current session')), usageItem('All models', x.session.pct, x.session.resets, SESSION, now)) : null,
+    x?.week ? h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'Weekly limits'), day ? h('span', { class: 'upop-day', title: `${Math.round(passed(resets, WEEK, now))}% of the week has gone by` }, `Day ${day} of 7`) : null), usageItem('All models', x.week.pct, x.week.resets, WEEK, now)) : null,
+    chart ? h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'This week')), chart) : null,
+  ]
+  // The first time, the week so far is read from Codex's own records, then drawn.
+  void backfillCodexUsage().then(more => { if (more && usagePop && usageWho === 'codex') usagePop.replaceChildren(...codexDetail()) })
+  return out.filter((e): e is HTMLElement => !!e)
 }
 
 /** Every limit Claude Code knows, newest figures first, with a tick for how far the window has gone. */
 function usageDetail(d: UsageDetail | null): HTMLElement[] {
   const u = ws.usage, now = Date.now()
   const live = !!u && (!d || u.at > d.at) // a session reported after Claude Code saved its copy
-  const item = (name: string, pctRaw: number, resets: number | undefined, len: number, note?: string) => {
-    const over = !!resets && resets <= now
-    const pct = over ? 0 : clampPct(pctRaw)
-    const sub = note ? [note] : [resets ? `${over ? 'Reset' : 'Resets'} ${resets - now < 24 * 3600_000 && !over ? `in ${span(resets - now)}` : longDate(resets)}` : '']
-    return h('div', { class: 'uitem' + heat(pct) },
-      h('div', { class: 'uitem-top' }, h('span', { class: 'uitem-name' }, name), h('span', { class: 'uitem-pct' }, over ? '—' : `${pct}%`)),
-      resets ? usageBar(pct, resets, len, now) : h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })),
-      h('div', { class: 'uitem-sub' }, sub.filter(Boolean).join(' · ')))
-  }
+  const item = (name: string, pct: number, resets: number | undefined, len: number, note?: string) => usageItem(name, pct, resets, len, now, note)
   const out: HTMLElement[] = []
   const at = Math.max(u?.at ?? 0, d?.at ?? 0)
-  out.push(h('div', { class: 'upop-head' }, h('span', null, 'Usage'),
-    h('span', { class: 'upop-at' }, at ? `Updated ${timeAgo(at)}` : ''), ibtn('refresh', 'Refresh', () => void reloadUsage())))
+  out.push(upopHead('Claude', 'agent', at))
 
   if (u?.session) {
     out.push(h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'Current session')),
@@ -190,8 +238,8 @@ const CW = 256, CH = 84, CTOP = 10
 /** The week's readings as a burn-up: all models, the model with its own limit, and the even pace that
  *  would use the whole limit by the reset. Usage is 0 when the window opens, so the lines start there;
  *  the part before Still's first reading is dotted. Hover reads the values at any time. */
-function burnup(now: number): HTMLElement | null {
-  const log = ws.usageLog, end = log?.resets ?? 0, start = end - WEEK
+function burnup(now: number, log = ws.usageLog): HTMLElement | null {
+  const end = log?.resets ?? 0, start = end - WEEK
   const all = log?.all.filter(p => p[0] >= start && p[0] <= now) ?? []
   if (!log || end <= now || !all.length) return null
   const model = log.model?.filter(p => p[0] >= start && p[0] <= now) ?? []
@@ -330,7 +378,7 @@ function statusText(s: Session): HTMLElement | null {
   if (r.state === 'starting') return h('span', { class: 'st starting' }, 'Starting…')
   if (r.state === 'unreachable') return h('span', { class: 'st dead', title: 'Its worker did not answer. It may still be running.' }, 'Unknown')
   if (isLive(s.id)) {
-    if (s.kind === 'claude') {
+    if (isAgent(s.kind)) {
       return null // the spark turns while working, and wears a dot when it finished unseen
     }
     return s.kind === 'process' ? h('span', { class: 'st dead' }, 'Running') : null
@@ -357,7 +405,8 @@ async function sessionMenu(s: Session): Promise<MenuItem[]> {
     { sep: true },
     { label: 'Rename…', run: () => beginRename(s.id) },
   )
-  if (!live && s.kind === 'claude') items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { label: 'New Conversation', run: () => newConversation(s.id) })
+  if (isAgent(s.kind)) items.push({ label: 'Model', sub: await sessionModels(s) })
+  if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { label: 'New Conversation', run: () => newConversation(s.id) })
   else if (!live) items.push({ label: s.kind === 'shell' ? 'New Shell' : 'Start', run: () => start(s.id) })
   if (s.kind === 'process') {
     items.push({ label: 'Edit Command…', run: async () => {
@@ -499,17 +548,16 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   }
   const acts = h('span', { class: 'acts' })
   if (live) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
-  else if (s.kind === 'claude' && lastRun(s)) acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)))
+  else if (isAgent(s.kind) && lastRun(s)) acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)))
   else acts.append(ibtn('play', s.kind === 'shell' ? 'New shell' : 'Start', () => start(s.id)))
   if (!live) acts.append(ibtn('trash', 'Remove', () => removeSession(s.id)))
-  acts.append(ibtn('more', 'More', async e => { const el = e.currentTarget as Element; void menuAt(el, await sessionMenu(s)) }))
   const st = statusText(s)
   const tasks = nest ? [] : runningTasks(s)
   const open = s.tasksOpen === true
   const running = tasks.length
   const badge = !open && running ? h('span', { class: 'badge', title: `${running} running in the background` }, running) : null
   const r = rt(s.id)
-  const done = s.kind === 'claude' && isLive(s.id) && !!r.unseen && !isWorking(s.id) && !(r.attn && !r.attn.acked)
+  const done = isAgent(s.kind) && isLive(s.id) && !!r.unseen && !isWorking(s.id) && !(r.attn && !r.attn.acked)
   row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? 'Finished while you were away' : null }, icon(kindIcon(s.kind))),
     name, st || badge ? h('span', { class: 'meta hide-on-hover' }, st, badge) : '', acts)
   if (tasks.length) {
@@ -521,7 +569,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   if (renaming !== s.id) {
     row.addEventListener('pointerdown', e => {
       if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .disc')) return
-      dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => selectFromList(s.id))
+      dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => selectFromList(s.id), reorder(s, row))
     })
     row.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts')) beginRename(s.id) })
   }
@@ -559,6 +607,47 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
     if (items.length) void popup(items, e.clientX, e.clientY)
   })
   return row
+}
+
+// Sessions above History reorder by dragging within their project. Dragged on over the panes, a row opens there.
+function reorder(s: Session, row: HTMLElement): DragSide {
+  const line = h('div', { class: 'proj-drop' })
+  let before: string | null | undefined // the session to land in front of; null for the end; undefined when not over the list
+  let last = ''
+  return {
+    move(ev) {
+      const kids = row.parentElement
+      const rows = kids?.classList.contains('kids') && !row.classList.contains('nest')
+        ? [...kids.querySelectorAll<HTMLElement>(':scope > .row.sess[data-sid]:not(.nest)')] : []
+      const box = sessionsEl.getBoundingClientRect()
+      const end = rows[rows.length - 1]
+      const tail = end?.nextElementSibling?.classList.contains('tasks') ? end.nextElementSibling as HTMLElement : end
+      if (rows.length < 2 || ev.clientX < box.left || ev.clientX > box.right
+        || ev.clientY < rows[0].getBoundingClientRect().top - 10 || ev.clientY > tail.getBoundingClientRect().bottom + 10) {
+        line.remove()
+        before = undefined
+        return false
+      }
+      const at = rows.find(x => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2 })
+      before = at?.dataset.sid ?? null
+      last = end.dataset.sid ?? ''
+      if (!line.parentElement) sessionsEl.append(line)
+      line.style.top = (at ?? tail).getBoundingClientRect()[at ? 'top' : 'bottom'] - box.top + sessionsEl.scrollTop - 1 + 'px'
+      return true
+    },
+    drop() {
+      const p = proj(s.project)
+      if (!p || before === undefined || before === s.id || (before === null && last === s.id)) return
+      const list = p.sessions.filter(x => x !== s.id)
+      const i = before ? list.indexOf(before) : list.indexOf(last) + 1
+      if (i < 0) return
+      list.splice(i, 0, s.id)
+      p.sessions = list
+      save()
+      invalidate('sidebar', 'canvas')
+    },
+    end() { line.remove() },
+  }
 }
 
 // Projects reorder by dragging their row; a plain click still opens the project.
@@ -604,18 +693,11 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
   window.addEventListener('pointerup', up, true)
 }
 
-// Shows the project's Claude sessions as windows, once it has one. Stays visible, lit, while on.
-function windowsButton(p: Project): HTMLElement | null {
-  const c = ws.canvases[p.canvas]
-  if (!c) return null
-  const on = !!c.grid
-  const b = ibtn('windows', on ? `Back to panes  ${keyLabel('toggleWindows')}` : `Show sessions as windows  ${keyLabel('toggleWindows')}`,
-    () => { activate(p.canvas); setWindows(c, !on) }, on ? 'on' : '')
-  if (!on && !windowSessions(p.id).length) { b.disabled = true; b.title = 'Show sessions as windows (needs a Claude session)' }
-  return b
-}
+// Whether Codex is installed: its button shows only then.
+let hasCodex = false
+void envInfo().then(e => { if (e.codex) { hasCodex = true; invalidate('sidebar') } }).catch(() => {})
 
-// Next to the project name: one click starts Claude; right-click offers a shell or a process.
+// Next to the project name: one click starts Claude (or Codex, when installed); right-click offers a shell or a process.
 function newClaudeButton(p: Project): HTMLElement {
   const b = ibtn('agent', 'New Claude · right-click for a shell or process', () => newSession('claude', { rootId: p.roots[0]?.id }))
   b.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); void menuAt(b, newMenu(p)) })
@@ -626,6 +708,7 @@ function newMenu(p: Project): MenuItem[] {
   const root = p.roots[0]
   return [
     { label: 'New Claude', key: keyLabel('newClaude'), run: () => newSession('claude', { rootId: root?.id }) },
+    { label: 'New Codex', key: keyLabel('newCodex'), run: () => newSession('codex', { rootId: root?.id }) },
     { label: 'New Shell', key: keyLabel('newShell'), run: () => newSession('shell', { rootId: root?.id }) },
     { label: 'Add Process…', run: () => newSession('process', { rootId: root?.id }) },
   ]
@@ -634,6 +717,7 @@ function newMenu(p: Project): MenuItem[] {
 function projectMenu(p: Project): MenuItem[] {
   const root = p.roots[0]
   return [
+    ...newMenu(p), { sep: true },
     { label: 'Rename', icon: 'pencil', run: () => beginProjectRename(p.id) },
     { label: 'Reveal in Finder', icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
     { label: 'Open in Terminal', icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
@@ -699,23 +783,20 @@ export function renderSessions(): void {
     ibtn('canvas', 'New Canvas', () => promptCanvas()), ibtn('plus', 'Open Folder', () => openFolder())))
 
   if (!ws.projects.length) {
-    out.push(h('div', { class: 'empty-side' }, h('b', null, 'No projects yet. '), 'Open a folder to start Claude, shells and processes in it.'))
+    out.push(h('div', { class: 'empty-side' }, h('b', null, 'No projects yet. '), 'Open a folder to start Claude, Codex, shells and processes in it.'))
   }
 
   const activeProject = cv()?.project
   for (const p of ws.projects) {
     const root = p.roots[0]
-    const branch = root?.git?.branch
     const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (activeProject === p.id ? ' cur' : ''), title: root ? tildify(root.path) : '' },
       h('span', { class: 'glyph', onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
         : h('span', { class: 'name' }, p.name),
-      branch ? h('span', { class: 'meta' }, h('span', { class: 'branch', title: branch }, root.git?.worktree ? 'worktree · ' : '', h('span', null, branch))) : null,
       h('span', { class: 'acts' },
-        windowsButton(p),
-        newClaudeButton(p),
-        ibtn('more', 'More', e => menuAt(e.currentTarget as Element, projectMenu(p)))))
+        hasCodex && shown('btn.codex') ? ibtn('codex', `New Codex  ${keyLabel('newCodex')}`, () => newSession('codex', { rootId: p.roots[0]?.id })) : null,
+        shown('btn.claude') ? newClaudeButton(p) : null))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
     head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; renderSessions() } })
     head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph')) beginProjectRename(p.id) })

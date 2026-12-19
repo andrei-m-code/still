@@ -36,6 +36,7 @@ export function runCommand(id: string): void {
     case 'toggleSidebar': toggleSidebar(); break
     case 'newShell': void newSession('shell'); break
     case 'newClaude': void newSession('claude'); break
+    case 'newCodex': void newSession('codex'); break
     case 'addProcess': void newSession('process'); break
     case 'openFolder': void openFolder(); break
     case 'hidePane': {

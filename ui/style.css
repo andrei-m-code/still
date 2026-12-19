@@ -112,10 +112,16 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .sb-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 8px 12px; min-height: 0; }
 .sb-foot { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px 10px 10px; }
 .sb-foot .grow { display: flex; }
-/* Claude's usage limits, above the footer: a quiet line and a thin bar per limit. */
-.usage { flex: none; display: flex; flex-direction: column; gap: 9px; padding: 10px 16px 6px; border-top: 1px solid var(--sep); cursor: default; }
-.usage:hover .usage-label, .usage.open .usage-label { color: var(--text); }
+/* Usage limits above the footer, grouped under each agent's mark: a quiet line and a thin bar per limit. */
+.usage { flex: none; display: flex; flex-direction: column; padding: 4px 6px 0; border-top: 1px solid var(--sep); cursor: default; }
+.usage-group:hover .usage-label, .usage-group.open .usage-label { color: var(--text); }
 .usage[hidden] { display: none; }
+.usage-group { display: flex; gap: 8px; padding: 8px 10px 9px 6px; border-radius: 7px; }
+.usage-group + .usage-group { margin-top: 2px; }
+.usage-group:hover, .usage-group.open { background: var(--hover); }
+.usage-rows { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.usage-who { flex: none; display: flex; height: 14px; align-items: center; color: var(--text2); }
+.usage-who svg.i { width: 13px; height: 13px; }
 .usage-line { display: flex; align-items: baseline; gap: 6px; font-size: 11px; line-height: 14px; color: var(--text3); }
 .usage-label { color: var(--text2); font-weight: 500; }
 .usage-reset { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -131,7 +137,8 @@ body.fullscreen .sb-head { padding-left: 12px; }
   animation: upop-in .14s var(--ease); transform-origin: bottom left; }
 @keyframes upop-in { from { opacity: 0; transform: translateY(4px) scale(.98); } }
 .upop-head { display: flex; align-items: baseline; font-weight: 600; font-size: 13px; color: var(--text); }
-.upop-head span:first-child { flex: 1; }
+.upop-head > span:first-of-type { flex: 1; }
+.upop-head > svg.i { width: 14px; height: 14px; align-self: center; margin-right: 7px; }
 .upop-at { font-size: 11px; font-weight: 400; color: var(--text3); }
 .upop-head .ibtn { width: 22px; height: 22px; margin: -4px -6px -4px 4px; align-self: center; }
 .upop.loading .upop-at { visibility: hidden; }
@@ -199,6 +206,7 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .sess-list:focus .row.sess.sel .st i { background: currentColor; }
 .row.drop-target { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .row .glyph { color: var(--text2); display: flex; }
+.row.sess:not(.off) .glyph:has(> .i-codex) { color: color-mix(in srgb, var(--text) 70%, var(--text2)); }
 /* Finished while you were away: a small accent dot on the session's spark. */
 .row .glyph.done { position: relative; }
 .row .glyph.done::after { content: ''; position: absolute; top: -2px; right: -3px; width: 7px; height: 7px; border-radius: 50%;
@@ -210,7 +218,7 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .row:hover .acts { display: flex; }
 .row:hover .meta.hide-on-hover { display: none; }
 .row .acts .ibtn { width: 22px; height: 22px; }
-/* A project's buttons stay in place, all grey; the windows toggle looks pressed while on. */
+/* A project's buttons stay in place, all grey. */
 .row.proj .acts { display: flex; }
 .row.proj .ibtn svg.i-agent { fill: currentColor; }
 .ibtn:disabled { opacity: .35; background: none; color: var(--text2); }
@@ -234,6 +242,8 @@ body.fullscreen .sb-head { padding-left: 12px; }
   .settling > .glyph svg { animation: none; }
 }
 svg.i.i-agent { fill: #d97757; stroke: none; }
+/* OpenAI's asset has more padding; match Claude's visible mark in the same icon slot. */
+svg.i.i-codex { fill: currentColor; stroke: none; scale: 1.415; }
 .row.off .name, .row.off .glyph { color: var(--text3); }
 .row.sess { padding-left: 26px; }
 .row.sess.nest { padding-left: 38px; }
@@ -325,8 +335,11 @@ body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
 #toolbar .title b { font-weight: 650; font-size: 13px; white-space: nowrap; }
 #toolbar .title span { color: var(--text3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #toolbar .drag { flex: 1; align-self: stretch; }
-.search-pill { height: 26px; min-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; background: var(--seg-bg); color: var(--text3); margin-left: 6px; }
+.search-pill { height: 28px; min-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; background: var(--seg-bg); color: var(--text3); margin-left: 6px; }
 .search-pill:hover { color: var(--text2); }
+.view-switch { flex: none; }
+.view-switch button { flex: none; width: 36px; height: 24px; display: grid; place-items: center; }
+.view-switch button:disabled { opacity: .35; color: var(--text2); }
 .search-pill kbd { margin-left: auto; font: 11px var(--ui); color: var(--text3); }
 
 #canvas { flex: 1; min-height: 0; position: relative; display: flex; }
@@ -585,6 +598,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .toggle::after { content: ""; position: absolute; left: 2px; top: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s var(--ease); }
 .toggle.on { background: var(--accent); }
 .toggle.on::after { transform: translateX(13px); }
+.btn.pick svg { width: 10px; height: 10px; transform: rotate(90deg); color: var(--text3); }
 .kb { min-width: 90px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--seg-bg); font-size: 12px; color: var(--text2); text-align: center; }
 .kb.rec { outline: 2px solid var(--accent); color: var(--accent); }
 .kb.conflict { color: var(--danger); }
@@ -596,7 +610,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 
-/* Windows view: a project's Claude sessions as soft windows on a dotted board. */
+/* Windows view: a project's Claude and Codex sessions as soft windows on a dotted board. */
 .board-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column;
   background-color: color-mix(in srgb, var(--bg) 94%, var(--text));
   background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text) 16%, transparent) 1px, transparent 1.3px);
@@ -604,7 +618,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .board-head { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 4px 14px 0 16px; font-size: 12px; color: var(--text3); }
 .board-head b { color: var(--text); font-weight: 590; }
 .board-head .grow { flex: 1; }
-.board { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 14px; padding: 6px 14px 14px; position: relative;
+.board { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: grid; gap: 14px; padding: 6px 14px 14px; position: relative;
   justify-content: center; align-content: start; }
 .board-size { flex: none; }
 .board-size button { flex: none; padding: 0 10px; }
@@ -617,6 +631,12 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .win.lifted .win-bar { cursor: grabbing; }
 @media (prefers-reduced-motion: reduce) { .win { transition: box-shadow .16s var(--ease); } }
 .win.focused { box-shadow: 0 0 0 1.5px var(--accent), 0 2px 4px rgba(0, 0, 0, .06), 0 12px 32px rgba(0, 0, 0, .12); }
+/* Waiting for you: a warm ring and a glow that breathes, focused or not. */
+.win.needs { box-shadow: 0 0 0 1.5px var(--warn), 0 0 0 4px color-mix(in srgb, var(--warn) 22%, transparent), 0 0 30px 2px color-mix(in srgb, var(--warn) 50%, transparent);
+  animation: win-needs 2.4s ease-in-out infinite; }
+@keyframes win-needs { 50% { box-shadow: 0 0 0 1.5px var(--warn), 0 0 0 4px color-mix(in srgb, var(--warn) 12%, transparent), 0 0 16px 0 color-mix(in srgb, var(--warn) 28%, transparent); } }
+/* Finished and not looked at yet: a steady glow in the color of the finished dot. */
+.win.done { box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent), 0 0 28px 2px color-mix(in srgb, var(--accent) 42%, transparent); }
 .win-bar { flex: none; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; font-size: 12px; font-weight: 590; color: var(--text3);
   border-bottom: 1px solid var(--sep); cursor: default; -webkit-user-select: none; user-select: none; }
 .win.focused .win-bar { color: var(--text); }

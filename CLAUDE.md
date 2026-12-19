@@ -1,6 +1,6 @@
 # Still
 
-macOS app for running Claude Code sessions, shells and processes that outlive the UI. Spec: the original product spec (Still.md) the user provided; this repo is the macOS build of it.
+macOS app for running Claude Code and Codex sessions, shells and processes that outlive the UI. Spec: the original product spec (Still.md) the user provided; this repo is the macOS build of it.
 
 ## Non-negotiables (from the user)
 
@@ -18,6 +18,7 @@ macOS app for running Claude Code sessions, shells and processes that outlive th
 - `make screenshots` retakes the README screenshots from demo projects in a hidden copy, and `make release` builds the universal zip and disk image. See `docs/screenshots.md`. Screenshots never come from the user's own projects.
 - Don't run `make` while another agent or task is building: the bundle is deleted and rebuilt in place.
 - Clean up after testing: stop test sessions, remove test projects, and delete transcripts of test Claude sessions.
+- Agent sessions often run inside Still itself. Restart the user's copy from a detached process, so the quit and the reopen don't depend on the session that asked: `nohup sh -c '<quit>; <wait for the pid to exit>; open /Applications/Still.app' >/dev/null 2>&1 &`.
 
 ## Architecture
 
@@ -30,8 +31,15 @@ macOS app for running Claude Code sessions, shells and processes that outlive th
 - `native/App.swift`: window, webview, menus, the rpc switch (`rpc` handler with reply) and fire-and-forget messages (`still` handler). `Runs.swift` spawns and attaches workers. `System.swift` covers the environment, file system, Git and ports.
 - `ui/src`: `store.ts` holds state and persistence. `actions.ts` covers session lifecycle and Claude events. `layout.ts` is the split tree. `canvas.ts` renders panes and tabs. `term.ts` handles xterm and replay. `views.ts` has the file and diff views. The sidebar is split across `sidebar.ts`, `explorer.ts` and `changes.ts`. The rest are `palette.ts`, `settings.ts`, `keymap.ts` and `commands.ts`.
 - Claude sessions start with `--session-id <uuid>` and `--settings <hooks json>`. They resume with `--resume <id>`. Nothing is written to the user's Claude config.
+- Models: Settings holds a default per agent (`claudeModel`, `codexModel`) and a session can have its own (`model`, from the Model submenu of its context menu); both go out as `--model`, unless Extra arguments name one. A running session switches by restarting into its conversation once it's idle (`setModel`), never by typing `/model`: Claude's `/model` saves the choice as the user's default. Claude's list is its aliases; Codex's comes from `~/.codex/models_cache.json` (`codex.models` rpc).
 - Claude also works on its own while idle: a recap when a session regains terminal focus after a while, and compaction about 54 minutes after its last turn. Its title shows the spinner then, so the spark turns, but the finished dot needs a real turn (`turn` in the runtime: a prompt, Enter, a tool, or a background task ending).
 - The `--settings` JSON also sets `statusLine` to `still-worker statusline [user command]`: it forwards the status line JSON (its `rate_limits` feed the sidebar's usage limits) and then runs the user's own status line, found in the project's or user's settings, on the same input.
+- Codex sessions (`kind: 'codex'`) are agents like Claude's (`isAgent`), followed through the terminal alone, with no hooks: hooks passed with `-c` make Codex ask to trust them, and nothing may be written to its config.
+  - They start as `codex [resume <thread id>] -c tui.terminal_title=["run-state","thread-id","thread-title"]` plus OSC 9 notifications (`tui.notification_method="osc9"`, condition `always`).
+  - The title reads `<state> | <thread id, cut to 29 characters>... | <thread name>`. The state is Ready, Starting, Working or Action Required; a focused Codex keeps saying Working while it asks, so the notification (`Approval requested: …`, `Question requested…`) is what raises attention. The name is the whole id until the first prompt, which is where the id comes from; later a cut id is matched to a rollout file (`codex.session` rpc).
+  - The thread id is kept in `claudeId`. A name chosen in Still goes to Codex with `/rename` at its first Ready, and Codex's own thread title becomes the name of an unnamed session.
+  - Its limits come from the last `rate_limits` in the newest rollout under `~/.codex/sessions` (`codex.usage` rpc), read when a turn ends.
+  - Test Codex in a folder it already trusts (see `[projects]` in `~/.codex/config.toml`), or it stops at its trust prompt.
 - Usage limits also come from `cachedUsageUtilization` in `~/.claude.json` (the `claude.usage` rpc), read at startup, on focus and every minute, so they show before any session reports. The newest measurement wins. Each reading of the current week also goes into `usageLog` (all models, and the model with its own limit), which the usage popup draws as a burn-up chart; it starts over when the week resets.
 
 ## Conventions

@@ -2,7 +2,10 @@
 
 import { boot, rpc, send } from './bridge'
 
-export type Kind = 'claude' | 'shell' | 'process'
+export type Kind = 'claude' | 'codex' | 'shell' | 'process'
+/** Claude and Codex: sessions with a conversation, a working state and a name of their own. */
+export const isAgent = (k: Kind | undefined): boolean => k === 'claude' || k === 'codex'
+export const agentName = (k: Kind): string => (k === 'codex' ? 'Codex' : 'Claude')
 export type Side = 'left' | 'right' | 'top' | 'bottom'
 
 export interface Root { id: string; path: string; name: string; git?: { top: string; branch?: string; worktree?: boolean } | null }
@@ -10,15 +13,18 @@ export interface Project { id: string; name: string; roots: Root[]; canvas: stri
 export interface RunRec {
   id: string; started: number; ended?: number; code?: number; sig?: number; lost?: boolean
   child?: number; userStop?: boolean; error?: string; mode?: string
-  /** Claude was started with --name, so its terminal title carries the session name. */
+  /** The agent's terminal title carries the session name: Claude started with --name, or any Codex. */
   titled?: boolean
   /** Claude started in a dark theme. It keeps drawing in it until it restarts. */
   dark?: boolean
 }
 export interface Session {
+  /** `claudeId` is the agent's conversation: Claude's session id, or Codex's thread id once it reports one. */
   id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number
   command?: string; claudeId?: string; claudeIds?: string[]; bg?: string; runs: RunRec[]
   archived?: number; pinned?: boolean; named?: boolean
+  /** The model chosen for this session. Unset follows Settings. */
+  model?: string
   /** Background shells and subagents Claude started during the current run. */
   tasks?: BgTask[]; tasksOpen?: boolean
 }
@@ -36,7 +42,7 @@ export type Node = Group | Split
 export interface Canvas {
   id: string; name: string; project: string | null; tree: Node; focus: string
   lastRoot?: string | null
-  /** The windows view: the project's Claude sessions tiled as windows, and the one in front. */
+  /** The windows view: the project's Claude and Codex sessions tiled as windows, and the one in front. */
   grid?: boolean; gridFocus?: string
   /** Window size in that view (medium when unset), and the windows' order. */
   gridSize?: 's' | 'l'; gridOrder?: string[]
@@ -46,7 +52,12 @@ export interface Settings {
   theme: string; fontSize: number; fontFamily: string; lineHeight: number
   optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
   showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
-  claudeArgs: string; claudeTheme?: boolean; claudeUsage?: boolean
+  claudeArgs: string; claudeTheme?: boolean; claudeUsage?: boolean; codexArgs: string
+  /** The model new sessions start with. Empty leaves the choice to Claude or Codex. */
+  claudeModel?: string; codexModel?: string
+  /** Sidebar pieces turned off in Settings: `btn.claude`, `btn.codex`, `usage.claude.session`, `usage.claude.week`,
+   *  `usage.codex.session`, `usage.codex.week`. */
+  hide?: string[]
 }
 /** Claude's rate limits as its status line last reported them: percent used and when each resets (ms). */
 export interface UsageWindow { pct: number; resets: number }
@@ -58,6 +69,10 @@ export interface Workspace {
   v: 1
   usage?: Usage
   usageLog?: UsageLog
+  /** Codex's limits, as its latest conversation recorded them. */
+  codexUsage?: Usage
+  /** Codex's weekly readings, for its burn-up chart. */
+  codexUsageLog?: UsageLog
   projects: Project[]
   sessions: Record<string, Session>
   canvases: Record<string, Canvas>
@@ -70,7 +85,7 @@ export interface Workspace {
 
 export const defaultSettings: Settings = {
   theme: 'system', fontSize: 13, fontFamily: '', lineHeight: 1.45, optionMeta: true, claudeHooks: true, notifications: true,
-  minContrast: 1, showHidden: true, showIgnored: false, editor: '', keys: {}, claudeArgs: '', claudeTheme: true,
+  minContrast: 1, showHidden: true, showIgnored: false, editor: '', keys: {}, claudeArgs: '', claudeTheme: true, codexArgs: '',
 }
 
 function fresh(): Workspace {
@@ -98,6 +113,12 @@ function load(): Workspace {
 }
 
 export const ws: Workspace = load()
+
+export const shown = (key: string): boolean => !ws.settings.hide?.includes(key)
+export function setShown(key: string, on: boolean): void {
+  const rest = (ws.settings.hide ?? []).filter(k => k !== key)
+  ws.settings.hide = on ? rest : [...rest, key]
+}
 
 // ------------------------------------------------------------ ids
 
@@ -152,8 +173,10 @@ export type AgentState = 'working' | 'needs' | 'ready' | 'unknown'
 export interface Attn { kind: 'input' | 'question' | 'failed'; since: number; msg: string; acked?: boolean }
 export interface Rt {
   state: RunState; agent: AgentState; attn?: Attn; unseen?: boolean; stopAt?: number; note?: string
-  /** A rename made in Still that Claude hasn't been told about yet. */
+  /** A rename made in Still that the agent hasn't been told about yet. */
   pendingName?: string; idle?: boolean
+  /** A model chosen in Still for a running agent: it waits for the agent to be idle, then restarts it. */
+  pendingModel?: 'wait' | 'restart'
   /** Something started the current work: a prompt, Enter, a tool, a background task ending. */
   turn?: boolean
 }

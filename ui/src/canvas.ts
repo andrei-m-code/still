@@ -2,13 +2,13 @@
 
 import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
-  setWindows, spin, stop, windowSessions,
+  sessionModels, setWindows, spin, stop, windowSessions,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
   type Canvas, type Group, type Node, type Session, type Side, type Split, type View,
-  afterRender, basename, cv, invalidate, isLive, on, proj, rootById, rt, save, sess, tildify, ws,
+  afterRender, basename, cv, invalidate, isAgent, isLive, on, proj, rootById, rt, save, sess, tildify, ws,
 } from './store'
 import { terms, termFor } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup } from './ui'
@@ -44,11 +44,22 @@ export function statusMark(sid: string): HTMLElement | null {
   }
   if (r.state === 'starting') return h('span', { class: 'st starting', title: 'Starting' }, h('i'))
   if (!isLive(sid)) return null
-  if (s.kind === 'claude') {
+  if (isAgent(s.kind)) {
     if (r.agent === 'working') return null // the spark turns instead
     if (r.unseen) return h('span', { class: 'st unseen', title: 'Finished while you were away' }, h('i'))
   }
   return null
+}
+
+/** The session asks for an approval or an answer that hasn't been given or seen to yet. */
+function needsYou(sid: string): boolean {
+  const a = rt(sid).attn
+  return !!a && !a.acked && a.kind !== 'failed'
+}
+
+/** The agent finished its work and the window hasn't been selected since. */
+function doneUnseen(sid: string): boolean {
+  return !!rt(sid).unseen && isLive(sid) && rt(sid).agent !== 'working'
 }
 
 function whereLabel(v: View | undefined): string {
@@ -81,12 +92,12 @@ export function renderCanvas(): void {
 
 // ------------------------------------------------------------ windows view
 
-// The project's Claude sessions as windows on a dotted board. A size picks a window width; the columns
+// The project's Claude and Codex sessions as windows on a dotted board. A size picks a window width; the columns
 // share the board's width, windows keep a landscape shape, and the board scrolls past what fits.
 // Title bars drag to reorder.
 const GAP = 14, TOP = 6, NARROWEST = 200
-const WIDTH = { s: 470, m: 600, l: 860 } as const
-const ASPECT = { s: 1.7, m: 1.6, l: 1.6 } as const
+const WIDTH = { s: 470, m: 680, l: 860 } as const
+const ASPECT = { s: 1.7, m: 1.5, l: 1.6 } as const
 const SIZE_NAMES = { s: 'Small', m: 'Medium', l: 'Large' } as const
 type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
@@ -116,8 +127,9 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     const body = h('div', { class: 'win-body' })
     const bar = h('div', { class: 'win-bar' })
     fillBar(bar, s)
-    const win = h('div', { class: 'win' + (c.gridFocus === s.id ? ' focused' : ''), 'data-sid': s.id, style: { order: String(i) } }, bar, body)
+    const win = h('div', { class: 'win' + (c.gridFocus === s.id ? ' focused' : '') + (needsYou(s.id) ? ' needs' : doneUnseen(s.id) ? ' done' : ''), 'data-sid': s.id, style: { order: String(i) } }, bar, body)
     win.addEventListener('pointerdown', () => {
+      if (rt(s.id).unseen) { rt(s.id).unseen = false; invalidate('headers', 'sidebar') } // looked at now
       if (c.gridFocus === s.id) return
       c.gridFocus = s.id
       save()
@@ -134,10 +146,11 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     ensureHistory(s.id)
     renderEnd(s.id)
   })
-  if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude sessions in this project.'))
+  if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude or Codex sessions in this project.'))
   const n = Math.max(1, list.length)
   tile(board, n, root.clientWidth, root.clientHeight - 40, size)
   boardSize?.disconnect()
+  // The board keeps room for its scrollbar (scrollbar-gutter), so one coming and going can't retile it back and forth.
   boardSize = new ResizeObserver(() => tile(board, n, board.clientWidth, board.clientHeight, size))
   boardSize.observe(board)
   const name = proj(c.project ?? '')?.name ?? ''
@@ -198,7 +211,9 @@ function fillBar(bar: HTMLElement, s: Session): void {
   // The buttons aren't part of the bar's drag and double-click.
   acts.addEventListener('pointerdown', e => e.stopPropagation())
   acts.addEventListener('dblclick', e => e.stopPropagation())
-  bar.replaceChildren(h('span', { class: 'glyph' }, icon('agent')), h('span', { class: 'name' }, s.name), statusMark(s.id) ?? '', acts)
+  bar.parentElement?.classList.toggle('needs', needsYou(s.id)) // the window glows while it waits for you,
+  bar.parentElement?.classList.toggle('done', !needsYou(s.id) && doneUnseen(s.id)) // and after it finished, until you look
+  bar.replaceChildren(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name' }, s.name), statusMark(s.id) ?? '', acts)
 }
 
 /** The countdown before a session is removed: a ring that fills, picking up where it was after a
@@ -380,7 +395,7 @@ function tabStrip(c: Canvas, g: Group): HTMLElement {
       invalidate('canvas')
     })
     tab.addEventListener('auxclick', e => { if (e.button === 1) closeTab(c, key) })
-    tab.addEventListener('contextmenu', e => { e.preventDefault(); void popup(tabMenu(c, g, v), e.clientX, e.clientY) })
+    tab.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await tabMenu(c, g, v), e.clientX, e.clientY) })
     strip.append(tab)
   })
   const fill = h('div', { class: 'tabfill', 'data-drag': isTopEdge(c, g) ? '1' : null })
@@ -401,7 +416,7 @@ function groupMeta(c: Canvas, g: Group, v: View | undefined): HTMLElement {
     acts.append(ibtn('open', 'Open in Editor', () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
   }
   acts.append(
-    ibtn('more', 'More', e => { if (v) menuAt(e.currentTarget as Element, tabMenu(c, g, v)) }),
+    ibtn('more', 'More', async e => { const el = e.currentTarget as Element; if (v) void menuAt(el, await tabMenu(c, g, v)) }),
   )
   return h('div', { class: 'gmeta' }, where ? h('span', { class: 'where', title: where }, midTrunc(where, 48)) : null, acts)
 }
@@ -411,7 +426,7 @@ function startScreen(): HTMLElement {
   return h('div', { class: 'empty' }, h('div', { class: 'start' },
     h('img', { src: 'icon.png', alt: '', draggable: 'false' }),
     h('h2', null, 'Start from a folder'),
-    h('p', null, 'Open a folder to make it a project, with its own Claude sessions, shells, files and changes. Everything keeps running when you close a view or quit Still.'),
+    h('p', null, 'Open a folder to make it a project, with its own Claude and Codex sessions, shells, files and changes. Everything keeps running when you close a view or quit Still.'),
     h('button', { class: 'btn primary open', onclick: () => openFolder() }, 'Open Folder…', h('kbd', null, keyLabel('openFolder'))),
     h('div', { class: 'hint' }, 'or drop a folder onto this window'),
   ))
@@ -438,7 +453,7 @@ export function closeTab(c: Canvas, key: string): void {
   hideView(key, c)
 }
 
-function tabMenu(c: Canvas, g: Group, v: View): MenuItem[] {
+async function tabMenu(c: Canvas, g: Group, v: View): Promise<MenuItem[]> {
   const key = vkey(v)
   const items: MenuItem[] = []
   if (v.t === 's') {
@@ -446,7 +461,8 @@ function tabMenu(c: Canvas, g: Group, v: View): MenuItem[] {
     if (s) {
       const live = isLive(s.id)
       if (rt(s.id).attn && !rt(s.id).attn!.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
-      if (!live && s.kind === 'claude') items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { sep: true })
+      if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) })
+      if (isAgent(s.kind)) items.push({ label: 'Model', sub: await sessionModels(s) }, { sep: true })
     }
     items.push({ label: 'Hide', key: keyLabel('hidePane'), run: () => closeTab(c, key) })
   } else {
@@ -523,12 +539,16 @@ type Target = { gid: string; side?: Side; index?: number; tight?: boolean } | nu
 
 const MIN_W = 360, MIN_H = 190
 
+/** Somewhere else a drag can land, outside the panes: `move` says whether the pointer is over it. */
+export interface DragSide { move(ev: PointerEvent): boolean; drop(): void; end(): void }
+
 /** Starts a drag after a small movement; a press without movement is a click. */
-export function dragFrom(e: PointerEvent, get: () => Drag, click?: () => void): void {
+export function dragFrom(e: PointerEvent, get: () => Drag, click?: () => void, side?: DragSide): void {
   const x0 = e.clientX, y0 = e.clientY
   let dragging = false
   let ghost: HTMLElement | null = null
   let target: Target = null
+  let aside = false
   const drop = el('drop')
   const caret = el('caret')
   const end = () => {
@@ -536,6 +556,7 @@ export function dragFrom(e: PointerEvent, get: () => Drag, click?: () => void): 
     window.removeEventListener('pointerup', up, true)
     window.removeEventListener('keydown', key, true)
     ghost?.remove()
+    side?.end()
     drop.style.display = 'none'
     caret.style.display = 'none'
     document.body.classList.remove('dragging')
@@ -553,16 +574,19 @@ export function dragFrom(e: PointerEvent, get: () => Drag, click?: () => void): 
     getSelection()?.removeAllRanges()
     ghost!.style.left = ev.clientX + 12 + 'px'
     ghost!.style.top = ev.clientY + 10 + 'px'
-    target = hit(ev.clientX, ev.clientY, drop, caret)
+    aside = !!side?.move(ev)
+    target = aside ? null : hit(ev.clientX, ev.clientY, drop, caret)
+    if (aside) { drop.style.display = 'none'; caret.style.display = 'none' }
   }
   const up = (ev: PointerEvent) => {
     end()
     if (!dragging) { click?.(); return }
     ev.preventDefault()
-    if (target) applyDrop(get().view, target)
+    if (aside) side!.drop()
+    else if (target) applyDrop(get().view, target)
   }
   const key = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); dragging = false; target = null; end() }
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); dragging = false; target = null; aside = false; end() }
   }
   window.addEventListener('pointermove', move, true)
   window.addEventListener('pointerup', up, true)

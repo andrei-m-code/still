@@ -4,18 +4,18 @@ import { b64, boot, native, rpc } from './bridge'
 import { activeView, checkpoint, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
   type BgTask, type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
-  afterRender, attention, basename, cv, invalidate, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
+  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
 } from './store'
 import { themeById } from './themes'
-import { type RunInfo, type TermView, onInput, onTitle, terms, termFor } from './term'
-import { alert, clock, h, icon, prompt, toast } from './ui'
+import { type RunInfo, type TermView, onInput, onNotify, onTitle, terms, termFor } from './term'
+import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
 
 const runToSid = new Map<string, string>()
 let windowFocused = true
 
 // ------------------------------------------------------------ environment
 
-let envP: Promise<{ shell: string; claude: string | null; git: string | null; claudeTheme?: string | null }> | undefined
+let envP: Promise<{ shell: string; claude: string | null; codex?: string | null; git: string | null; claudeTheme?: string | null }> | undefined
 export const envInfo = () => (envP ??= rpc('env'))
 
 /** Claude's own theme, flipped to match Still's appearance. Keeps a daltonized or ANSI variant if the user picked one. */
@@ -37,6 +37,78 @@ function claudeSettings(userTheme: string | null | undefined, own: StatusLine | 
   }
   return Object.keys(cfg).length ? ['--settings', JSON.stringify(cfg)] : []
 }
+
+/** Codex reports through its terminal: the title carries its state, thread id and thread name, and a
+ *  notification says what it asks for. Set for the run only; nothing is written to the user's Codex config. */
+const CODEX_CFG = [
+  '-c', 'tui.terminal_title=["run-state","thread-id","thread-title"]',
+  '-c', 'tui.notifications=true', '-c', 'tui.notification_method="osc9"', '-c', 'tui.notification_condition="always"',
+]
+
+// ------------------------------------------------------------ models
+
+export interface Model { id: string; name: string }
+// Aliases: Claude resolves each to its latest version.
+const CLAUDE_MODELS: Model[] = [{ id: 'fable', name: 'Fable' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }]
+/** The models to offer: Claude's aliases, or the list Codex keeps for its own picker. */
+export const models = (k: Kind): Promise<Model[]> => (k === 'codex' ? rpc<Model[]>('codex.models').catch(() => []) : Promise.resolve(CLAUDE_MODELS))
+
+/** The model a session starts with: its own, or the one set for its agent in Settings. Empty leaves it to the agent. */
+export const modelOf = (s: Session): string => s.model ?? (s.kind === 'codex' ? ws.settings.codexModel : ws.settings.claudeModel) ?? ''
+
+/** A menu of an agent's models: `first` picks none, then the list, then any other by name. */
+export async function modelMenu(kind: Kind, cur: string, first: string, set: (model: string) => void): Promise<MenuItem[]> {
+  const list = await models(kind)
+  return [
+    { label: first, checked: !cur, run: () => set('') },
+    { sep: true },
+    ...list.map(m => ({ label: m.name, checked: m.id === cur, run: () => set(m.id) })),
+    ...(cur && !list.some(m => m.id === cur) ? [{ label: cur, checked: true }] : []),
+    { sep: true },
+    { label: 'Other…', run: async () => {
+      const v = await prompt('Model', `A name or alias that ${agentName(kind)} takes with --model.`, [{ value: cur, mono: true }], 'Use')
+      if (v?.[0].trim()) set(v[0].trim())
+    } },
+  ]
+}
+
+/** The models a session can run on. The first follows Settings, and says which model that is. */
+export async function sessionModels(s: Session): Promise<MenuItem[]> {
+  const def = s.kind === 'codex' ? ws.settings.codexModel : ws.settings.claudeModel
+  const name = def && ((await models(s.kind)).find(m => m.id === def)?.name ?? def)
+  return modelMenu(s.kind, s.model ?? '', name ? `Default (${name})` : 'Default', m => setModel(s.id, m))
+}
+
+/** Extra arguments that name a model win over Still's choice. */
+const modelArgs = (s: Session, extra: string[]): string[] => {
+  const m = modelOf(s)
+  return !m || extra.some(a => a === '-m' || a === '--model' || a.startsWith('--model=')) ? [] : ['--model', m]
+}
+
+/** Sets a session's model; empty follows Settings. A running agent takes a model only when it starts (its own
+ *  /model also rewrites the user's default), so it restarts into the same conversation once it's idle. */
+export async function setModel(sid: string, model: string): Promise<void> {
+  const s = sess(sid)
+  if (!s || !isAgent(s.kind) || (s.model ?? '') === model) return
+  const live = isLive(sid) && lastRun(s)?.mode !== 'bg'
+  const tasks = live ? (s.tasks ?? []).filter(k => k.state === 'running').length : 0
+  if (tasks && await alert(`Restart “${s.name}” to switch models?`, `The conversation resumes, but ${tasks === 1 ? 'its background task stops' : `its ${tasks} background tasks stop`}.`, ['Restart', 'Cancel']) !== 0) return
+  if (model) s.model = model
+  else delete s.model
+  save()
+  if (live) { rt(sid).pendingModel = 'wait'; switchModel(sid) }
+}
+
+function switchModel(sid: string): void {
+  const r = rt(sid)
+  const t = terms.get(sid)
+  if (r.pendingModel !== 'wait' || !t || !r.idle || (r.attn && !r.attn.acked) || !promptEmpty(t)) return
+  r.pendingModel = 'restart'
+  void stop(sid)
+}
+
+const hasTranscript = (s: Session): Promise<boolean> =>
+  (s.kind === 'codex' ? rpc<unknown>('codex.session', { id: s.claudeId }) : rpc<string | null>('claude.transcript', { id: s.claudeId })).then(t => !!t, () => false)
 
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
@@ -80,12 +152,12 @@ const WEEK = 7 * 86400_000
 
 /** Keeps the readings of the current weekly window for the usage chart. A new point when the whole
  *  percent changes; while it holds, the last point moves forward, so a jump shows when it happened. */
-function logUsage(at: number, resets: number, all?: number, model?: { name: string; pct: number }): void {
-  let log = ws.usageLog
+function logUsage(at: number, resets: number, all?: number, model?: { name: string; pct: number }, key: 'usageLog' | 'codexUsageLog' = 'usageLog'): void {
+  let log = ws[key]
   if (resets <= Date.now() || at < resets - WEEK) return
   if (!log || Math.abs(log.resets - resets) > 3600_000) { // another window
     if (log && resets < log.resets) return
-    log = ws.usageLog = { resets, all: [] }
+    log = ws[key] = { resets, all: [] }
   }
   const add = (pts: [number, number][], pct: number): boolean => {
     const n = pts.length, v = Math.round(pct * 10) / 10
@@ -106,6 +178,7 @@ function logUsage(at: number, resets: number, all?: number, model?: { name: stri
  *  before any session started by Still has reported them. */
 export async function refreshUsage(fetch = false): Promise<any> {
   if (ws.settings.claudeUsage === false) return null
+  void refreshCodexUsage()
   const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: any[] } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
   if (!c) return c
   setUsage(c.at, c.session ?? undefined, c.week ?? undefined)
@@ -113,6 +186,40 @@ export async function refreshUsage(fetch = false): Promise<any> {
   const m = c.limits?.find(l => l.group === 'weekly' && l.kind !== 'weekly_all' && l.name && typeof l.pct === 'number')
   if (m && c.week) logUsage(c.at, c.week.resets, undefined, { name: m.name, pct: m.pct })
   return c
+}
+
+/** Codex records its limits in a conversation after each turn. Read when one finishes, and with Claude's. */
+export async function refreshCodexUsage(): Promise<void> {
+  if (ws.settings.claudeUsage === false || !Object.values(ws.sessions).some(s => s.kind === 'codex')) return
+  const c = await rpc<Usage | null>('codex.usage').catch(() => null)
+  const prev = ws.codexUsage
+  if (!c || (prev && prev.at >= c.at)) return
+  ws.codexUsage = { at: c.at, session: c.session ?? undefined, week: c.week ?? undefined }
+  if (c.week) logUsage(c.at, c.week.resets, c.week.pct, undefined, 'codexUsageLog')
+  save()
+  invalidate('usage')
+}
+
+/** Fills Codex's chart with the readings its conversations recorded this week, also before Still followed it. */
+let codexBackfilled = false
+export async function backfillCodexUsage(): Promise<boolean> {
+  if (codexBackfilled) return false
+  codexBackfilled = true
+  const pts = await rpc<[number, number, number][]>('codex.usage.history').catch(() => [])
+  const resets = pts.length ? pts[pts.length - 1][2] : 0
+  if (resets <= Date.now()) return false
+  // One point where the whole percent changes, and the last one.
+  const all: [number, number][] = []
+  for (const [at, pct, r] of pts) {
+    if (Math.abs(r - resets) > 3600_000) continue
+    const n = all.length
+    if (n >= 2 && Math.round(all[n - 1][1]) === Math.round(pct) && Math.round(all[n - 2][1]) === Math.round(pct)) all[n - 1] = [at, pct]
+    else all.push([at, pct])
+  }
+  if (all.length <= (ws.codexUsageLog?.all.length ?? 0) && Math.abs((ws.codexUsageLog?.resets ?? 0) - resets) <= 3600_000) return false
+  ws.codexUsageLog = { resets, all }
+  save()
+  return true
 }
 
 function hooksJson(): string {
@@ -214,7 +321,7 @@ export function focusedRootId(c: Canvas | undefined = cv()): string | undefined 
 // ------------------------------------------------------------ sessions
 
 function defaultName(kind: Kind, p: Project): string {
-  const base = kind === 'claude' ? 'Claude' : kind === 'shell' ? 'Shell' : 'Process'
+  const base = isAgent(kind) ? agentName(kind) : kind === 'shell' ? 'Shell' : 'Process'
   const used = new Set(p.sessions.map(id => ws.sessions[id]?.name))
   let n = 1
   while (used.has(`${base} ${n}`)) n++
@@ -251,7 +358,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   project.open = true
   let c = cv()
   if (!c || (c.project && c.project !== project.id)) { activate(project.canvas); c = cv() }
-  if (c?.grid && kind === 'claude') c.gridFocus = s.id
+  if (c?.grid && isAgent(kind)) c.gridFocus = s.id
   if (c) {
     checkpoint(c)
     const view: View = { t: 's', sid: s.id }
@@ -260,9 +367,9 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   }
   invalidate('canvas', 'sidebar', 'toolbar')
   await new Promise<void>(r => afterRender(r))
-  // A new Claude asks for its name first, so Claude starts with the right one.
+  // A new Claude or Codex asks for its name first, so it starts with the right one.
   // Escape cancels the new session, as Escape on a new file's name does in a code editor.
-  if (kind === 'claude' && !o.name && askName && !ws.sidebar.hidden && ws.sidebar.mode === 'sessions' && !await askName(s.id)) {
+  if (isAgent(kind) && !o.name && askName && !ws.sidebar.hidden && ws.sidebar.mode === 'sessions' && !await askName(s.id)) {
     forget(s.id)
     focusActive()
     return
@@ -288,10 +395,18 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
     envKind = 'login'
   } else if (s.kind === 'process') {
     argv = [env?.shell || boot.shell, '-c', s.command || 'true']
+  } else if (s.kind === 'codex') {
+    const cmd = [env?.codex || 'codex', ...(mode === 'resume' && s.claudeId ? ['resume', s.claudeId] : [])]
+    const extra = splitArgs(ws.settings.codexArgs)
+    argv = [...cmd, ...CODEX_CFG, ...modelArgs(s, extra), ...extra]
+    titled = true
+    // Codex names a thread itself, after the first prompt. A name chosen here goes to it with /rename.
+    r.pendingName = mode !== 'resume' && s.named ? s.name : undefined
   } else {
     const claude = env?.claude || 'claude'
     const hooks = claudeSettings(env?.claudeTheme, ws.settings.claudeUsage !== false ? await ownStatusLine(s.cwd) : null)
-    const extra = splitArgs(ws.settings.claudeArgs)
+    const args = splitArgs(ws.settings.claudeArgs)
+    const extra = [...modelArgs(s, args), ...args]
     // Claude shows Still's session name and reports renames back through its terminal title.
     const name = extra.some(a => a === '-n' || a === '--name' || a.startsWith('--name=')) ? [] : ['--name', s.name]
     if (mode === 'bg' && s.bg) argv = [claude, 'attach', s.bg]
@@ -313,6 +428,7 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
   r.state = 'starting'
   r.agent = 'unknown'
   r.idle = undefined
+  r.pendingModel = undefined
   if (r.attn?.kind === 'failed') r.attn = undefined
   r.stopAt = undefined
   await save(true) // the launch intent is durable before anything starts
@@ -347,18 +463,17 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
 export async function resume(sid: string): Promise<void> {
   const s = sess(sid)
   if (!s || isLive(sid)) return
-  if (s.kind !== 'claude') { await start(sid); return }
+  if (!isAgent(s.kind)) { await start(sid); return }
   if (!s.claudeId) { await start(sid, 'new'); return }
   const where = await rpc<any>('fs.stat', { path: s.cwd })
   if (!where?.exists) {
     toast(`The folder ${tildify(s.cwd)} no longer exists.`, true)
     return
   }
-  const transcript = await rpc<string | null>('claude.transcript', { id: s.claudeId }).catch(() => null)
-  if (!transcript) {
+  if (!await hasTranscript(s)) {
     const r = await alert(
       'This conversation can’t be found',
-      `Claude Code has no saved transcript for conversation ${s.claudeId.slice(0, 8)}. It may have expired or been removed. The terminal history above stays readable.`,
+      `${s.kind === 'codex' ? 'Codex' : 'Claude Code'} has no saved transcript for conversation ${s.claudeId.slice(0, 8)}. It may have expired or been removed. The terminal history above stays readable.`,
       ['Start New Conversation', 'Try Anyway', 'Cancel'],
     )
     if (r === 2) return
@@ -371,7 +486,7 @@ export async function newConversation(sid: string): Promise<void> {
   const s = sess(sid)
   if (!s || isLive(sid)) return
   if (s.claudeId) (s.claudeIds ??= []).push(s.claudeId)
-  s.claudeId = uuid()
+  s.claudeId = s.kind === 'codex' ? undefined : uuid() // Codex picks its own id and reports it
   s.bg = undefined
   await start(sid, 'new')
 }
@@ -471,9 +586,9 @@ export function rename(sid: string, name: string): void {
   s.named = true
   save()
   invalidate('sidebar', 'headers', 'toolbar')
-  // A running Claude learns the new name with /rename, typed when it's idle with an empty prompt.
+  // A running Claude or Codex learns the new name with /rename, typed when it's idle with an empty prompt.
   const rec = lastRun(s)
-  if (s.kind === 'claude' && rec?.titled && !rec.ended) { rt(sid).pendingName = name; tellClaudeName(sid) }
+  if (isAgent(s.kind) && rec?.titled && !rec.ended) { rt(sid).pendingName = name; tellClaudeName(sid) }
 }
 
 function tellClaudeName(sid: string): void {
@@ -486,15 +601,19 @@ function tellClaudeName(sid: string): void {
   setTimeout(() => t.term.input('\r'), 300)
 }
 
-/** Whether Claude's prompt line holds no typed text. Dim placeholder hints don't count. */
+/** Whether the agent's prompt line (❯ in Claude, › in Codex) holds no typed text. Placeholder hints don't
+ *  count: they are dim, or a plain gray. */
 function promptEmpty(t: TermView): boolean {
   const b = t.term.buffer.active
   for (let y = b.length - 1; y >= Math.max(0, b.length - 60); y--) {
     const line = b.getLine(y)
-    if (!line || !line.translateToString(true).startsWith('❯')) continue
+    if (!line || !/^[❯›]/.test(line.translateToString(true))) continue
     for (let x = 1; x < line.length; x++) {
       const c = line.getCell(x)
-      if (c && c.getChars().trim() && !c.isDim()) return false
+      if (!c || !c.getChars().trim() || c.isDim()) continue
+      const fg = c.getFgColor()
+      const gray = c.isFgRGB() ? Math.max(fg >> 16, (fg >> 8) & 255, fg & 255) - Math.min(fg >> 16, (fg >> 8) & 255, fg & 255) < 12 : c.isFgPalette() && fg === 8
+      if (!gray) return false
     }
     return true
   }
@@ -505,7 +624,10 @@ function promptEmpty(t: TermView): boolean {
 onInput((sid, d) => {
   const r = rt(sid)
   if (d.includes('\r')) r.turn = true
-  if (r.attn && !r.attn.acked && r.attn.kind !== 'failed') acknowledge(sid)
+  if (r.attn && !r.attn.acked && r.attn.kind !== 'failed') {
+    acknowledge(sid)
+    if (sess(sid)?.kind === 'codex' && r.agent === 'needs') r.agent = 'working' // its title doesn't change when it goes on
+  }
 })
 
 /** Work ended. It earns the finished dot only if something started it: Claude also works on its own (a
@@ -520,6 +642,7 @@ function finished(sid: string): void {
 // It is the truth for Working: hooks miss an Esc interrupt, and background subagents fire tool hooks while idle.
 onTitle((sid, title) => {
   const s = sess(sid)
+  if (s?.kind === 'codex') { codexTitle(s, title); return }
   if (s?.kind !== 'claude') return
   const m = /^(\S)\s+(.+)$/u.exec(title.trim())
   if (!m || /[\p{L}\p{N}]/u.test(m[1])) return
@@ -533,10 +656,84 @@ onTitle((sid, title) => {
     invalidate('sidebar', 'headers')
     syncBadge()
   }
+  if (r.pendingModel) switchModel(sid)
   if (!lastRun(s)?.titled) return
   if (r.pendingName) { tellClaudeName(sid); return }
   const name = m[2].trim()
   if (name !== s.name) { s.name = name; s.named = true; save(); invalidate('sidebar', 'headers', 'toolbar') }
+})
+
+// Codex's title, as Still asks for it: "<state> | <thread id, shortened> | <thread name>". The state is
+// Ready, Starting, Working or Action Required (which blinks a mark in front); the name is the id until
+// the first prompt, then that prompt, then a title Codex writes.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+function codexTitle(s: Session, title: string): void {
+  const parts = title.trim().split(' | ')
+  const state = /(Ready|Starting|Working|Action Required)$/.exec(parts[0])?.[1]
+  if (!state) return
+  const sid = s.id, r = rt(sid)
+  const short = (parts[1] ?? '').replace(/(\.\.\.|…)$/, '')
+  const name = parts.slice(2).join(' | ').trim()
+  if (short) codexThread(s, short, name)
+
+  const was = `${r.agent} ${r.idle} ${r.attn?.kind}`
+  const clear = () => { if (r.attn && r.attn.kind !== 'failed') r.attn = undefined }
+  if (state === 'Working') {
+    if (r.idle === undefined) r.turn = true // joined mid-work, after a relaunch
+    r.idle = false
+    // A focused Codex keeps saying Working while it asks: the question stays until it is answered.
+    if (!r.attn || r.attn.acked || r.attn.kind === 'failed') { r.agent = 'working'; clear() }
+  } else if (state === 'Action Required') {
+    r.idle = false
+    r.agent = 'needs'
+    r.turn = true
+    if (!r.attn || r.attn.kind === 'failed') raise(sid, 'input', 'Needs your approval')
+  } else if (state === 'Ready') {
+    const worked = r.agent === 'working' || r.agent === 'needs'
+    r.idle = true
+    r.agent = 'ready'
+    clear()
+    if (worked) { finished(sid); void refreshCodexUsage() }
+  }
+  if (was !== `${r.agent} ${r.idle} ${r.attn?.kind}`) { invalidate('sidebar', 'headers'); syncBadge() }
+
+  // The prompt may not be drawn yet when Codex first says Ready, and no other title follows.
+  if (r.pendingModel) switchModel(sid)
+  if (r.pendingName) { if (r.idle) { tellClaudeName(sid); setTimeout(() => tellClaudeName(sid), 1500) } return }
+  // A long name comes back cut short.
+  const cut = /(\.\.\.|…)$/.test(name) && s.name.startsWith(name.replace(/(\.\.\.|…)$/, ''))
+  if (name && !UUID.test(name) && !cut && name !== s.name) { s.name = name; s.named = true; save(); invalidate('sidebar', 'headers', 'toolbar') }
+}
+
+/** Keeps the thread Resume reopens: Codex moves to another on /new, /clear and a fork. The title shows
+ *  the whole id only until the thread has a name, so a shortened one is looked up among Codex's sessions. */
+const threadLookups = new Map<string, number>()
+function codexThread(s: Session, short: string, name: string): void {
+  if (s.claudeId?.startsWith(short)) return
+  const set = (id: string) => {
+    if (s.claudeId === id) return
+    if (s.claudeId) (s.claudeIds ??= []).push(s.claudeId)
+    s.claudeId = id
+    save()
+  }
+  if (UUID.test(short)) return set(short)
+  if (UUID.test(name) && name.startsWith(short)) return set(name)
+  if (Date.now() - (threadLookups.get(short) ?? 0) < 5000) return
+  threadLookups.set(short, Date.now())
+  void rpc<{ id: string } | null>('codex.session', { id: short }).then(x => { if (x?.id && sess(s.id) === s) set(x.id) }).catch(() => {})
+}
+
+// Codex says what it waits for in a terminal notification, just before its title turns to Action Required.
+onNotify((sid, text) => {
+  if (sess(sid)?.kind !== 'codex') return
+  const m = /^(Approval|Question) requested:?\s*(.*)$/s.exec(text)
+  if (!m) return // a finished turn: the title says so too
+  const r = rt(sid)
+  if (r.attn && r.attn.kind !== 'failed' && !r.attn.acked) r.attn = undefined
+  r.agent = 'needs'
+  raise(sid, m[1] === 'Question' ? 'question' : 'input', m[2] ? (m[1] === 'Question' ? m[2] : `Wants to run ${m[2]}`) : m[1] === 'Question' ? 'Has a question for you' : 'Needs your approval')
+  invalidate('sidebar', 'headers')
+  syncBadge()
 })
 
 // The spark turns while Claude works. When it stops, the spark finishes its turn, then rests.
@@ -566,20 +763,20 @@ export function spin(sid: string): { cls: '' | 'working' | 'settling'; until?: n
 
 // ------------------------------------------------------------ windows view
 
-/** The Claude sessions a project shows as windows: the ones its list shows above History. */
+/** The Claude and Codex sessions a project shows as windows: the ones its list shows above History. */
 export function windowSessions(projectId: string | null): Session[] {
   const p = projectId ? proj(projectId) : undefined
   if (!p) return []
   const shown = (sid: string) => Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
   return p.sessions.map(id => ws.sessions[id]).filter((s): s is Session =>
-    !!s && !s.archived && s.kind === 'claude' && (isLive(s.id) || !lastRun(s) || !!s.pinned || shown(s.id)))
+    !!s && !s.archived && isAgent(s.kind) && (isLive(s.id) || !lastRun(s) || !!s.pinned || shown(s.id)))
 }
 
 export function setWindows(c: Canvas, on: boolean): void {
   c.grid = on || undefined
   if (on && !windowSessions(c.project).some(s => s.id === c.gridFocus)) {
     const v = activeView(focusedGroup(c))
-    c.gridFocus = v?.t === 's' && sess(v.sid)?.kind === 'claude' ? v.sid : windowSessions(c.project)[0]?.id
+    c.gridFocus = v?.t === 's' && isAgent(sess(v.sid)?.kind) ? v.sid : windowSessions(c.project)[0]?.id
   }
   save()
   invalidate('canvas', 'sidebar', 'toolbar')
@@ -587,12 +784,12 @@ export function setWindows(c: Canvas, on: boolean): void {
   afterRender(seeVisible)
 }
 
-/** A live Claude session that is working and doesn't need you. */
-/** Claude is busy: on its own turn, or with a subagent it started still running in the background. */
+/** A live Claude or Codex session is busy: on its own turn, or (Claude) with a subagent it started still
+ *  running in the background. It isn't while it needs you. */
 export function isWorking(sid: string): boolean {
   const s = sess(sid), r = rt(sid)
-  if (s?.kind !== 'claude' || !isLive(sid) || r.state === 'starting' || (r.attn && !r.attn.acked)) return false
-  return r.agent === 'working' || !!s.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
+  if (!isAgent(s?.kind) || !isLive(sid) || r.state === 'starting' || (r.attn && !r.attn.acked)) return false
+  return r.agent === 'working' || !!s?.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
 }
 
 export function acknowledge(sid: string): void {
@@ -663,6 +860,7 @@ export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid
       if (windowSessions(p.id).some(s => s.id === v.sid)) {
         if (cv()?.id !== pc.id) activate(pc.id)
         pc.gridFocus = v.sid
+        rt(v.sid).unseen = false
         save()
         invalidate('canvas', 'sidebar')
         afterRender(() => {
@@ -743,7 +941,8 @@ function seeVisible(): void {
 export function isVisible(sid: string): boolean {
   const c = cv()
   if (!c || !windowFocused) return false
-  if (c.grid) { // a window on the board, scrolled into view
+  if (c.grid) { // the selected window on the board, scrolled into view: the others are in sight, but not looked at
+    if ((c.gridFocus ?? windowSessions(c.project)[0]?.id) !== sid) return false
     const win = document.querySelector(`.board .win[data-sid="${CSS.escape(sid)}"]`)
     const board = win?.closest('.board')
     if (!win || !board) return false
@@ -791,7 +990,7 @@ export function renderEnd(sid: string): void {
   else if (rec.lost) msg = [h('b', null, 'Ended while Still was closed'), ' · restart or crash · showing saved output']
   else {
     const how = rec.sig ? `signal ${rec.sig}` : `exit ${rec.code ?? 0}`
-    const what = s.kind === 'claude' ? (rec.mode === 'bg' ? 'Detached from background session' : 'Claude ended') : s.kind === 'shell' ? 'Shell ended' : `${s.name} stopped`
+    const what = isAgent(s.kind) ? (rec.mode === 'bg' ? 'Detached from background session' : `${agentName(s.kind)} ended`) : s.kind === 'shell' ? 'Shell ended' : `${s.name} stopped`
     msg = [h('b', null, what), ` · ${how}${when ? ' · ' + when : ''}`]
   }
   t.showEnd(h('div', { class: 'endbar' }, h('span', { class: 'msg' }, ...msg), startButtons(s)))
@@ -799,10 +998,10 @@ export function renderEnd(sid: string): void {
 
 function startButtons(s: Session): HTMLElement[] {
   const sid = s.id
-  if (s.kind === 'claude') {
+  if (isAgent(s.kind)) {
     const out: HTMLElement[] = []
     if (s.bg) out.push(h('button', { class: 'btn primary', onclick: () => start(sid, 'bg') }, 'Reattach'))
-    out.push(h('button', { class: 'btn' + (s.bg ? '' : ' primary'), title: s.claudeId ? `claude --resume ${s.claudeId}` : '', onclick: () => resume(sid) }, 'Resume'))
+    out.push(h('button', { class: 'btn' + (s.bg ? '' : ' primary'), title: s.claudeId ? (s.kind === 'codex' ? `codex resume ${s.claudeId}` : `claude --resume ${s.claudeId}`) : '', onclick: () => resume(sid) }, 'Resume'))
     out.push(h('button', { class: 'btn', title: 'Start a new conversation in this session', onclick: () => newConversation(sid) }, 'Start New'))
     return out
   }
@@ -825,6 +1024,8 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   r.state = st.lost ? 'lost' : 'exited'
   r.agent = 'unknown'
   r.idle = undefined
+  const again = r.pendingModel === 'restart'
+  r.pendingModel = undefined
   for (const k of s.tasks ?? []) if (k.state === 'running') { k.state = 'done'; k.ended = st.ended }
   r.stopAt = undefined
   const t = terms.get(sid)
@@ -839,6 +1040,8 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   invalidate('sidebar', 'headers', 'toolbar')
   syncBadge()
   if (s.kind === 'claude' && !rec.userStop && rec.mode !== 'bg' && !st.lost && !quiet) void checkBackgrounded(sid)
+  // Stopped to switch models: back into the conversation, or a new one if nothing was said yet.
+  if (again) void (async () => start(sid, s.claudeId && await hasTranscript(s) ? 'resume' : 'new'))()
 }
 
 /** When Claude hands itself to the background, follow it instead of reporting an exit. */
@@ -987,6 +1190,7 @@ function onEvent(sid: string, ev: any): void {
     }
     case 'Stop':
       if (r.pendingName) setTimeout(() => tellClaudeName(sid), 500)
+      if (r.pendingModel) setTimeout(() => switchModel(sid), 500)
       r.agent = 'ready'
       clear()
       finished(sid)

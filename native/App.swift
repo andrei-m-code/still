@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     let a = NSAlert()
     let n = runs.liveIds().count
     a.messageText = n == 0 ? "Quit Still?" : "Stop \(n) running session\(n == 1 ? "" : "s") and quit?"
-    a.informativeText = n == 0 ? "" : "Every shell, Claude conversation and process started by Still is sent a hangup signal. Saved history stays readable. Claude background sessions you started elsewhere are not affected."
+    a.informativeText = n == 0 ? "" : "Every shell, Claude or Codex conversation and process started by Still is sent a hangup signal. Saved history stays readable. Claude background sessions you started elsewhere are not affected."
     a.addButton(withTitle: n == 0 ? "Quit" : "Stop and Quit")
     a.addButton(withTitle: "Cancel")
     if n > 0 { a.buttons[0].hasDestructiveAction = true }
@@ -112,8 +112,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 0.09, green: 0.098, blue: 0.106, alpha: 1)
         : NSColor(srgbRed: 0.988, green: 0.988, blue: 0.98, alpha: 1)
     }
+    // A hidden test copy shares the app's defaults: it starts where the user's window is, but never saves
+    // its own frame over it.
+    // AppKit restores a frame saved on another display onto the main one, also when the autosave name is
+    // set. So the saved frame is read first and put back last, when its display is still there to show
+    // the title bar.
+    let saved = (UserDefaults.standard.string(forKey: "NSWindow Frame StillMain") ?? "").split(separator: " ").prefix(4).compactMap { Double($0) }
     if !window.setFrameUsingName("StillMain") { window.center() }
-    window.setFrameAutosaveName("StillMain")
+    if !hidden { window.setFrameAutosaveName("StillMain") }
+    if saved.count == 4 {
+      let r = NSRect(x: saved[0], y: saved[1], width: saved[2], height: saved[3])
+      if r != window.frame, NSScreen.screens.contains(where: { $0.visibleFrame.contains(NSPoint(x: r.midX, y: r.maxY - 14)) }) {
+        window.setFrame(r, display: false)
+      }
+    }
 
     let vibrancy = NSVisualEffectView()
     vibrancy.material = .sidebar
@@ -342,11 +354,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "env":
       Env.shared.whenReady {
         let claude: Any = Env.shared.which("claude") ?? NSNull(), git: Any = Env.shared.which("git") ?? NSNull()
+        let codex: Any = Env.shared.which("codex") ?? NSNull()
         // The user's Claude theme, so Still can keep its variant while matching light or dark.
         let cfg = (try? Data(contentsOf: URL(fileURLWithPath: Paths.home + "/.claude/settings.json")))
           .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let theme: Any = cfg?["theme"] as? String ?? NSNull()
-        reply(["shell": Env.shared.shell, "claude": claude, "git": git, "claudeTheme": theme])
+        reply(["shell": Env.shared.shell, "claude": claude, "codex": codex, "git": git, "claudeTheme": theme])
       }
     case "run.spawn":
       let id = s("id"), cwd = s("cwd")
@@ -394,6 +407,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "claude.chat": let p = s("path"), from = a["from"] as? Int ?? 0; bg { Chat.read(p, from: from) }
     case "claude.usage": bg { ClaudeUsage.cached() }
     case "claude.usage.refresh": Env.shared.whenReady { bg { ClaudeUsage.fetch() } }
+    case "codex.usage": Env.shared.whenReady { bg { Codex.usage() } }
+    case "codex.usage.history": Env.shared.whenReady { bg { Codex.history() } }
+    case "codex.models": Env.shared.whenReady { bg { Codex.models() } }
+    case "codex.session": let id = s("id"); Env.shared.whenReady { bg { Codex.session(id) } }
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
     case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }

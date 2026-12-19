@@ -2,11 +2,11 @@
 
 import { boot, rpc } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
-import { invalidate, save, ws } from './store'
+import { type Kind, invalidate, save, setShown, shown, ws } from './store'
 import { refreshTermThemes, terms } from './term'
-import { h, ibtn, icon } from './ui'
+import { h, ibtn, icon, menuAt } from './ui'
 import { fmtSize } from './views'
-import { refreshUsage } from './actions'
+import { modelMenu, models, refreshUsage } from './actions'
 import { THEMES as COLOR_THEMES, cssVars, sidebarVars, swatch, themeById } from './themes'
 
 const THEME_VARS = Object.keys(cssVars(COLOR_THEMES[0]))
@@ -37,12 +37,13 @@ export function setTheme(id: string): void {
   save()
 }
 
-export type Section = 'general' | 'appearance' | 'terminal' | 'claude' | 'shortcuts' | 'storage'
+export type Section = 'general' | 'appearance' | 'terminal' | 'claude' | 'codex' | 'shortcuts' | 'storage'
 const SECTIONS: { id: Section; label: string; icon: string }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'appearance', label: 'Appearance', icon: 'appearance' },
   { id: 'terminal', label: 'Terminal', icon: 'shell' },
   { id: 'claude', label: 'Claude Code', icon: 'agent' },
+  { id: 'codex', label: 'Codex', icon: 'codex' },
   { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard' },
   { id: 'storage', label: 'Storage', icon: 'disk' },
 ]
@@ -74,6 +75,17 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     i.addEventListener('keydown', e => e.stopPropagation())
     return unit ? h('span', { class: 'unit' }, i, h('span', null, unit)) : i
   }
+  // A pop-up button over a native menu of the agent's models.
+  const model = (kind: Kind, get: () => string, set: (v: string) => void) => {
+    const own = kind === 'codex' ? 'Codex’s Default' : 'Claude’s Default'
+    const name = h('span')
+    const b = h('button', { class: 'btn pick' }, name, icon('chev'))
+    const paint = async () => { const m = get(); name.textContent = m ? (await models(kind)).find(x => x.id === m)?.name ?? m : own }
+    b.addEventListener('click', async () => void menuAt(b, await modelMenu(kind, get(), own, v => { set(v); void paint(); changed() })))
+    void paint()
+    return b
+  }
+  const show = (key: string, topic: 'sidebar' | 'usage') => toggle(() => shown(key), v => { setShown(key, v); invalidate(topic) })
   const row = (label: string, hint: string | null, control: HTMLElement | null) =>
     h('div', { class: 'set' }, h('label', null, label, hint ? h('small', null, hint) : null), control)
   const card = (title: string | null, ...rows: (HTMLElement | null)[]) =>
@@ -140,7 +152,15 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
   const build: Record<Section, () => HTMLElement> = {
     general: () => h('div', null,
       card(null,
-        row('Notify when Claude needs you', 'Only while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v)))),
+        row('Notify when Claude or Codex needs you', 'Only while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v)))),
+      card('Next to each project',
+        row('Claude button', 'Starts a Claude session in one click.', show('btn.claude', 'sidebar')),
+        row('Codex button', 'Starts a Codex session in one click. Shown when Codex is installed.', show('btn.codex', 'sidebar'))),
+      card('Usage limits in the sidebar',
+        row('Claude session', null, show('usage.claude.session', 'usage')),
+        row('Claude week', null, show('usage.claude.week', 'usage')),
+        row('Codex session', null, show('usage.codex.session', 'usage')),
+        row('Codex week', null, show('usage.codex.week', 'usage'))),
       card('Files',
         row('External editor', 'App name or bundle ID used by Open in Editor. Empty uses the system default.', text(() => st.editor, v => (st.editor = v), 'Visual Studio Code')),
         row('Show hidden files', null, toggle(() => st.showHidden, v => (st.showHidden = v))),
@@ -154,14 +174,22 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row('Line height', null, num(() => st.lineHeight, v => (st.lineHeight = v), 1, 2, 0.05)),
         row('Minimum contrast', 'Raises faint colors. 1 keeps colors exactly as programs send them.', num(() => st.minContrast, v => (st.minContrast = v), 1, 7, 0.5))),
       card('Keyboard',
-        row('Use Option as Meta', 'Option+arrows move by word and Option+Enter adds a newline in Claude. Turn off to type accented characters with Option.', toggle(() => st.optionMeta, v => (st.optionMeta = v))))),
+        row('Use Option as Meta', 'Option+arrows move by word and Option+Enter adds a newline in Claude and Codex. Turn off to type accented characters with Option.', toggle(() => st.optionMeta, v => (st.optionMeta = v))))),
     claude: () => h('div', null,
       card(null,
         row('Status from hooks', 'Passes per-session hooks with --settings so Still can show when Claude is working, done or waiting, plus its background shells and subagents. Nothing is written to your Claude configuration.', toggle(() => st.claudeHooks, v => (st.claudeHooks = v))),
         row('Match Still’s theme', 'Starts Claude in its light or dark theme to match Still, keeping your colorblind or ANSI variant.', toggle(() => st.claudeTheme !== false, v => (st.claudeTheme = v))),
-        row('Usage limits', 'Shows how much of your session and weekly limits you’ve used, and when they reset, at the bottom of the sidebar. They come from Claude Code’s own usage data and its status line, so they update while a session runs; your own status line keeps working.', toggle(() => st.claudeUsage !== false, v => { st.claudeUsage = v; invalidate('usage'); if (v) void refreshUsage() }))),
+        row('Usage limits', 'Shows how much of your session and weekly limits you’ve used, and when they reset, at the bottom of the sidebar. They come from Claude Code’s own usage data and its status line, so they update while a session runs; your own status line keeps working. Codex’s limits show too, once it has run here.', toggle(() => st.claudeUsage !== false, v => { st.claudeUsage = v; invalidate('usage'); if (v) void refreshUsage() }))),
       card('Launch',
-        row('Extra arguments', 'Added to every new or resumed Claude session.', text(() => st.claudeArgs, v => (st.claudeArgs = v), '--model opus', true))),
+        row('Model', 'New sessions start with it. A session’s menu picks another for that session; a running one restarts into its conversation.', model('claude', () => st.claudeModel ?? '', v => (st.claudeModel = v))),
+        row('Extra arguments', 'Added to every new or resumed Claude session.', text(() => st.claudeArgs, v => (st.claudeArgs = v), '--effort high', true))),
+      h('p', { class: 'foot' }, 'Changes apply to sessions started afterwards.')),
+    codex: () => h('div', null,
+      card(null,
+        h('p', { class: 'foot' }, 'Still follows Codex through its terminal: the title tells when it works, waits for you or is done, and which conversation to resume. Both are set for each session Still starts; your Codex configuration is left as it is.')),
+      card('Launch',
+        row('Model', 'New sessions start with it. A session’s menu picks another for that session; a running one restarts into its conversation.', model('codex', () => st.codexModel ?? '', v => (st.codexModel = v))),
+        row('Extra arguments', 'Added to every new or resumed Codex session.', text(() => st.codexArgs, v => (st.codexArgs = v), '--search', true))),
       h('p', { class: 'foot' }, 'Changes apply to sessions started afterwards.')),
     shortcuts: keys,
     storage,

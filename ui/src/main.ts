@@ -36,8 +36,23 @@ function renderToolbar(): void {
     c ? h('button', { class: 'title tbtn', title: `${r ? tildify(r.path) + '\n' : ''}Switch project or canvas`, onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
       h('b', null, c.name), sub ? h('span', null, sub) : null, r?.git?.branch ? h('span', null, r.git.branch) : null, icon('updown', 'dim')) : h('span'),
     h('div', { class: 'drag', 'data-drag': '1' }),
+    p && c ? viewSwitch(c, p.id) : '',
     h('button', { class: 'search-pill', onclick: () => runCommand('findSession') }, icon('search'), 'Search', h('kbd', null, keyLabel('findSession'))),
   )
+}
+
+/** Panes or windows for the project in front. Windows need an agent session to show. */
+function viewSwitch(c: store.Canvas, projectId: string): HTMLElement {
+  const on = !!c.grid, key = keyLabel('toggleWindows')
+  const none = !on && !actions.windowSessions(projectId).length
+  const b = (icn: string, label: string, sel: boolean, off = false) => {
+    const el = h('button', { class: sel ? 'on' : '', role: 'radio', 'aria-checked': String(sel), 'aria-label': label,
+      title: off ? 'Show sessions as windows (needs a Claude or Codex session)' : sel ? label : `${label}  ${key}`,
+      onclick: () => { if (!sel) actions.setWindows(c, !on) } }, icon(icn))
+    el.disabled = off
+    return el
+  }
+  return h('div', { class: 'seg view-switch', role: 'radiogroup', 'aria-label': 'View' }, b('canvas', 'Panes', !on), b('windows', 'Windows', on, none))
 }
 
 // ------------------------------------------------------------ window drag regions
@@ -83,12 +98,18 @@ window.addEventListener('keydown', e => {
 
 native.menu = cmd => runCommand(cmd)
 native.fullscreen = on => { document.body.classList.toggle('fullscreen', on); syncDrag() }
-// Finder drops: over a running terminal the paths are typed, as in Terminal; elsewhere a folder opens as a project.
+// Finder drops: over a running terminal, in a pane or a window, the paths are typed, as in Terminal; elsewhere a
+// folder opens as a project.
 native.drop = (items, x, y) => {
-  const group = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('.group')
+  const at = document.elementFromPoint(x, y) as HTMLElement | null
+  const group = at?.closest<HTMLElement>('.group')
   const c = store.cv()
   const v = group && c ? activeView(findGroup(c, group.dataset.g ?? '')) : undefined
-  const t = v?.t === 's' && store.isLive(v.sid) ? terms.get(v.sid) : undefined
+  // In the windows view, the window under the pointer takes the drop and comes to the front.
+  const win = at?.closest<HTMLElement>('.win[data-sid]')?.dataset.sid
+  const sid = win ?? (v?.t === 's' ? v.sid : undefined)
+  const t = sid && store.isLive(sid) ? terms.get(sid) : undefined
+  if (t && win) actions.openView({ t: 's', sid: win })
   if (t) { t.term.paste(items.map(i => (/^[\w@%+=:,./-]+$/.test(i.path) ? i.path : `'${i.path.replace(/'/g, `'\\''`)}'`)).join(' ') + ' '); t.term.focus(); return }
   const folder = items.find(i => i.dir)
   if (folder) void actions.openFolder(folder.path)

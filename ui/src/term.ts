@@ -42,6 +42,10 @@ export function onInput(fn: (sid: string, d: string) => void): void { inputHook 
 let titleHook: (sid: string, title: string) => void = () => {}
 export function onTitle(fn: (sid: string, title: string) => void): void { titleHook = fn }
 
+/** Hears terminal notifications (OSC 9) from live output, never from replays. Set by actions. */
+let notifyHook: (sid: string, text: string) => void = () => {}
+export function onNotify(fn: (sid: string, text: string) => void): void { notifyHook = fn }
+
 export interface RunInfo {
   id: string; pid: number; child: number; started: number; cols: number; rows: number; rcols: number; rrows: number
   trunc: number; alt: number; kp: number; modes: Record<string, number>; claude: string
@@ -119,12 +123,16 @@ export class TermView {
     })
     this.term.onBinary(d => { if (this.run && this.live && !this.replaying) send('wb', { id: this.run, d }) })
     this.term.onTitleChange(t => { this.title = t; if (this.live && !this.replaying) titleHook(this.sid, t) })
+    // "4;…" is a progress report, not a message.
+    this.term.parser.registerOscHandler(9, d => { if (this.live && !this.replaying && !d.startsWith('4;')) notifyHook(this.sid, d); return true })
     this.term.onScroll(() => this.updateJump())
     this.term.attachCustomKeyEventHandler(e => {
       if (e.type !== 'keydown') return true
       if (e.metaKey) return false
-      if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey && sess(this.sid)?.kind === 'claude') {
-        if (this.run && this.live && !this.replaying) send('w', { id: this.run, d: '\x1b\r' })
+      // Shift+Enter adds a line in an agent's prompt: Claude takes Esc Enter, Codex Ctrl+J.
+      const kind = sess(this.sid)?.kind
+      if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey && (kind === 'claude' || kind === 'codex')) {
+        if (this.run && this.live && !this.replaying) send('w', { id: this.run, d: kind === 'codex' ? '\n' : '\x1b\r' })
         e.preventDefault()
         return false
       }
@@ -150,7 +158,9 @@ export class TermView {
       } catch { /* DOM renderer */ }
     }
     if (!this.ro) {
-      this.ro = new ResizeObserver(() => this.scheduleFit())
+      // Windows on the board all change size with the app's window: they refit once it settles, not at every
+      // step, so the programs in them don't redraw and scroll over and over.
+      this.ro = new ResizeObserver(() => this.scheduleFit(this.el.closest('.win') ? 180 : 40))
     }
     this.ro.observe(this.host)
     this.scheduleFit(0)

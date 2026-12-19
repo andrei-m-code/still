@@ -134,6 +134,8 @@ final class Env {
     if name.hasPrefix("/") { return FileManager.default.isExecutableFile(atPath: name) ? name : nil }
     var dirs = (full["PATH"] ?? "").split(separator: ":").map(String.init)
     if name == "claude" { dirs += ["\(NSHomeDirectory())/.local/bin", "\(NSHomeDirectory())/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"] }
+    // Codex also ships inside its desktop app.
+    if name == "codex" { dirs += ["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"] }
     for d in dirs {
       let p = (d as NSString).appendingPathComponent(name)
       if FileManager.default.isExecutableFile(atPath: p) { return p }
@@ -454,5 +456,95 @@ enum ClaudeUsage {
       _ = run(claude, ["-p", "/usage", "--no-session-persistence"], cwd: Paths.support.path, timeout: 30)
     }
     return cached()
+  }
+}
+
+/// Codex keeps each conversation as a rollout file, `rollout-<time>-<thread id>.jsonl`, under its
+/// sessions folder by day. Old ones are compressed (`.jsonl.zst`) or moved to `archived_sessions`.
+enum Codex {
+  static var home: String { Env.shared.full["CODEX_HOME"] ?? Paths.home + "/.codex" }
+
+  private static func rollouts(_ dirs: [String] = ["sessions", "archived_sessions"]) -> [String] {
+    var out: [String] = []
+    for d in dirs {
+      let root = "\(home)/\(d)"
+      guard let e = FileManager.default.enumerator(atPath: root) else { continue }
+      for case let f as String in e where f.contains("rollout-") { out.append("\(root)/\(f)") }
+    }
+    return out
+  }
+
+  /// The conversation whose id is `id`, or starts with it: the terminal title carries a shortened id.
+  static func session(_ id: String) -> Any {
+    guard id.count >= 8, let re = try? NSRegularExpression(pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") else { return NSNull() }
+    for f in rollouts() {
+      let name = (f as NSString).lastPathComponent
+      guard name.contains(id), let m = re.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+            let r = Range(m.range, in: name), name[r].hasPrefix(id) else { continue }
+      return ["id": String(name[r]), "path": f]
+    }
+    return NSNull()
+  }
+
+  /// The models Codex lists in its own picker, from the list it caches.
+  static func models() -> Any {
+    guard let d = FileManager.default.contents(atPath: "\(home)/models_cache.json"),
+          let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let all = o["models"] as? [[String: Any]] else { return [] }
+    return all.filter { $0["visibility"] as? String == "list" }.compactMap { m -> [String: String]? in
+      guard let id = m["slug"] as? String else { return nil }
+      return ["id": id, "name": m["display_name"] as? String ?? id]
+    }
+  }
+
+  /// The weekly limit over the last week, as `[time, percent, resets]` (ms): every reading the week's
+  /// conversations recorded, oldest first.
+  static func history() -> Any {
+    let fm = FileManager.default, since = Date().addingTimeInterval(-8 * 86400)
+    let frac = ISO8601DateFormatter()
+    frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    var out: [[Double]] = []
+    for f in rollouts(["sessions"]) where f.hasSuffix(".jsonl") {
+      guard let m = (try? fm.attributesOfItem(atPath: f))?[.modificationDate] as? Date, m > since,
+            let text = try? String(contentsOfFile: f, encoding: .utf8) else { continue }
+      for line in text.split(separator: "\n") where line.contains("\"rate_limits\"") && line.count < 20_000 {
+        guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+              let at = (o["timestamp"] as? String).flatMap({ frac.date(from: $0) }),
+              let rl = (o["payload"] as? [String: Any])?["rate_limits"] as? [String: Any] else { continue }
+        for k in ["primary", "secondary"] {
+          guard let w = rl[k] as? [String: Any], let pct = w["used_percent"] as? Double,
+                let mins = w["window_minutes"] as? Double, mins > 24 * 60, let r = w["resets_at"] as? Double else { continue }
+          out.append([at.timeIntervalSince1970 * 1000, pct, r * 1000])
+        }
+      }
+    }
+    return out.sorted { $0[0] < $1[0] }
+  }
+
+  /// The account's limits, as the conversation written to last recorded them after its latest turn.
+  static func usage() -> Any {
+    let fm = FileManager.default
+    let newest = rollouts(["sessions"]).filter { $0.hasSuffix(".jsonl") }
+      .compactMap { f in ((try? fm.attributesOfItem(atPath: f))?[.modificationDate] as? Date).map { (f, $0) } }
+      .max { $0.1 < $1.1 }
+    guard let (path, mtime) = newest, let h = FileHandle(forReadingAtPath: path) else { return NSNull() }
+    defer { try? h.close() }
+    let size = (try? h.seekToEnd()) ?? 0
+    try? h.seek(toOffset: size > (1 << 20) ? size - (1 << 20) : 0)
+    guard let tail = String(data: h.readDataToEndOfFile(), encoding: .utf8) else { return NSNull() }
+    for line in tail.split(separator: "\n").reversed() where line.contains("\"rate_limits\"") {
+      guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+            let rl = (o["payload"] as? [String: Any])?["rate_limits"] as? [String: Any] else { continue }
+      let frac = ISO8601DateFormatter()
+      frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+      let at = (o["timestamp"] as? String).flatMap { frac.date(from: $0) } ?? mtime
+      var out: [String: Any] = ["at": at.timeIntervalSince1970 * 1000, "session": NSNull(), "week": NSNull()]
+      for k in ["primary", "secondary"] {
+        guard let w = rl[k] as? [String: Any], let pct = w["used_percent"] as? Double,
+              let mins = w["window_minutes"] as? Double, let r = w["resets_at"] as? Double else { continue }
+        out[mins <= 24 * 60 ? "session" : "week"] = ["pct": pct, "resets": r * 1000]
+      }
+      return out
+    }
+    return NSNull()
   }
 }
