@@ -32,7 +32,7 @@ folder, and the script says yes: that leaves three entries for `/private/tmp/sti
    - `paper`: lays out Claude on the left, `Checkout.tsx` and the server on the right.
    - `harbor`: switches to Harbor, puts orbit-api's Claude and Codex side by side, and opens Codex's usage.
    - `midnight`: switches to Midnight, resumes the acme-web sessions so the agents draw in the dark theme, and
-     opens the windows view in a custom layout, with two windows in their own themes. It asks one Claude to run a command, so that window waits and glows, and
+     opens the windows view in a custom layout, with two windows in their own themes and a file in a window. It asks one Claude to run a command, so that window waits and glows, and
      marks one Codex as finished and not looked at.
 4. It snapshots the page after `paper`, `harbor` and `midnight`.
 5. `scripts/frame.swift` puts each snapshot in a macOS window: sidebar material, rounded corners, traffic

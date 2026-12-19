@@ -17,7 +17,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/midnight.png" alt="Still in the Midnight theme: three Claude and three Codex sessions as windows in a custom layout, two in color themes of their own. One glows amber because it is waiting for an answer, one glows blue because it has finished.">
+  <img src="docs/screenshots/midnight.png" alt="Still in the Midnight theme: three Claude and three Codex sessions and a file as windows in a custom layout, two in color themes of their own. One glows amber because it is waiting for an answer, one glows blue because it has finished.">
 </p>
 
 ## Why Still
@@ -37,11 +37,12 @@ framework, about 2 MB, and it opens instantly.
 - **You see who needs you.** A session waiting for an answer glows amber, and one that finished while you were
   elsewhere glows blue until you look. ⌘J jumps to the next one.
 - **Windows view.** Every agent in a project at once, tiled as windows in three sizes. Or drag an edge and lay
-  them out yourself: any size, anywhere, and the layout follows the app's window.
+  them out yourself: any size, anywhere, and the layout follows the app's window. Files and diffs open as
+  windows beside them.
 - **Usage limits.** Session and weekly limits for each provider sit in the sidebar. Click one for the details and
   a burn-up chart of the week against an even pace.
 - **Sessions survive.** Quit Still, reopen it, and every session reattaches with its scrollback.
-- **The rest of the desk.** Split panes and tabs, a file tree with previews, Git diffs, shells, and dev servers
+- **The rest of the desk.** Split panes and tabs, a file tree with previews you can edit in place, Git diffs, shells, and dev servers
   that run next to your agents.
 - **Yours to set up.** Light, dark and nine color themes that color the terminals too, or a theme per session.
   ⌘K searches everything, and every shortcut can be changed.
@@ -58,7 +59,7 @@ framework, about 2 MB, and it opens instantly.
 
 ## Install
 
-1. Download `Still-0.0.2.dmg` from [Releases](https://github.com/andrei-m-code/still/releases/latest), open it,
+1. Download `Still-0.0.3.dmg` from [Releases](https://github.com/andrei-m-code/still/releases/latest), open it,
    and drag Still to Applications.
 2. Still isn't notarized yet, so macOS stops the first launch. Open **System Settings › Privacy & Security** and
    click **Open Anyway** next to the message about Still. Or, in Terminal:

@@ -29,11 +29,10 @@ const done = new Set() // Codex sessions seen working and then ready again
 const finished = ([, kind, name]) => kind === 'codex' ? done.has(ids()[name]) : answered(ids()[name])
 const ids = () => (window.__shots ??= {})
 
-// Usage limits for the pictures, in place of the account's own. Codex's week keeps its real reset time, so
-// Still doesn't replace the chart with the account's readings.
+// Usage limits for the pictures, in place of the account's own.
 function demoUsage() {
   const now = Date.now(), H = 3600e3, D = 24 * H, ws = S.store.ws
-  const resets = ws.codexUsage?.week && ws.codexUsage.week.resets > now ? ws.codexUsage.week.resets : now + 3.2 * D
+  const resets = now + 3.2 * D
   ws.usage = { at: now, session: { pct: 38, resets: now + 2.4 * H }, week: { pct: 46, resets: now + 2.6 * D } }
   ws.codexUsage = { at: now, session: { pct: 22, resets: now + 3.1 * H }, week: { pct: 31, resets } }
   const start = resets - 7 * D, all = []
@@ -111,9 +110,18 @@ const shots = {
     S.actions.activate(p.canvas)
     S.store.invalidate('canvas', 'sidebar')
     await sleep(1500)
+    // The first time it opens, Still fills the chart from the account's own Codex records. Let that happen
+    // and close it, so the made-up week below is what the picture shows.
+    const usage = () => document.querySelector('.usage-group[data-who="codex"]')
     demoUsage()
     await sleep(300)
-    document.querySelector('.usage-group[data-who="codex"]').click()
+    usage().click()
+    await sleep(1500)
+    usage().click()
+    await sleep(300)
+    demoUsage()
+    await sleep(300)
+    usage().click()
     await sleep(1200)
     return document.querySelector('.upop') ? 'ready' : 'no popup'
   },
@@ -139,10 +147,14 @@ const shots = {
     S.actions.activate(p.canvas)
     if (!c.grid) S.runCommand('toggleWindows')
     await sleep(1000)
-    // The custom layout: [columns, rows, column, row] on the board's 48 by 32 grid. One tall window, and five around it.
+    // A file opens as a window of its own. openView selects it, which is where its key comes from.
+    S.actions.openView({ t: 'f', root: p.roots[0].id, path: 'src/lib/cart.ts' })
+    await sleep(800)
+    const file = c.gridFocus
+    // The custom layout: [columns, rows, column, row] on the board's 48 by 32 grid. One tall window, and six around it.
     const at = { 'Checkout flow': [22, 32, 1, 1], 'Price formatting': [13, 10, 23, 1], 'Dark mode': [13, 10, 36, 1],
-      'Free shipping': [13, 10, 23, 11], 'Cart totals': [13, 10, 36, 11], 'Header links': [26, 12, 23, 21] }
-    c.gridCustom = { def: [13, 10], by: Object.fromEntries(Object.entries(at).map(([name, v]) => [ids()[name], v])) }
+      'Free shipping': [13, 10, 23, 11], 'Cart totals': [13, 10, 36, 11], 'Header links': [13, 12, 23, 21] }
+    c.gridCustom = { def: [13, 10], by: { ...Object.fromEntries(Object.entries(at).map(([name, v]) => [ids()[name], v])), [file]: [13, 12, 36, 21] } }
     c.gridFocus = ids()['Checkout flow']
     S.store.invalidate('canvas')
     await sleep(2500)
