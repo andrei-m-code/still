@@ -44,10 +44,15 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark' | 'paper'; fontSize: number; fontFamily: string; lineHeight: number
   optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
   showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
-  claudeArgs: string; claudeTheme?: boolean
+  claudeArgs: string; claudeTheme?: boolean; claudeUsage?: boolean
 }
+/** Claude's rate limits as its status line last reported them: percent used and when each resets (ms). */
+export interface UsageWindow { pct: number; resets: number }
+export interface Usage { at: number; session?: UsageWindow; week?: UsageWindow }
+
 export interface Workspace {
   v: 1
+  usage?: Usage
   projects: Project[]
   sessions: Record<string, Session>
   canvases: Record<string, Canvas>
@@ -159,7 +164,7 @@ export const isLive = (sid: string): boolean => {
 
 // ------------------------------------------------------------ invalidation
 
-export type Topic = 'sidebar' | 'canvas' | 'headers' | 'toolbar' | 'explorer' | 'changes'
+export type Topic = 'sidebar' | 'canvas' | 'headers' | 'toolbar' | 'explorer' | 'changes' | 'usage'
 const listeners = new Map<Topic, Set<() => void>>()
 const dirty = new Set<Topic>()
 let raf = 0

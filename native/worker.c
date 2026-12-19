@@ -7,6 +7,10 @@
 //   still-worker hook
 //       Claude Code hook: reads the hook JSON on stdin, forwards a compact
 //       event to $STILL_SOCK. Prints nothing, always exits 0.
+//   still-worker statusline [command]
+//       Claude Code status line: forwards the JSON on stdin (it carries the
+//       account's rate limits) to $STILL_SOCK as a StatusLine event, then runs
+//       the user's own status line command, if given, on the same input.
 //
 // Records (journal and replay):  type:u8 len:u32le ts_ms:u64le payload[len]
 //   'o' output bytes   'r' resize (cols:u16le rows:u16le)   'x' exit ("code sig")
@@ -306,6 +310,52 @@ static int hook_main(void) {
   strcpy(a.sun_path, sock);
   if (connect(fd, (struct sockaddr *)&a, sizeof a) == 0) frame_write(fd, 'e', out.p, out.len);
   close(fd);
+  return 0;
+}
+
+static int statusline_main(const char *cmd) {
+  buf_t in = {0};
+  char tmp[65536];
+  ssize_t n;
+  while ((n = read(0, tmp, sizeof tmp)) > 0 && in.len < (1u << 20)) buf_put(&in, tmp, n);
+  const char *sock = getenv("STILL_SOCK");
+  struct sockaddr_un a = {0};
+  if (sock && in.len && strlen(sock) < sizeof a.sun_path) {
+    buf_t out = {0};
+    buf_put(&out, "{\"event\":\"StatusLine\",\"data\":", 29);
+    if (jslim((char *)in.p, (char *)in.p + in.len, &out, 4) && out.len < (32u << 10)) {
+      char ts[48];
+      snprintf(ts, sizeof ts, ",\"at\":%llu}", (unsigned long long)now_ms());
+      buf_put(&out, ts, strlen(ts));
+      int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+      a.sun_family = AF_UNIX;
+      strcpy(a.sun_path, sock);
+      if (fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a) == 0) frame_write(fd, 'e', out.p, out.len);
+      if (fd >= 0) close(fd);
+    }
+  }
+  if (!cmd || !*cmd) return 0;
+  // The user's own status line: same input, its output is what Claude shows.
+  signal(SIGPIPE, SIG_IGN);
+  int p[2];
+  if (pipe(p) < 0) return 0;
+  pid_t pid = fork();
+  if (pid == 0) {
+    dup2(p[0], 0);
+    close(p[0]);
+    close(p[1]);
+    execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+    _exit(127);
+  }
+  close(p[0]);
+  for (size_t off = 0; pid > 0 && off < in.len;) {
+    ssize_t w = write(p[1], (char *)in.p + off, in.len - off);
+    if (w <= 0) break;
+    off += (size_t)w;
+  }
+  close(p[1]);
+  int st;
+  if (pid > 0) while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
   return 0;
 }
 
@@ -861,6 +911,7 @@ static int spawn_main(int argc, char **argv) {
 int main(int argc, char **argv) {
   if (argc >= 2 && !strcmp(argv[1], "spawn")) return spawn_main(argc, argv);
   if (argc >= 2 && !strcmp(argv[1], "hook")) return hook_main();
-  fprintf(stderr, "still-worker: spawn | hook\n");
+  if (argc >= 2 && !strcmp(argv[1], "statusline")) return statusline_main(argc >= 3 ? argv[2] : NULL);
+  fprintf(stderr, "still-worker: spawn | hook | statusline\n");
   return 2;
 }

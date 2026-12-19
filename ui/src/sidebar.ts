@@ -11,7 +11,7 @@ import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type Project, type Session, attention, cv, invalidate, isLive, lastRun, on, proj, rt, save, sess, tildify, ws,
+  type BgTask, type Project, type Session, type UsageWindow, attention, cv, invalidate, isLive, lastRun, on, proj, rt, save, sess, tildify, ws,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, timeAgo } from './ui'
 import { openSettings } from './settings'
@@ -28,19 +28,56 @@ export function buildSidebar(): void {
   sessionsEl = h('div', { class: 'sess-list', tabindex: '-1', role: 'listbox', 'aria-label': 'Sessions' })
   sessionsEl.addEventListener('keydown', listKeys)
   bodyEl = h('div', { class: 'sb-body' })
+  usageEl = h('div', { class: 'usage', hidden: true })
+  usageEl.addEventListener('contextmenu', e => {
+    e.preventDefault()
+    void popup([{ label: 'Hide Usage Limits', run: () => { ws.settings.claudeUsage = false; save(); renderUsage() } }], e.clientX, e.clientY)
+  })
   s.replaceChildren(
     h('div', { class: 'sb-head' }, h('div', { class: 'grow', 'data-drag': '1', style: { alignSelf: 'stretch' } }),
       ibtn('sidebar', `Hide Sidebar  ${keyLabel('toggleSidebar')}`, () => toggleSidebar())),
     modesEl,
     bodyEl,
+    usageEl,
     h('div', { class: 'sb-foot' },
       h('div', { class: 'grow' }, h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), 'Open Folder…')),
       ibtn('gear', 'Settings', () => openSettings())),
   )
   renderModes()
   renderBody()
+  renderUsage()
   resizer()
 }
+
+// ------------------------------------------------------------ usage limits
+
+let usageEl: HTMLElement
+on('usage', () => renderUsage())
+setInterval(() => { if (!document.hidden) renderUsage() }, 60_000)
+
+/** Claude's session and weekly limits, as its status line last reported them, above the footer. */
+function renderUsage(): void {
+  if (!usageEl) return
+  const u = ws.usage, now = Date.now()
+  const list: [string, UsageWindow | undefined][] = u && ws.settings.claudeUsage !== false ? [['Session', u.session], ['Week', u.week]] : []
+  const rows = list.flatMap(([label, w]) => (w ? [usageRow(label, w, now)] : []))
+  usageEl.hidden = !rows.length
+  usageEl.replaceChildren(...rows)
+}
+
+function usageRow(label: string, w: UsageWindow, now: number): HTMLElement {
+  const over = w.resets <= now // it has reset since Claude last reported it
+  const pct = over ? 0 : Math.max(0, Math.min(100, Math.round(w.pct)))
+  const when = new Date(w.resets)
+  const reset = over ? 'reset' : w.resets - now < 24 * 3600_000 ? `resets in ${span(w.resets - now)}`
+    : `resets ${when.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', ...(when.getMinutes() ? { minute: '2-digit' } : {}) })}`
+  return h('div', { class: 'usage-row' + (pct >= 90 ? ' hot' : pct >= 75 ? ' warm' : ''),
+    title: `${label} limit: ${over ? 'reset' : pct + '% used'}\n${over ? 'Reset' : 'Resets'} ${when.toLocaleString(undefined, { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}\nAs of ${new Date(ws.usage!.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` },
+    h('div', { class: 'usage-line' }, h('span', { class: 'usage-label' }, label), h('span', { class: 'usage-reset' }, reset), h('span', { class: 'usage-pct' }, over ? '—' : `${pct}%`)),
+    h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })))
+}
+
+const span = (ms: number) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m` }
 
 export function toggleSidebar(): void {
   ws.sidebar.hidden = !ws.sidebar.hidden

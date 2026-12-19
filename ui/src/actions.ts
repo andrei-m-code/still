@@ -3,7 +3,7 @@
 import { b64, boot, native, rpc } from './bridge'
 import { activeView, checkpoint, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
-  type BgTask, type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type View,
+  type BgTask, type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, attention, basename, cv, invalidate, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
 } from './store'
 import { type RunInfo, type TermView, onInput, onTitle, terms, termFor } from './term'
@@ -25,15 +25,49 @@ function claudeTheme(userTheme: string | null | undefined): string {
   return (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') + variant
 }
 
-function claudeSettings(userTheme: string | null | undefined): string[] {
+function claudeSettings(userTheme: string | null | undefined, own: StatusLine | null): string[] {
   const cfg: Record<string, unknown> = {}
   if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme)
   if (ws.settings.claudeHooks) cfg.hooks = JSON.parse(hooksJson()).hooks
+  // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
+  if (ws.settings.claudeUsage !== false) {
+    cfg.statusLine = { type: 'command', command: `${shq(boot.worker)} statusline${own ? ' ' + shq(own.command) : ''}`, ...(own?.padding !== undefined ? { padding: own.padding } : {}) }
+  }
   return Object.keys(cfg).length ? ['--settings', JSON.stringify(cfg)] : []
 }
 
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+
+interface StatusLine { command: string; padding?: number }
+/** The status line Claude would use in `cwd`: local project, then project, then user settings. */
+async function ownStatusLine(cwd: string): Promise<StatusLine | null> {
+  for (const f of [`${cwd}/.claude/settings.local.json`, `${cwd}/.claude/settings.json`, `${boot.home}/.claude/settings.json`]) {
+    const r = await rpc<{ text?: string }>('fs.read', { path: f, max: 1 << 20 }).catch(() => null)
+    if (!r?.text) continue
+    try {
+      const sl = JSON.parse(r.text)?.statusLine
+      if (sl?.type === 'command' && typeof sl.command === 'string' && sl.command.trim()) return { command: sl.command, padding: typeof sl.padding === 'number' ? sl.padding : undefined }
+    } catch { /* not JSON: Claude ignores it too */ }
+  }
+  return null
+}
+
+/** Rate limits from a status line: a window not reported this time stays until it resets. */
+function noteUsage(rl: any): void {
+  if (!rl || typeof rl !== 'object') return
+  const win = (w: any): UsageWindow | undefined =>
+    typeof w?.used_percentage === 'number' && typeof w?.resets_at === 'number' ? { pct: w.used_percentage, resets: w.resets_at * 1000 } : undefined
+  const now = Date.now(), prev = ws.usage
+  const keep = (w?: UsageWindow) => (w && w.resets > now ? w : undefined)
+  const next: Usage = { at: now, session: win(rl.five_hour) ?? keep(prev?.session), week: win(rl.seven_day) ?? keep(prev?.week) }
+  if (!next.session && !next.week) return
+  const same = JSON.stringify([next.session, next.week]) === JSON.stringify([prev?.session, prev?.week])
+  ws.usage = next
+  if (!same) { save(); invalidate('usage') }
+}
+
 function hooksJson(): string {
-  const cmd = `'${boot.worker.replace(/'/g, `'\\''`)}' hook`
+  const cmd = `${shq(boot.worker)} hook`
   const h = (matcher?: string) => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd, timeout: 5 }] }]
   return JSON.stringify({
     hooks: {
@@ -206,7 +240,7 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
     argv = [env?.shell || boot.shell, '-c', s.command || 'true']
   } else {
     const claude = env?.claude || 'claude'
-    const hooks = claudeSettings(env?.claudeTheme)
+    const hooks = claudeSettings(env?.claudeTheme, ws.settings.claudeUsage !== false ? await ownStatusLine(s.cwd) : null)
     const extra = splitArgs(ws.settings.claudeArgs)
     // Claude shows Still's session name and reports renames back through its terminal title.
     const name = extra.some(a => a === '-n' || a === '--name' || a.startsWith('--name=')) ? [] : ['--name', s.name]
@@ -825,6 +859,7 @@ function trackTasks(s: Session, ev: any): boolean {
 function onEvent(sid: string, ev: any): void {
   const s = sess(sid)
   if (!s || typeof ev?.event !== 'string') return
+  if (ev.event === 'StatusLine') { noteUsage(ev.data?.rate_limits); return }
   const key = `${ev.event}:${ev.at}:${ev.use ?? ev.agent ?? ''}`
   if (lastEv.get(sid) === key) return
   lastEv.set(sid, key)
