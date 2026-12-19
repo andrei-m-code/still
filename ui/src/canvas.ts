@@ -152,10 +152,10 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     board)
 }
 
-/** The wheel scrolls the terminal under the pointer, focused or not, found from where the pointer is
- *  rather than from the event's target. In the windows view, ⌥ or the gaps and title bars scroll the
- *  board. In panes it takes over only while the program reads the mouse (Claude full-screen): xterm
- *  turns small trackpad movements into very few steps there. */
+/** The wheel scrolls the terminal under the pointer, found from where the pointer is rather than from
+ *  the event's target. In the windows view only the selected window scrolls; over the others, the gaps
+ *  and title bars, or with ⌥, the board does. In panes it takes over only while the program reads the
+ *  mouse (Claude full-screen): xterm turns small trackpad movements into very few steps there. */
 function routeWheel(e: WheelEvent): void {
   if (e.ctrlKey) return // pinch zoom
   const board = document.querySelector<HTMLElement>('.board')
@@ -171,7 +171,8 @@ function routeWheel(e: WheelEvent): void {
   if (!t) return // the board's gaps and title bars, and everything that isn't a terminal: native scrolling
   if (inBoard) {
     e.preventDefault(); e.stopPropagation()
-    if (!t.wheel(e)) board!.scrollBy({ top: e.deltaY })
+    const selected = !!el!.closest('.win.focused')
+    if (!selected || !t.wheel(e)) board!.scrollBy({ left: e.deltaX, top: e.deltaY })
   } else if (t.readsMouse()) {
     e.preventDefault(); e.stopPropagation()
     t.wheel(e)
