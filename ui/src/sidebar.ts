@@ -402,10 +402,12 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
 // Shows the project's Claude sessions as windows, once it has two or more. Stays visible, lit, while on.
 function windowsButton(p: Project): HTMLElement | null {
   const c = ws.canvases[p.canvas]
-  const on = !!c?.grid
-  if (!c || (!on && windowSessions(p.id).length < 2)) return null
-  return ibtn('windows', on ? `Back to panes  ${keyLabel('toggleWindows')}` : `Show sessions as windows  ${keyLabel('toggleWindows')}`,
-    () => { activate(p.canvas); setWindows(c, !on) }, 'win-toggle' + (on ? ' on' : ''))
+  if (!c) return null
+  const on = !!c.grid
+  const b = ibtn('windows', on ? `Back to panes  ${keyLabel('toggleWindows')}` : `Show sessions as windows  ${keyLabel('toggleWindows')}`,
+    () => { activate(p.canvas); setWindows(c, !on) }, on ? 'on' : '')
+  if (!on && windowSessions(p.id).length < 2) { b.disabled = true; b.title = 'Show sessions as windows (needs two Claude sessions)' }
+  return b
 }
 
 // Next to the project name: one click starts Claude; right-click offers a shell or a process.
@@ -504,12 +506,11 @@ export function renderSessions(): void {
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
         : h('span', { class: 'name' }, p.name),
-      branch ? h('span', { class: 'meta hide-on-hover' }, h('span', { class: 'branch', title: branch }, root.git?.worktree ? 'worktree · ' : '', h('span', null, branch))) : null,
+      branch ? h('span', { class: 'meta' }, h('span', { class: 'branch', title: branch }, root.git?.worktree ? 'worktree · ' : '', h('span', null, branch))) : null,
       h('span', { class: 'acts' },
         windowsButton(p),
         newClaudeButton(p),
         ibtn('more', 'More', e => menuAt(e.currentTarget as Element, projectMenu(p)))))
-    if (ws.canvases[p.canvas]?.grid) head.classList.add('grid-on')
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
     head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; renderSessions() } })
     head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph')) beginProjectRename(p.id) })

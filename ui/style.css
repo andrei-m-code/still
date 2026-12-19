@@ -172,10 +172,10 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .row:hover .acts { display: flex; }
 .row:hover .meta.hide-on-hover { display: none; }
 .row .acts .ibtn { width: 22px; height: 22px; }
-/* Windows view toggle: lit and always shown while the view is on. */
-.ibtn.win-toggle.on { color: var(--accent); }
-.row.proj.grid-on .acts { display: flex; }
-.row.proj.grid-on:not(:hover) .acts > :not(.win-toggle) { display: none; }
+/* A project's buttons stay in place, all grey; the windows toggle looks pressed while on. */
+.row.proj .acts { display: flex; }
+.row.proj .ibtn svg.i-agent { fill: currentColor; }
+.ibtn:disabled { opacity: .35; background: none; color: var(--text2); }
 
 /* Removing: the row fades and a ring fills over the countdown; the × in it cancels. */
 .row.removing > .glyph, .row.removing > .name { opacity: .4; }
