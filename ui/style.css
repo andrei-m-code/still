@@ -622,13 +622,9 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
   background-color: color-mix(in srgb, var(--bg) 94%, var(--text));
   background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text) 16%, transparent) 1px, transparent 1.3px);
   background-size: 18px 18px; }
-.board-head { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 4px 14px 0 16px; position: relative; z-index: 1; font-size: 12px; color: var(--text3); }
-.board-head b { color: var(--text); font-weight: 590; }
-.board-head .grow { flex: 1; }
-.board { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: grid; gap: 14px; margin-top: -28px; padding: 34px 14px 14px; position: relative;
+.board { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: grid; gap: 14px; padding: 14px; position: relative;
   justify-content: center; align-content: start; }
-.board.scrolled { -webkit-mask-image: linear-gradient(transparent 20px, #000 34px); mask-image: linear-gradient(transparent 20px, #000 34px); }
-.board.custom { gap: 0; padding: 27px 7px 7px; grid-auto-flow: row dense; }
+.board.custom { gap: 0; padding: 7px; grid-auto-flow: row dense; }
 .board.custom .win { margin: 7px; }
 /* Each window is its own layer, so a terminal's inner layers can't show through a window lying on top. */
 .board.custom .win { isolation: isolate; z-index: var(--z, 0); }
@@ -645,8 +641,21 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .win-size.x:hover, .win-size.y:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .win.sizing { z-index: 4; box-shadow: 0 0 0 1.5px var(--accent), 0 12px 32px rgba(0, 0, 0, .16); }
 .win-bar .name.pre { font-style: italic; }
-.board-size { flex: none; }
-.board-size button { flex: none; padding: 0 10px; }
+/* The same pill as the view switch and Search beside it, holding a slider. Its thumb is the switch's selected tile. */
+.board-size { flex: none; display: flex; align-items: center; gap: 4px; height: 32px; box-sizing: border-box; padding: 0 7px; border-radius: 8px; background: var(--seg-bg); color: var(--text2); }
+.bs-end { display: grid; place-items: center; width: 18px; height: 24px; color: inherit; }
+.bs-end:hover { color: var(--text); }
+.bs-end i { display: block; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 2.5px; }
+.bs-end.small i { width: 8px; height: 6px; border-radius: 2px; }
+.bs-end.large i { width: 13px; height: 10px; }
+.board-size input { -webkit-appearance: none; appearance: none; width: 62px; height: 24px; margin: 0; background: transparent; cursor: default; }
+.board-size input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: color-mix(in srgb, var(--text3) 38%, transparent); }
+.board-size input::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: linear-gradient(var(--seg-on), var(--seg-on)), var(--bg); /* opaque, where the tile's color is see-through */
+  box-shadow: var(--seg-shadow), 0 0 0 .5px var(--sep-strong); }
+.board-size input:focus-visible { outline: none; }
+.board-size input:focus-visible::-webkit-slider-thumb { box-shadow: var(--seg-shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+.board-reset { flex: none; height: 32px; padding: 0 12px; border-radius: 8px; background: var(--seg-bg); font-size: 12.5px; }
 .board-empty { grid-column: 1 / -1; align-self: center; text-align: center; color: var(--text3); font-size: 13px; }
 .win { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 10px; overflow: hidden; background: var(--bg);
   box-shadow: 0 0 0 .5px var(--sep-strong), 0 1px 2px rgba(0, 0, 0, .05), 0 8px 24px rgba(0, 0, 0, .07);

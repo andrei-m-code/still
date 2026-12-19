@@ -8,7 +8,7 @@ import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate
 import { keyLabel } from './keymap'
 import {
   type Canvas, type Group, type Node, type Session, type Side, type Split, type View,
-  afterRender, basename, cv, invalidate, isAgent, isLive, on, proj, rootById, rt, save, sess, tildify, ws,
+  afterRender, basename, cv, invalidate, isAgent, isLive, on, rootById, rt, save, sess, tildify, ws,
 } from './store'
 import { terms, termFor } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup } from './ui'
@@ -99,8 +99,7 @@ export function renderCanvas(): void {
 // Dragging a window's edge or corner starts the custom layout: the board becomes a fine grid of COLS columns
 // and ROWS rows to its height, and each window has a place and a span on it: its edges resize it, and its
 // title bar moves it anywhere. Places and spans are shares of the board, so they follow its size.
-// The board reaches LIFT pixels up behind its header, so a glow around the first row isn't cut off.
-const GAP = 14, TOP = 6, LIFT = 28, NARROWEST = 200
+const GAP = 14, TOP = 14, NARROWEST = 200
 const WIDTH = { s: 470, m: 680, l: 860 } as const
 const ASPECT = { s: 1.7, m: 1.5, l: 1.6 } as const
 const COLS = 48, ROWS = 32, WIN_MIN_W = 260, WIN_MIN_H = 150
@@ -109,11 +108,13 @@ type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
 let moving = false, movePending = false
 
-export function setGridSize(c: Canvas, size: Size): void {
+/** `quiet` leaves the toolbar as it is: its slider is being dragged, and already shows the size. */
+export function setGridSize(c: Canvas, size: Size, quiet = false): void {
   c.gridSize = size === 'm' ? undefined : size
   c.gridCustom = undefined // choosing a size leaves the custom layout
   save()
-  invalidate('canvas')
+  if (quiet) invalidate('canvas')
+  else invalidate('canvas', 'toolbar')
   afterRender(() => document.querySelector('.win.focused')?.scrollIntoView({ block: 'nearest' }))
 }
 export function stepGridSize(c: Canvas, by: 1 | -1): void {
@@ -168,24 +169,26 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
   if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude or Codex sessions in this project.'))
   const n = Math.max(1, list.length)
   const lay = (w: number, hgt: number) => { tile(board, n, w, hgt, size); if (c.gridCustom) custom(board, c, hgt) }
-  lay(root.clientWidth, root.clientHeight - 40)
+  lay(root.clientWidth, root.clientHeight)
   boardSize?.disconnect()
   // The board keeps room for its scrollbar (scrollbar-gutter), so one coming and going can't retile it back and forth.
-  boardSize = new ResizeObserver(() => lay(board.clientWidth, board.clientHeight - LIFT))
-  // Scrolled, the windows fade out under the header instead of running into it.
-  board.addEventListener('scroll', () => board.classList.toggle('scrolled', board.scrollTop > 2), { passive: true })
+  boardSize = new ResizeObserver(() => lay(board.clientWidth, board.clientHeight))
   boardSize.observe(board)
-  const name = proj(c.project ?? '')?.name ?? ''
-  const sizes = c.gridCustom ? h('button', { class: 'btn', title: 'Back to windows of one size', onclick: () => setGridSize(c, c.gridSize ?? 'm') }, 'Reset Layout')
-    : h('div', { class: 'seg board-size', role: 'radiogroup', 'aria-label': 'Window size' },
-    (['s', 'm', 'l'] as const).map(k => h('button', {
-      class: k === size ? 'on' : '', role: 'radio', 'aria-checked': String(k === size),
-      title: k === 's' ? `Smaller  ${keyLabel('windowsSmaller')}` : k === 'l' ? `Larger  ${keyLabel('windowsLarger')}` : '',
-      onclick: () => setGridSize(c, k),
-    }, SIZE_NAMES[k])))
-  return h('div', { class: 'board-wrap' },
-    h('div', { class: 'board-head' }, h('b', null, name), h('span', null, `${list.length} ${list.length === 1 ? 'window' : 'windows'}${c.gridCustom ? ' · custom layout' : ''}`), h('span', { class: 'grow' }), sizes),
-    board)
+  return h('div', { class: 'board-wrap' }, board)
+}
+
+/** The windows view's controls, for the toolbar: the three sizes, or Reset Layout in a custom layout. */
+export function boardControls(c: Canvas): HTMLElement {
+  if (c.gridCustom) return h('button', { class: 'btn board-reset', title: 'Back to windows of one size', onclick: () => setGridSize(c, c.gridSize ?? 'm') }, 'Reset Layout')
+  // A slider with three stops, as in Finder: a small window on its left, a large one on its right.
+  const order: Size[] = ['s', 'm', 'l']
+  const range = h('input', { type: 'range', min: '0', max: '2', step: '1', 'aria-label': 'Window size' }) as HTMLInputElement
+  const show = () => { range.title = `${SIZE_NAMES[order[+range.value]]} windows  ${keyLabel('windowsSmaller')} ${keyLabel('windowsLarger')}` }
+  range.value = String(order.indexOf(c.gridSize ?? 'm'))
+  show()
+  range.addEventListener('input', () => { show(); setGridSize(c, order[+range.value], true) })
+  const end = (by: 1 | -1) => h('button', { class: 'bs-end ' + (by < 0 ? 'small' : 'large'), 'aria-label': by < 0 ? 'Smaller windows' : 'Larger windows', onclick: () => stepGridSize(c, by) }, h('i'))
+  return h('div', { class: 'board-size' }, end(-1), range, end(1))
 }
 
 /** The wheel scrolls the terminal under the pointer, found from where the pointer is rather than from
@@ -327,8 +330,8 @@ function place(win: HTMLElement, [cs, rs, col, row]: number[]): void {
 }
 /** The board's cell size, and the cell a window's top left corner is in (the same in both layouts). */
 function cells(board: HTMLElement): { cw: number; rh: number; at(win: HTMLElement, dx?: number, dy?: number): [number, number] } {
-  const cw = (board.clientWidth - GAP) / COLS, rh = rowUnit(board.clientHeight - LIFT)
-  return { cw, rh, at: (win, dx = 0, dy = 0) => [Math.max(1, Math.round((win.offsetLeft + dx - GAP) / cw) + 1), Math.max(1, Math.round((win.offsetTop + dy - LIFT - TOP) / rh) + 1)] }
+  const cw = (board.clientWidth - GAP) / COLS, rh = rowUnit(board.clientHeight)
+  return { cw, rh, at: (win, dx = 0, dy = 0) => [Math.max(1, Math.round((win.offsetLeft + dx - GAP) / cw) + 1), Math.max(1, Math.round((win.offsetTop + dy - TOP) / rh) + 1)] }
 }
 /** Leaves the even tiles for the custom layout, with every window where it is and as large as it is. */
 function enterCustom(c: Canvas, board: HTMLElement): void {
@@ -340,14 +343,14 @@ function enterCustom(c: Canvas, board: HTMLElement): void {
     by[win.dataset.sid!] = [...def, ...u.at(win)]
   }
   c.gridCustom = { def, by }
-  custom(board, c, board.clientHeight - LIFT)
+  custom(board, c, board.clientHeight)
 }
 function leaveDrag(c: Canvas): void {
   const g = c.gridCustom!
   for (const id of Object.keys(g.by)) if (!onBoard(c, id)) delete g.by[id] // windows that are gone
   save()
   moving = movePending = false
-  invalidate('canvas') // the header changes, and the terminals fit their new sizes
+  invalidate('canvas', 'toolbar') // the toolbar's controls change, and the terminals fit their new sizes
 }
 
 // Resizing a window by its right edge, bottom edge or corner. The first drag turns the board's even tiles into
