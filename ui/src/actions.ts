@@ -757,6 +757,13 @@ onTitle((sid, title) => {
     else if (r.agent === 'working') { r.agent = 'ready'; finished(sid) }
     invalidate('sidebar', 'headers')
     syncBadge()
+  } else if (!idle && r.agent === 'ready') {
+    // Stop came, and Claude went straight on (a background task ended, a hook sent it back): the title
+    // never turned idle in between, so only the spinner still turning says it works.
+    r.agent = 'working'
+    r.turn = true
+    invalidate('sidebar', 'headers')
+    syncBadge()
   }
   if (r.pendingModel) switchModel(sid)
   if (!lastRun(s)?.titled) return
