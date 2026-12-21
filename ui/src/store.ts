@@ -73,7 +73,9 @@ export interface Settings {
 }
 /** Claude's rate limits as its status line last reported them: percent used and when each resets (ms). */
 export interface UsageWindow { pct: number; resets: number }
-export interface Usage { at: number; session?: UsageWindow; week?: UsageWindow }
+/** Extra usage, paid for past a limit: what this month's came to, and the monthly cap if one is set. */
+export interface ExtraUsage { used: number; limit?: number; pct?: number; currency: string }
+export interface Usage { at: number; session?: UsageWindow; week?: UsageWindow; extra?: ExtraUsage }
 /** One weekly window's readings, as [time, percent]: all models, and the model with its own limit. */
 export interface UsageLog { resets: number; all: [number, number][]; model?: [number, number][]; name?: string }
 

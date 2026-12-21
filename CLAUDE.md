@@ -44,7 +44,7 @@ macOS app for running Claude Code and Codex sessions, shells and processes that 
   - The thread id is kept in `claudeId`. A name chosen in Still goes to Codex with `/rename` at its first Ready, and Codex's own thread title becomes the name of an unnamed session.
   - Its limits come from the last `rate_limits` in the newest rollout under `~/.codex/sessions` (`codex.usage` rpc), read when a turn ends.
   - Test Codex in a folder it already trusts (see `[projects]` in `~/.codex/config.toml`), or it stops at its trust prompt.
-- Usage limits also come from `cachedUsageUtilization` in `~/.claude.json` (the `claude.usage` rpc), read at startup, on focus and every minute, so they show before any session reports. The newest measurement wins. Each reading of the current week also goes into `usageLog` (all models, and the model with its own limit), which the usage popup draws as a burn-up chart; it starts over when the week resets.
+- Usage limits also come from `cachedUsageUtilization` in `~/.claude.json` (the `claude.usage` rpc), read at startup, on focus and every minute, so they show before any session reports. The newest measurement wins, but a lower figure for the same window is dropped: an idle session's status line repeats an old one. `extra_usage` there, when enabled, shows as an Extra row once something is spent. Each reading of the current week also goes into `usageLog` (all models, and the model with its own limit), which the usage popup draws as a burn-up chart; it starts over when the week resets.
 
 ## Conventions
 

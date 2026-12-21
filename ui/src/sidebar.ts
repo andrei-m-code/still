@@ -11,7 +11,7 @@ import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, setShown, shown, tildify, ws,
+  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, setShown, shown, tildify, ws,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, timeAgo } from './ui'
 import { openSettings } from './settings'
@@ -75,6 +75,8 @@ function renderUsage(): void {
       const w = shown(`usage.${key}.${k}`) ? u?.[k] : undefined
       return w ? [usageRow(label, w, now, len)] : []
     })
+    // Extra usage shows once some is spent, in place of a limit that has nothing more to say.
+    if (rows.length && u?.extra?.used) rows.push(extraRow(u.extra))
     return rows.length ? [h('div', { class: 'usage-group' + (usageWho === key && usagePop ? ' open' : ''), 'data-who': key, title: `Show ${name} usage details`, onclick: () => void toggleUsage(key) },
       h('span', { class: 'usage-who', 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows))] : []
   }
@@ -107,6 +109,17 @@ function usageRow(label: string, w: UsageWindow, now: number, len: number): HTML
   return h('div', { class: 'usage-row' + heat(pct) },
     h('div', { class: 'usage-line' }, h('span', { class: 'usage-label' }, label), h('span', { class: 'usage-reset' }, reset), h('span', { class: 'usage-pct' }, over ? '—' : `${pct}%`)),
     usageBar(pct, w.resets, len, now))
+}
+
+const money = (v: number, currency: string) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(v) } catch { return `${v.toFixed(2)} ${currency}` } }
+const extraPct = (x: ExtraUsage) => clampPct(x.pct ?? (x.limit ? x.used / x.limit * 100 : 0))
+const extraText = (x: ExtraUsage) => (x.limit ? `${money(x.used, x.currency)} of ${money(x.limit, x.currency)}` : `${money(x.used, x.currency)} spent`)
+
+function extraRow(x: ExtraUsage): HTMLElement {
+  const pct = extraPct(x)
+  return h('div', { class: 'usage-row' + heat(pct), title: 'Extra usage this month, paid for past your limits' },
+    h('div', { class: 'usage-line' }, h('span', { class: 'usage-label' }, 'Extra'), h('span', { class: 'usage-reset' }, extraText(x)), h('span', { class: 'usage-pct' }, x.limit ? `${pct}%` : '')),
+    x.limit ? h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })) : null)
 }
 
 // ------------------------------------------------------------ usage details
@@ -226,6 +239,16 @@ function usageDetail(d: UsageDetail | null): HTMLElement[] {
           all ? undefined : [l.allowance ? `Up to ${Math.round(l.allowance)}% of the weekly limit` : '', l.resets && l.resets !== resets ? `resets ${longDate(l.resets)}` : '']
             .filter(Boolean).join(' · ') || undefined)
       })))
+  }
+
+  const x = u?.extra
+  if (x) {
+    const pct = extraPct(x)
+    out.push(h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'Extra usage')),
+      h('div', { class: 'uitem' + heat(pct) },
+        h('div', { class: 'uitem-top' }, h('span', { class: 'uitem-name' }, 'This month'), h('span', { class: 'uitem-pct' }, x.limit ? `${pct}%` : money(x.used, x.currency))),
+        x.limit ? h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })) : null,
+        h('div', { class: 'uitem-sub' }, x.limit ? extraText(x) : 'Paid for past your limits, with no monthly cap'))))
   }
 
   const chart = burnup(now)
@@ -725,12 +748,15 @@ function projectMenu(p: Project): MenuItem[] {
 
 async function removeProject(p: Project): Promise<void> {
   const live = p.sessions.filter(isLive)
-  if (live.length) {
-    await alert(`“${p.name}” has ${live.length} running session${live.length === 1 ? '' : 's'}`, 'Stop them before removing the project.', ['OK'])
-    return
-  }
-  const r = await alert(`Remove “${p.name}” from Still?`, 'Its saved layout and session list are removed. Project files and saved terminal history on disk are not touched.', ['Remove', 'Cancel'], 0)
+  const n = live.length
+  const r = n
+    ? await alert(`Stop ${n} running session${n === 1 ? '' : 's'} and remove “${p.name}”?`, 'The running sessions are stopped first, which cuts off their work. Project files and saved terminal history on disk are not touched.', ['Stop and Remove', 'Cancel'], 0)
+    : await alert(`Remove “${p.name}” from Still?`, 'Its saved layout and session list are removed. Project files and saved terminal history on disk are not touched.', ['Remove', 'Cancel'], 0)
   if (r !== 0) return
+  await Promise.all(live.map(sid => stop(sid)))
+  for (let i = 0; i < 30 && live.some(isLive); i++) await new Promise(done => setTimeout(done, 100))
+  await Promise.all(live.filter(isLive).map(sid => stop(sid, true)))
+  for (const sid of p.sessions) { terms.get(sid)?.dispose(); terms.delete(sid) }
   for (const sid of p.sessions) delete ws.sessions[sid]
   delete ws.canvases[p.canvas]
   ws.projects = ws.projects.filter(x => x !== p)

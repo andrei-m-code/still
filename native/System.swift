@@ -464,7 +464,16 @@ enum ClaudeUsage {
       if let a = shares.first(where: { $0["limit_index"] as? Int == i })?["allowance_percent_of_weekly"] as? Double { o["allowance"] = a }
       return o
     }
-    return ["at": at, "session": win("five_hour"), "week": win("seven_day"), "limits": limits]
+    var out: [String: Any] = ["at": at, "session": win("five_hour"), "week": win("seven_day"), "limits": limits]
+    // Extra usage, paid for once a limit is reached: amounts come in the currency's smallest unit.
+    if let e = u["extra_usage"] as? [String: Any], e["is_enabled"] as? Bool == true {
+      let unit = pow(10, e["decimal_places"] as? Double ?? 2)
+      var x: [String: Any] = ["used": (e["used_credits"] as? Double ?? 0) / unit, "currency": e["currency"] as? String ?? "USD"]
+      if let l = e["monthly_limit"] as? Double { x["limit"] = l / unit }
+      if let p = e["utilization"] as? Double { x["pct"] = p }
+      out["extra"] = x
+    }
+    return out
   }
 
   /// Claude Code's own /usage command fetches fresh usage and saves it to the same place, without a

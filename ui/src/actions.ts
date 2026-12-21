@@ -3,7 +3,7 @@
 import { b64, boot, native, rpc } from './bridge'
 import { activeView, checkpoint, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
-  type BgTask, type Canvas, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
+  type BgTask, type Canvas, type ExtraUsage, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
 } from './store'
 import { type Theme, THEMES, themeById } from './themes'
@@ -214,12 +214,16 @@ function noteUsage(rl: any): void {
 }
 
 /** Takes limits measured at `at`, unless Still already has newer ones. A window that wasn't
- *  reported keeps its last value until it resets. */
+ *  reported keeps its last value until it resets. Use only grows within a window, and an idle
+ *  session's status line repeats what it last heard, so a lower figure for the same window is old. */
 function setUsage(at: number, session?: UsageWindow, week?: UsageWindow): void {
   const now = Date.now(), prev = ws.usage
   if (prev && prev.at > at) return
   const keep = (w?: UsageWindow) => (w && w.resets > now ? w : undefined)
-  const next: Usage = { at, session: session ?? keep(prev?.session), week: week ?? keep(prev?.week) }
+  const up = (w?: UsageWindow, p?: UsageWindow) => (w && p && p.resets > now && Math.abs(w.resets - p.resets) < 3600_000 && w.pct < p.pct ? p : w)
+  session = up(session, prev?.session)
+  week = up(week, prev?.week)
+  const next: Usage = { at, session: session ?? keep(prev?.session), week: week ?? keep(prev?.week), extra: prev?.extra }
   if (!next.session && !next.week) return
   const same = JSON.stringify([next.session, next.week]) === JSON.stringify([prev?.session, prev?.week])
   ws.usage = next
@@ -238,9 +242,13 @@ function logUsage(at: number, resets: number, all?: number, model?: { name: stri
     if (log && resets < log.resets) return
     log = ws[key] = { resets, all: [] }
   }
+  // Readings only climb within a window: a lower one is an old figure that arrived late.
+  const climb = (pts: [number, number][]) => { let top = -1; return pts.filter(p => p[1] >= top && (top = p[1], true)) }
+  log.all = climb(log.all)
+  if (log.model) log.model = climb(log.model)
   const add = (pts: [number, number][], pct: number): boolean => {
     const n = pts.length, v = Math.round(pct * 10) / 10
-    if (n && at <= pts[n - 1][0]) return false // older than what we have
+    if (n && (at <= pts[n - 1][0] || v < pts[n - 1][1])) return false // older than what we have
     if (n >= 2 && Math.round(pts[n - 1][1]) === Math.round(v) && Math.round(pts[n - 2][1]) === Math.round(v)) pts[n - 1] = [at, pts[n - 1][1]]
     else pts.push([at, v])
     return true
@@ -258,9 +266,10 @@ function logUsage(at: number, resets: number, all?: number, model?: { name: stri
 export async function refreshUsage(fetch = false): Promise<any> {
   if (ws.settings.claudeUsage === false) return null
   void refreshCodexUsage()
-  const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: any[] } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
+  const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: any[]; extra?: ExtraUsage } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
   if (!c) return c
   setUsage(c.at, c.session ?? undefined, c.week ?? undefined)
+  if (ws.usage && c.at >= ws.usage.at - 1 && JSON.stringify(ws.usage.extra) !== JSON.stringify(c.extra)) { ws.usage.extra = c.extra; save(); invalidate('usage') }
   // The first model with its own weekly limit, such as Fable.
   const m = c.limits?.find(l => l.group === 'weekly' && l.kind !== 'weekly_all' && l.name && typeof l.pct === 'number')
   if (m && c.week) logUsage(c.at, c.week.resets, undefined, { name: m.name, pct: m.pct })
