@@ -65,6 +65,16 @@ function concat(parts: Uint8Array[], len: number): Uint8Array {
   return out
 }
 
+/** ⌘-click opens a link, as in Terminal: a plain click belongs to the selection and to the program. Web links
+ *  go to the browser, and a file link to the editor. */
+function openLink(e: MouseEvent, uri: string): void {
+  if (!e.metaKey) return
+  if (/^https?:/i.test(uri)) void rpc('open.url', { url: uri })
+  else if (/^file:/i.test(uri)) {
+    try { void rpc('open.file', { path: decodeURIComponent(new URL(uri).pathname), app: ws.settings.editor }) } catch { /* not a path */ }
+  }
+}
+
 export class TermView {
   readonly el: HTMLElement
   private host: HTMLElement
@@ -112,12 +122,14 @@ export class TermView {
       rescaleOverlappingGlyphs: true,
       smoothScrollDuration: 0,
       theme: termTheme(),
+      // Hyperlinks a program marks itself (OSC 8), which is how Claude and Codex print most of theirs.
+      linkHandler: { activate: openLink, allowNonHttpProtocols: true },
     })
     this.term.loadAddon(this.fit)
     this.term.loadAddon(this.search)
     this.term.loadAddon(new Unicode11Addon())
     this.term.unicode.activeVersion = '11'
-    this.term.loadAddon(new WebLinksAddon((e, uri) => { if (e.metaKey) rpc('open.url', { url: uri }) }))
+    this.term.loadAddon(new WebLinksAddon(openLink))
     this.colors()
 
     this.term.onData(d => {

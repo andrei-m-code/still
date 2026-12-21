@@ -447,6 +447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       p.canChooseDirectories = true
       p.canChooseFiles = false
       p.allowsMultipleSelection = false
+      p.canCreateDirectories = true
       p.prompt = "Open"
       p.message = a["message"] as? String ?? "Choose a project folder"
       if let d = a["dir"] as? String { p.directoryURL = URL(fileURLWithPath: d) }

@@ -101,7 +101,13 @@ export function renderCanvas(): void {
 const GAP = 14, TOP = 14, NARROWEST = 200
 const WIDTH = { s: 470, m: 680, l: 860 } as const
 const ASPECT = { s: 1.7, m: 1.5, l: 1.6 } as const
-const COLS = 48, ROWS = 32, WIN_MIN_W = 260, WIN_MIN_H = 150
+// How fine the grid is comes from Settings (`snap`): 60 by 40, 48 by 32 or 36 by 24.
+let COLS = 48, ROWS = 32
+const WIN_MIN_W = 260, WIN_MIN_H = 150
+function readSnap(): void {
+  COLS = ws.settings.snap === 'fine' ? 60 : ws.settings.snap === 'coarse' ? 36 : 48
+  ROWS = COLS / 1.5
+}
 const SIZE_NAMES = { s: 'Small', m: 'Medium', l: 'Large' } as const
 type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
@@ -123,6 +129,7 @@ export function stepGridSize(c: Canvas, by: 1 | -1): void {
 }
 
 function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTMLElement {
+  readSnap()
   const rank = (id: string) => { const i = c.gridOrder?.indexOf(id) ?? -1; return i < 0 ? Infinity : i }
   type Win = { id: string; s?: Session; v?: Exclude<View, { t: 's' }> }
   const all: Win[] = [...windowSessions(c.project).map(s => ({ id: s.id, s })), ...(c.gridViews ?? []).map(v => ({ id: vkey(v), v }))]
@@ -167,7 +174,13 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
   })
   if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude or Codex sessions in this project.'))
   const n = Math.max(1, list.length)
-  const lay = (w: number, hgt: number) => { tile(board, n, w, hgt, size); if (c.gridCustom) custom(board, c, hgt) }
+  const lay = (w: number, hgt: number) => {
+    // The dots in the background are the custom layout's grid: a window's corner snaps to one of them.
+    board.style.setProperty('--cw', `${(w - GAP) / COLS}px`)
+    board.style.setProperty('--rh', `${rowUnit(hgt)}px`)
+    tile(board, n, w, hgt, size)
+    if (c.gridCustom) custom(board, c, hgt)
+  }
   lay(root.clientWidth, root.clientHeight)
   boardSize?.disconnect()
   // The board keeps room for its scrollbar (scrollbar-gutter), so one coming and going can't retile it back and forth.
@@ -303,11 +316,29 @@ function tile(board: HTMLElement, n: number, w: number, hgt: number, size: Size)
  *  own (a new session) takes the first room that fits. */
 function custom(board: HTMLElement, c: Canvas, hgt: number): void {
   const g = c.gridCustom!
+  regrid(g)
   board.classList.add('custom')
   board.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`
   board.style.gridAutoRows = `${rowUnit(hgt)}px`
   for (const win of board.querySelectorAll<HTMLElement>('.win')) place(win, g.by[win.dataset.sid!] ?? g.def)
   stack(c, board)
+}
+/** A layout saved on a grid of another fineness (the setting changed) moves to this one. One saved before `n`
+ *  was kept had 48 columns. */
+function regrid(g: NonNullable<Canvas['gridCustom']>): void {
+  const f = COLS / (g.n ?? 48)
+  if (f === 1) return
+  const span = (v: number, most: number) => Math.max(1, Math.min(most, Math.round(v * f)))
+  const cell = (v: number, most: number) => Math.max(1, Math.min(most, Math.round((v - 1) * f) + 1))
+  const move = ([cs, rs, col, row]: number[]) => {
+    const w = span(cs, COLS), out = [w, span(rs, ROWS * 4)]
+    if (col) out.push(cell(col, COLS - w + 1), cell(row ?? 1, ROWS * 8))
+    return out
+  }
+  g.def = move(g.def)
+  for (const k in g.by) g.by[k] = move(g.by[k])
+  g.n = COLS
+  save()
 }
 /** Overlapping windows lie in the order they were last selected, the selected one on top. */
 function stack(c: Canvas, board: HTMLElement): void {
@@ -341,7 +372,7 @@ function enterCustom(c: Canvas, board: HTMLElement): void {
     def = [Math.max(1, Math.round((win.offsetWidth + GAP) / u.cw)), Math.max(1, Math.round((win.offsetHeight + GAP) / u.rh))]
     by[win.dataset.sid!] = [...def, ...u.at(win)]
   }
-  c.gridCustom = { def, by }
+  c.gridCustom = { def, by, n: COLS }
   custom(board, c, board.clientHeight)
 }
 function leaveDrag(c: Canvas): void {

@@ -2,7 +2,7 @@
 
 import { boot, rpc } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
-import { type Kind, invalidate, save, setShown, shown, ws } from './store'
+import { type Kind, type Settings, invalidate, save, setShown, shown, ws } from './store'
 import { refreshTermThemes, terms } from './term'
 import { type MenuItem, h, ibtn, icon, menuAt } from './ui'
 import { fmtSize } from './views'
@@ -91,6 +91,13 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     pick(get, set, () => defaultModel(kind, true), v => modelName(kind, v), (cur, def, to) => modelMenu(kind, cur, def, to))
   const effort = (kind: Kind, of: () => string, get: () => string, set: (v: string) => void) =>
     pick(get, set, () => defaultEffort(kind, of(), true), effortName, async (cur, def, to) => [await effortSlider(kind, of() || await defaultModel(kind, true), cur, def, to)])
+  const choice = <T,>(opts: [T, string][], get: () => T, set: (v: T) => void) => {
+    const el = h('div', { class: 'seg set-seg', role: 'radiogroup' })
+    const paint = () => el.replaceChildren(...opts.map(([v, label]) => h('button', { class: get() === v ? 'on' : '', role: 'radio', 'aria-checked': String(get() === v),
+      onclick: () => { set(v); paint(); changed() } }, label)))
+    paint()
+    return el
+  }
   const show = (key: string, topic: 'sidebar' | 'usage') => toggle(() => shown(key), v => { setShown(key, v); invalidate(topic) })
   const row = (label: string, hint: string | null, control: HTMLElement | null) =>
     h('div', { class: 'set' }, h('label', null, label, hint ? h('small', null, hint) : null), control)
@@ -167,6 +174,9 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row('Claude week', null, show('usage.claude.week', 'usage')),
         row('Codex session', null, show('usage.codex.session', 'usage')),
         row('Codex week', null, show('usage.codex.week', 'usage'))),
+      card('Windows view',
+        row('Snapping', 'How far apart the dots are that windows snap to when you move or resize them.',
+          choice<Settings['snap']>([['fine', 'Fine'], [undefined, 'Medium'], ['coarse', 'Coarse']], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),
       card('Files',
         row('External editor', 'App name or bundle ID used by Open in Editor. Empty uses Visual Studio Code, Cursor, Zed or Sublime Text if one is installed, else the system default.', text(() => st.editor, v => (st.editor = v), 'Automatic')),
         row('Show hidden files', null, toggle(() => st.showHidden, v => (st.showHidden = v))),

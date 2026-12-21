@@ -11,7 +11,7 @@ import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type Project, type Session, type UsageWindow, attention, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, sess, setShown, shown, tildify, ws,
+  type BgTask, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, setShown, shown, tildify, ws,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, timeAgo } from './ui'
 import { openSettings } from './settings'
@@ -743,21 +743,6 @@ export function renderSessions(): void {
   if (ws.sidebar.mode !== 'sessions' || !sessionsEl || editing?.isConnected) return
   const sel = selectedSid()
   const out: HTMLElement[] = []
-
-  const attn = attention()
-  if (attn.length) {
-    const inputs = attn.filter(x => x.a.kind !== 'failed').length
-    const head = inputs ? `${inputs} need${inputs === 1 ? 's' : ''} you` : `${attn.length} failed`
-    out.push(h('div', { class: 'attn' + (inputs ? '' : ' failed-only'), role: 'region', 'aria-label': 'Needs attention' },
-      h('div', { class: 'head' }, icon('warn'), head, h('span', { class: 'grow' }), h('span', { class: 'meta dim', style: { fontWeight: '400', fontSize: '11px' } }, keyLabel('nextAttention'))),
-      attn.map(({ sid, a }) => {
-        const s = sess(sid)!
-        return h('div', { class: 'row', title: a.msg, onclick: () => openView({ t: 's', sid }) },
-          h('span', { class: 'name' }, s.name),
-          h('span', { class: 'meta hide-on-hover' }, proj(s.project)?.name ?? ''),
-          h('span', { class: 'acts' }, ibtn('check', 'Acknowledge', () => acknowledge(sid))))
-      })))
-  }
 
   const mixed = Object.values(ws.canvases).filter(c => !c.project)
   if (mixed.length) {

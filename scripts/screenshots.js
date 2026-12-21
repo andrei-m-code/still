@@ -154,7 +154,7 @@ const shots = {
     // The custom layout: [columns, rows, column, row] on the board's 48 by 32 grid. One tall window, and six around it.
     const at = { 'Checkout flow': [22, 32, 1, 1], 'Price formatting': [13, 10, 23, 1], 'Dark mode': [13, 10, 36, 1],
       'Free shipping': [13, 10, 23, 11], 'Cart totals': [13, 10, 36, 11], 'Header links': [13, 12, 23, 21] }
-    c.gridCustom = { def: [13, 10], by: { ...Object.fromEntries(Object.entries(at).map(([name, v]) => [ids()[name], v])), [file]: [13, 12, 36, 21] } }
+    c.gridCustom = { n: 48, def: [13, 10], by: { ...Object.fromEntries(Object.entries(at).map(([name, v]) => [ids()[name], v])), [file]: [13, 12, 36, 21] } }
     c.gridFocus = ids()['Checkout flow']
     S.store.invalidate('canvas')
     await sleep(2500)

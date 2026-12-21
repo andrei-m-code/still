@@ -108,6 +108,8 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .seg button { flex: 1; height: 22px; border-radius: 5px; font-size: 12px; font-weight: 500; color: var(--text2); transition: background .13s, color .13s; }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--seg-on); color: var(--text); box-shadow: var(--seg-shadow); }
+.set-seg { flex: none; }
+.set-seg button { flex: none; padding: 0 12px; }
 
 .sb-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 8px 12px; min-height: 0; }
 .sb-foot { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px 10px 10px; }
@@ -284,12 +286,6 @@ svg.i.i-codex { fill: currentColor; stroke: none; scale: 1.415; }
 .st.dead { color: var(--text3); }
 .st.starting { color: var(--text3); }
 
-.attn { margin: 0 0 4px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); }
-.attn .head { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; color: var(--warn); font-weight: 590; }
-.attn .row { height: 28px; padding-left: 24px; }
-.attn .row .meta { color: var(--warn); }
-.attn.failed-only { background: color-mix(in srgb, var(--danger) 9%, transparent); }
-.attn.failed-only .head { color: var(--danger); }
 
 .empty-side { padding: 18px 12px; color: var(--text3); font-size: 12px; line-height: 18px; }
 .empty-side b { color: var(--text2); font-weight: 590; }
@@ -619,11 +615,13 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 
 /* Windows view: a project's Claude and Codex sessions as soft windows on a dotted board. */
 .board-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column;
-  background-color: color-mix(in srgb, var(--bg) 94%, var(--text));
-  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text) 16%, transparent) 1px, transparent 1.3px);
-  background-size: 18px 18px; }
+  background-color: color-mix(in srgb, var(--bg) 94%, var(--text)); }
 .board { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: grid; gap: 14px; padding: 14px; position: relative;
-  justify-content: center; align-content: start; }
+  justify-content: center; align-content: start;
+  /* One dot at each corner of the custom layout's cells, in the middle of the gap between two windows. They
+     scroll with the windows. */
+  background-image: radial-gradient(circle at 2px 2px, color-mix(in srgb, var(--text) 26%, transparent) 1.2px, transparent 1.6px);
+  background-size: var(--cw, 40px) var(--rh, 32px); background-position: 5px 5px; background-attachment: local; }
 .board.custom { gap: 0; padding: 7px; grid-auto-flow: row dense; }
 .board.custom .win { margin: 7px; }
 /* Each window is its own layer, so a terminal's inner layers can't show through a window lying on top. */

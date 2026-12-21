@@ -55,7 +55,7 @@ export interface Canvas {
   gridSize?: 's' | 'l'; gridOrder?: string[]
   /** The custom layout, once a window has been resized by hand: each window as [columns, rows, column, row] on
    *  a fine grid that stretches with the board (`by`), and the [columns, rows] of a window with no place yet. */
-  gridCustom?: { def: number[]; by: Record<string, number[]>; /** Back to front: the windows last selected. */ z?: string[] }
+  gridCustom?: { def: number[]; by: Record<string, number[]>; /** The grid's columns when it was saved. */ n?: number; /** Back to front: the windows last selected. */ z?: string[] }
 }
 export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
 export interface Settings {
@@ -68,6 +68,8 @@ export interface Settings {
   /** Sidebar pieces turned off in Settings: `btn.claude`, `btn.codex`, `usage.claude.session`, `usage.claude.week`,
    *  `usage.codex.session`, `usage.codex.week`. */
   hide?: string[]
+  /** How fine the grid is that windows snap to in a custom layout. Unset is medium. */
+  snap?: 'fine' | 'coarse'
 }
 /** Claude's rate limits as its status line last reported them: percent used and when each resets (ms). */
 export interface UsageWindow { pct: number; resets: number }
