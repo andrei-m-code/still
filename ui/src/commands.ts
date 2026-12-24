@@ -4,7 +4,7 @@ import {
   focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, setWindows, stop,
 } from './actions'
 import { cycleTab, focusDir, moveActive, stepGridSize } from './canvas'
-import { activeView, focusedGroup, groups, redoLayout, undoLayout, vkey } from './layout'
+import { activeView, currentView, focusedGroup, groups, redoLayout, undoLayout, vkey } from './layout'
 import { openPalette } from './palette'
 import { openSettings } from './settings'
 import { setMode, toggleSidebar } from './sidebar'
@@ -13,18 +13,17 @@ import { terms } from './term'
 import { prompt } from './ui'
 import { rpc } from './bridge'
 
+/** The session in the focused pane, or in the selected window of the windows view. */
 function focusedSession(): string | undefined {
   const c = cv()
-  const v = c && activeView(focusedGroup(c))
-  return v?.t === 's' ? v.sid : undefined
+  const v = c && currentView(c)
+  return v?.t === 's' && sess(v.sid) ? v.sid : undefined
 }
 
 /** The file or diff in the focused pane, or in the selected window of the windows view. */
 function focusedDoc(): Exclude<View, { t: 's' }> | undefined {
   const c = cv()
-  if (!c) return undefined
-  if (c.grid) return c.gridViews?.find(v => vkey(v) === c.gridFocus)
-  const v = activeView(focusedGroup(c))
+  const v = c && currentView(c)
   return v && v.t !== 's' ? v : undefined
 }
 

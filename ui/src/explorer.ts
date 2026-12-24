@@ -4,7 +4,7 @@ import { changeFolder, newSession, openView } from './actions'
 import { boot, rpc, send } from './bridge'
 import { dragFrom, viewLabel } from './canvas'
 import { gitMarks } from './changes'
-import { activeView, focusedGroup, locate, vkey } from './layout'
+import { currentView, focusedGroup, locate, vkey } from './layout'
 import { type ExplorerState, type View, cv, invalidate, proj, rootById, save, sess, tildify, ws } from './store'
 import { terms } from './term'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup } from './ui'
@@ -16,7 +16,7 @@ interface Entry { n: string; d: boolean; l?: boolean; ig?: boolean; out?: boolea
 export function resolveRoot(): { rootId: string | null; why: string } {
   const c = cv()
   if (!c) return { rootId: null, why: '' }
-  const v = activeView(focusedGroup(c))
+  const v = currentView(c)
   if (v) {
     const rid = v.t === 's' ? sess(v.sid)?.root : v.root
     if (rid && rootById(rid)) return { rootId: rid, why: `Following ${viewLabel(v).label}` }
@@ -252,7 +252,7 @@ class Explorer {
 /** Types a quoted path into the focused terminal without pressing Enter. Asks first across projects. */
 export async function insertPath(rootId: string, abs: string): Promise<void> {
   const c = cv()
-  const v = c && activeView(focusedGroup(c))
+  const v = c && currentView(c)
   const target = v?.t === 's' ? v.sid : [...terms.keys()].find(id => terms.get(id)?.live && terms.get(id)?.mounted)
   const s = target ? sess(target) : undefined
   const t = target ? terms.get(target) : undefined

@@ -46,6 +46,13 @@ export function activeView(g: Group | undefined): View | undefined {
   return g?.tabs[Math.min(g.active, g.tabs.length - 1)]
 }
 
+/** The view the keyboard is on: the focused pane's, or in the windows view the selected window's. */
+export function currentView(c: Canvas): View | undefined {
+  if (!c.grid) return activeView(focusedGroup(c))
+  const k = c.gridFocus
+  return k ? c.gridViews?.find(v => vkey(v) === k) ?? { t: 's', sid: k } : undefined
+}
+
 /** Removes a view. An emptied group collapses and gives its area to its sibling. */
 export function removeKey(c: Canvas, key: string, collapse = true): boolean {
   const at = locate(c, key)

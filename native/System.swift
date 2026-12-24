@@ -195,9 +195,11 @@ enum FS {
     let mtime = Double(st.st_mtimespec.tv_sec) * 1000 + Double(st.st_mtimespec.tv_nsec) / 1e6
     let probe = d.prefix(8000)
     if probe.contains(0) { return ["bin": true, "size": size, "mtime": mtime] }
-    var text = String(decoding: d, as: UTF8.self)
+    // Bytes that aren't UTF-8 show as replacement characters, and a save would write those: `lossy` says so.
+    let strict = String(data: d, encoding: .utf8)
+    var text = strict ?? String(decoding: d, as: UTF8.self)
     if size > max, let nl = text.lastIndex(of: "\n") { text = String(text[...nl]) }
-    return ["text": text, "size": size, "trunc": size > max, "mtime": mtime]
+    return ["text": text, "size": size, "trunc": size > max, "mtime": mtime, "lossy": strict == nil]
   }
 
   /// Saves an edited file in place, keeping its mode and links. With `mtime`, only if the file hasn't changed
@@ -316,7 +318,8 @@ enum Git {
     }
     func plain(_ s: String) -> Bool { !s.isEmpty && !s.hasPrefix("-") && !s.contains("\n") }
     switch op {
-    case "stage": return paths.isEmpty ? done(g(["add", "-A"])) : done(g(["add", "-A", "--"] + paths))
+    // "." is the folder shown, which may lie inside a larger repository: the rest of it is left alone.
+    case "stage": return done(g(["add", "-A", "--"] + (paths.isEmpty ? ["."] : paths)))
     case "unstage":
       let r = g(["reset", "-q", "--"] + paths)
       return r.code == 0 ? done(r) : done(g(["rm", "-r", "-q", "--cached", "--"] + paths)) // no commit yet
@@ -327,7 +330,7 @@ enum Git {
       return ["text": ""]
     case "commit":
       let msg = a["message"] as? String ?? ""
-      if a["all"] as? Bool == true { let r = g(["add", "-A"]); if r.code != 0 { return done(r) } }
+      if a["all"] as? Bool == true { let r = g(["add", "-A", "--", "."]); if r.code != 0 { return done(r) } }
       return done(g(["commit", "-q", "-F", "-"] + (a["amend"] as? Bool == true ? ["--amend"] : []), timeout: 120, input: Data(msg.utf8)))
     case "undo": return done(g(["reset", "--soft", "HEAD~1"]))
     case "message": return done(g(["log", "-1", "--format=%B"]))
@@ -352,7 +355,7 @@ enum Git {
       return ["text": r.text, "ahead": up.code == 0 ? up.text : ""]
     case "files":
       guard plain(name) else { return ["error": "Not a revision."] }
-      return done(g(["show", "--format=", "--name-status", "-M", name, "--"]))
+      return done(g(["show", "--format=", "--name-status", "-M", "--relative", name, "--"]))
     default: return ["error": "Unknown Git action."]
     }
   }

@@ -180,9 +180,6 @@ export function rootById(id: string | null | undefined): { root: Root; project: 
 export const cv = (): Canvas | undefined => (ws.active ? ws.canvases[ws.active] : undefined)
 export const lastRun = (s: Session): RunRec | undefined => s.runs[s.runs.length - 1]
 
-export function relPath(rootPath: string, abs: string): string {
-  return abs === rootPath ? '' : abs.startsWith(rootPath + '/') ? abs.slice(rootPath.length + 1) : abs
-}
 export function tildify(p: string): string {
   return p === boot.home ? '~' : p.startsWith(boot.home + '/') ? '~' + p.slice(boot.home.length) : p
 }
@@ -276,9 +273,12 @@ export function attention(): { sid: string; a: Attn }[] {
   return out.sort((x, y) => rank(x.a) - rank(y.a) || x.a.since - y.a.since)
 }
 
+// The native side is told only when a count changes: this is called on every change of state.
+let badgeSent = -1, liveSent = -1
 export function syncBadge(): void {
-  send('badge', { n: attention().filter(x => x.a.kind !== 'failed').length })
+  const n = attention().filter(x => x.a.kind !== 'failed').length
+  if (n !== badgeSent) send('badge', { n: (badgeSent = n) })
   let live = 0
   for (const id in ws.sessions) if (isLive(id)) live++
-  send('live', { n: live })
+  if (live !== liveSent) send('live', { n: (liveSent = live) })
 }

@@ -58,7 +58,8 @@ function viewSwitch(c: store.Canvas, projectId: string): HTMLElement {
 
 // ------------------------------------------------------------ window drag regions
 
-let dragRaf = 0
+// Checked after every redraw, and sent only when a region has moved.
+let dragRaf = 0, dragSent = ''
 function syncDrag(): void {
   cancelAnimationFrame(dragRaf)
   dragRaf = requestAnimationFrame(() => {
@@ -67,7 +68,9 @@ function syncDrag(): void {
       const b = el.getBoundingClientRect()
       if (b.width > 0 && b.height > 0 && b.top < 60) r.push([b.left, b.top, b.width, Math.min(b.height, 44)])
     })
-    send('drag', { r })
+    const key = r.join(';')
+    if (key !== dragSent) send('drag', { r })
+    dragSent = key
   })
 }
 

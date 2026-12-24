@@ -372,7 +372,7 @@ static int g_master = -1, g_listen = -1, g_logfd = -1, g_sigr = -1, g_sigw = -1;
 static pid_t g_child = -1;
 static uint64_t g_started;
 static int g_cols, g_rows, g_rcols, g_rrows;  // current dims, dims at ring start
-static buf_t g_ring, g_pending_in, g_last_event;
+static buf_t g_ring, g_pending_in, g_last_event, g_last_status;
 static int g_trunc;
 static size_t g_log_size;
 static int g_dirty;
@@ -572,12 +572,15 @@ static void master_write(const uint8_t *d, size_t n) {
 
 static void on_event(const uint8_t *d, uint32_t len) {
   if (len > 8192) return;
-  g_last_event.len = 0;
-  buf_put(&g_last_event, d, len);
   const char *keys[2] = {"event", "session"};
   char ev[64] = "", sid[64] = "";
   char *vals[2] = {ev, sid};
   jfields((const char *)d, (const char *)d + len, keys, vals, 64, 2);
+  // The last event says where the session stands, for a client that attaches later. A status line says
+  // nothing about that and follows most events, so it is kept apart.
+  buf_t *last = strcmp(ev, "StatusLine") ? &g_last_event : &g_last_status;
+  last->len = 0;
+  buf_put(last, d, len);
   if (!strcmp(ev, "SessionStart") && sid[0]) {
     int ok = 1;
     for (char *p = sid; *p; p++) if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f') || *p == '-')) ok = 0;
@@ -593,6 +596,7 @@ static void on_frame(client_t *c, uint8_t type, const uint8_t *d, uint32_t len) 
       send_info(c);
       client_send(c, 'R', g_ring.p ? g_ring.p : (uint8_t *)"", g_ring.len);
       if (g_last_event.len) client_send(c, 'e', g_last_event.p, g_last_event.len);
+      if (g_last_status.len) client_send(c, 'e', g_last_status.p, g_last_status.len);
       break;
     case 'i':
       master_write(d, len);

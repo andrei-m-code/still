@@ -29,6 +29,21 @@ function append(el: Element, kids: Child[]): void {
   }
 }
 
+/** Puts `kids` in `el`, keeping each node already there that is the same as the one that would take its place: a
+ *  list that redraws often keeps its hover, a press in progress and its animations, and has less to lay out.
+ *  A container that `into` names is kept too, and gets its own children the same way. */
+export function setKids(el: Element, kids: Node[], into?: (n: Element) => boolean): void {
+  const old = [...el.childNodes]
+  kids.forEach((k, i) => {
+    const o = old[i]
+    if (!o) el.append(k)
+    else if (o.isEqualNode(k)) return
+    else if (into && o instanceof Element && k instanceof Element && into(o) && into(k)) setKids(o, [...k.childNodes], into)
+    else o.replaceWith(k)
+  })
+  for (const o of old.slice(kids.length)) o.remove()
+}
+
 // 16px stroke icons, drawn for this app.
 const paths: Record<string, string> = {
   shell: 'M3 4.75 6.25 8 3 11.25M8.25 11.25h4.75',

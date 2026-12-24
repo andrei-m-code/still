@@ -15,6 +15,10 @@ final class Runs {
   private enum Item { case js(String), data(String, Data) }
 
   private var conns: [String: Conn] = [:]
+  /// One buffer for every read: output arrives in many small pieces.
+  private var rbuf = [UInt8](repeating: 0, count: 256 * 1024)
+  /// The runs attached now. `conns` belongs to the main thread, so work done off it takes this copy along.
+  var attached: Set<String> { Set(conns.keys) }
   private var queue: [Item] = []
   private var flushScheduled = false
   var eval: ((String) -> Void)?
@@ -147,11 +151,10 @@ final class Runs {
   }
 
   private func readable(_ c: Conn) {
-    var buf = [UInt8](repeating: 0, count: 256 * 1024)
     var eof = false
     while true {
-      let n = Darwin.read(c.fd, &buf, buf.count)
-      if n > 0 { c.inbuf.append(buf, count: n); if n < buf.count { break } else { continue } }
+      let n = Darwin.read(c.fd, &rbuf, rbuf.count)
+      if n > 0 { c.inbuf.append(rbuf, count: n); if n < rbuf.count { break } else { continue } }
       if n < 0 && errno == EINTR { continue }
       if n < 0 && errno == EAGAIN { break }
       eof = true
@@ -193,19 +196,26 @@ final class Runs {
   // MARK: pumping to the page
 
   private func push(_ item: Item) {
-    if case let .data(id, d) = item, case let .data(lid, ld)? = queue.last, lid == id {
-      queue[queue.count - 1] = .data(id, ld + d)
+    if case let .data(id, d) = item, case .data(let lid, var ld)? = queue.last, lid == id {
+      queue.removeLast() // so the bytes are added in place, not copied each time
+      ld.append(d)
+      queue.append(.data(id, ld))
     } else {
       queue.append(item)
     }
     if !flushScheduled {
       flushScheduled = true
-      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(4)) { [weak self] in self?.flush() }
+      // Output after a quiet moment (a typed character coming back) goes to the page at once, with whatever this
+      // turn of the run loop still reads. A stream is gathered for a few milliseconds at a time instead.
+      let quiet = DispatchTime.now().uptimeNanoseconds - lastFlush > 8_000_000
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(quiet ? 0 : 4)) { [weak self] in self?.flush() }
     }
   }
 
+  private var lastFlush: UInt64 = 0
   private func flush() {
     flushScheduled = false
+    lastFlush = DispatchTime.now().uptimeNanoseconds
     guard !queue.isEmpty else { return }
     var parts: [String] = []
     for item in queue {
@@ -220,10 +230,10 @@ final class Runs {
 
   // MARK: status and history
 
-  func status(_ ids: [String]) -> [String: Any] {
+  func status(_ ids: [String], attached: Set<String>) -> [String: Any] {
     var out: [String: Any] = [:]
     for id in ids where Runs.valid(id) {
-      if conns[id] != nil { out[id] = ["s": "live"]; continue }
+      if attached.contains(id) { out[id] = ["s": "live"]; continue }
       if let fd = connectSocket(path(id, "sock")) { close(fd); out[id] = ["s": "live"]; continue }
       if let e = try? String(contentsOfFile: path(id, "exit"), encoding: .utf8) {
         let f = e.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").compactMap { Double($0) }

@@ -100,11 +100,12 @@ abstract class Base implements DocView {
   abstract label(): string
   mount(parent: HTMLElement): void {
     if (this.el.parentElement !== parent) parent.append(this.el)
+    if (this.find && this.find.parentElement !== parent) parent.append(this.find) // the find bar sits beside the view
     if (!this.loaded) { this.loaded = true; void this.load() }
     clearInterval(this.poll)
     this.poll = window.setInterval(() => { if (document.hasFocus()) this.refresh() }, 3000)
   }
-  unmount(): void { clearInterval(this.poll); this.el.remove() }
+  unmount(): void { clearInterval(this.poll); this.el.remove(); this.find?.remove() }
   focus(): void { this.el.focus({ preventScroll: true }) }
   dispose(): void { this.unmount() }
   refresh(): void { void this.load() }
@@ -163,6 +164,7 @@ class FileView extends Base {
   private editable = false
   private area?: HTMLTextAreaElement
   private stale = false
+  private crlf = false
   dirty = false
   constructor(root: string, path: string) { super(vkey({ t: 'f', root, path }), root, path) }
   label(): string { return basename(this.path) }
@@ -206,7 +208,12 @@ class FileView extends Base {
     } else if (r.trunc) this.setBanner(`Showing the first ${fmtSize(2 << 20)} of ${fmtSize(r.size)}.`, true)
     else if (IMAGE.test(this.path)) this.setBanner('SVG source', false, [this.toggle('Show Image')])
     else this.setBanner(wt)
-    this.editable = !hidden && !r.trunc && this.root !== '/' // whole, as it is on disk, and not an output log
+    // A text area holds line feeds alone. Windows line endings are put back on save; a file that mixes endings, or
+    // isn't UTF-8, can't be written back as it was, so it is only read.
+    this.crlf = r.text.includes('\r')
+    const lf = this.crlf ? r.text.replace(/\r\n/g, '\n') : r.text
+    const same = !this.crlf || (!lf.includes('\r') && lf.replace(/\n/g, '\r\n') === r.text)
+    this.editable = !hidden && !r.trunc && !r.lossy && same && this.root !== '/' // whole, as it is on disk, and not an output log
   }
 
   edit(): void {
@@ -237,14 +244,15 @@ class FileView extends Base {
   private async save(over = false): Promise<void> {
     const area = this.area
     if (!area || (!this.dirty && !over)) return
-    const text = area.value
+    const typed = area.value
+    const text = this.crlf ? typed.replace(/\n/g, '\r\n') : typed
     const r = await rpc<any>('fs.write', { path: absPath(this.root, this.path), text, mtime: over ? undefined : this.mtime }).catch((e: Error) => ({ error: e.message }))
     if (r.conflict) { this.stale = true; this.editBanner(); return }
     if (r.error) { toast(r.error, true); return }
     this.mtime = r.mtime
     this.text = text
     this.stale = false
-    this.dirty = area.value !== text // typed on while it saved
+    this.dirty = area.value !== typed // typed on while it saved
     this.editBanner()
   }
   /** Esc and Done: back to the preview, after asking about edits that aren't saved. */
@@ -345,6 +353,7 @@ class DiffView extends Base {
   async load(): Promise<void> {
     const rt = rootById(this.root)?.root
     if (!rt) { this.note('This root is no longer part of the workspace.'); return }
+    if (this.raw && this.body.childElementCount && !['staged', 'unstaged', 'untracked'].includes(this.kind)) return // a commit doesn't change
     const r = await rpc<any>('git.diff', { root: rt.path, path: this.path, kind: this.kind }).catch((e: Error) => ({ error: e.message }))
     if (r.error) { this.note(r.error); return }
     if (r.text === this.raw && this.body.childElementCount) return

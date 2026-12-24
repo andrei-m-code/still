@@ -286,6 +286,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     // The renderer died; workers are untouched. Reload and reattach.
     pageReady = false
     runs.detachAll()
+    // The page starts from the workspace as it is saved now, not as it was when the app launched.
+    let ucc = w.configuration.userContentController
+    ucc.removeAllUserScripts()
+    ucc.addUserScript(WKUserScript(source: bootScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
     w.reload()
   }
 
@@ -389,8 +393,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       runs.signal(s("id"), Int32(a["sig"] as? Int ?? Int(SIGHUP)))
       reply(true)
     case "run.status":
-      let ids = a["ids"] as? [String] ?? []
-      bg { self.runs.status(ids) }
+      let ids = a["ids"] as? [String] ?? [], attached = runs.attached
+      bg { self.runs.status(ids, attached: attached) }
     case "run.history":
       let id = s("id"), max = a["max"] as? Int ?? (4 << 20)
       bg { self.runs.history(id, max: max) }
@@ -405,6 +409,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       let p = s("path"), max = a["max"] as? Int ?? (2 << 20)
       bg { FS.read(p, max: max) }
     case "fs.stat": let p = s("path"); bg { FS.statInfo(p) }
+    case "fs.write":
+      guard let text = a["text"] as? String else { replyHandler(nil, "Bad request"); return }
+      let p = s("path"), mtime = a["mtime"] as? Double
+      bg { FS.write(p, text: text, mtime: mtime) }
     case "claude.chat": let p = s("path"), from = a["from"] as? Int ?? 0; bg { Chat.read(p, from: from) }
     case "claude.usage": bg { ClaudeUsage.cached() }
     case "claude.usage.refresh": Env.shared.whenReady { bg { ClaudeUsage.fetch() } }

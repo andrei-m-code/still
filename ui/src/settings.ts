@@ -126,6 +126,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
 
   const keys = () => {
     const out = h('div')
+    let stopRec: (() => void) | undefined // ends the recording of a shortcut that is under way
     const paint = () => {
       const bad = conflicts()
       const groups = [...new Set(commands.map(c => c.group))]
@@ -136,13 +137,15 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       ...groups.map(g => card(g, ...commands.filter(c => c.group === g).map(c => {
         const b = h('button', { class: 'kb' + (bad.has(c.id) ? ' conflict' : ''), 'aria-label': c.label, title: bad.has(c.id) ? 'Another command uses this shortcut.' : '' }, prettyKey(bindingOf(c.id)) || '—')
         b.addEventListener('click', () => {
+          stopRec?.() // one shortcut is recorded at a time
           b.classList.add('rec')
           b.textContent = 'Press keys…'
           const onKey = (e: KeyboardEvent) => {
+            if (!b.isConnected) { stopRec?.(); return } // Settings was closed, or showed another page: the key is not for it
             e.preventDefault()
             e.stopPropagation()
             if (['Meta', 'Shift', 'Alt', 'Control'].includes(e.key)) return
-            window.removeEventListener('keydown', onKey, true)
+            stopRec?.()
             if (e.key === 'Escape') { paint(); return }
             st.keys[c.id] = e.key === 'Backspace' ? '' : eventKey(e)
             resetTable()
@@ -150,6 +153,12 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
             paint()
           }
           window.addEventListener('keydown', onKey, true)
+          stopRec = () => {
+            window.removeEventListener('keydown', onKey, true)
+            stopRec = undefined
+            b.classList.remove('rec')
+            b.textContent = prettyKey(bindingOf(c.id)) || '—'
+          }
         })
         const reset = st.keys[c.id] !== undefined
           ? h('button', { class: 'tbtn small', onclick: () => { delete st.keys[c.id]; resetTable(); save(); paint() } }, 'Reset')

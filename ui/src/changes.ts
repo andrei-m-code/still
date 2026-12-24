@@ -4,7 +4,7 @@ import { rpc } from './bridge'
 import { dragFrom } from './canvas'
 import { openPreview, resolveRoot } from './explorer'
 import { basename, dirname, invalidate, rootById, tildify } from './store'
-import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, prompt, toast } from './ui'
+import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, prompt, setKids, toast } from './ui'
 import { absPath, copyPath, refreshDocs } from './views'
 
 interface Item { path: string; orig?: string; x: string; y: string; kind: 'staged' | 'unstaged' | 'untracked' | 'conflict' }
@@ -27,7 +27,9 @@ export function gitMarks(rootId: string): Map<string, string> {
   return m
 }
 
-function parse(raw: string): Omit<Status, 'at'> {
+/** Git names files from the top of the repository. `under` is where the shown folder lies in it, with a slash
+ *  at its end: only the folder's own files are kept, named from the folder, as every Git action here names them. */
+function parse(raw: string, under = ''): Omit<Status, 'at'> {
   const out: Omit<Status, 'at'> = { branch: '', oid: '', upstream: false, ahead: 0, behind: 0, items: [] }
   const f = raw.split('\0')
   for (let i = 0; i < f.length; i++) {
@@ -49,6 +51,7 @@ function parse(raw: string): Omit<Status, 'at'> {
       out.items.push({ path: parts.slice(10).join(' '), x: 'U', y: 'U', kind: 'conflict' })
     } else if (e[0] === '?') out.items.push({ path: e.slice(2), x: '?', y: '?', kind: 'untracked' })
   }
+  if (under) out.items = out.items.filter(i => i.path.startsWith(under)).map(i => ({ ...i, path: i.path.slice(under.length), orig: i.orig?.startsWith(under) ? i.orig.slice(under.length) : i.orig }))
   return out
 }
 
@@ -107,7 +110,8 @@ class Changes {
     if (g !== this.gen) return
     const before = JSON.stringify(byRoot.get(rootId)?.items ?? [])
     const none = { branch: '', oid: '', upstream: false, ahead: 0, behind: 0, items: [] }
-    const st: Status = res.error ? { ...none, error: res.error, at: Date.now() } : { ...parse(res.raw), at: Date.now() }
+    const under = r.git?.top && r.path.startsWith(r.git.top + '/') ? r.path.slice(r.git.top.length + 1) + '/' : ''
+    const st: Status = res.error ? { ...none, error: res.error, at: Date.now() } : { ...parse(res.raw, under), at: Date.now() }
     byRoot.set(rootId, st)
     if (st.branch && r.git && r.git.branch !== st.branch && st.branch !== '(detached)') { r.git.branch = st.branch; invalidate('sidebar', 'toolbar', 'headers') }
     if (JSON.stringify(st.items) !== before) { invalidate('explorer'); refreshDocs() }
@@ -150,7 +154,8 @@ class Changes {
     const st = this.shown ? byRoot.get(this.shown) : undefined
     const staged = st?.items.some(i => i.kind === 'staged') ?? false, any = !!st?.items.length
     this.boxEl.hidden = !st || !!st.error
-    this.commitBtn.textContent = this.busy === 'commit' ? 'Committing…' : this.amend ? 'Amend Commit' : staged || !any ? 'Commit' : 'Commit All'
+    const label = this.busy === 'commit' ? 'Committing…' : this.amend ? 'Amend Commit' : staged || !any ? 'Commit' : 'Commit All'
+    if (this.commitBtn.textContent !== label) this.commitBtn.textContent = label
     this.commitBtn.title = staged ? 'Commit what is staged  ⌘↩' : 'Stage everything and commit  ⌘↩'
     this.commitBtn.disabled = !!this.busy || !this.msg.value.trim() || (!any && !this.amend)
     this.msg.placeholder = this.amend ? 'Message for the amended commit' : `Message${st?.branch && st.branch !== '(detached)' ? ` for ${st.branch}` : ''}`
@@ -250,19 +255,20 @@ class Changes {
     const syncLabel = st && (st.ahead || st.behind) ? `${st.ahead ? '↑' + st.ahead : ''}${st.ahead && st.behind ? ' ' : ''}${st.behind ? '↓' + st.behind : ''}` : publish ? 'Publish' : ''
     const syncTitle = st?.behind && st.ahead ? `Pull ${st.behind}, then push ${st.ahead}` : st?.behind ? `Pull ${st.behind} commit${st.behind > 1 ? 's' : ''}` : st?.ahead ? `Push ${st.ahead} commit${st.ahead > 1 ? 's' : ''}` : 'Push this branch to the remote'
     const busyNote = this.busy && this.busy.endsWith('…') ? this.busy : ''
-    this.headEl.replaceChildren(h('div', { class: 'ex-head' },
+    // Drawn again every few seconds while Still is in front: what hasn't changed stays as it is.
+    setKids(this.headEl, [h('div', { class: 'ex-head' },
       h('span', { class: 'rootname ell', title: tildify(r.path) }, r.name),
       branch,
       h('span', { class: 'grow' }),
       busyNote ? h('span', { class: 'dim ch-busy' }, busyNote)
         : syncLabel ? h('button', { class: 'badge num ch-sync', title: syncTitle, onclick: () => void this.sync(st!) }, syncLabel) : null,
       ibtn('refresh', 'Refresh', () => this.update(true))),
-      h('div', { class: 'ex-crumb' }, h('span', { class: 'ell' }, r.git?.worktree ? 'Worktree checkout' : tildify(r.path))))
+      h('div', { class: 'ex-crumb' }, h('span', { class: 'ell' }, r.git?.worktree ? 'Worktree checkout' : tildify(r.path)))])
     this.paintBox()
     if (!st) { this.listEl.replaceChildren(); return }
     if (st.error) {
       const msg = /not a git repository/i.test(st.error) ? 'This folder is not a Git repository.' : st.error
-      this.listEl.replaceChildren(h('div', { class: 'empty-side' }, msg))
+      setKids(this.listEl, [h('div', { class: 'empty-side' }, msg)])
       return
     }
     const groups: [Item['kind'], string][] = [['conflict', 'Conflicts'], ['staged', 'Staged'], ['unstaged', 'Changes'], ['untracked', 'Untracked']]
@@ -289,7 +295,7 @@ class Changes {
     if (log?.commits.length && fold('history', 'History', log.commits.length >= 40 ? '40+' : log.commits.length)) {
       for (const c of log.commits) out.push(...this.commitRows(rootId, r.path, log, c))
     }
-    this.listEl.replaceChildren(...out)
+    setKids(this.listEl, out)
   }
 
   private commitRows(rootId: string, rootPath: string, log: Log, c: Commit): HTMLElement[] {

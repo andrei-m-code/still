@@ -69,7 +69,7 @@ export function cssVars(t: Theme): Record<string, string> {
       : `0 0 0 .5px ${rgba(t.text, .12)}, 0 10px 32px ${rgba(t.text, .12)}, 0 2px 6px ${rgba(t.text, .05)}`,
     '--glass': rgba(t.raised, d ? .84 : .86), '--seg-bg': rgba(t.text, .06), '--seg-on': d ? 'rgba(255, 255, 255, .12)' : t.raised,
     '--side': rgba(t.side, d ? .95 : .74),
-    '--tk-s': t.ansi[2], '--tk-k': t.ansi[5], '--tk-n': t.ansi[3], '--tk-t': t.ansi[6], '--tk-r': t.ansi[1],
+    '--tk-s': t.ansi[2], '--tk-k': t.ansi[5], '--tk-n': t.ansi[3], '--tk-t': t.ansi[6],
   }
 }
 

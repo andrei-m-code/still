@@ -2,7 +2,7 @@
 
 import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
-  effortName, effortNow, muteItem, sessionLaunch, sessionTheme, spin, stop, windowSessions,
+  effortName, effortNow, muteItem, sessionLaunch, sessionTheme, spin, stop, wake, windowSessions,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
@@ -11,7 +11,7 @@ import {
   afterRender, basename, cv, invalidate, isAgent, isLive, on, rootById, rt, save, sess, tildify, ws,
 } from './store'
 import { terms, termFor } from './term'
-import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup } from './ui'
+import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup, setKids } from './ui'
 import { absPath, copyPath, docFor, dropDoc, mayClose } from './views'
 import { sessionMenu } from './sidebar'
 import { rpc } from './bridge'
@@ -83,12 +83,16 @@ export function renderCanvas(): void {
   const root = document.getElementById('canvas')!
   const c = cv()
   const visible = new Set<string>()
+  // A terminal or an editor that moves into the new tree loses the keyboard on the way: it gets it back.
+  const had = document.activeElement
+  const held = had instanceof HTMLElement && root.contains(had) ? had : undefined
   let content: HTMLElement
   if (!c) content = startScreen()
   else if (c.grid && c.project) content = renderWindows(c, visible, root)
   else content = renderNode(c, c.tree, visible)
   root.replaceChildren(content)
   for (const [k, inst] of mounted) if (!visible.has(k)) { inst.unmount(); mounted.delete(k) }
+  if (held?.isConnected && document.activeElement !== held) held.focus({ preventScroll: true })
 }
 
 // ------------------------------------------------------------ windows view
@@ -155,7 +159,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
       save()
       board.querySelectorAll('.win.focused').forEach(w => w.classList.remove('focused'))
       win.classList.add('focused')
-      invalidate('sidebar')
+      invalidate('sidebar', 'explorer')
     }, true)
     bar.addEventListener('pointerdown', e => grabWindow(e, c, board, win))
     bar.addEventListener('dblclick', () => { c.grid = undefined; openView(s ? { t: 's', sid: id } : v!) })
@@ -253,8 +257,8 @@ function fillBar(bar: HTMLElement, s: Session): void {
   bar.parentElement?.classList.toggle('needs', needsYou(s.id)) // the window glows while it waits for you,
   bar.parentElement?.classList.toggle('done', !needsYou(s.id) && doneUnseen(s.id)) // and after it finished, until you look
   const effort = isAgent(s.kind) ? effortNow(s) : ''
-  bar.replaceChildren(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name' }, s.name),
-    effort ? h('span', { class: 'win-effort', title: 'Effort' }, effortName(effort)) : '', statusMark(s.id) ?? '', acts)
+  setKids(bar, [h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name' }, s.name),
+    effort && h('span', { class: 'win-effort', title: 'Effort' }, effortName(effort)), statusMark(s.id), acts].filter((x): x is HTMLElement => !!x))
 }
 
 /** What a file's tab and its window offer: Edit, for a file that can be edited in place, and Open in Editor. */
@@ -519,7 +523,7 @@ function tabStrip(c: Canvas, g: Group): HTMLElement {
       dragFrom(e, () => ({ view: v, label, icon: glyph }), () => {
         g.active = i
         c.focus = g.id
-        if (v.t === 's') rt(v.sid).unseen = false
+        if (v.t === 's') { rt(v.sid).unseen = false; wake(v.sid) }
         save()
         invalidate('canvas', 'toolbar', 'explorer', 'sidebar')
       })
@@ -850,7 +854,8 @@ function refreshHeaders(): void {
     const g = findGroup(c, gEl.dataset.g!)
     if (!g) continue
     const head = gEl.querySelector('.ghead')
-    if (head) head.replaceWith(h('div', { class: 'ghead' }, tabStrip(c, g), groupMeta(c, g, activeView(g))))
+    const next = h('div', { class: 'ghead' }, tabStrip(c, g), groupMeta(c, g, activeView(g)))
+    if (head && !head.isEqualNode(next)) head.replaceWith(next)
   }
   for (const g of groups(c.tree)) { const v = activeView(g); if (v?.t === 's') renderEnd(v.sid) }
   if (c.grid) for (const bar of document.querySelectorAll<HTMLElement>('.win[data-sid] > .win-bar')) {

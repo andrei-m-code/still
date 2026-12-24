@@ -75,6 +75,12 @@ function openLink(e: MouseEvent, uri: string): void {
   }
 }
 
+// A terminal keeps its WebGL renderer for a while after it leaves the screen: making one takes tens of milliseconds,
+// most of what switching sessions costs. A page holds only so many, so the ones longest out of sight give theirs up.
+const GL_IDLE = 6, GL_MAX = 12
+const glIdle: TermView[] = []
+let glCount = 0
+
 export class TermView {
   readonly el: HTMLElement
   private host: HTMLElement
@@ -165,12 +171,15 @@ export class TermView {
       this.term.open(this.host)
       this.opened = true
     }
+    this.glBusy()
     if (!this.gl) {
+      while (glCount >= GL_MAX && glIdle.length) glIdle.shift()!.dropGl()
       try {
         const gl = new WebglAddon()
-        gl.onContextLoss(() => { gl.dispose(); if (this.gl === gl) this.gl = undefined })
+        gl.onContextLoss(() => { if (this.gl === gl) { this.glBusy(); this.dropGl() } })
         this.term.loadAddon(gl)
         this.gl = gl
+        glCount++
       } catch { /* DOM renderer */ }
     }
     if (!this.ro) {
@@ -185,9 +194,21 @@ export class TermView {
   unmount(): void {
     this.mounted = false
     this.ro?.disconnect()
-    this.gl?.dispose()
-    this.gl = undefined
     this.el.remove()
+    if (this.gl && !glIdle.includes(this)) glIdle.push(this)
+    while (glIdle.length > GL_IDLE) glIdle.shift()!.dropGl()
+  }
+
+  private glBusy(): void {
+    const i = glIdle.indexOf(this)
+    if (i >= 0) glIdle.splice(i, 1)
+  }
+
+  private dropGl(): void {
+    if (!this.gl) return
+    this.gl.dispose()
+    this.gl = undefined
+    glCount--
   }
 
   focus(): void { if (this.opened) this.term.focus() }
@@ -222,6 +243,8 @@ export class TermView {
   dispose(): void {
     if (this.run) send('detach', { id: this.run })
     this.ro?.disconnect()
+    this.glBusy()
+    this.dropGl()
     this.term.dispose()
     this.el.remove()
   }
@@ -310,25 +333,33 @@ export class TermView {
 
   onInfo(info: RunInfo): void { this.info = info }
 
+  /** Output played back (a saved run, or what a reattached one printed before) doesn't rush past: the terminal
+   *  stays out of sight until it is all there, then fades in. */
+  private cover(on: boolean): void { this.el.classList.toggle('playing', on) }
+
   async onReplay(data: Uint8Array): Promise<void> {
     const info = this.info
     this.replaying = true
-    if (!this.freshAttach) this.term.reset()
-    await this.play(this.freshAttach ? 0 : info?.rcols ?? 0, this.freshAttach ? 0 : info?.rrows ?? 0, data)
-    if (info && !this.freshAttach) {
-      let fix = ''
-      const isAlt = this.term.buffer.active.type === 'alternate'
-      if (!!info.alt !== isAlt) fix += info.alt ? '\x1b[?1049h' : '\x1b[?1049l'
-      for (const m in info.modes) fix += `\x1b[?${m}${info.modes[m] ? 'h' : 'l'}`
-      fix += info.kp ? '\x1b=' : '\x1b>'
-      await new Promise<void>(r => this.term.write(fix, r))
+    if (!this.freshAttach) { this.cover(true); this.term.reset() }
+    try {
+      await this.play(this.freshAttach ? 0 : info?.rcols ?? 0, this.freshAttach ? 0 : info?.rrows ?? 0, data)
+      if (info && !this.freshAttach) {
+        let fix = ''
+        const isAlt = this.term.buffer.active.type === 'alternate'
+        if (!!info.alt !== isAlt) fix += info.alt ? '\x1b[?1049h' : '\x1b[?1049l'
+        for (const m in info.modes) fix += `\x1b[?${m}${info.modes[m] ? 'h' : 'l'}`
+        fix += info.kp ? '\x1b=' : '\x1b>'
+        await new Promise<void>(r => this.term.write(fix, r))
+      }
+    } finally {
+      this.replaying = false
+      this.doFit() // before it shows, so it appears at its size
+      this.cover(false)
     }
-    this.replaying = false
     if (this.live && this.title) titleHook(this.sid, this.title) // the replay's last title is the current one
     const p = this.pending
     this.pending = []
     for (const b of p) this.term.write(b)
-    this.doFit()
     this.syncSize()
     if (info?.trunc && info.alt && this.run) send('nudge', { id: this.run })
     this.hideVeil()
@@ -372,16 +403,26 @@ export class TermView {
 
   /** Shows a finished run's saved output. The view stays inert. */
   async showHistory(runId: string): Promise<boolean> {
-    const hist = await rpc<any>('run.history', { id: runId, max: 4 << 20 }).catch(() => null)
-    if (!hist || hist.none) return false
-    this.replaying = true
-    this.term.reset()
-    await this.play(hist.cols, hist.rows, b64(hist.b64))
-    // leave alternate screen so the history reads as a transcript
-    if (this.term.buffer.active.type === 'alternate') await new Promise<void>(r => this.term.write('\x1b[?1049l\x1b[?25h', r))
-    this.replaying = false
-    this.doFit()
-    return true
+    // A long run takes a moment to read and play: it says so, instead of leaving an empty pane.
+    const slow = window.setTimeout(() => this.showVeil('Loading…'), 250)
+    this.cover(true)
+    try {
+      const hist = await rpc<any>('run.history', { id: runId, max: 4 << 20 }).catch(() => null)
+      if (!hist || hist.none) return false
+      this.replaying = true
+      this.term.reset()
+      await this.play(hist.cols, hist.rows, b64(hist.b64))
+      // leave alternate screen so the history reads as a transcript
+      if (this.term.buffer.active.type === 'alternate') await new Promise<void>(r => this.term.write('\x1b[?1049l\x1b[?25h', r))
+      this.replaying = false
+      this.doFit()
+      return true
+    } finally {
+      this.replaying = false
+      clearTimeout(slow)
+      this.hideVeil()
+      this.cover(false)
+    }
   }
 
   writeNote(text: string): void {

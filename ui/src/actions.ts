@@ -1,7 +1,7 @@
 // Session lifecycle, recovery, status and navigation.
 
 import { b64, boot, native, rpc } from './bridge'
-import { activeView, checkpoint, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
+import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
   type BgTask, type Canvas, type ExtraUsage, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
@@ -455,9 +455,9 @@ export function newCanvas(name: string): void {
 /** Root of whatever the user last deliberately focused. */
 export function focusedRootId(c: Canvas | undefined = cv()): string | undefined {
   if (!c) return
-  const v = activeView(focusedGroup(c))
-  if (v?.t === 's') return sess(v.sid)?.root
-  if (v) return v.root
+  const v = currentView(c)
+  if (v?.t === 's' && sess(v.sid)) return sess(v.sid)!.root
+  if (v && v.t !== 's') return v.root
   if (c.lastRoot && rootById(c.lastRoot)) return c.lastRoot
   return c.project ? proj(c.project)?.roots[0]?.id : undefined
 }
@@ -543,6 +543,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   cancelRemove(sid)
   const r = rt(sid)
   const t = termFor(sid)
+  await histories.get(sid)
   const env = await envInfo().catch(() => null)
   let argv: string[]
   let envKind = 'full'
@@ -619,13 +620,42 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
 }
 
 const resuming = new Set<string>()
-export async function resume(sid: string): Promise<void> {
+export async function resume(sid: string, quiet = false): Promise<void> {
   if (resuming.has(sid)) return
   resuming.add(sid)
-  try { await resumeOnce(sid) } finally { resuming.delete(sid) }
+  try { await resumeOnce(sid, quiet) } finally {
+    resuming.delete(sid)
+    if (!isLive(sid)) renderEnd(sid) // nothing started: its card is back
+  }
 }
 
-async function resumeOnce(sid: string): Promise<void> {
+/** Agents a click is about to bring back, with the timer that will. */
+const waking = new Map<string, number>()
+
+/** A click on an agent that isn't running takes you back into it, with no card to press first: its background
+ *  session if it has one, else its conversation. It waits a moment, since a second click makes it a rename
+ *  (`unwake`), and it asks nothing: a conversation that can't be found, or one that just failed to start, keeps its card. */
+export function wake(sid: string): void {
+  const s = sess(sid), rec = s && lastRun(s)
+  if (!s || !isAgent(s.kind) || s.archived || isLive(sid) || resuming.has(sid)) return
+  if (rec?.error || (rec?.mode === 'resume' && !rec.userStop && !!(rec.code || rec.sig) && (rec.ended ?? 0) - rec.started < 5000)) return
+  unwake(sid)
+  waking.set(sid, window.setTimeout(() => {
+    waking.delete(sid)
+    void (s.bg ? start(sid, 'bg') : resume(sid, true))
+  }, 300))
+  renderEnd(sid)
+}
+
+export function unwake(sid: string): void {
+  const timer = waking.get(sid)
+  if (timer === undefined) return
+  clearTimeout(timer)
+  waking.delete(sid)
+  renderEnd(sid)
+}
+
+async function resumeOnce(sid: string, quiet: boolean): Promise<void> {
   const s = sess(sid)
   if (!s || isLive(sid)) return
   if (!isAgent(s.kind)) { await start(sid); return }
@@ -636,6 +666,7 @@ async function resumeOnce(sid: string): Promise<void> {
     return
   }
   if (!await hasTranscript(s)) {
+    if (quiet) return
     const r = await alert(
       'This conversation can’t be found',
       `${s.kind === 'codex' ? 'Codex' : 'Claude Code'} has no saved transcript for conversation ${s.claudeId.slice(0, 8)}. It may have expired or been removed. The terminal history above stays readable.`,
@@ -752,7 +783,7 @@ function forget(sid: string): void {
   syncBadge()
 }
 
-function hideEverywhere(sid: string): void {
+export function hideEverywhere(sid: string): void {
   for (const c of Object.values(ws.canvases)) removeKey(c, 's:' + sid)
 }
 
@@ -1047,7 +1078,7 @@ export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid
         pc.gridFocus = v.sid
         rt(v.sid).unseen = false
         save()
-        invalidate('canvas', 'sidebar')
+        invalidate('canvas', 'sidebar', 'explorer')
         afterRender(() => {
           document.querySelector(`.win[data-sid="${v.sid}"]`)?.scrollIntoView({ block: 'nearest' })
           if (takeFocus) terms.get(v.sid)?.focus()
@@ -1172,7 +1203,7 @@ export function nextAttention(): void {
   const list = attention()
   if (!list.length) { toast('Nothing needs your attention.'); return }
   const c = cv()
-  const cur = c && activeView(focusedGroup(c))
+  const cur = c && currentView(c)
   const curSid = cur?.t === 's' ? cur.sid : ''
   const i = list.findIndex(x => x.sid === curSid)
   const next = list[(i + 1) % list.length]
@@ -1188,6 +1219,7 @@ export function renderEnd(sid: string, rise = false): void {
   if (!s || !t) return
   const r = rt(sid)
   const rec = lastRun(s)
+  if (waking.has(sid) || (resuming.has(sid) && !isLive(sid))) { t.clearEnd(); return } // on its way back
   if (isLive(sid)) {
     if (r.stopAt && Date.now() - r.stopAt >= 5000) {
       t.showEnd(h('div', { class: 'endbar' },
@@ -1283,6 +1315,11 @@ function raise(sid: string, kind: 'input' | 'question', msg: string, at?: number
 }
 
 const lastEv = new Map<string, string>()
+/** What a session's row and title bar show of its state: a redraw is due only when this changes. */
+function look(sid: string): string {
+  const r = rt(sid)
+  return `${r.state} ${r.agent} ${r.unseen} ${r.attn?.kind} ${r.attn?.acked} ${r.attn?.msg}`
+}
 const pendingAgents = new Map<string, string[]>()
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
@@ -1375,8 +1412,9 @@ function onEvent(sid: string, ev: any): void {
   const r = rt(sid)
   const clear = () => { if (r.attn && r.attn.kind !== 'failed') r.attn = undefined }
   const running = () => s.tasks?.filter(t => t.state === 'running').length ?? 0
-  const before = running()
-  if (trackTasks(s, ev)) save()
+  const before = running(), was = look(sid)
+  const tasks = trackTasks(s, ev)
+  if (tasks) save()
   if (running() < before) r.turn = true // Claude reports a finished background task in a turn of its own
   // Claude moves to a new conversation id on /clear, a resume and a rewind (a fork), and only the first
   // sends SessionStart; every event carries the current id, so Resume always reopens the latest one.
@@ -1426,8 +1464,8 @@ function onEvent(sid: string, ev: any): void {
       r.idle = undefined
       break
   }
-  invalidate('sidebar', 'headers')
-  syncBadge()
+  // A busy agent sends an event or two for every tool it runs, and most change nothing that shows.
+  if (tasks || look(sid) !== was) { invalidate('sidebar', 'headers'); syncBadge() }
 }
 
 native.info = (id, json) => {
@@ -1522,6 +1560,8 @@ export async function reconcile(): Promise<void> {
 
 /** Called when a session's terminal is first shown: dead sessions replay their saved output. */
 const historyShown = new Set<string>()
+/** Saved output still being played. A new run waits for it, or the old output would land over the new. */
+const histories = new Map<string, Promise<void>>()
 export function ensureHistory(sid: string): void {
   if (historyShown.has(sid)) return
   const s = sess(sid)
@@ -1530,10 +1570,13 @@ export function ensureHistory(sid: string): void {
   if (!rec || !rec.ended || isLive(sid)) { if (rec) historyShown.add(sid); return }
   historyShown.add(sid)
   const t = termFor(sid)
-  t.showHistory(rec.id).then(found => {
+  const shown = t.showHistory(rec.id).then(found => {
+    histories.delete(sid)
+    if (isLive(sid)) return // started again meanwhile
     if (!found && !rec.error) t.writeNote('No saved output')
     renderEnd(sid)
   })
+  histories.set(sid, shown)
 }
 
 export { runToSid }

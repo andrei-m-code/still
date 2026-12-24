@@ -61,9 +61,10 @@ export function openPalette(mode: Mode = 'sessions'): void {
   input.placeholder = mode === 'commands' ? 'Run a command…' : mode === 'files' ? `Open a file in ${root ? rootById(root)?.root.name ?? '' : 'the workspace'}…` : 'Search sessions, files, settings and commands…'
   if (mode === 'commands') input.value = '>'
 
-  const close = (refocus = true) => {
+  // The keyboard goes back to where it was, also before a command runs: one that takes it nowhere leaves it there.
+  const close = () => {
     overlay.replaceChildren()
-    if (refocus) prevFocus?.focus?.()
+    prevFocus?.focus?.()
   }
 
   const compute = () => {
@@ -165,7 +166,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
         it.sub ? h('span', { class: 's' }, it.sub) : null,
         it.kbd ? h('kbd', null, it.kbd) : null)
       el.addEventListener('mousemove', () => { if (sel !== i) { sel = i; paint() } })
-      el.addEventListener('click', () => { close(false); it.run() })
+      el.addEventListener('click', () => { close(); it.run() })
       return [...head, el]
     }))
     if (!items.length && (input.value.replace(/^>/, '').trim() || mode === 'files')) list.replaceChildren(h('div', { class: 'none' }, files === null && mode === 'files' ? 'Loading files…' : 'No matches'))
@@ -180,7 +181,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
     e.stopPropagation()
     if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); paint() }
     else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) { e.preventDefault(); sel = Math.max(0, sel - 1); paint() }
-    else if (e.key === 'Enter') { e.preventDefault(); const it = items[sel]; close(false); it?.run() }
+    else if (e.key === 'Enter') { e.preventDefault(); const it = items[sel]; close(); it?.run() }
     else if (e.key === 'Escape') { e.preventDefault(); close() }
   })
 

@@ -39,6 +39,7 @@ macOS app for running Claude Code and Codex sessions, shells and processes that 
 - Claude also works on its own while idle: a recap when a session regains terminal focus after a while, and compaction about 54 minutes after its last turn. Its title shows the spinner then, so the spark turns, but the finished dot needs a real turn (`turn` in the runtime: a prompt, Enter, a tool, or a background task ending).
 - In the Sessions list a project is a heading, as in Finder's sidebar (`.row.proj`): small and grey with air above it, brighter for the project in front, its fold arrow after the name on hover or while folded. Its sessions sit flush under it; a session's arrow for background tasks follows its name. The Project layout setting (`settings.projects: 'tree'`, the `.sess-list.tree` rules) brings back rows with indented sessions under a Projects label.
 - The card over an ended session's terminal (`renderEnd`, `showEnd`) is asked for on every redraw: one that says the same stays in place, so its buttons keep a press, and it rises only when the session has just ended.
+- A click on an agent session that isn't running takes you back into it (`wake`, from its row in the Sessions list or its tab): its conversation resumes with no card to press. It waits 300 ms, so a double-click stays a rename (`unwake`), and it asks nothing: with no transcript to resume, or after a resume that failed at once, the card stays. A session that ends while it shows, the one in front at launch, an archived one and a window clicked in the windows view keep their card.
 - A window's title bar in the windows view names the agent's effort after the session's name (`effortNow`): what the running agent reported, else the session's or Settings', else the agent's default for its model.
 - A project's folder can be pointed elsewhere (`changeFolder`, Change Folder… in its menu and on a missing folder in Files): its sessions' folders follow by the same path inside it.
 - `start` marks a session as starting before it prepares the launch, so a second press does nothing. Lists redraw often, so `ui.ts` passes a release on to the icon button that replaced the pressed one.
@@ -52,6 +53,15 @@ macOS app for running Claude Code and Codex sessions, shells and processes that 
   - Its limits come from the last `rate_limits` in the newest rollout under `~/.codex/sessions` (`codex.usage` rpc), read when a turn ends.
   - Test Codex in a folder it already trusts (see `[projects]` in `~/.codex/config.toml`), or it stops at its trust prompt.
 - Usage limits also come from `cachedUsageUtilization` in `~/.claude.json` (the `claude.usage` rpc), read at startup, on focus and every minute, so they show before any session reports. The newest measurement wins, but a lower figure for the same window is dropped: an idle session's status line repeats an old one. `extra_usage` there, when enabled, shows as an Extra row once something is spent. Each reading of the current week also goes into `usageLog` (all models, and the model with its own limit), which the usage popup draws as a burn-up chart; it starts over when the week resets.
+
+## Staying fast
+
+- Redraw only when something that shows has changed. A busy agent sends an event or two per tool: `onEvent` compares `look(sid)` before and after and leaves the lists alone otherwise. `syncBadge` and `syncDrag` tell the native side only when a value changes.
+- Lists that redraw often go in with `setKids` (`ui.ts`): a node that is the same as the one that would replace it stays, so hover, a press and animations survive and nothing is laid out again. The Sessions list, the Changes panel, tab strips and window title bars use it. Anything a row's handlers close over must show in its DOM, since an old row with the same DOM keeps its old handlers.
+- A terminal keeps its WebGL renderer for a while after it leaves the screen (`GL_IDLE`, `GL_MAX` in `term.ts`): making one is most of what switching sessions costs.
+- Saved output and a reattached run's replay are played out of sight (`cover`), then the terminal fades in.
+- Output goes to the page at once after a quiet moment, so a typed character comes straight back; a stream is gathered for 4 ms at a time (`Runs.push`).
+- Timings from a hidden test copy are not to be trusted: macOS throttles it. Count instead (rows replaced, messages sent, contexts made).
 
 ## Conventions
 

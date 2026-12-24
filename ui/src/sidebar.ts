@@ -3,7 +3,8 @@
 import {
   acknowledge, activate, archive, envInfo, focusActive, isWorking, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
   backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
-  changeFolder,
+  changeFolder, hideEverywhere,
+  unwake, wake,
 } from './actions'
 import { rpc } from './bridge'
 import { type DragSide, dragFrom, removeRing } from './canvas'
@@ -12,9 +13,9 @@ import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, setShown, shown, tildify, usageOn, ws,
+  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, setShown, shown, syncBadge, tildify, usageOn, ws,
 } from './store'
-import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, timeAgo } from './ui'
+import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo } from './ui'
 import { openSettings } from './settings'
 import { terms } from './term'
 
@@ -592,9 +593,9 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   if (renaming !== s.id) {
     row.addEventListener('pointerdown', e => {
       if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .disc')) return
-      dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => selectFromList(s.id), reorder(s, row))
+      dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => { selectFromList(s.id); wake(s.id) }, reorder(s, row))
     })
-    row.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts')) beginRename(s.id) })
+    row.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts')) { unwake(s.id); beginRename(s.id) } })
   }
   row.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
   return row
@@ -759,13 +760,15 @@ async function removeProject(p: Project): Promise<void> {
   await Promise.all(live.map(sid => stop(sid)))
   for (let i = 0; i < 30 && live.some(isLive); i++) await new Promise(done => setTimeout(done, 100))
   await Promise.all(live.filter(isLive).map(sid => stop(sid, true)))
-  for (const sid of p.sessions) { terms.get(sid)?.dispose(); terms.delete(sid) }
+  for (const sid of p.sessions) { hideEverywhere(sid); terms.get(sid)?.dispose(); terms.delete(sid) } // other canvases show them too
   for (const sid of p.sessions) delete ws.sessions[sid]
+  ws.hiddenRecent = ws.hiddenRecent.filter(sid => !p.sessions.includes(sid))
   delete ws.canvases[p.canvas]
   ws.projects = ws.projects.filter(x => x !== p)
   if (ws.active === p.canvas) ws.active = ws.projects[0]?.canvas ?? Object.keys(ws.canvases)[0] ?? null
   save()
   invalidate('sidebar', 'canvas', 'toolbar', 'explorer', 'changes')
+  syncBadge()
 }
 
 export function renderSessions(): void {
@@ -849,7 +852,7 @@ export function renderSessions(): void {
   }
 
   const scroll = bodyEl.scrollTop
-  sessionsEl.replaceChildren(...out)
+  setKids(sessionsEl, out, n => n.classList.contains('kids'))
   bodyEl.scrollTop = scroll
 }
 let showArchived = false
