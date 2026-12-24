@@ -331,7 +331,7 @@ function prose(text: string): Node[] {
 class DiffView extends Base {
   private split = false
   private raw = ''
-  constructor(root: string, path: string, readonly kind: 'staged' | 'unstaged' | 'untracked') {
+  constructor(root: string, path: string, readonly kind: string) {
     super(vkey({ t: 'd', root, path, kind }), root, path)
     this.el.classList.add('diff')
     this.el.addEventListener('keydown', e => {
@@ -350,7 +350,7 @@ class DiffView extends Base {
     if (r.text === this.raw && this.body.childElementCount) return
     this.raw = r.text
     this.render()
-    const what = this.kind === 'staged' ? 'Staged, compared with HEAD' : this.kind === 'untracked' ? 'Untracked file' : 'Unstaged, compared with the index'
+    const what = this.kind === 'staged' ? 'Staged, compared with HEAD' : this.kind === 'untracked' ? 'Untracked file' : this.kind === 'unstaged' ? 'Unstaged, compared with the index' : `Commit ${this.kind.slice(0, 7)}`
     this.setBanner(`${what} · ${rt.name}${rt.git?.branch ? ' · ' + rt.git.branch : ''}`, false, [
       h('button', { class: 'ibtn', title: 'Previous change (p)', onclick: () => this.jump(-1) }, icon('back')),
       h('button', { class: 'ibtn', title: 'Next change (n)', onclick: () => this.jump(1) }, icon('chev')),

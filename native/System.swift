@@ -287,13 +287,74 @@ enum Git {
     let common = ["--no-color", "--no-ext-diff", "--no-textconv"]
     let args: [String]
     switch kind {
-    case "staged": args = ["diff", "--cached", "-M"] + common + ["--", path]
     case "untracked": args = ["diff", "--no-index"] + common + ["--", "/dev/null", path]
-    default: args = ["diff"] + common + ["--", path]
+    case "staged", "unstaged", "": args = kind == "staged" ? ["diff", "--cached", "-M"] + common + ["--", path] : ["diff"] + common + ["--", path]
+    default: // a commit: what it changed in this file
+      guard !kind.hasPrefix("-") else { return ["error": "Not a revision."] }
+      args = ["show", "--format=", "-M"] + common + [kind, "--", path]
     }
     let r = run(git, safe + args, cwd: root, timeout: 20, maxOut: 8 << 20)
     if r.code > 1 { return ["error": r.err.trimmingCharacters(in: .whitespacesAndNewlines)] }
     return ["text": r.text]
+  }
+
+  /// Everything that changes a checkout, or reads its branches and history. Each `op` maps to fixed arguments;
+  /// names and revisions from the page never start an option, and paths always follow `--`.
+  static func act(_ root: String, _ a: [String: Any]) -> [String: Any] {
+    guard let git = exe else { return ["error": "Git is not installed"] }
+    let op = a["op"] as? String ?? "", paths = a["paths"] as? [String] ?? [], name = a["name"] as? String ?? ""
+    var env = Env.shared.full
+    env["GIT_TERMINAL_PROMPT"] = "0" // no terminal to ask in: fail instead of waiting
+    env["GIT_EDITOR"] = "true"
+    env["GIT_MERGE_AUTOEDIT"] = "no"
+    func g(_ args: [String], timeout: TimeInterval = 30, input: Data? = nil) -> Output {
+      run(git, ["-c", "core.quotepath=off", "-c", "color.ui=false"] + args, cwd: root, env: env, input: input, timeout: timeout)
+    }
+    func done(_ r: Output) -> [String: Any] {
+      let err = r.err.trimmingCharacters(in: .whitespacesAndNewlines), out = r.text.trimmingCharacters(in: .whitespacesAndNewlines)
+      return r.code == 0 ? ["text": r.text, "note": err] : ["error": err.isEmpty ? (out.isEmpty ? "Git failed (\(r.code))." : out) : err]
+    }
+    func plain(_ s: String) -> Bool { !s.isEmpty && !s.hasPrefix("-") && !s.contains("\n") }
+    switch op {
+    case "stage": return paths.isEmpty ? done(g(["add", "-A"])) : done(g(["add", "-A", "--"] + paths))
+    case "unstage":
+      let r = g(["reset", "-q", "--"] + paths)
+      return r.code == 0 ? done(r) : done(g(["rm", "-r", "-q", "--cached", "--"] + paths)) // no commit yet
+    case "discard":
+      let fresh = a["untracked"] as? [String] ?? []
+      if !paths.isEmpty { let r = g(["restore", "--worktree", "--"] + paths); if r.code != 0 { return done(r) } }
+      if !fresh.isEmpty { let r = g(["clean", "-f", "-q", "--"] + fresh); if r.code != 0 { return done(r) } }
+      return ["text": ""]
+    case "commit":
+      let msg = a["message"] as? String ?? ""
+      if a["all"] as? Bool == true { let r = g(["add", "-A"]); if r.code != 0 { return done(r) } }
+      return done(g(["commit", "-q", "-F", "-"] + (a["amend"] as? Bool == true ? ["--amend"] : []), timeout: 120, input: Data(msg.utf8)))
+    case "undo": return done(g(["reset", "--soft", "HEAD~1"]))
+    case "message": return done(g(["log", "-1", "--format=%B"]))
+    case "branches":
+      return done(g(["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(upstream:short)%09%(HEAD)", "refs/heads", "refs/remotes"]))
+    case "switch": return plain(name) ? done(g(["switch", name], timeout: 60)) : ["error": "Not a branch name."]
+    case "branch": return plain(name) ? done(g(["switch", "-c", name], timeout: 60)) : ["error": "Not a branch name."]
+    case "fetch": return done(g(["fetch", "--prune"], timeout: 180))
+    case "pull": return done(g(["pull"], timeout: 300))
+    case "push":
+      if g(["rev-parse", "--abbrev-ref", "@{u}"]).code == 0 { return done(g(["push"], timeout: 300)) }
+      let remotes = g(["remote"]).text.split(separator: "\n").map(String.init)
+      guard let remote = remotes.contains("origin") ? "origin" : remotes.first else { return ["error": "This repository has no remote to push to."] }
+      return done(g(["push", "-u", remote, "HEAD"], timeout: 300))
+    case "log":
+      let n = min(max(a["max"] as? Int ?? 40, 1), 500)
+      let r = g(["log", "-n", String(n), "--format=%H%x09%h%x09%an%x09%at%x09%s"])
+      if r.code != 0 { return ["text": "", "ahead": ""] } // no commit yet
+      // The commits no remote has yet. A repository with no remote has nothing to push to, so none are marked.
+      let remote = !g(["remote"]).text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      let up = remote ? g(["rev-list", "-n", "500", "HEAD", "--not", "--remotes"]) : Output(code: 1, out: Data(), err: "")
+      return ["text": r.text, "ahead": up.code == 0 ? up.text : ""]
+    case "files":
+      guard plain(name) else { return ["error": "Not a revision."] }
+      return done(g(["show", "--format=", "--name-status", "-M", name, "--"]))
+    default: return ["error": "Unknown Git action."]
+    }
   }
 }
 

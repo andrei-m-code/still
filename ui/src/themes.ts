@@ -26,6 +26,10 @@ export const THEMES: Theme[] = [
   { id: 'ink', label: 'Ink', dark: false, bg: '#fafafa', raised: '#ffffff', side: '#25262a', text: '#222326', text2: '#5f6066', text3: '#8e8f95', accent: '#b8502b',
     sb: { bg: '#25262a', text: '#ececee', text2: '#a9aab0', text3: '#7b7c83', accent: '#f0a07a' },
     ansi: ['#222326', '#c0443d', '#3a7f4e', '#94670f', '#3f68b5', '#8b4fae', '#257b86', '#e6e6e8', '#6e6f75', '#d25b53', '#4c9862', '#ab7d22', '#5a82cb', '#a268c2', '#38939e', '#ffffff'] },
+  { id: 'blossom', label: 'Blossom', dark: false, bg: '#fbeef2', raised: '#fff8fa', side: '#f3dbe3', text: '#3a2630', text2: '#75596a', text3: '#a08593', accent: '#c2457f',
+    ansi: ['#3a2630', '#c23b4b', '#35805a', '#94640f', '#3f68b5', '#a8448f', '#217b8a', '#f0dde4', '#84697a', '#d6525f', '#44986b', '#ab7a20', '#5781cb', '#bf5ca6', '#2f93a3', '#fff8fa'] },
+  { id: 'honey', label: 'Honey', dark: false, bg: '#fbf3dc', raised: '#fffaea', side: '#f1e4bf', text: '#33291a', text2: '#6f6046', text3: '#9a8a6c', accent: '#b0680a',
+    ansi: ['#33291a', '#bd4636', '#4a7a35', '#8f6200', '#3c66ad', '#8c4fa6', '#23787c', '#efe4c4', '#7d6e53', '#d15c4b', '#5f9347', '#a87a10', '#547fc4', '#a366bb', '#32908f', '#fffaea'] },
   { id: 'midnight', label: 'Midnight', dark: true, bg: '#10151f', raised: '#171d29', side: '#0b0f17', text: '#dfe5f0', text2: '#98a3b8', text3: '#68738a', accent: '#7aa2ff',
     ansi: ['#1f2838', '#f07f86', '#7fcf9b', '#e8c477', '#7aa2ff', '#c39bff', '#6fd0d8', '#c9d1df', '#6f7b93', '#ff9aa0', '#9be3b3', '#f5d595', '#9bbcff', '#d6b6ff', '#8fe3ea', '#f3f6fb'] },
   { id: 'graphite', label: 'Graphite', dark: true, bg: '#1b1b1c', raised: '#232324', side: '#141415', text: '#e6e3de', text2: '#a5a19a', text3: '#75716b', accent: '#f0a85a',
@@ -34,6 +38,14 @@ export const THEMES: Theme[] = [
     ansi: ['#1f2d26', '#ea8a7a', '#8fd49a', '#e3c36f', '#7fb3d8', '#c7a0d8', '#6fcfc0', '#c8d6cd', '#6b7e72', '#f7a496', '#abe6b5', '#f0d590', '#9ccaea', '#dab9e8', '#8fe2d4', '#f1f7f3'] },
   { id: 'plum', label: 'Plum', dark: true, bg: '#1a1520', raised: '#221b29', side: '#130f18', text: '#ece3ef', text2: '#ab9fb2', text3: '#796d81', accent: '#e79bc4',
     ansi: ['#2c2433', '#f28a8a', '#9fd4a6', '#f0c07a', '#9fb3f5', '#e79bc4', '#8fd3dc', '#d8cddd', '#7f7388', '#ffa3a3', '#b9e6bf', '#fbd398', '#b9c8fb', '#f3b6d6', '#abe4eb', '#faf5fb'] },
+  { id: 'ember', label: 'Ember', dark: true, bg: '#241214', raised: '#2e191b', side: '#190b0d', text: '#f3e2e0', text2: '#bfa19e', text3: '#8b6f6c', accent: '#ff8a6b',
+    ansi: ['#3a2224', '#ff7b72', '#a5d48a', '#f5c46a', '#8fb4f0', '#e39ad6', '#7fd0c8', '#dccac8', '#8d7370', '#ff9d95', '#bfe6a6', '#ffd68a', '#abc8f8', '#efb5e6', '#9fe3dc', '#fdf5f4'] },
+  { id: 'lagoon', label: 'Lagoon', dark: true, bg: '#0b2026', raised: '#122a31', side: '#06161b', text: '#dcecef', text2: '#93b1b8', text3: '#628089', accent: '#4fd6d0',
+    ansi: ['#173640', '#f48a85', '#86dba0', '#ecc872', '#74b4f2', '#c8a2f0', '#4fd6d0', '#c6d9dd', '#638690', '#ffa39e', '#a3ecb8', '#f8d992', '#98c9fa', '#dbbdf8', '#7de8e2', '#f1f9fa'] },
+  { id: 'mocha', label: 'Mocha', dark: true, bg: '#231b14', raised: '#2d241c', side: '#18120d', text: '#efe4d6', text2: '#b6a590', text3: '#847562', accent: '#e3b26a',
+    ansi: ['#392e24', '#ee8572', '#a9cc82', '#e3b26a', '#8cb0de', '#d39ecf', '#7fc8b8', '#d9ccba', '#8a7a66', '#fb9f8e', '#c1e09e', '#f1c888', '#a8c6ee', '#e4b8e1', '#9cdccf', '#fbf5ec'] },
+  { id: 'cobalt', label: 'Cobalt', dark: true, bg: '#0c1a3d', raised: '#14244d', side: '#07122e', text: '#e2e9fb', text2: '#9fb0db', text3: '#6c7eae', accent: '#ffc857',
+    ansi: ['#1b2c5c', '#ff8389', '#84e0a0', '#ffc857', '#7fb2ff', '#d3a4ff', '#6fdcec', '#cdd7f1', '#6f82b5', '#ff9fa4', '#a2eeb9', '#ffd884', '#a3c8ff', '#e2c0ff', '#93e9f5', '#f5f8ff'] },
 ]
 
 export const themeById = (id: string): Theme | undefined => THEMES.find(t => t.id === id)

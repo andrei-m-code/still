@@ -411,10 +411,15 @@ export class TermView {
     setTimeout(() => v.remove(), 140)
   }
 
-  showEnd(content: HTMLElement): void {
+  /** Shows a card over the terminal: ended, not started, or still stopping. This is asked on every redraw, so a card
+   *  that says the same stays as it is: a new one would lose a press on its buttons. It rises into place only when
+   *  `rise` says something just happened, never because a view was opened or drawn again. */
+  showEnd(card: HTMLElement, rise = false): void {
+    if (this.endbar?.outerHTML === card.outerHTML) return
     this.clearEnd()
-    this.endbar = content
-    this.el.append(content)
+    this.endbar = card
+    this.el.append(card)
+    if (rise) card.animate([{ opacity: 0, transform: 'translate(-50%, 6px)' }], { duration: 180, easing: 'cubic-bezier(.2, .8, .2, 1)' })
   }
 
   clearEnd(): void {

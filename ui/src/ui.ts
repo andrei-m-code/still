@@ -40,6 +40,8 @@ const paths: Record<string, string> = {
   updown: 'M5 6.25 8 3.25l3 3M5 9.75l3 3 3-3',
   gauge: 'M2.25 11.5a5.75 5.75 0 0 1 11.5 0M8 11.5l2.75-3.75',
   plus: 'M8 3v10M3 8h10',
+  minus: 'M3 8h10',
+  undo: 'M6 3.5 3 6.5l3 3M3.25 6.5h6a3.5 3.5 0 0 1 0 7H7',
   close: 'M4.25 4.25l7.5 7.5M11.75 4.25l-7.5 7.5',
   collapse: 'M5.25 2.75h7c.83 0 1.5.67 1.5 1.5v7M4.25 5.25h5.5c.83 0 1.5.67 1.5 1.5v5.5c0 .83-.67 1.5-1.5 1.5h-5.5c-.83 0-1.5-.67-1.5-1.5v-5.5c0-.83.67-1.5 1.5-1.5zM5 9.5h4',
   split: 'M2.25 3.25h11.5v9.5H2.25zM8 3.25v9.5',
@@ -88,6 +90,21 @@ export function icon(name: string, cls = ''): SVGSVGElement {
 }
 
 export const kindIcon = (k: string): string => (k === 'claude' ? 'agent' : k === 'codex' ? 'codex' : k === 'shell' ? 'shell' : 'process')
+
+// A list that redraws between press and release replaces the button under the pointer, and the click is lost.
+// The release then goes to the button that took its place, when it is the same one.
+let pressed: { el: Element; title: string; x: number; y: number } | null = null
+document.addEventListener('pointerdown', e => {
+  const b = e.button === 0 ? (e.target as Element | null)?.closest?.('.ibtn') : null
+  pressed = b ? { el: b, title: b.getAttribute('title') ?? '', x: e.clientX, y: e.clientY } : null
+}, true)
+document.addEventListener('pointerup', e => {
+  const p = pressed
+  pressed = null
+  if (!p || p.el.isConnected || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return
+  const now = document.elementFromPoint(e.clientX, e.clientY)?.closest('.ibtn')
+  if (now && now.getAttribute('title') === p.title) (now as HTMLElement).click()
+}, true)
 
 export function ibtn(name: string, title: string, onclick: (e: MouseEvent) => void, cls = ''): HTMLButtonElement {
   return h('button', { class: 'ibtn ' + cls, title, 'aria-label': title, onclick: (e: MouseEvent) => { e.stopPropagation(); onclick(e) } }, icon(name))

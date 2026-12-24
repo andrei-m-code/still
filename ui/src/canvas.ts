@@ -2,7 +2,7 @@
 
 import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
-  muteItem, sessionLaunch, sessionTheme, spin, stop, windowSessions,
+  effortName, effortNow, muteItem, sessionLaunch, sessionTheme, spin, stop, windowSessions,
 } from './actions'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
@@ -32,7 +32,7 @@ export function viewLabel(v: View): { label: string; glyph: string; title: strin
   const title = `${rel}${r ? ' · ' + r.name : ''}`
   if (v.t === 'f' && v.name) return { label: v.name, glyph: v.chat ? 'agent' : 'shell', title: '/' + rel }
   if (v.t === 'f') return { label: basename(rel), glyph: 'file', title }
-  return { label: basename(rel), glyph: 'diff', title: `${title} · ${v.kind}` }
+  return { label: basename(rel), glyph: 'diff', title: `${title} · ${/^[0-9a-f]{12,}$/.test(v.kind) ? v.kind.slice(0, 7) : v.kind}` }
 }
 
 export function statusMark(sid: string): HTMLElement | null {
@@ -252,7 +252,9 @@ function fillBar(bar: HTMLElement, s: Session): void {
   acts.addEventListener('dblclick', e => e.stopPropagation())
   bar.parentElement?.classList.toggle('needs', needsYou(s.id)) // the window glows while it waits for you,
   bar.parentElement?.classList.toggle('done', !needsYou(s.id) && doneUnseen(s.id)) // and after it finished, until you look
-  bar.replaceChildren(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name' }, s.name), statusMark(s.id) ?? '', acts)
+  const effort = isAgent(s.kind) ? effortNow(s) : ''
+  bar.replaceChildren(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name' }, s.name),
+    effort ? h('span', { class: 'win-effort', title: 'Effort' }, effortName(effort)) : '', statusMark(s.id) ?? '', acts)
 }
 
 /** What a file's tab and its window offer: Edit, for a file that can be edited in place, and Open in Editor. */

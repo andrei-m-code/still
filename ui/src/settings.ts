@@ -37,15 +37,15 @@ export function setTheme(id: string): void {
   save()
 }
 
-export type Section = 'general' | 'appearance' | 'terminal' | 'claude' | 'codex' | 'shortcuts' | 'storage'
+export type Section = 'general' | 'appearance' | 'sidebar' | 'terminal' | 'claude' | 'codex' | 'shortcuts'
 const SECTIONS: { id: Section; label: string; icon: string }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'appearance', label: 'Appearance', icon: 'appearance' },
+  { id: 'sidebar', label: 'Sidebar', icon: 'sidebar' },
   { id: 'terminal', label: 'Terminal', icon: 'shell' },
   { id: 'claude', label: 'Claude Code', icon: 'agent' },
   { id: 'codex', label: 'Codex', icon: 'codex' },
   { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard' },
-  { id: 'storage', label: 'Storage', icon: 'disk' },
 ]
 let lastSection: Section = 'general'
 
@@ -98,9 +98,13 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     paint()
     return el
   }
-  const show = (key: string, topic: 'sidebar' | 'usage') => toggle(() => shown(key), v => { setShown(key, v); invalidate(topic) })
-  const row = (label: string, hint: string | null, control: HTMLElement | null) =>
-    h('div', { class: 'set' }, h('label', null, label, hint ? h('small', null, hint) : null), control)
+  const show = (key: string, topic: 'sidebar' | 'usage') => toggle(() => shown(key), v => { setShown(key, v); invalidate(topic); if (v && topic === 'usage') void refreshUsage() })
+  const row = (label: string, hint: string | null, control: HTMLElement | null, glyph?: string) => {
+    const named = control?.matches('button, input') ? control : control?.querySelector('input')
+    if (named && !named.getAttribute('aria-label')) named.setAttribute('aria-label', label)
+    return h('div', { class: 'set' }, glyph ? icon(glyph) : null, h('label', null, label, hint ? h('small', null, hint) : null), control)
+  }
+  const note = (text: string) => h('p', { class: 'foot' }, text)
   const card = (title: string | null, ...rows: (HTMLElement | null)[]) =>
     h('section', null, title ? h('h4', null, title) : null, h('div', { class: 'set-card' }, ...rows))
 
@@ -125,8 +129,12 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     const paint = () => {
       const bad = conflicts()
       const groups = [...new Set(commands.map(c => c.group))]
-      out.replaceChildren(...groups.map(g => card(g, ...commands.filter(c => c.group === g).map(c => {
-        const b = h('button', { class: 'kb' + (bad.has(c.id) ? ' conflict' : ''), title: 'Click, then press a shortcut. Backspace clears it.' }, prettyKey(bindingOf(c.id)) || '—')
+      const changedAny = Object.keys(st.keys).length > 0
+      out.replaceChildren(h('div', { class: 'set-lead' },
+        h('span', null, 'Click a shortcut, then press the new keys. Backspace clears it.'),
+        changedAny ? h('button', { class: 'btn', onclick: () => { st.keys = {}; resetTable(); save(); paint() } }, 'Reset All') : null),
+      ...groups.map(g => card(g, ...commands.filter(c => c.group === g).map(c => {
+        const b = h('button', { class: 'kb' + (bad.has(c.id) ? ' conflict' : ''), 'aria-label': c.label, title: bad.has(c.id) ? 'Another command uses this shortcut.' : '' }, prettyKey(bindingOf(c.id)) || '—')
         b.addEventListener('click', () => {
           b.classList.add('rec')
           b.textContent = 'Press keys…'
@@ -153,64 +161,69 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     return out
   }
 
-  const storage = () => {
+  const data = () => {
     const size = h('span', { class: 'dim num' }, '…')
     rpc<number>('run.bytes').then(n => { size.textContent = fmtSize(n) }).catch(() => { size.textContent = '' })
-    return h('div', null,
-      card(null,
-        row('Saved terminal history', 'Kept on this Mac until you delete a session’s history. Folder permissions restrict it to your user; it is not encrypted.', size),
-        row('Data folder', null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, 'Show in Finder'))))
+    return card('Data',
+      row('Saved terminal history', 'Kept on this Mac, readable only by your user, not encrypted. Deleting a session’s history removes it.', size),
+      row('Data folder', null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, 'Show in Finder')))
   }
+  const launch = (kind: Kind, who: string, get: { model: () => string; effort: () => string; args: () => string },
+    set: { model: (v: string) => void; effort: (v: string) => void; args: (v: string) => void }, effortHint: string, example: string) =>
+    card('New sessions',
+      row('Model', 'A session can pick its own from its menu.', model(kind, get.model, set.model)),
+      row('Effort', effortHint, effort(kind, get.model, get.effort, set.effort)),
+      row('Extra arguments', `Added to the command of every ${who} session, new or resumed.`, text(get.args, set.args, example, true)))
 
   const build: Record<Section, () => HTMLElement> = {
     general: () => h('div', null,
       card(null,
-        row('Notify when Claude or Codex needs you', 'Only while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v)))),
-      card('Next to each project',
-        row('Claude button', 'Starts a Claude session in one click.', show('btn.claude', 'sidebar')),
-        row('Codex button', 'Starts a Codex session in one click. Shown when Codex is installed.', show('btn.codex', 'sidebar'))),
-      card('Usage limits in the sidebar',
+        row('Notifications', 'When Claude or Codex needs you, while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v)))),
+      card('Windows view',
+        row('Snapping', 'How far apart the dots are that windows snap to.',
+          choice<Settings['snap']>([['fine', 'Fine'], [undefined, 'Medium'], ['coarse', 'Coarse']], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),
+      card('Files',
+        row('External editor', 'App name or bundle ID for Open in Editor. Empty picks Visual Studio Code, Cursor, Zed or Sublime Text, else the system default.', text(() => st.editor, v => (st.editor = v), 'Automatic')),
+        row('Show hidden files', 'Files whose names start with a dot.', toggle(() => st.showHidden, v => (st.showHidden = v))),
+        row('Show ignored files', 'Files matched by .gitignore.', toggle(() => st.showIgnored, v => (st.showIgnored = v)))),
+      data()),
+    appearance: () => h('div', null,
+      card(null, h('div', { class: 'set col' }, h('label', null, 'Theme', h('small', null, 'Auto follows the system. A color theme also colors the terminals. A session can have its own from its menu.')), themes()))),
+    sidebar: () => h('div', null,
+      card('Projects',
+        row('Project layout', 'Headings set each project apart, with its sessions flush under it. Tree indents them under a row for the project.',
+          choice<Settings['projects']>([[undefined, 'Headings'], ['tree', 'Tree']], () => st.projects, v => { st.projects = v; invalidate('sidebar') }))),
+      card('On each project',
+        row('New Claude button', null, show('btn.claude', 'sidebar'), 'agent'),
+        row('New Codex button', 'Only when Codex is installed.', show('btn.codex', 'sidebar'), 'codex')),
+      card('Usage limits',
         row('Claude session', null, show('usage.claude.session', 'usage')),
         row('Claude week', null, show('usage.claude.week', 'usage')),
         row('Codex session', null, show('usage.codex.session', 'usage')),
         row('Codex week', null, show('usage.codex.week', 'usage'))),
-      card('Windows view',
-        row('Snapping', 'How far apart the dots are that windows snap to when you move or resize them.',
-          choice<Settings['snap']>([['fine', 'Fine'], [undefined, 'Medium'], ['coarse', 'Coarse']], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),
-      card('Files',
-        row('External editor', 'App name or bundle ID used by Open in Editor. Empty uses Visual Studio Code, Cursor, Zed or Sublime Text if one is installed, else the system default.', text(() => st.editor, v => (st.editor = v), 'Automatic')),
-        row('Show hidden files', null, toggle(() => st.showHidden, v => (st.showHidden = v))),
-        row('Show ignored files', 'Files matched by .gitignore.', toggle(() => st.showIgnored, v => (st.showIgnored = v))))),
-    appearance: () => h('div', null,
-      card(null, h('div', { class: 'set col' }, h('label', null, 'Theme', h('small', null, 'Auto follows the system. The others also color the terminals, and Claude sessions started afterwards.')), themes()))),
+      note('Claude’s limits come from its own usage data and its status line; your status line keeps working. Codex’s show once it has run here. With an agent’s rows off, Still doesn’t read its limits.')),
     terminal: () => h('div', null,
       card('Text',
-        row('Font', 'Empty uses Berkeley Mono or IBM Plex Mono when installed, otherwise SF Mono.', text(() => st.fontFamily, v => (st.fontFamily = v), 'SF Mono')),
+        row('Font', 'Empty picks Berkeley Mono or IBM Plex Mono if installed, else SF Mono.', text(() => st.fontFamily, v => (st.fontFamily = v), 'Automatic')),
         row('Size', null, num(() => st.fontSize, v => (st.fontSize = v), 9, 24, 1, 'pt')),
         row('Line height', null, num(() => st.lineHeight, v => (st.lineHeight = v), 1, 2, 0.05)),
-        row('Minimum contrast', 'Raises faint colors. 1 keeps colors exactly as programs send them.', num(() => st.minContrast, v => (st.minContrast = v), 1, 7, 0.5))),
+        row('Minimum contrast', 'Raises faint colors. 1 leaves colors as programs send them.', num(() => st.minContrast, v => (st.minContrast = v), 1, 7, 0.5))),
       card('Keyboard',
-        row('Use Option as Meta', 'Option+arrows move by word and Option+Enter adds a newline in Claude and Codex. Turn off to type accented characters with Option.', toggle(() => st.optionMeta, v => (st.optionMeta = v))))),
+        row('Use Option as Meta', 'Option-arrows move by word and Option-Return adds a line in Claude and Codex. Turn off to type accented characters with Option.', toggle(() => st.optionMeta, v => (st.optionMeta = v))))),
     claude: () => h('div', null,
-      card(null,
-        row('Status from hooks', 'Passes per-session hooks with --settings so Still can show when Claude is working, done or waiting, plus its background shells and subagents. Nothing is written to your Claude configuration.', toggle(() => st.claudeHooks, v => (st.claudeHooks = v))),
-        row('Match Still’s theme', 'Starts Claude in its light or dark theme to match Still, keeping your colorblind or ANSI variant.', toggle(() => st.claudeTheme !== false, v => (st.claudeTheme = v))),
-        row('Usage limits', 'Shows how much of your session and weekly limits you’ve used, and when they reset, at the bottom of the sidebar. They come from Claude Code’s own usage data and its status line, so they update while a session runs; your own status line keeps working. Codex’s limits show too, once it has run here.', toggle(() => st.claudeUsage !== false, v => { st.claudeUsage = v; invalidate('usage'); if (v) void refreshUsage() }))),
-      card('Launch',
-        row('Model', 'New sessions start with it. A session’s menu picks its own; a running one restarts into its conversation.', model('claude', () => st.claudeModel ?? '', v => (st.claudeModel = v))),
-        row('Effort', 'How hard Claude thinks. More is slower and uses more of your limits.', effort('claude', () => st.claudeModel ?? '', () => st.claudeEffort ?? '', v => (st.claudeEffort = v))),
-        row('Extra arguments', 'Added to every new or resumed Claude session.', text(() => st.claudeArgs, v => (st.claudeArgs = v), '--effort high', true))),
-      h('p', { class: 'foot' }, 'Changes apply to sessions started afterwards.')),
+      launch('claude', 'Claude', { model: () => st.claudeModel ?? '', effort: () => st.claudeEffort ?? '', args: () => st.claudeArgs },
+        { model: v => (st.claudeModel = v), effort: v => (st.claudeEffort = v), args: v => (st.claudeArgs = v) },
+        'How hard Claude thinks. More is slower and uses more of your limits.', '--add-dir ../shared'),
+      card('Integration',
+        row('Status from hooks', 'Shows when Claude works, waits for you or is done, with its background tasks.', toggle(() => st.claudeHooks, v => (st.claudeHooks = v))),
+        row('Match Still’s theme', 'Starts Claude light or dark like Still, keeping your colorblind or ANSI variant.', toggle(() => st.claudeTheme !== false, v => (st.claudeTheme = v)))),
+      note('These apply to sessions started afterwards. Still passes them for each session; your Claude configuration isn’t changed.')),
     codex: () => h('div', null,
-      card(null,
-        h('p', { class: 'foot' }, 'Still follows Codex through its terminal: the title tells when it works, waits for you or is done, and which conversation to resume. Both are set for each session Still starts; your Codex configuration is left as it is.')),
-      card('Launch',
-        row('Model', 'New sessions start with it. A session’s menu picks its own; a running one restarts into its conversation.', model('codex', () => st.codexModel ?? '', v => (st.codexModel = v))),
-        row('Effort', 'How hard Codex thinks. The levels are those of the model above.', effort('codex', () => st.codexModel ?? '', () => st.codexEffort ?? '', v => (st.codexEffort = v))),
-        row('Extra arguments', 'Added to every new or resumed Codex session.', text(() => st.codexArgs, v => (st.codexArgs = v), '--search', true))),
-      h('p', { class: 'foot' }, 'Changes apply to sessions started afterwards.')),
+      launch('codex', 'Codex', { model: () => st.codexModel ?? '', effort: () => st.codexEffort ?? '', args: () => st.codexArgs },
+        { model: v => (st.codexModel = v), effort: v => (st.codexEffort = v), args: v => (st.codexArgs = v) },
+        'How hard Codex thinks. The levels depend on the model.', '--search'),
+      note('These apply to sessions started afterwards. Still follows Codex through its terminal title and notifications, set for each session; your Codex configuration isn’t changed.')),
     shortcuts: keys,
-    storage,
   }
   return build
 }

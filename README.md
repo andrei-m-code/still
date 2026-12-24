@@ -42,9 +42,9 @@ framework, about 2 MB, and it opens instantly.
 - **Usage limits.** Session and weekly limits for each provider sit in the sidebar. Click one for the details and
   a burn-up chart of the week against an even pace.
 - **Sessions survive.** Quit Still, reopen it, and every session reattaches with its scrollback.
-- **The rest of the desk.** Split panes and tabs, a file tree with previews you can edit in place, Git diffs, shells, and dev servers
+- **The rest of the desk.** Split panes and tabs, a file tree with previews you can edit in place, Git built in (stage, commit, branches, push and pull, history and diffs), shells, and dev servers
   that run next to your agents.
-- **Yours to set up.** Light, dark and nine color themes that color the terminals too, or a theme per session.
+- **Yours to set up.** Light, dark and fifteen color themes that color the terminals too, or a theme per session.
   ⌘K searches everything, and every shortcut can be changed.
 
 <br>

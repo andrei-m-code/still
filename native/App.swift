@@ -418,6 +418,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }
     case "git.status": let p = s("path"); Env.shared.whenReady { bg { Git.status(p) } }
     case "git.diff": let p = s("root"), f = s("path"), kind = s("kind"); Env.shared.whenReady { bg { Git.diff(p, f, kind) } }
+    case "git.act": let p = s("root"); Env.shared.whenReady { bg { Git.act(p, a) } }
     case "ports":
       let pids = a["pids"] as? [String: Int] ?? [:]
       let skip = Set(a["skipRoot"] as? [String] ?? [])

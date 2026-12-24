@@ -39,7 +39,8 @@ export interface BgTask {
 export type View =
   | { t: 's'; sid: string }
   | { t: 'f'; root: string; path: string; pre?: boolean; name?: string; chat?: boolean }
-  | { t: 'd'; root: string; path: string; kind: 'staged' | 'unstaged' | 'untracked'; pre?: boolean }
+  /** A diff: of what is staged, unstaged or untracked, or (`kind` a commit's hash) of what that commit changed. */
+  | { t: 'd'; root: string; path: string; kind: string; pre?: boolean }
 export interface Group { t: 'g'; id: string; tabs: View[]; active: number }
 export interface Split { t: 'split'; dir: 'row' | 'col'; kids: Node[]; sizes: number[] }
 export type Node = Group | Split
@@ -62,12 +63,14 @@ export interface Settings {
   theme: string; fontSize: number; fontFamily: string; lineHeight: number
   optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
   showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
-  claudeArgs: string; claudeTheme?: boolean; claudeUsage?: boolean; codexArgs: string
+  claudeArgs: string; claudeTheme?: boolean; codexArgs: string
   /** The model and effort new sessions start with. Empty leaves the choice to Claude or Codex. */
   claudeModel?: string; codexModel?: string; claudeEffort?: string; codexEffort?: string
   /** Sidebar pieces turned off in Settings: `btn.claude`, `btn.codex`, `usage.claude.session`, `usage.claude.week`,
    *  `usage.codex.session`, `usage.codex.week`. */
   hide?: string[]
+  /** How the Sessions list shows projects: as headings over their sessions, or (`tree`) as rows with their sessions indented. */
+  projects?: 'tree'
   /** How fine the grid is that windows snap to in a custom layout. Unset is medium. */
   snap?: 'fine' | 'coarse'
 }
@@ -83,6 +86,8 @@ export interface Workspace {
   v: 1
   usage?: Usage
   usageLog?: UsageLog
+  /** The newest version a Claude session reported for each model alias, such as opus: 5.6. */
+  versions?: Record<string, string>
   /** The effort Claude reported for a model (by full name) when it was given none: its default there. */
   efforts?: Record<string, string>
   /** Codex's limits, as its latest conversation recorded them. */
@@ -111,12 +116,18 @@ function fresh(): Workspace {
   }
 }
 
+const USAGE_ROWS = ['usage.claude.session', 'usage.claude.week', 'usage.codex.session', 'usage.codex.week']
+
 function load(): Workspace {
   try {
     if (boot.ws) {
       const w = JSON.parse(boot.ws) as Workspace
       if (w && w.v === 1) {
         w.settings = { ...defaultSettings, ...w.settings, keys: { ...(w.settings?.keys ?? {}) } }
+        // Usage limits once had a switch of their own. Off now means every row hidden.
+        const old = w.settings as Settings & { claudeUsage?: boolean }
+        if (old.claudeUsage === false) old.hide = [...new Set([...(old.hide ?? []), ...USAGE_ROWS])]
+        delete old.claudeUsage
         w.explorer ??= {}
         w.hiddenRecent ??= []
         return w
@@ -131,6 +142,8 @@ function load(): Workspace {
 export const ws: Workspace = load()
 
 export const shown = (key: string): boolean => !ws.settings.hide?.includes(key)
+/** Whether any of an agent's limits show in the sidebar. With none, Still doesn't read them. */
+export const usageOn = (who: 'claude' | 'codex'): boolean => shown(`usage.${who}.session`) || shown(`usage.${who}.week`)
 export function setShown(key: string, on: boolean): void {
   const rest = (ws.settings.hide ?? []).filter(k => k !== key)
   ws.settings.hide = on ? rest : [...rest, key]

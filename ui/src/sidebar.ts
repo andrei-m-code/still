@@ -3,6 +3,7 @@
 import {
   acknowledge, activate, archive, envInfo, focusActive, isWorking, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
   backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
+  changeFolder,
 } from './actions'
 import { rpc } from './bridge'
 import { type DragSide, dragFrom, removeRing } from './canvas'
@@ -11,7 +12,7 @@ import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, setShown, shown, tildify, ws,
+  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, setShown, shown, tildify, usageOn, ws,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, timeAgo } from './ui'
 import { openSettings } from './settings'
@@ -38,7 +39,7 @@ export function buildSidebar(): void {
       pick('Claude Session', 'usage.claude.session'), pick('Claude Week', 'usage.claude.week'),
       pick('Codex Session', 'usage.codex.session'), pick('Codex Week', 'usage.codex.week'),
       { sep: true },
-      { label: 'Set Up Usage View…', run: () => openSettings('general', 'Claude session') },
+      { label: 'Set Up Usage View…', run: () => openSettings('sidebar', 'Claude session') },
     ], e.clientX, e.clientY)
   })
   s.replaceChildren(
@@ -67,9 +68,9 @@ setInterval(() => { if (!document.hidden) renderUsage() }, 60_000)
  *  reported them, Codex's once a Codex session here has. */
 function renderUsage(): void {
   if (!usageEl) return
-  const now = Date.now(), on = ws.settings.claudeUsage !== false
+  const now = Date.now()
   // Codex's limits stay once it has been used here, with or without a session of it now. Settings hides them.
-  const codex = on ? ws.codexUsage : undefined
+  const codex = ws.codexUsage
   const group = (name: string, glyph: string, key: Who, u: typeof ws.usage) => {
     const rows = ([['Session', 'session', SESSION], ['Week', 'week', WEEK]] as const).flatMap(([label, k, len]) => {
       const w = shown(`usage.${key}.${k}`) ? u?.[k] : undefined
@@ -80,7 +81,7 @@ function renderUsage(): void {
     return rows.length ? [h('div', { class: 'usage-group' + (usageWho === key && usagePop ? ' open' : ''), 'data-who': key, title: `Show ${name} usage details`, onclick: () => void toggleUsage(key) },
       h('span', { class: 'usage-who', 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows))] : []
   }
-  const groups = [...group('Claude', 'agent', 'claude', on ? ws.usage : undefined), ...group('Codex', 'codex', 'codex', codex)]
+  const groups = [...group('Claude', 'agent', 'claude', ws.usage), ...group('Codex', 'codex', 'codex', codex)]
   usageEl.hidden = !groups.length
   usageEl.replaceChildren(...groups)
   if (usagePop && !groups.some(g => g.dataset.who === usageWho)) closeUsage()
@@ -166,7 +167,7 @@ async function toggleUsage(who: Who): Promise<void> {
 
 /** Opens the usage details, from search. */
 export function showUsage(): void {
-  if (ws.settings.claudeUsage === false) { openSettings('claude', 'Usage limits'); return }
+  if (!usageOn('claude') && !usageOn('codex')) { openSettings('sidebar', 'Claude session'); return }
   if (ws.sidebar.hidden) toggleSidebar()
   if (!usagePop) requestAnimationFrame(() => { const g = usageEl.querySelector<HTMLElement>('.usage-group'); if (g) void toggleUsage(g.dataset.who as Who) })
 }
@@ -582,7 +583,8 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? 'Finished while you were away' : null }, icon(kindIcon(s.kind))),
     name, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
   if (tasks.length) {
-    row.append(h('span', {
+    // The arrow for its background tasks follows the name.
+    name.after(h('span', {
       class: 'disc' + (open ? ' open' : ''), title: open ? 'Hide background tasks' : 'Show background tasks',
       onclick: (e: Event) => { e.stopPropagation(); s.tasksOpen = !open; save(); renderSessions() },
     }, icon('chev')))
@@ -741,6 +743,7 @@ function projectMenu(p: Project): MenuItem[] {
     { label: 'Rename', icon: 'pencil', run: () => beginProjectRename(p.id) },
     { label: 'Reveal in Finder', icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
     { label: 'Open in Terminal', icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
+    { label: 'Change Folder…', icon: 'folder.badge.gearshape', run: () => root && void changeFolder(root.id) },
     { sep: true },
     { label: 'Remove', icon: 'trash', run: () => removeProject(p) },
   ]
@@ -787,8 +790,13 @@ export function renderSessions(): void {
     }
   }
 
-  out.push(h('div', { class: 'sec' }, h('span', { class: 'grow' }, 'Projects'),
-    ibtn('canvas', 'New Canvas', () => promptCanvas()), ibtn('plus', 'Open Folder', () => openFolder())))
+  // Projects are headings over their sessions, or, with the Tree layout in Settings, rows of a tree under one label.
+  const tree = ws.settings.projects === 'tree'
+  sessionsEl.classList.toggle('tree', tree)
+  if (tree) {
+    out.push(h('div', { class: 'sec' }, h('span', { class: 'grow' }, 'Projects'),
+      ibtn('canvas', 'New Canvas', () => promptCanvas()), ibtn('plus', 'Open Folder', () => openFolder())))
+  }
 
   if (!ws.projects.length) {
     out.push(h('div', { class: 'empty-side' }, h('b', null, 'No projects yet. '), 'Open a folder to start Claude, Codex, shells and processes in it.'))
@@ -797,11 +805,12 @@ export function renderSessions(): void {
   const activeProject = cv()?.project
   for (const p of ws.projects) {
     const root = p.roots[0]
+    // The name, then the arrow that folds it: after the name on hover or while folded, or before it in the Tree layout.
     const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (activeProject === p.id ? ' cur' : ''), title: root ? tildify(root.path) : '' },
-      h('span', { class: 'glyph', onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
         : h('span', { class: 'name' }, p.name),
+      h('span', { class: 'glyph', title: p.open ? 'Fold' : 'Unfold', onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
       h('span', { class: 'acts' },
         hasCodex && shown('btn.codex') ? ibtn('codex', `New Codex  ${keyLabel('newCodex')}`, () => newSession('codex', { rootId: p.roots[0]?.id })) : null,
         shown('btn.claude') ? newClaudeButton(p) : null))

@@ -1,6 +1,6 @@
 // Files: one stable tree that follows deliberate focus.
 
-import { newSession, openView } from './actions'
+import { changeFolder, newSession, openView } from './actions'
 import { boot, rpc, send } from './bridge'
 import { dragFrom, viewLabel } from './canvas'
 import { gitMarks } from './changes'
@@ -139,7 +139,7 @@ class Explorer {
     if (g !== this.gen) return
     if (!st?.exists) {
       this.tree.replaceChildren(h('div', { class: 'empty-side' }, h('b', null, 'This folder is missing. '), `${tildify(base)} was moved, deleted or unmounted.`,
-        h('div', { style: { marginTop: '10px', display: 'flex', gap: '6px' } }, h('button', { class: 'btn', onclick: () => this.refresh() }, 'Retry'))))
+        h('div', { style: { marginTop: '10px', display: 'flex', gap: '6px' } }, h('button', { class: 'btn', onclick: () => this.shown && void changeFolder(this.shown) }, 'Change Folder…'), h('button', { class: 'btn', onclick: () => this.refresh() }, 'Retry'))))
       return
     }
     const open = this.state().open

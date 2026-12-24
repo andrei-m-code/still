@@ -5,6 +5,7 @@ import { activeView, checkpoint, focusedGroup, insert, locate, newGroup, removeK
 import {
   type BgTask, type Canvas, type ExtraUsage, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
+  usageOn, dirname,
 } from './store'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, onInput, onNotify, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
@@ -31,7 +32,7 @@ function claudeSettings(s: Session, userTheme: string | null | undefined, own: S
   if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme, s)
   if (ws.settings.claudeHooks) cfg.hooks = JSON.parse(hooksJson()).hooks
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
-  if (ws.settings.claudeUsage !== false) {
+  if (usageOn('claude')) {
     cfg.statusLine = { type: 'command', command: `${shq(boot.worker)} statusline${own ? ' ' + shq(own.command) : ''}`, ...(own?.padding !== undefined ? { padding: own.padding } : {}) }
   }
   return Object.keys(cfg).length ? ['--settings', JSON.stringify(cfg)] : []
@@ -47,10 +48,23 @@ const CODEX_CFG = [
 // ------------------------------------------------------------ models and effort
 
 export interface Model { id: string; name: string; efforts?: string[]; effort?: string }
-// Aliases: Claude resolves each to its latest version.
-const CLAUDE_MODELS: Model[] = [{ id: 'fable', name: 'Fable' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }]
+// Aliases: Claude resolves each to its latest version. Nothing on disk says which that is, so the name
+// carries the newest version a session has reported (`ws.versions`), or the one known when this was written.
+const CLAUDE_MODELS: (Model & { v: string })[] = [{ id: 'fable', name: 'Fable', v: '5.2' }, { id: 'opus', name: 'Opus', v: '5.6' }, { id: 'sonnet', name: 'Sonnet', v: '5.5' }, { id: 'haiku', name: 'Haiku', v: '5.5' }]
+const newer = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true }) > 0
+const claudeModels = (): Model[] => CLAUDE_MODELS.map(m => {
+  const seen = ws.versions?.[m.id]
+  return { id: m.id, name: `${m.name} ${seen && newer(seen, m.v) ? seen : m.v}` }
+})
+/** A full model name such as claude-opus-5-6 says which version its alias stands for now. */
+function noteVersion(id: string): void {
+  const m = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id)
+  if (!m || !CLAUDE_MODELS.some(x => x.id === m[1])) return
+  const v = m[3] ? `${m[2]}.${m[3]}` : m[2], had = ws.versions?.[m[1]]
+  if (!had || newer(v, had)) { (ws.versions ??= {})[m[1]] = v; save() }
+}
 /** The models to offer: Claude's aliases, or the list Codex keeps for its own picker. */
-export const models = (k: Kind): Promise<Model[]> => (k === 'codex' ? rpc<Model[]>('codex.models').catch(() => []) : Promise.resolve(CLAUDE_MODELS))
+export const models = (k: Kind): Promise<Model[]> => (k === 'codex' ? rpc<Model[]>('codex.models').catch(() => []) : Promise.resolve(claudeModels()))
 export const modelName = async (k: Kind, id: string): Promise<string> => (await models(k)).find(m => m.id === id)?.name ?? id
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -60,6 +74,24 @@ const setting = (k: Kind, key: 'Model' | 'Effort'): string => ws.settings[`${k =
 /** The model a session starts with: its own, or the one set for its agent in Settings. Empty leaves it to the agent. */
 export const modelOf = (s: Session): string => s.model ?? setting(s.kind, 'Model')
 export const effortOf = (s: Session): string => s.effort ?? setting(s.kind, 'Effort')
+
+/** The effort a session runs at, as far as is known now: what its running agent reported, else its own or the one in
+ *  Settings, else the agent's default for its model, which is read in the background and kept for a minute. */
+const effortSeen = new Map<string, { v: string; at: number }>()
+export function effortNow(s: Session): string {
+  const told = (isLive(s.id) && rt(s.id).effort) || effortOf(s)
+  if (told) return told
+  const model = modelOf(s), key = `${s.kind}:${model}`, had = effortSeen.get(key)
+  if (!had || Date.now() - had.at > 60_000) {
+    effortSeen.set(key, { v: had?.v ?? '', at: Date.now() })
+    void defaultEffort(s.kind, model).then(v => {
+      if (v === effortSeen.get(key)?.v) return
+      effortSeen.set(key, { v, at: Date.now() })
+      invalidate('headers')
+    }, () => {})
+  }
+  return had?.v ?? ''
+}
 
 /** What the agent's own configuration says it uses when it's given no model or effort. */
 interface Own { model?: string; effort?: string; efforts?: Record<string, string> }
@@ -264,8 +296,8 @@ function logUsage(at: number, resets: number, all?: number, model?: { name: stri
 /** Claude Code keeps the plan usage it last fetched in its own state file, so the limits show
  *  before any session started by Still has reported them. */
 export async function refreshUsage(fetch = false): Promise<any> {
-  if (ws.settings.claudeUsage === false) return null
   void refreshCodexUsage()
+  if (!usageOn('claude')) return null
   const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: any[]; extra?: ExtraUsage } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
   if (!c) return c
   setUsage(c.at, c.session ?? undefined, c.week ?? undefined)
@@ -278,7 +310,7 @@ export async function refreshUsage(fetch = false): Promise<any> {
 
 /** Codex records its limits in a conversation after each turn. Read when one finishes, and with Claude's. */
 export async function refreshCodexUsage(): Promise<void> {
-  if (ws.settings.claudeUsage === false || !(ws.codexUsage || Object.values(ws.sessions).some(s => s.kind === 'codex'))) return
+  if (!usageOn('codex') || !(ws.codexUsage || Object.values(ws.sessions).some(s => s.kind === 'codex'))) return
   const c = await rpc<Usage | null>('codex.usage').catch(() => null)
   const prev = ws.codexUsage
   if (!c || (prev && prev.at >= c.at)) return
@@ -376,6 +408,30 @@ export async function openFolder(path?: string): Promise<Project | undefined> {
   return p
 }
 
+/** Points a project's folder somewhere else: after it was moved or renamed, or to carry its sessions to another checkout.
+ *  Sessions follow by the same path inside it. Running ones stay where they are until they next start. */
+export async function changeFolder(rootId: string, path?: string): Promise<void> {
+  const at = rootById(rootId)
+  if (!at) return
+  const { root: r, project: p } = at
+  path ??= (await rpc<string | null>('dialog.folder', { message: `Choose the folder for “${p.name}”`, dir: dirname(r.path) })) ?? undefined
+  if (!path || path === r.path) return
+  const taken = ws.projects.find(x => x.roots.some(y => y.path === path))
+  if (taken) { toast(`That folder is already open as “${taken.name}”.`, true); return }
+  const old = r.path
+  for (const sid of p.sessions) {
+    const s = sess(sid)
+    if (s && (s.cwd === old || s.cwd.startsWith(old + '/'))) s.cwd = path + s.cwd.slice(old.length)
+  }
+  if (p.name === r.name) { p.name = basename(path); const c = ws.canvases[p.canvas]; if (c && c.name === r.name) c.name = p.name }
+  r.path = path
+  r.name = basename(path)
+  r.git = null
+  save(true)
+  await refreshRootInfo(rootId)
+  invalidate('sidebar', 'toolbar', 'headers', 'explorer', 'changes')
+}
+
 export async function refreshRootInfo(rootId: string): Promise<void> {
   const r = rootById(rootId)?.root
   if (!r) return
@@ -471,6 +527,19 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
 export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'): Promise<boolean> {
   const s = sess(sid)
   if (!s || isLive(sid)) return !!s
+  // Starting from this moment: a second press while the launch is prepared does nothing, and the button says so.
+  const r = rt(sid), was = r.state
+  r.state = 'starting'
+  invalidate('sidebar', 'headers')
+  try {
+    return await launch(sid, s, mode)
+  } catch (e) {
+    if (r.state === 'starting') { r.state = was; invalidate('sidebar', 'headers') }
+    throw e
+  }
+}
+
+async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): Promise<boolean> {
   cancelRemove(sid)
   const r = rt(sid)
   const t = termFor(sid)
@@ -492,7 +561,7 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
     r.pendingName = mode !== 'resume' && s.named ? s.name : undefined
   } else {
     const claude = env?.claude || 'claude'
-    const hooks = claudeSettings(s, env?.claudeTheme, ws.settings.claudeUsage !== false ? await ownStatusLine(s.cwd) : null)
+    const hooks = claudeSettings(s, env?.claudeTheme, usageOn('claude') ? await ownStatusLine(s.cwd) : null)
     const args = splitArgs(ws.settings.claudeArgs)
     const extra = [...launchArgs(s, args), ...args]
     // Claude shows Still's session name and reports renames back through its terminal title.
@@ -549,14 +618,21 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
   }
 }
 
+const resuming = new Set<string>()
 export async function resume(sid: string): Promise<void> {
+  if (resuming.has(sid)) return
+  resuming.add(sid)
+  try { await resumeOnce(sid) } finally { resuming.delete(sid) }
+}
+
+async function resumeOnce(sid: string): Promise<void> {
   const s = sess(sid)
   if (!s || isLive(sid)) return
   if (!isAgent(s.kind)) { await start(sid); return }
   if (!s.claudeId) { await start(sid, 'new'); return }
   const where = await rpc<any>('fs.stat', { path: s.cwd })
   if (!where?.exists) {
-    toast(`The folder ${tildify(s.cwd)} no longer exists.`, true)
+    toast(`The folder ${tildify(s.cwd)} no longer exists. Change Folder in the project’s menu points it to the new place.`, true)
     return
   }
   if (!await hasTranscript(s)) {
@@ -566,7 +642,7 @@ export async function resume(sid: string): Promise<void> {
       ['Start New Conversation', 'Try Anyway', 'Cancel'],
     )
     if (r === 2) return
-    if (r === 0) { newConversation(sid); return }
+    if (r === 0) { await newConversation(sid); return }
   }
   await start(sid, 'resume')
 }
@@ -592,7 +668,7 @@ export async function stop(sid: string, force = false): Promise<void> {
   }
   await rpc('run.signal', { id: rec.id, sig: 1 }) // hangup, like closing a terminal window
   r.stopAt = Date.now()
-  setTimeout(() => { if (isLive(sid) && rt(sid).stopAt) { invalidate('headers'); renderEnd(sid) } }, 5000)
+  setTimeout(() => { if (isLive(sid) && rt(sid).stopAt) { invalidate('headers'); renderEnd(sid, true) } }, 5000)
 }
 
 export async function archive(sid: string): Promise<void> {
@@ -1105,7 +1181,8 @@ export function nextAttention(): void {
 
 // ------------------------------------------------------------ end-of-run chrome
 
-export function renderEnd(sid: string): void {
+/** The card over a session's terminal that says how it ended and offers to start it again. `rise` when it just ended. */
+export function renderEnd(sid: string, rise = false): void {
   const s = sess(sid)
   const t = terms.get(sid)
   if (!s || !t) return
@@ -1115,7 +1192,7 @@ export function renderEnd(sid: string): void {
     if (r.stopAt && Date.now() - r.stopAt >= 5000) {
       t.showEnd(h('div', { class: 'endbar' },
         h('span', { class: 'msg' }, h('b', null, 'Still stopping'), ' · not responding to hangup'),
-        h('button', { class: 'btn primary', onclick: () => stop(sid, true) }, 'Force Stop')))
+        h('button', { class: 'btn primary', onclick: () => stop(sid, true) }, 'Force Stop')), rise)
     } else t.clearEnd()
     return
   }
@@ -1132,7 +1209,7 @@ export function renderEnd(sid: string): void {
     const what = isAgent(s.kind) ? (rec.mode === 'bg' ? 'Detached from background session' : `${agentName(s.kind)} ended`) : s.kind === 'shell' ? 'Shell ended' : `${s.name} stopped`
     msg = [h('b', null, what), ` · ${how}${when ? ' · ' + when : ''}`]
   }
-  t.showEnd(h('div', { class: 'endbar' }, h('span', { class: 'msg' }, ...msg), startButtons(s)))
+  t.showEnd(h('div', { class: 'endbar' }, h('span', { class: 'msg' }, ...msg), startButtons(s)), rise)
 }
 
 function startButtons(s: Session): HTMLElement[] {
@@ -1174,7 +1251,7 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   const failed = !rec.userStop && !st.lost && !!(st.sig || st.code) && s.kind !== 'shell' && !stopped
   if (failed && !quiet) r.attn = { kind: 'failed', since: st.ended, msg: st.sig ? `Ended by signal ${st.sig}` : `Exited with code ${st.code}` }
   else if (r.attn?.kind !== 'failed') r.attn = undefined
-  renderEnd(sid)
+  renderEnd(sid, !quiet)
   save()
   invalidate('sidebar', 'headers', 'toolbar')
   syncBadge()
@@ -1281,6 +1358,7 @@ function trackTasks(s: Session, ev: any): boolean {
 /** Claude's status line names the model and effort in use. With no effort asked for, that is the model's default. */
 function noteEffort(s: Session, d: any): void {
   const level = d?.effort?.level, id = d?.model?.id
+  if (typeof id === 'string') noteVersion(id)
   if (typeof level !== 'string' || typeof id !== 'string') return
   rt(s.id).effort = level
   if (effortOf(s) || splitArgs(ws.settings.claudeArgs).some(a => a.startsWith('--effort'))) return
