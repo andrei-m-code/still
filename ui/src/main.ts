@@ -36,10 +36,51 @@ function renderToolbar(): void {
     c ? h('button', { class: 'title tbtn', title: `${r ? tildify(r.path) + '\n' : ''}Switch project or canvas`, onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
       h('b', null, c.name), sub ? h('span', null, sub) : null, r?.git?.branch ? h('span', null, r.git.branch) : null, icon('updown', 'dim')) : h('span'),
     h('div', { class: 'drag', 'data-drag': '1' }),
+    store.shown('btn.awake') ? awakeControl() : '',
     c?.grid && c.project ? boardControls(c) : '',
     p && c ? viewSwitch(c, p.id) : '',
     h('button', { class: 'search-pill', onclick: () => runCommand('findSession') }, icon('search'), 'Search', h('kbd', null, keyLabel('findSession'))),
   )
+  fitToolbar()
+}
+
+/** In a narrow window the toolbar gives things up in turn until the rest fits: the project switch, then the words
+ *  for when Keep Awake holds. Measured, so it holds for any project name and either view. */
+function fitToolbar(): void {
+  const tb = document.getElementById('toolbar')!
+  const title = tb.querySelector<HTMLElement>('.title')
+  for (let n = 0; n < 3; n++) {
+    tb.dataset.tight = String(n)
+    // The switch shrinks by cutting its branch short; once the project's name itself is squeezed, it goes.
+    if (tb.scrollWidth <= tb.clientWidth && (n > 0 || !title || title.scrollWidth <= title.clientWidth)) break
+  }
+  syncDrag()
+}
+
+/** Keep Awake: a coffee cup that stays pressed while it's on, and beside it when it holds. Steam rises from the
+ *  cup while the Mac is being kept awake. Choosing when turns it on. */
+function awakeControl(): HTMLElement {
+  const st = ws.settings, on = !!st.awake, always = st.awakeWhen === 'always', held = store.keptAwake()
+  // Each note fits on one line, so the two choices come out the same height.
+  const when = (label: string, note: string, v: boolean) => ({ label, note, checked: always === v, run: () => actions.setAwake(true, v) })
+  const tip = 'Keep Awake\n' + (held ? 'Keeping the Mac awake' : on ? 'On: keeps the Mac awake while Claude or Codex works' : 'Keeps the Mac from going to sleep by itself')
+  const cup = icon('cup')
+  for (const d of ['M5.6 4.4c-.55-.65.55-1.1 0-2', 'M8.3 4.4c-.55-.65.55-1.1 0-2']) {
+    const steam = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    steam.setAttribute('d', d)
+    steam.setAttribute('class', 'steam')
+    cup.append(steam)
+  }
+  return h('div', { class: 'awake' + (on ? ' on' : '') + (held ? ' held' : '') },
+    h('button', { class: 'awake-sw', 'aria-pressed': String(on), 'aria-label': 'Keep Awake', title: `${tip}  ${keyLabel('toggleAwake')}`.trim(),
+      onclick: () => actions.setAwake(!on) }, cup),
+    h('button', { class: 'awake-when', 'aria-label': 'Keep awake when', title: `Keep awake: ${always ? 'always' : 'while Claude or Codex works'}`,
+      onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, [
+        { label: 'Keep the Mac Awake', header: true },
+        when('While Working', 'Only while Claude or Codex is on a turn', false),
+        when('Always', 'The whole time Still is open', true),
+      ]) },
+      h('span', null, always ? 'Always' : 'While Working'), icon('down')))
 }
 
 /** Panes or windows for the project in front. Windows need an agent session to show. */
@@ -136,6 +177,7 @@ function boot(): void {
   if ((!ws.active || !ws.canvases[ws.active]) && ws.projects.length) ws.active = ws.projects[0].canvas
   buildSidebar()
   on('toolbar', renderToolbar)
+  new ResizeObserver(fitToolbar).observe(document.getElementById('toolbar')!)
   on('canvas', syncDrag)
   on('toolbar', syncDrag)
   on('sidebar', syncDrag)

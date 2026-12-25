@@ -1,7 +1,7 @@
 // Every action reachable by keyboard and palette.
 
 import {
-  focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, setWindows, stop,
+  focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, setAwake, setWindows, stop,
 } from './actions'
 import { cycleTab, focusDir, moveActive, stepGridSize } from './canvas'
 import { activeView, currentView, focusedGroup, groups, redoLayout, undoLayout, vkey } from './layout'
@@ -38,6 +38,7 @@ export function runCommand(id: string): void {
     case 'back': goBack(); break
     case 'forward': goForward(); break
     case 'settings': openSettings(); break
+    case 'toggleAwake': setAwake(!ws.settings.awake); break
     case 'modeSessions': setMode('sessions'); break
     case 'modeFiles': setMode('files'); break
     case 'modeChanges': setMode('changes'); break

@@ -323,9 +323,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "detach": runs.detach(id)
     case "drag": dragRects = (a["r"] as? [[Double]] ?? []).compactMap { $0.count == 4 ? NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
     case "live": liveCount = a["n"] as? Int ?? 0
+    case "awake": keepAwake(a["on"] as? Bool ?? false, display: a["display"] as? Bool ?? false, linger: a["linger"] as? Bool ?? false)
     case "badge": NSApp.dockTile.badgeLabel = (a["n"] as? Int ?? 0) > 0 ? String(a["n"] as! Int) : nil
     default: break
     }
+  }
+
+  // MARK: keep awake
+
+  private var awake: NSObjectProtocol?
+  private var awakeDisplay = false
+  private var letGo: DispatchWorkItem?
+
+  /// Holds off the Mac's idle sleep, and with `display` keeps the screen on too (so it doesn't lock by itself).
+  /// With `linger` it lets go half a minute later, so a pause between an agent's turns is no chance to fall asleep.
+  func keepAwake(_ on: Bool, display: Bool, linger: Bool) {
+    letGo?.cancel(); letGo = nil
+    let end = { [weak self] in
+      if let t = self?.awake { ProcessInfo.processInfo.endActivity(t) }
+      self?.awake = nil
+    }
+    if on {
+      if awake != nil && display == awakeDisplay { return }
+      end()
+      awakeDisplay = display
+      awake = ProcessInfo.processInfo.beginActivity(options: display ? [.idleSystemSleepDisabled, .idleDisplaySleepDisabled] : .idleSystemSleepDisabled, reason: "Keep Awake")
+    } else if linger {
+      let later = DispatchWorkItem(block: end)
+      letGo = later
+      DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: later)
+    } else { end() }
   }
 
   // MARK: bridge: requests
@@ -714,6 +741,9 @@ final class MenuPicker: NSObject {
       i.representedObject = it["id"] as? String
       i.isEnabled = it["enabled"] as? Bool ?? true
       if it["checked"] as? Bool == true { i.state = .on }
+      if let note = it["note"] as? String, !note.isEmpty {
+        if #available(macOS 14.4, *) { i.subtitle = note } else { i.toolTip = note }
+      }
       if let sym = it["icon"] as? String, let img = NSImage(systemSymbolName: sym, accessibilityDescription: nil) { i.image = img }
       if let sw = it["swatch"] as? [String], sw.count == 6 { i.image = Self.swatch(sw.map(Self.color)) }
       // macOS 27 hides menu images unless an item asks for its own.

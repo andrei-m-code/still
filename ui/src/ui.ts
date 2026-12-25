@@ -52,6 +52,7 @@ const paths: Record<string, string> = {
   folder: 'M1.75 3.75h4.5l1.5 1.5h6.5v7.5H1.75z',
   chev: 'M6 3.75 10.25 8 6 12.25',
   down: 'M3.75 6 8 10.25 12.25 6',
+  cup: 'M3 6.5h7.75v3.25a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM10.75 7.5h.9a1.4 1.4 0 0 1 0 2.8h-.9',
   updown: 'M5 6.25 8 3.25l3 3M5 9.75l3 3 3-3',
   gauge: 'M2.25 11.5a5.75 5.75 0 0 1 11.5 0M8 11.5l2.75-3.75',
   plus: 'M8 3v10M3 8h10',
@@ -134,6 +135,8 @@ export interface MenuItem {
   /** Six colors drawn before the label as a small picture of a terminal: background, text, accent, then three of its colors. */
   swatch?: string[]
   run?: () => void; sub?: MenuItem[]
+  /** A second, smaller line under the label, saying what the item means. */
+  note?: string
   /** A slider over named stops instead of an item: `value` is the stop it starts at, `slide` gets the one it's let go at. */
   slider?: string[]; value?: number; slide?: (stop: number) => void
   /** Pictures to pick from, laid out as a grid: `value` is the chosen one, and `slide` gets the one clicked. */
@@ -150,7 +153,7 @@ export async function popup(items: (MenuItem | false | null | undefined)[], x: n
       const id = String(n++)
       if (m.run) actions.set(id, m.run)
       if (m.slide) actions.set(id, m.slide)
-      return { id, slider: m.slider, grid: m.grid, value: m.value, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, icon: m.icon, swatch: m.swatch, sub: m.sub ? ser(m.sub) : undefined }
+      return { id, slider: m.slider, grid: m.grid, value: m.value, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, note: m.note, icon: m.icon, swatch: m.swatch, sub: m.sub ? ser(m.sub) : undefined }
     })
   const picked = await rpc<string | null>('menu', { items: ser(items), x, y }).catch(() => null)
   if (picked != null) { const [id, stop] = picked.split(':'); actions.get(id)?.(Number(stop)) }

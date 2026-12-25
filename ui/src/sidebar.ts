@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, envInfo, focusActive, isWorking, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
+  acknowledge, activate, archive, envInfo, focusActive, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
   backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
   changeFolder, hideEverywhere,
   unwake, wake,
@@ -13,7 +13,7 @@ import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, setShown, shown, syncBadge, tildify, usageOn, ws,
+  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, setShown, shown, syncBadge, tildify, usageOn, ws, isWorking, afterRender,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo } from './ui'
 import { openSettings } from './settings'
@@ -27,8 +27,7 @@ let modesEl: HTMLElement
 export function buildSidebar(): void {
   const s = sb()
   modesEl = h('div', { class: 'seg sb-modes', role: 'tablist' })
-  sessionsEl = h('div', { class: 'sess-list', tabindex: '-1', role: 'listbox', 'aria-label': 'Sessions' })
-  sessionsEl.addEventListener('keydown', listKeys)
+  sessionsEl = h('div', { class: 'sess-list', role: 'listbox', 'aria-label': 'Sessions' })
   bodyEl = h('div', { class: 'sb-body' })
   usageEl = h('div', { class: 'usage', hidden: true })
   // Right-click picks which limits show, without a trip to Settings.
@@ -511,35 +510,10 @@ function beginRename(sid: string, then?: (ok: boolean) => void): void {
 }
 onAskName(sid => new Promise<boolean>(resolve => beginRename(sid, resolve)))
 
-/** Selects a session from the list without taking keyboard focus away from it. */
-function selectFromList(sid: string): void {
+/** A click on a session shows it and hands its terminal the keyboard, unless a rename has begun (a double-click). */
+function openFromList(sid: string): void {
   openView({ t: 's', sid }, 'focus', undefined, false)
-  sessionsEl.focus({ preventScroll: true })
-}
-
-// Finder-style keys while the session list has focus: Return renames, arrows move,
-// Escape or Tab goes back to the pane, and typing goes straight to the terminal.
-function listKeys(e: KeyboardEvent): void {
-  if (e.target !== sessionsEl || e.metaKey || e.ctrlKey) return
-  const sel = selectedSid()
-  if (e.key === 'Enter' && sel) {
-    e.preventDefault()
-    beginRename(sel)
-  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-    e.preventDefault()
-    const ids = [...sessionsEl.querySelectorAll<HTMLElement>('.row.sess[data-sid]')].map(r => r.dataset.sid!)
-    if (!ids.length) return
-    const i = sel ? ids.indexOf(sel) : -1
-    const next = ids[i < 0 ? 0 : Math.max(0, Math.min(ids.length - 1, i + (e.key === 'ArrowUp' ? -1 : 1)))]
-    if (next !== sel) selectFromList(next)
-  } else if (e.key === 'Escape' || (e.key === 'Tab' && !e.shiftKey)) {
-    e.preventDefault()
-    focusActive()
-  } else if (e.key.length === 1 && !e.altKey && sel && terms.get(sel)?.term) {
-    e.preventDefault()
-    focusActive()
-    terms.get(sel)!.term.input(e.key)
-  }
+  afterRender(() => { if (!renaming) focusActive() })
 }
 
 function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElement {
@@ -553,7 +527,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
         renaming = null
         if (v != null) rename(s.id, v)
         renderSessions()
-        if (how === 'key') sessionsEl.focus({ preventScroll: true })
+        if (how === 'key') focusActive()
         const then = renamed
         renamed = null
         then?.(v != null)
@@ -593,7 +567,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   if (renaming !== s.id) {
     row.addEventListener('pointerdown', e => {
       if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .disc')) return
-      dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => { selectFromList(s.id); wake(s.id) }, reorder(s, row))
+      dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => { openFromList(s.id); wake(s.id) }, reorder(s, row))
     })
     row.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts')) { unwake(s.id); beginRename(s.id) } })
   }
@@ -622,7 +596,7 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
   const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat }) }
   const row = h('div', { class: 'row task' + (chat ? ' working' : ''), title },
     h('span', { class: 'glyph' }, icon(t.kind === 'agent' ? 'agent' : 'shell')), h('span', { class: 'name' }, t.label), h('span', { class: 'meta' }, meta))
-  row.addEventListener('click', () => { if (t.out) showOutput(); else selectFromList(s.id) })
+  row.addEventListener('click', () => { if (t.out) showOutput(); else openFromList(s.id) })
   row.addEventListener('contextmenu', e => {
     e.preventDefault()
     const items: MenuItem[] = []

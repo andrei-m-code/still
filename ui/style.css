@@ -201,10 +201,6 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .row:hover { background: var(--hover); }
 .row.sel { background: var(--sel); }
 .sess-list { position: relative; }
-.sess-list:focus { outline: none; }
-.sess-list:focus .row.sess.sel { background: var(--sel-key); color: var(--sel-key-text); }
-.sess-list:focus .row.sess.sel .glyph, .sess-list:focus .row.sess.sel .meta, .sess-list:focus .row.sess.sel .acts .ibtn { color: var(--sel-key-text); }
-.sess-list:focus .row.sess.sel .st i { background: currentColor; }
 .row.drop-target { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .row .glyph { color: var(--text2); display: flex; }
 .row.sess:not(.off) .glyph:has(> .i-codex) { color: color-mix(in srgb, var(--text) 70%, var(--text2)); }
@@ -254,7 +250,6 @@ svg.i.i-codex { fill: currentColor; stroke: none; scale: 1.415; }
 .row .disc svg { width: 10px; height: 10px; transition: transform .15s var(--ease); }
 .row .disc.open svg { transform: rotate(90deg); }
 .row .disc:hover { color: var(--text); }
-.sess-list:focus .row.sess.sel .disc { color: var(--sel-key-text); }
 .tasks { position: relative; }
 .tasks::before { content: ''; position: absolute; left: 15.5px; top: 0; bottom: 13px; width: 1px; background: var(--sep-strong); }
 .row.task { height: 26px; padding-left: 30px; font-size: 12px; }
@@ -382,9 +377,31 @@ body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
 #toolbar .title svg { flex: none; width: 13px; height: 13px; margin-left: -2px; }
 #toolbar .title b { font-weight: 650; font-size: 13px; white-space: nowrap; }
 #toolbar .title span { color: var(--text3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#toolbar .drag { flex: 1; align-self: stretch; }
+#toolbar .drag { flex: 1 0 28px; align-self: stretch; } /* always somewhere to drag the window by */
+/* In a narrow window the toolbar gives things up in turn (fitToolbar): the project switch, then the words for when Keep Awake holds. */
+#toolbar:is([data-tight="1"], [data-tight="2"]) .title { display: none; }
+#toolbar[data-tight="2"] .awake-when span { display: none; }
 .search-pill { height: 32px; min-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; background: var(--seg-bg); color: var(--text3); margin-left: 6px; }
 .search-pill:hover { color: var(--text2); }
+/* Keep Awake: a coffee cup that stays pressed while it's on, and when it holds. Steam rises while the Mac is kept awake. */
+.awake { flex: none; display: flex; align-items: center; gap: 1px; height: 32px; box-sizing: border-box; padding: 2px; border-radius: 8px; background: var(--seg-bg); color: var(--text2); font-size: 12.5px; font-weight: 500; }
+.awake button { height: 28px; display: inline-flex; align-items: center; border-radius: 6px; color: inherit; font: inherit; white-space: nowrap; }
+.awake button.awake-sw { width: 34px; justify-content: center; color: var(--text3); transition: background .16s, color .16s, box-shadow .16s, transform .12s var(--ease); }
+.awake button.awake-sw:hover { color: var(--text); }
+.awake button.awake-sw:active { transform: scale(.9); }
+.awake.on button.awake-sw { background: var(--seg-on); box-shadow: var(--seg-shadow); color: var(--accent); }
+.awake-sw svg.i { width: 18px; height: 18px; overflow: visible; }
+/* Without steam the cup sits in the middle; it settles lower as the steam comes up. */
+.awake-sw svg.i > path:first-child { transform: translateY(-1.4px); transition: transform .3s var(--ease); }
+.awake.held .awake-sw svg.i > path:first-child { transform: none; }
+.awake-sw .steam { opacity: 0; transition: opacity .3s; }
+.awake.held .steam { opacity: 1; animation: cup-steam 2.8s ease-in-out infinite; }
+.awake.held .steam + .steam { animation-delay: -1.4s; }
+@keyframes cup-steam { 0%, 100% { transform: translateY(.7px); opacity: .2; } 50% { transform: translateY(-.6px); opacity: 1; } }
+.awake button.awake-when { gap: 2px; padding: 0 6px 0 8px; color: var(--text3); }
+.awake.on button.awake-when { color: var(--text2); }
+.awake button.awake-when:hover { color: var(--text); }
+.awake-when svg.i { width: 11px; height: 11px; }
 .view-switch { flex: none; border-radius: 8px; }
 .view-switch button { flex: none; height: 28px; padding: 0 11px 0 9px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .view-switch button svg.i { width: 16px; height: 16px; }

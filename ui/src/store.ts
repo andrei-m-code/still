@@ -66,13 +66,16 @@ export interface Settings {
   claudeArgs: string; claudeTheme?: boolean; codexArgs: string
   /** The model and effort new sessions start with. Empty leaves the choice to Claude or Codex. */
   claudeModel?: string; codexModel?: string; claudeEffort?: string; codexEffort?: string
-  /** Sidebar pieces turned off in Settings: `btn.claude`, `btn.codex`, `usage.claude.session`, `usage.claude.week`,
-   *  `usage.codex.session`, `usage.codex.week`. */
+  /** Pieces turned off in Settings: the sidebar's `btn.claude`, `btn.codex`, `usage.claude.session`, `usage.claude.week`,
+   *  `usage.codex.session`, `usage.codex.week`, and the toolbar's `btn.awake`. */
   hide?: string[]
   /** How the Sessions list shows projects: as headings over their sessions, or (`tree`) as rows with their sessions indented. */
   projects?: 'tree'
   /** How fine the grid is that windows snap to in a custom layout. Unset is medium. */
   snap?: 'fine' | 'coarse'
+  /** Keep Awake: the Mac isn't let to sleep by itself, while an agent works or (`always`) for as long as Still is open.
+   *  The display may still turn off and lock, unless `awakeDisplay` keeps it on too. */
+  awake?: boolean; awakeWhen?: 'always'; awakeDisplay?: boolean
 }
 /** Claude's rate limits as its status line last reported them: percent used and when each resets (ms). */
 export interface UsageWindow { pct: number; resets: number }
@@ -273,12 +276,25 @@ export function attention(): { sid: string; a: Attn }[] {
   return out.sort((x, y) => rank(x.a) - rank(y.a) || x.a.since - y.a.since)
 }
 
-// The native side is told only when a count changes: this is called on every change of state.
-let badgeSent = -1, liveSent = -1
+/** A live Claude or Codex session is busy: on its own turn, or (Claude) with a subagent it started still
+ *  running in the background. It isn't while it needs you. */
+export function isWorking(sid: string): boolean {
+  const s = sess(sid), r = rt(sid)
+  if (!isAgent(s?.kind) || !isLive(sid) || r.state === 'starting' || (r.attn && !r.attn.acked)) return false
+  return r.agent === 'working' || !!s?.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
+}
+
+// The native side is told only when a value changes: this is called on every change of state.
+let badgeSent = -1, liveSent = -1, awakeSent = 0
+/** Whether the Mac is being kept awake right now: the toolbar's cup steams. */
+export const keptAwake = (): boolean => awakeSent > 0
 export function syncBadge(): void {
   const n = attention().filter(x => x.a.kind !== 'failed').length
   if (n !== badgeSent) send('badge', { n: (badgeSent = n) })
-  let live = 0
-  for (const id in ws.sessions) if (isLive(id)) live++
+  let live = 0, working = false
+  for (const id in ws.sessions) if (isLive(id)) { live++; working ||= isWorking(id) }
   if (live !== liveSent) send('live', { n: (liveSent = live) })
+  // Work that ends lets go of the Mac a little later (`linger`); the switch does at once.
+  const st = ws.settings, awake = !st.awake || !(st.awakeWhen === 'always' || working) ? 0 : st.awakeDisplay ? 2 : 1
+  if (awake !== awakeSent) { send('awake', { on: (awakeSent = awake) > 0, display: awake > 1, linger: !!st.awake }); invalidate('toolbar') }
 }

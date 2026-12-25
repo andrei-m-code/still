@@ -2,11 +2,11 @@
 
 import { boot, rpc } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
-import { type Kind, type Settings, invalidate, save, setShown, shown, ws } from './store'
+import { type Kind, type Settings, invalidate, save, setShown, shown, syncBadge, ws } from './store'
 import { refreshTermThemes, terms } from './term'
 import { type MenuItem, h, ibtn, icon, menuAt } from './ui'
 import { fmtSize } from './views'
-import { defaultEffort, defaultModel, effortName, effortSlider, modelMenu, modelName, refreshUsage } from './actions'
+import { defaultEffort, defaultModel, effortName, effortSlider, modelMenu, modelName, refreshUsage, setAwake } from './actions'
 import { THEMES as COLOR_THEMES, cssVars, sidebarVars, swatch, themeById } from './themes'
 
 const THEME_VARS = Object.keys(cssVars(COLOR_THEMES[0]))
@@ -188,6 +188,14 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     general: () => h('div', null,
       card(null,
         row('Notifications', 'When Claude or Codex needs you, while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v)))),
+      card('Keep awake',
+        row('Keep Mac awake', 'Holds off sleep while Still is open: always, or only while Claude or Codex works. Closing the lid still puts the Mac to sleep.',
+          choice<'working' | 'always' | undefined>([[undefined, 'Never'], ['working', 'While Working'], ['always', 'Always']],
+            () => (st.awake ? st.awakeWhen ?? 'working' : undefined), v => setAwake(!!v, v ? v === 'always' : undefined))),
+        row('Allow display sleep', 'The screen can still turn off and lock while the Mac is kept awake. Off keeps the screen on too.',
+          toggle(() => !st.awakeDisplay, v => { st.awakeDisplay = !v || undefined; syncBadge() })),
+        row('Show in toolbar', 'The coffee cup and its switch at the top of the window.',
+          toggle(() => shown('btn.awake'), v => { setShown('btn.awake', v); invalidate('toolbar') }))),
       card('Windows view',
         row('Snapping', 'How far apart the dots are that windows snap to.',
           choice<Settings['snap']>([['fine', 'Fine'], [undefined, 'Medium'], ['coarse', 'Coarse']], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),

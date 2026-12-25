@@ -12,6 +12,7 @@ export const commands: Cmd[] = [
   { id: 'back', label: 'Back', key: 'Cmd+[', group: 'General' },
   { id: 'forward', label: 'Forward', key: 'Cmd+]', group: 'General' },
   { id: 'settings', label: 'Settings', key: 'Cmd+,', group: 'General' },
+  { id: 'toggleAwake', label: 'Keep Mac Awake', group: 'General' },
   { id: 'modeSessions', label: 'Show Sessions', key: 'Cmd+1', group: 'Sidebar' },
   { id: 'modeFiles', label: 'Show Files', key: 'Cmd+2', group: 'Sidebar' },
   { id: 'modeChanges', label: 'Show Changes', key: 'Cmd+3', group: 'Sidebar' },

@@ -4,7 +4,7 @@ import { b64, boot, native, rpc } from './bridge'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
   type BgTask, type Canvas, type ExtraUsage, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
-  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
+  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, isWorking, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
   usageOn, dirname,
 } from './store'
 import { type Theme, THEMES, themeById } from './themes'
@@ -1000,12 +1000,13 @@ export function setWindows(c: Canvas, on: boolean): void {
   afterRender(seeVisible)
 }
 
-/** A live Claude or Codex session is busy: on its own turn, or (Claude) with a subagent it started still
- *  running in the background. It isn't while it needs you. */
-export function isWorking(sid: string): boolean {
-  const s = sess(sid), r = rt(sid)
-  if (!isAgent(s?.kind) || !isLive(sid) || r.state === 'starting' || (r.attn && !r.attn.acked)) return false
-  return r.agent === 'working' || !!s?.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
+/** Keep Awake: on or off, and whether it holds always or only while an agent works. */
+export function setAwake(on: boolean, always = ws.settings.awakeWhen === 'always'): void {
+  ws.settings.awake = on || undefined
+  ws.settings.awakeWhen = always ? 'always' : undefined
+  save()
+  syncBadge()
+  invalidate('toolbar')
 }
 
 export function acknowledge(sid: string): void {
