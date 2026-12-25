@@ -5,7 +5,7 @@ import { boot, rpc, send } from './bridge'
 import { dragFrom, viewLabel } from './canvas'
 import { gitMarks } from './changes'
 import { currentView, focusedGroup, locate, vkey } from './layout'
-import { type ExplorerState, type View, cv, hostOf, invalidate, local, proj, rootById, save, sess, tildify, ws } from './store'
+import { type ExplorerState, type View, cv, hostOf, invalidate, local, proj, visibleProjects, rootById, save, sess, tildify, ws } from './store'
 import { terms } from './term'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup } from './ui'
 import { absPath, copyPath, dropDoc } from './views'
@@ -23,7 +23,7 @@ export function resolveRoot(): { rootId: string | null; why: string } {
   }
   if (c.lastRoot && rootById(c.lastRoot)) return { rootId: c.lastRoot, why: 'Last used here' }
   const p = c.project ? proj(c.project) : undefined
-  const r = p?.roots[0] ?? ws.projects[0]?.roots[0]
+  const r = p?.roots[0] ?? visibleProjects()[0]?.roots[0]
   return { rootId: r?.id ?? null, why: '' }
 }
 

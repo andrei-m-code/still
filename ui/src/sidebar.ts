@@ -14,7 +14,7 @@ import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, setShown, shown, tildify, usageOn, ws, isWorking, afterRender,
+  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo } from './ui'
 import { openSettings } from './settings'
@@ -746,9 +746,13 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
     const swallow = (ev: Event) => { ev.stopPropagation(); ev.preventDefault() }
     window.addEventListener('click', swallow, { capture: true, once: true })
     setTimeout(() => window.removeEventListener('click', swallow, true), 0)
-    const from = ws.projects.indexOf(p)
-    const at = to > from ? to - 1 : to
-    if (from >= 0 && at !== from) { ws.projects.splice(from, 1); ws.projects.splice(at, 0, p); save() }
+    // Before the project it was dropped above, or at the end. Those that don't show keep their places.
+    const vis = visibleProjects(), before = vis[to]
+    if (before !== p && vis[to - 1] !== p) {
+      ws.projects = ws.projects.filter(x => x !== p)
+      ws.projects.splice(before ? ws.projects.indexOf(before) : ws.projects.length, 0, p)
+      save()
+    }
     renderSessions()
   }
   window.addEventListener('pointermove', move, true)
@@ -829,7 +833,7 @@ export function renderSessions(): void {
         e.preventDefault()
         void popup([
           { label: 'Rename…', run: async () => { const v = await prompt('Rename canvas', '', [{ value: c.name }], 'Rename'); if (v?.[0].trim()) { c.name = v[0].trim(); save(); invalidate('sidebar', 'toolbar') } } },
-          { label: 'Delete Canvas', run: () => { delete ws.canvases[c.id]; if (ws.active === c.id) ws.active = ws.projects[0]?.canvas ?? null; save(); invalidate('sidebar', 'canvas', 'toolbar') } },
+          { label: 'Delete Canvas', run: () => { delete ws.canvases[c.id]; if (ws.active === c.id) ws.active = visibleProjects()[0]?.canvas ?? null; save(); invalidate('sidebar', 'canvas', 'toolbar') } },
         ], e.clientX, e.clientY)
       })
       out.push(row)
@@ -844,7 +848,8 @@ export function renderSessions(): void {
       ibtn('canvas', 'New Canvas', () => promptCanvas()), ibtn('plus', 'Open Folder', () => openFolder())))
   }
 
-  if (!ws.projects.length) {
+  const list = visibleProjects()
+  if (!list.length) {
     out.push(h('div', { class: 'empty-side' }, h('b', null, 'No projects yet. '), 'Open a folder to start Claude, Codex, shells and processes in it.'))
   }
 
@@ -852,7 +857,7 @@ export function renderSessions(): void {
   // Uncommitted files beside each project: the checkouts not read yet are read now.
   const marks = shown('git.changes')
   if (marks) void scanChanges()
-  for (const p of ws.projects) {
+  for (const p of list) {
     const root = p.roots[0]
     const loose = marks && root?.git ? uncommitted(root.id) : 0
     // The name, then the arrow that folds it: after the name on hover or while folded, or before it in the Tree layout.

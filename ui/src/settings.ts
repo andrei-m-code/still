@@ -2,7 +2,8 @@
 
 import { boot, rpc } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
-import { type Kind, type Settings, invalidate, save, setShown, shown, syncBadge, ws } from './store'
+import { type Host, type Kind, type Project, type Role, type Settings, invalidate, person, save, setShown, shown, syncBadge, ws } from './store'
+import { forgetServer, inviteAs, isOnline, join, known, present, removePerson, setRole, setServer, takeOffer, watch } from './connect'
 import { refreshTermThemes, terms } from './term'
 import { type MenuItem, h, ibtn, icon, menuAt } from './ui'
 import { fmtSize } from './views'
@@ -38,7 +39,7 @@ export function setTheme(id: string): void {
   save()
 }
 
-export type Section = 'general' | 'appearance' | 'sidebar' | 'terminal' | 'claude' | 'codex' | 'shortcuts'
+export type Section = 'general' | 'appearance' | 'sidebar' | 'terminal' | 'claude' | 'codex' | 'connect' | 'shortcuts'
 const SECTIONS: { id: Section; label: string; icon: string }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'appearance', label: 'Appearance', icon: 'appearance' },
@@ -46,6 +47,7 @@ const SECTIONS: { id: Section; label: string; icon: string }[] = [
   { id: 'terminal', label: 'Terminal', icon: 'shell' },
   { id: 'claude', label: 'Claude Code', icon: 'agent' },
   { id: 'codex', label: 'Codex', icon: 'codex' },
+  { id: 'connect', label: 'Connect', icon: 'people' },
   { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard' },
 ]
 let lastSection: Section = 'general'
@@ -180,6 +182,80 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       row('Saved terminal history', 'Kept on this Mac, readable only by your user, not encrypted. Deleting a session’s history removes it.', size),
       row('Data folder', null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, 'Show in Finder')))
   }
+  // Still Connect: the servers this Mac has joined. Each is switched on or off here, and with none on, nothing
+  // of this shows anywhere else in Still.
+  const ROLES: [Role, string][] = [['viewer', 'Viewer'], ['member', 'Member'], ['owner', 'Owner']]
+  const roleName = (r: Role | undefined) => ROLES.find(x => x[0] === r)?.[1] ?? ''
+  const field = (placeholder: string, value = '', mono = false) => {
+    const i = h('input', { type: 'text', value, placeholder, spellcheck: 'false', autocomplete: 'off', class: mono ? 'mono' : '' }) as HTMLInputElement
+    i.addEventListener('keydown', e => e.stopPropagation())
+    return i
+  }
+  const sub = (el: HTMLElement) => { el.classList.add('sub'); return el }
+  const server = (host: Host): HTMLElement => {
+    const on = !host.off, up = isOnline(host.id), me = host.people?.[host.person]?.name
+    const where = host.addrs[0] ?? ''
+    const state = !on ? 'Off. Still holds no connection to it, and its projects don’t show.'
+      : up ? `Connected to ${where}${me ? ` as ${me}` : ''}.` : `Can’t reach ${where}. Still keeps trying.`
+    const projects = ws.projects.filter(p => p.shared?.host === host.id)
+    const people = (p: Project) => {
+      const sh = p.shared!, own = sh.role === 'owner', there = new Set(present(p))
+      return Object.entries(sh.members ?? {}).sort((a, b) => person(host.id, a[0]).localeCompare(person(host.id, b[0]))).map(([id, role]) => {
+        const you = id === host.person
+        const pick = h('button', { class: 'btn pick' }, h('span', null, roleName(role)), icon('chev'))
+        pick.addEventListener('click', () => void menuAt(pick, [
+          ...ROLES.map(([r, label]) => ({ label, checked: r === role, run: () => void setRole(p, id, r) })),
+          ...(you ? [] : [{ sep: true }, { label: 'Remove from Project…', run: () => void removePerson(p, id) }]),
+        ]))
+        return sub(row(person(host.id, id) + (you ? ' (you)' : ''), [host.people?.[id]?.email, there.has(id) ? 'here now' : ''].filter(Boolean).join(' · ') || null,
+          own && up ? pick : h('span', { class: 'dim' }, roleName(role))))
+      })
+    }
+    const inviteButton = (p: Project) => {
+      const b = h('button', { class: 'btn' }, 'Invite…')
+      b.addEventListener('click', () => void menuAt(b, [
+        { header: true, label: 'A link for one person, good once, for a week' },
+        { label: 'As Member', note: 'Starts sessions, types, edits files', run: () => void inviteAs(p, 'member') },
+        { label: 'As Viewer', note: 'Looks, and changes nothing', run: () => void inviteAs(p, 'viewer') },
+        { label: 'As Owner', note: 'Also invites and removes people', run: () => void inviteAs(p, 'owner') },
+      ]))
+      return b
+    }
+    return card(host.name || 'Server',
+      row('Use this server', state, toggle(() => !host.off, v => setServer(host.id, v))),
+      ...(on ? projects.flatMap(p => [
+        row(p.name, `${p.roots[0]?.path ?? ''} · you ${p.shared!.role === 'owner' ? 'own it' : p.shared!.role === 'viewer' ? 'can look' : 'are a member'}`,
+          p.shared!.role === 'owner' && up ? inviteButton(p) : null, 'folder'),
+        ...people(p),
+      ]) : []),
+      on && up && !projects.length ? row('No projects yet', 'Share a folder on the server with “still-server project add <folder>”.', null) : null,
+      row('Forget this server', 'Takes it and its projects out of this Still. Nothing changes on the server.', h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, 'Forget…')))
+  }
+  const connect = () => {
+    const list = h('div')
+    const paint = () => list.replaceChildren(...Object.values(ws.hosts ?? {}).sort((a, b) => a.name.localeCompare(b.name)).map(server))
+    watch(() => { if (list.isConnected) paint() })
+    paint()
+    // The form is built once: what is typed in it stays while the servers above are redrawn.
+    const me = known()
+    const link = field('still://join/…', takeOffer(), true), name = field('As your team will see you', me.name), email = field('Optional', me.email)
+    const go = h('button', { class: 'btn primary' }, 'Join') as HTMLButtonElement
+    go.addEventListener('click', async () => {
+      go.disabled = true
+      const ok = await join(link.value, name.value, email.value)
+      go.disabled = false
+      if (ok) link.value = ''
+    })
+    link.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
+    return h('div', null, list,
+      card('Join a server',
+        row('Invite link', 'From whoever runs the server, or printed by still-server the first time. It works once.', link),
+        row('Your name', null, name),
+        row('Email', 'Goes on the commits you make there.', email),
+        row('Join', 'This Mac gets a key of its own for the server. There is no password.', go)),
+      note('A server is a machine running still-server, where your team’s projects and their sessions live. Switch one off and Still looks as if you had never joined it; nothing stops running there.'))
+  }
+
   const launch = (kind: Kind, who: string, get: { model: () => string; effort: () => string; args: () => string },
     set: { model: (v: string) => void; effort: (v: string) => void; args: (v: string) => void }, effortHint: string, example: string) =>
     card('New sessions',
@@ -244,6 +320,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         { model: v => (st.codexModel = v), effort: v => (st.codexEffort = v), args: v => (st.codexArgs = v) },
         'How hard Codex thinks. The levels depend on the model.', '--search'),
       note('These apply to sessions started afterwards. Still follows Codex through its terminal title and notifications, set for each session; your Codex configuration isn’t changed.')),
+    connect,
     shortcuts: keys,
   }
   return build
@@ -256,7 +333,7 @@ let index: SettingRow[] | null = null
 export function settingsIndex(): SettingRow[] {
   if (index) return index
   const b = builders(() => {})
-  index = SECTIONS.filter(x => x.id !== 'shortcuts').flatMap(x =>
+  index = SECTIONS.filter(x => x.id !== 'shortcuts' && x.id !== 'connect').flatMap(x =>
     [...b[x.id]().querySelectorAll('.set > label')].map(l => ({
       section: x.id, sectionLabel: x.label,
       label: (l.firstChild?.textContent ?? '').trim(), hint: l.querySelector('small')?.textContent ?? '',

@@ -4,7 +4,6 @@ import {
   focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, setAwake, setWindows, stop,
 } from './actions'
 import { cycleTab, focusDir, moveActive, stepGridSize } from './canvas'
-import { joinShared } from './connect'
 import { activeView, currentView, focusedGroup, groups, redoLayout, undoLayout, vkey } from './layout'
 import { openPalette } from './palette'
 import { openSettings } from './settings'
@@ -52,7 +51,7 @@ export function runCommand(id: string): void {
     case 'newCodex': void newSession('codex'); break
     case 'addProcess': void newSession('process'); break
     case 'openFolder': void openFolder(); break
-    case 'joinShared': void joinShared(); break
+    case 'joinShared': openSettings('connect'); break
     case 'hidePane': {
       const v = c && activeView(focusedGroup(c))
       if (v) hideView(vkey(v))

@@ -6,7 +6,7 @@ import { rpc } from './bridge'
 import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
 import { commands, keyLabel } from './keymap'
-import { basename, dirname, hostOf, isLive, proj, rootById, rt, ws } from './store'
+import { basename, dirname, hostOf, isLive, proj, rootById, rt, visibleProjects, ws } from './store'
 import { THEME_CHOICES, openSettings, setTheme, settingSections, settingsIndex } from './settings'
 import { showUsage } from './sidebar'
 import { h, icon, kindIcon } from './ui'
@@ -96,7 +96,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
         const state = r.attn && !r.attn.acked ? (r.attn.kind === 'failed' ? 'Failed' : 'Needs input') : isLive(s.id) ? (r.agent === 'working' ? 'Working' : 'Running') : s.archived ? 'Archived' : 'Stopped'
         out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), run: () => openView({ t: 's', sid: s.id }), group: 'Sessions' })
       }
-      for (const p of ws.projects) {
+      for (const p of visibleProjects()) {
         const f = fuzzy(q, p.name)
         if (f) out.push({ glyph: 'folder', title: p.name, sub: 'Project', ...f, score: f.score - 1, run: () => activate(p.canvas), group: 'Projects' })
       }

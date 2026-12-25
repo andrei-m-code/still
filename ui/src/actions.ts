@@ -5,7 +5,7 @@ import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newG
 import {
   type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, isWorking, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
-  usageOn, dirname, canRun, mine, online, person,
+  usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, onInput, onNotify, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
@@ -509,7 +509,7 @@ let askName: ((sid: string) => Promise<boolean>) | null = null
 export function onAskName(fn: (sid: string) => Promise<boolean>): void { askName = fn }
 
 export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | undefined> {
-  let rootId: string | undefined = o.rootId ?? focusedRootId() ?? ws.projects[0]?.roots[0]?.id
+  let rootId: string | undefined = o.rootId ?? focusedRootId() ?? visibleProjects()[0]?.roots[0]?.id
   if (!rootId) rootId = (await openFolder())?.roots[0]?.id
   const at = rootById(rootId)
   if (!at) return
@@ -835,7 +835,7 @@ export function dropProject(p: Project): void {
   ws.hiddenRecent = ws.hiddenRecent.filter(sid => !p.sessions.includes(sid))
   delete ws.canvases[p.canvas]
   ws.projects = ws.projects.filter(x => x !== p)
-  if (ws.active === p.canvas) ws.active = ws.projects[0]?.canvas ?? Object.keys(ws.canvases)[0] ?? null
+  if (ws.active === p.canvas) ws.active = fallbackCanvas()
   save()
   invalidate('sidebar', 'canvas', 'toolbar', 'explorer', 'changes')
   syncBadge()

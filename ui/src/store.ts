@@ -12,13 +12,15 @@ export type Side = 'left' | 'right' | 'top' | 'bottom'
 export interface Root { id: string; path: string; name: string; host?: string; git?: { top: string; branch?: string; worktree?: boolean } | null }
 export interface Project {
   id: string; name: string; roots: Root[]; canvas: string; sessions: string[]; open: boolean; historyOpen?: boolean
-  /** A project that lives on a server a team shares: the server, its id there, and what you may do in it. */
-  shared?: { host: string; id: string; role?: Role }
+  /** A project that lives on a server a team shares: the server, its id there, what you may do in it, and
+   *  who else is in it. */
+  shared?: { host: string; id: string; role?: Role; members?: Record<string, Role> }
 }
 export type Role = 'viewer' | 'member' | 'owner'
-/** A server this Mac has joined. `id` is its key's pin, `rev` the number of the last change of its state seen here. */
+/** A server this Mac has joined. `id` is its key's pin, `rev` the number of the last change of its state seen here.
+ *  Switched `off` (Settings › Connect), Still holds no connection to it and shows nothing of its projects. */
 export interface Host {
-  id: string; name: string; addrs: string[]; device: string; person: string; os?: string; rev?: number
+  id: string; name: string; addrs: string[]; device: string; person: string; os?: string; version?: string; rev?: number; off?: boolean
   people?: Record<string, { name: string; email?: string }>
 }
 export interface RunRec {
@@ -206,6 +208,12 @@ export function rootById(id: string | null | undefined): { root: Root; project: 
   for (const p of ws.projects) for (const r of p.roots) if (r.id === id) return { root: r, project: p }
 }
 export const cv = (): Canvas | undefined => (ws.active ? ws.canvases[ws.active] : undefined)
+/** Whether a project is out of sight: it lives on a server that is switched off. */
+export const hidden = (p: Project | undefined): boolean => !!p?.shared && !!ws.hosts?.[p.shared.host]?.off
+/** The projects that show: this Mac's, and those of the servers that are on. */
+export const visibleProjects = (): Project[] => (ws.hosts ? ws.projects.filter(p => !hidden(p)) : ws.projects)
+/** The canvas to show when the one in front goes away. */
+export const fallbackCanvas = (): string | null => visibleProjects()[0]?.canvas ?? Object.values(ws.canvases).find(c => !c.project)?.id ?? null
 /** The servers that answer right now. */
 export const online = new Set<string>()
 /** Whether a folder is on this Mac: Finder and other apps can open what is in it. */

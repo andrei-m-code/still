@@ -3,7 +3,7 @@
 import { rpc } from './bridge'
 import { dragFrom } from './canvas'
 import { openPreview, resolveRoot } from './explorer'
-import { basename, dirname, hostOf, invalidate, rootById, shown, tildify, touched, ws } from './store'
+import { basename, dirname, hostOf, invalidate, rootById, shown, tildify, touched, visibleProjects } from './store'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, prompt, setKids, toast } from './ui'
 import { absPath, copyPath, refreshDocs } from './views'
 
@@ -47,7 +47,7 @@ export async function scanChanges(maxAge = Infinity): Promise<void> {
   if (scanning) return
   scanning = true
   try {
-    for (const p of ws.projects) for (const r of p.roots) {
+    for (const p of visibleProjects()) for (const r of p.roots) {
       if (!r.git) continue
       const st = byRoot.get(r.id), age = st ? Date.now() - st.at : Infinity
       if (touched.delete(r.id) ? age > 1500 : !st || age > maxAge) await readStatus(r.id)

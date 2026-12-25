@@ -71,6 +71,7 @@ Projects that live on a server a team shares. The design is `ROADMAP-STILL-REMOT
 - A keystroke goes as `w` and what the terminal says by itself (cursor position, colors, focus) as `wa` (`ANSWER` in `term.ts`): the server takes typing from one person at a time, for three seconds after their last key, and answers only from them. The terminal has the size of the typist's window; in every other window it is drawn at that size, in a smaller font where it must be (`TermView.sized`, `doFit`).
 - A teammate's session never calls for you: no attention, no finished dot, no notification, and a click doesn't start it. An agent's session takes typing from its person alone unless they choose Let Members Type.
 - A session on a server whose connection is down is `unreachable` and says so over its terminal; `settle` attaches it again when the server answers.
+- Settings › Connect (`connect` in `settings.ts`, redrawn through `watch`) is where a server is joined, switched on or off (`Host.off`, `setServer`) and forgotten, and where a project's owner invites people and sets their roles. A server that is off has no connection and nothing of it shows, though its projects stay saved: whatever lists projects goes through `visibleProjects()`, not `ws.projects`. With no server on, nothing of Still Connect shows outside that page and File › Join Shared Project…, which opens it.
 
 ## Staying fast
 

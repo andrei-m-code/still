@@ -10,7 +10,7 @@ import * as connect from './connect'
 import { explorer } from './explorer'
 import { commandFor, keyLabel } from './keymap'
 import { buildSidebar, toggleSidebar } from './sidebar'
-import { applyTheme, setTheme } from './settings'
+import { applyTheme, openSettings, setTheme } from './settings'
 import * as store from './store'
 import { cv, invalidate, on, proj, rootById, tildify, ws } from './store'
 import { terms } from './term'
@@ -27,7 +27,7 @@ function renderToolbar(): void {
   const sub = c && !p ? 'Canvas' : ''
   const switcher = () => {
     const items = [
-      ...ws.projects.map(x => ({ label: x.name, checked: c?.id === x.canvas, run: () => activate(x.canvas) })),
+      ...store.visibleProjects().map(x => ({ label: x.name, checked: c?.id === x.canvas, run: () => activate(x.canvas) })),
       ...(Object.values(ws.canvases).some(x => !x.project) ? [{ sep: true }] : []),
       ...Object.values(ws.canvases).filter(x => !x.project).map(x => ({ label: x.name, checked: c?.id === x.id, run: () => activate(x.id) })),
     ]
@@ -166,7 +166,7 @@ native.focus = on => {
   prevFocus(on)
   if (on) {
     explorer.refresh()
-    for (const p of ws.projects) for (const r of p.roots) void refreshRootInfo(r.id)
+    for (const p of store.visibleProjects()) for (const r of p.roots) void refreshRootInfo(r.id)
   }
 }
 
@@ -176,7 +176,8 @@ function boot(): void {
   document.documentElement.style.setProperty('--sbw', ws.sidebar.w + 'px')
   document.body.classList.toggle('sb-hidden', ws.sidebar.hidden)
   applyTheme()
-  if ((!ws.active || !ws.canvases[ws.active]) && ws.projects.length) ws.active = ws.projects[0].canvas
+  const front = ws.active ? ws.canvases[ws.active] : undefined
+  if (!front || store.hidden(proj(front.project ?? ''))) ws.active = store.fallbackCanvas() // nothing in front, or what was is on a server that is off
   buildSidebar()
   on('toolbar', renderToolbar)
   new ResizeObserver(fitToolbar).observe(document.getElementById('toolbar')!)
@@ -189,8 +190,10 @@ function boot(): void {
   syncDrag()
   rpc<{ fullscreen: boolean }>('ready').then(s => { document.body.classList.toggle('fullscreen', !!s?.fullscreen); syncDrag() }).catch(() => {})
   void reconcile().then(() => connect.startConnect())
+  // An invite link opened from a message or a browser: the Connect page takes it from here.
+  native.join = link => { connect.offer(link); openSettings('connect') }
   for (const t of ['canvas', 'headers', 'toolbar'] as const) on(t, connect.tell)
-  for (const p of ws.projects) for (const r of p.roots) if (rootById(r.id)) void refreshRootInfo(r.id)
+  for (const p of store.visibleProjects()) for (const r of p.roots) if (rootById(r.id)) void refreshRootInfo(r.id)
   invalidate('explorer', 'changes')
   // Branches change from terminals inside Still too: re-check the current project while Still is active.
   setInterval(() => { if (document.hasFocus()) proj(cv()?.project ?? '')?.roots.forEach(r => void refreshRootInfo(r.id)) }, 10000)
