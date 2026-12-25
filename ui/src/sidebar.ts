@@ -214,10 +214,12 @@ function resetsCard(who: Who, now: number): HTMLElement | null {
   const list = resetsOf(who, now).sort((a, b) => (a.until ?? Infinity) - (b.until ?? Infinity)), seen = ws.resets?.[who]?.at ?? 0
   if (!list.length) return null
   const n = list.reduce((a, r) => a + r.left, 0)
+  const counted = ws.resets?.[who]?.counted
   // "New model launch: one Fable reset…" is named by what it is, not by what it was given for.
   const short = (name: string) => { const t = name.slice(name.indexOf(': ') + 1).trim() || name; return t[0].toUpperCase() + t.slice(1) }
   return h('div', { class: 'ureset-card' },
-    h('div', { class: 'ureset-h', ...(now - seen > 600_000 ? { title: `As ${who === 'claude' ? 'Claude Code' : 'Codex'} last reported, ${timeAgo(seen)}` } : {}) },
+    h('div', { class: 'ureset-h', ...(counted ? { title: 'One taken off since usage went back. Claude Code hasn’t reported its list since.' }
+      : now - seen > 600_000 ? { title: `As ${who === 'claude' ? 'Claude Code' : 'Codex'} last reported, ${timeAgo(seen)}` } : {}) },
       icon('gift'), `${n} limit ${n > 1 ? 'resets' : 'reset'} available`),
     ...list.map(r => {
       const ms = r.until ? r.until - now : Infinity
@@ -318,13 +320,18 @@ function burnup(now: number, log = ws.usageLog): HTMLElement | null {
   const day = 86400_000
   const days = Array.from({ length: 7 }, (_, i) => `<text class="ub-ax" x="${x(start + (i + .5) * day).toFixed(1)}" y="${CH + 13}" text-anchor="middle">${new Date(start + (i + .5) * day).toLocaleString(undefined, { weekday: 'short' })}</text>`).join('')
   const a = known(all), m = model.length ? known(model) : null
+  // Where use went back by much, a limit reset was used: named beside the top of the drop, once per moment.
+  const dropsOf = (pts: Pts) => pts.flatMap((p, i) => (i > 0 && pts[i - 1][1] - p[1] >= 15 ? [[p[0], pts[i - 1][1]] as [number, number]] : []))
+  const falls = [...dropsOf(all), ...dropsOf(model)]
+    .filter((d, i, l) => !l.slice(0, i).some(e => Math.abs(e[0] - d[0]) < 3600_000))
+    .map(d => { const cx = x(d[0]), edge = cx > CW - 30; return `<text class="ub-ax" x="${(edge ? cx : cx + 4).toFixed(1)}" y="${(y(d[1]) + (edge ? -4 : 8)).toFixed(1)}" text-anchor="${edge ? 'end' : 'start'}">reset</text>` }).join('')
   const svg = `<svg width="${CW}" height="${CH + 18}" viewBox="0 0 ${CW} ${CH + 18}" aria-hidden="true">`
     + [0, 50, 100].map(p => `<line class="ub-grid" x1="0" x2="${CW}" y1="${y(p)}" y2="${y(p)}"/>`).join('')
     + `<text class="ub-ax" x="0" y="${y(100) - 3}">100%</text><text class="ub-ax" x="0" y="${y(50) - 3}">50%</text>` + days
     + `<line class="ub-pace" x1="0" y1="${y(0)}" x2="${CW}" y2="${y(100)}"/>`
     + `<path class="ub-area" d="${line(a)}L${x(now).toFixed(1)} ${y(0)}L${x(a[0][0]).toFixed(1)} ${y(0)}Z"/>`
     + guess(all) + (m ? guess(model) + `<path class="ub-model" d="${line(m)}"/>` : '')
-    + `<path class="ub-all" d="${line(a)}"/>`
+    + `<path class="ub-all" d="${line(a)}"/>` + falls
     + `<circle class="ub-dot" cx="${x(now).toFixed(1)}" cy="${y(a[a.length - 1][1]).toFixed(1)}" r="4"/>`
     + `<line class="ub-x" x1="0" x2="0" y1="${CTOP - 4}" y2="${y(0)}" visibility="hidden"/></svg>`
   const box = h('div', { class: 'ub', role: 'img', 'aria-label': `This week: all models at ${clampPct(a[a.length - 1][1])}%, even pace ${Math.round(passed(end, WEEK, now))}%` })

@@ -532,9 +532,15 @@ enum ClaudeUsage {
     // The limit resets the account holds. Claude Code asks for them only from its own /usage view and the like,
     // so most copies come without: no "resets" then, and the page keeps the last it saw.
     if let e = u["cedar_ember"] as? [String: Any] {
-      out["resets"] = (e["grants"] as? [[String: Any]] ?? []).compactMap { g -> [String: Any]? in
+      // The one Claude Code would use next comes first.
+      let next = e["next_grant_id"] as? String, can = e["eligible"] as? Bool ?? true
+      let grants = (e["grants"] as? [[String: Any]] ?? []).enumerated().sorted { a, b in
+        let fa = a.element["id"] as? String == next, fb = b.element["id"] as? String == next
+        return fa != fb ? fa : a.offset < b.offset
+      }.map { $0.element }
+      out["resets"] = grants.compactMap { g -> [String: Any]? in
         guard let left = g["resets_left"] as? Double, left > 0 else { return nil }
-        var o: [String: Any] = ["name": g["label"] as? String ?? "Limit reset", "left": left, "usable": g["usable_now"] as? Bool ?? true]
+        var o: [String: Any] = ["name": g["label"] as? String ?? "Limit reset", "left": left, "usable": can && (g["usable_now"] as? Bool ?? true)]
         if let r = g["ends_at"] as? String, let d = plain.date(from: r) ?? frac.date(from: r) { o["until"] = d.timeIntervalSince1970 * 1000 }
         return o
       }

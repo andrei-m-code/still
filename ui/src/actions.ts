@@ -249,58 +249,104 @@ async function ownStatusLine(cwd: string): Promise<StatusLine | null> {
   return null
 }
 
-/** Rate limits from a status line: a window not reported this time stays until it resets. */
-function noteUsage(rl: any): void {
+/** Rate limits from a session's status line. A session says what its last answer from Claude carried, again
+ *  and again while it sits idle, so only one whose figures changed has news. Said again, a figure counts for
+ *  nothing: it may be a low one from days ago, or a high one from before a limit reset. */
+function noteUsage(sid: string, rl: any): void {
   if (!rl || typeof rl !== 'object') return
   const win = (w: any): UsageWindow | undefined =>
     typeof w?.used_percentage === 'number' && typeof w?.resets_at === 'number' ? { pct: w.used_percentage, resets: w.resets_at * 1000 } : undefined
-  setUsage(Date.now(), win(rl.five_hour), win(rl.seven_day))
+  const session = win(rl.five_hour), week = win(rl.seven_day)
+  if (!session && !week) return
+  const r = rt(sid), said = JSON.stringify([session, week]), before = r.limits
+  r.limits = said
+  if (said !== before) setUsage(Date.now(), session, week, before === undefined ? 'old' : 'news')
 }
 
-/** Takes limits measured at `at`, unless Still already has newer ones. A window that wasn't
- *  reported keeps its last value until it resets. Use only grows within a window, and an idle
- *  session's status line repeats what it last heard, so a lower figure for the same window is old. */
-function setUsage(at: number, session?: UsageWindow, week?: UsageWindow): void {
+/** How far a figure must fall within a window for a session's word to count as a limit reset, in points:
+ *  more than two answers that crossed on their way could differ by. */
+const FELL = 5
+
+/** Takes limits measured at `at`, unless Still already has newer ones. Use only grows within a window, until
+ *  a limit reset takes it back, so how a lower figure is read depends on where it comes from:
+ *  - `exact`: Claude Code's own reading, with its time. It is believed as it stands, also where a window is gone.
+ *  - `news`: a session's changed figures. A clear fall is a limit reset; a point or two is an answer that came late.
+ *  - `old`: the first figures of a session that was already running, of unknown age. They fill in what is
+ *    missing and move nothing.
+ *  A window a session didn't report keeps its last value until it resets. */
+function setUsage(at: number, session?: UsageWindow, week?: UsageWindow, from: 'exact' | 'news' | 'old' = 'exact'): void {
   const now = Date.now(), prev = ws.usage
   if (prev && prev.at > at) return
-  const keep = (w?: UsageWindow) => (w && w.resets > now ? w : undefined)
-  const up = (w?: UsageWindow, p?: UsageWindow) => (w && p && p.resets > now && Math.abs(w.resets - p.resets) < 3600_000 && w.pct < p.pct ? p : w)
-  session = up(session, prev?.session)
-  week = up(week, prev?.week)
-  const next: Usage = { at, session: session ?? keep(prev?.session), week: week ?? keep(prev?.week), extra: prev?.extra }
-  if (!next.session && !next.week) return
-  const same = JSON.stringify([next.session, next.week]) === JSON.stringify([prev?.session, prev?.week])
-  ws.usage = next
-  if (week) logUsage(at, week.resets, week.pct)
-  if (!same) { save(); invalidate('usage') }
+  const live = (w?: UsageWindow) => (w && w.resets > now ? w : undefined)
+  const same = (a: UsageWindow, b: UsageWindow) => Math.abs(a.resets - b.resets) < 3600_000
+  let fell = false
+  const pick = (w?: UsageWindow, p?: UsageWindow): UsageWindow | undefined => {
+    w = live(w); p = live(p)
+    if (!p || from === 'exact') { fell ||= !!w && !!p && same(w, p) && p.pct - w.pct >= FELL; return w ?? (from === 'exact' ? undefined : p) }
+    if (!w || from === 'old') return p
+    if (!same(w, p)) return w.resets > p.resets ? w : p // the window that began later
+    if (w.pct >= p.pct) return w
+    if (p.pct - w.pct < FELL) return p
+    fell = true
+    return w
+  }
+  const wk = pick(week, prev?.week)
+  // A limit reset ends the session's window too: one from before it says nothing now.
+  const weekFell = fell
+  let ss = pick(session, prev?.session)
+  if (weekFell && !live(session)) ss = undefined
+  const changed = JSON.stringify([ss, wk]) !== JSON.stringify([live(prev?.session), live(prev?.week)])
+  if (from === 'old' && prev && !changed) return // nothing was missing
+  if (!ss && !wk && !prev) return
+  // Figures of unknown age aren't a measurement made now.
+  const when = from === 'old' ? prev?.at ?? 0 : at
+  ws.usage = { at: when, session: ss, week: wk, extra: prev?.extra, fell: fell ? at : prev?.fell }
+  if (wk && live(week) && from !== 'old') logUsage(at, wk.resets, wk.pct, undefined, 'usageLog', weekFell)
+  if (changed || fell) { save(); invalidate('usage') }
+  if (weekFell && at - (prev?.fell ?? 0) > 3600_000) spendReset(at) // one use, however many readings show it
+}
+
+/** Use went back at `at`: a limit reset was used. Claude Code saves its list of them only now and then, so
+ *  until it does Still takes one off the one that goes first, and none is shown that may be gone. The next
+ *  list from Claude Code replaces the count. One that ran out within the hour may be the one that was used. */
+function spendReset(at: number): void {
+  const r = ws.resets?.claude
+  if (!r || r.at >= at) return
+  const one = r.list.find(x => x.left > 0 && x.usable !== false && (!x.until || x.until > at - 3600_000))
+  if (!one) return
+  ws.resets!.claude = { at, counted: true, list: r.list.map(x => (x === one ? { ...x, left: x.left - 1 } : x)).filter(x => x.left > 0) }
+  save()
+  invalidate('usage')
 }
 
 const WEEK = 7 * 86400_000
 
 /** Keeps the readings of the current weekly window for the usage chart. A new point when the whole
- *  percent changes; while it holds, the last point moves forward, so a jump shows when it happened. */
-function logUsage(at: number, resets: number, all?: number, model?: { name: string; pct: number }, key: 'usageLog' | 'codexUsageLog' = 'usageLog'): void {
+ *  percent changes; while it holds, the last point moves forward, so a jump shows when it happened.
+ *  Readings only climb within a window: a lower one is an old figure that arrived late, unless use `fell`
+ *  (a limit reset), which goes in as a straight drop at the moment it was seen. */
+function logUsage(at: number, resets: number, all?: number, model?: { name: string; pct: number }, key: 'usageLog' | 'codexUsageLog' = 'usageLog', fell = false): void {
   let log = ws[key]
   if (resets <= Date.now() || at < resets - WEEK) return
   if (!log || Math.abs(log.resets - resets) > 3600_000) { // another window
     if (log && resets < log.resets) return
     log = ws[key] = { resets, all: [] }
   }
-  // Readings only climb within a window: a lower one is an old figure that arrived late.
-  const climb = (pts: [number, number][]) => { let top = -1; return pts.filter(p => p[1] >= top && (top = p[1], true)) }
-  log.all = climb(log.all)
-  if (log.model) log.model = climb(log.model)
-  const add = (pts: [number, number][], pct: number): boolean => {
+  const add = (pts: [number, number][], pct: number, fell: boolean): boolean => {
     const n = pts.length, v = Math.round(pct * 10) / 10
-    if (n && (at <= pts[n - 1][0] || v < pts[n - 1][1])) return false // older than what we have
-    if (n >= 2 && Math.round(pts[n - 1][1]) === Math.round(v) && Math.round(pts[n - 2][1]) === Math.round(v)) pts[n - 1] = [at, pts[n - 1][1]]
+    if (n && at <= pts[n - 1][0]) return false // older than what we have
+    if (n && v < pts[n - 1][1]) {
+      if (!fell) return false
+      pts.push([at, pts[n - 1][1]], [at, v])
+    } else if (n >= 2 && Math.round(pts[n - 1][1]) === Math.round(v) && Math.round(pts[n - 2][1]) === Math.round(v)) pts[n - 1] = [at, pts[n - 1][1]]
     else pts.push([at, v])
     return true
   }
-  let changed = all !== undefined && add(log.all, all)
+  let changed = all !== undefined && add(log.all, all, fell)
   if (model) {
     if (log.name !== model.name) { log.name = model.name; log.model = [] }
-    changed = add(log.model ??= [], model.pct) || changed
+    // A model's own limit comes from one source, with its time: lower there is a reset.
+    changed = add(log.model ??= [], model.pct, true) || changed
   }
   if (changed) save()
 }
@@ -310,6 +356,8 @@ function logUsage(at: number, resets: number, all?: number, model?: { name: stri
 export async function refreshUsage(fetch = false): Promise<any> {
   void refreshCodexUsage()
   if (!usageOn('claude')) return null
+  // What Claude Code holds now is read before a fetch replaces it: its own views save the limit resets, a fetch doesn't.
+  if (fetch) await refreshUsage()
   const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: any[]; extra?: ExtraUsage; resets?: LimitReset[] } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
   if (!c) return c
   setUsage(c.at, c.session ?? undefined, c.week ?? undefined)
@@ -345,7 +393,10 @@ export async function refreshCodexUsage(ask = false): Promise<void> {
   const prev = ws.codexUsage
   if (!c || (prev && prev.at >= c.at)) return
   ws.codexUsage = { at: c.at, session: c.session ?? undefined, week: c.week ?? undefined }
-  if (c.week) logUsage(c.at, c.week.resets, c.week.pct, undefined, 'codexUsageLog')
+  // Codex's readings carry their time, so a clear fall within the week is a limit reset.
+  const was = prev?.week && c.week && Math.abs(prev.week.resets - c.week.resets) < 3600_000 ? prev.week.pct : 0
+  if (c.week) logUsage(c.at, c.week.resets, c.week.pct, undefined, 'codexUsageLog', was - c.week.pct >= FELL)
+  if (was - (c.week?.pct ?? was) >= FELL && !told) void refreshCodexUsage(true) // a reset was used: Codex says what is left
   save()
   invalidate('usage')
 }
@@ -637,6 +688,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   r.idle = undefined
   r.pendingModel = undefined
   r.effort = undefined
+  r.limits = mode === 'bg' ? undefined : '' // a background session that is attached was already running
   if (r.attn?.kind === 'failed') r.attn = undefined
   r.stopAt = undefined
   await save(true) // the launch intent is durable before anything starts
@@ -1485,7 +1537,7 @@ function noteEffort(s: Session, d: any): void {
 function onEvent(sid: string, ev: any): void {
   const s = sess(sid)
   if (!s || typeof ev?.event !== 'string') return
-  if (ev.event === 'StatusLine') { if (!s.host) noteUsage(ev.data?.rate_limits); noteEffort(s, ev.data); return }
+  if (ev.event === 'StatusLine') { if (!s.host) noteUsage(sid, ev.data?.rate_limits); noteEffort(s, ev.data); return }
   const key = `${ev.event}:${ev.at}:${ev.use ?? ev.agent ?? ''}`
   if (lastEv.get(sid) === key) return
   lastEv.set(sid, key)

@@ -97,11 +97,13 @@ export interface Settings {
 export interface UsageWindow { pct: number; resets: number }
 /** Extra usage, paid for past a limit: what this month's came to, and the monthly cap if one is set. */
 export interface ExtraUsage { used: number; limit?: number; pct?: number; currency: string }
-export interface Usage { at: number; session?: UsageWindow; week?: UsageWindow; extra?: ExtraUsage }
+/** `fell` is when use was last seen to go back within a window: a limit reset was used. */
+export interface Usage { at: number; session?: UsageWindow; week?: UsageWindow; extra?: ExtraUsage; fell?: number }
 /** A limit reset the account holds: what it is called, how many uses are left and until when (ms). */
 export interface LimitReset { name: string; left: number; until?: number; usable?: boolean }
-/** An agent's limit resets as last seen, and when that was. */
-export interface Resets { at: number; list: LimitReset[] }
+/** An agent's limit resets as last seen, and when that was, the one it uses next first. `counted`: Still has
+ *  taken one off since, because use went back. */
+export interface Resets { at: number; list: LimitReset[]; counted?: boolean }
 /** One weekly window's readings, as [time, percent]: all models, and the model with its own limit. */
 export interface UsageLog { resets: number; all: [number, number][]; model?: [number, number][]; name?: string }
 
@@ -260,6 +262,9 @@ export interface Rt {
   effort?: string
   /** Something started the current work: a prompt, Enter, a tool, a background task ending. */
   turn?: boolean
+  /** The limits this run's status line last reported, to tell news from a figure said again. Empty for a run
+   *  started here that has reported none yet; not set for one that was already going, whose first may be old. */
+  limits?: string
 }
 const rts = new Map<string, Rt>()
 export function rt(sid: string): Rt {
