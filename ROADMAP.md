@@ -122,6 +122,12 @@ folder the changes mix, so this is best after worktrees.
 This opens Still to Raycast, Shortcuts and scripts, and lets one agent start another. Use a socket checked by user id,
 as the workers do. `send` is powerful: keep it behind a setting.
 
+### 12. Still Connect (L)
+
+Projects that live on a server and are shared by a team: everyone sees the same agents, terminals, files and changes, who
+works where, and can step in. An open source server and a hosted service. It has a spec of its own:
+[ROADMAP-STILL-REMOTE.md](ROADMAP-STILL-REMOTE.md).
+
 ## Small things
 
 - **Saved prompts (S).** A short list per project or for all, inserted from ⌘K.
@@ -138,8 +144,6 @@ as the workers do. `send` is powerful: keep it behind a setting.
 
 - **Browser pane.** cmux, Conductor and Paradev have one. A second `WKWebView` costs no bundle size, but a browser
   grows without end. If it happens: a preview of localhost, reload and nothing more.
-- **SSH sessions.** Workers on another machine would fit the design, since a worker only needs a socket. It also means
-  building the worker for Linux and installing it remotely.
 - **More agents.** A generic agent kind for any command that sends OSC 9 notifications and a title would cover many
   at once without an integration for each.
 - **Claude's background sessions.** `claude agents --json` lists them with their state, so ones started outside Still
@@ -150,10 +154,9 @@ as the workers do. `send` is powerful: keep it behind a setting.
 ## Not planned
 
 - **Our own chat interface.** The agents' terminals gain features weekly. Wrapping them means always being behind.
-- **Phone app, cloud machines, accounts.** Claude and Codex have their own remote access, and a relay
-  would mean running a service.
+- **Phone app.** Claude and Codex have their own remote access.
 - **A full code editor.** Quick edits in place, and Open in Editor for the rest.
-- **Boards, issue trackers and team features.** They belong to other tools.
+- **Boards, issue trackers and chat.** They belong to other tools.
 - **Automatic merging of several agents' work.** A clean merge can still be broken code. A person should look.
 
 ## Suggested order
