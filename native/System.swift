@@ -541,6 +541,11 @@ enum ClaudeUsage {
       out["resets"] = grants.compactMap { g -> [String: Any]? in
         guard let left = g["resets_left"] as? Double, left > 0 else { return nil }
         var o: [String: Any] = ["name": g["label"] as? String ?? "Limit reset", "left": left, "usable": can && (g["usable_now"] as? Bool ?? true)]
+        // What it would give back: how much is used of the limits it clears. One that clears the week is a whole reset;
+        // the others clear a model's own limit.
+        let clears = g["clears"] as? [String] ?? [], used = g["percent_used"] as? [String: Any] ?? [:]
+        o["whole"] = clears.isEmpty || clears.contains("seven_day")
+        if let most = (clears.isEmpty ? Array(used.keys) : clears).compactMap({ used[$0] as? Double }).max() { o["used"] = most }
         if let r = g["ends_at"] as? String, let d = plain.date(from: r) ?? frac.date(from: r) { o["until"] = d.timeIntervalSince1970 * 1000 }
         return o
       }

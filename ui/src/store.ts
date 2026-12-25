@@ -99,8 +99,9 @@ export interface UsageWindow { pct: number; resets: number }
 export interface ExtraUsage { used: number; limit?: number; pct?: number; currency: string }
 /** `fell` is when use was last seen to go back within a window: a limit reset was used. */
 export interface Usage { at: number; session?: UsageWindow; week?: UsageWindow; extra?: ExtraUsage; fell?: number }
-/** A limit reset the account holds: what it is called, how many uses are left and until when (ms). */
-export interface LimitReset { name: string; left: number; until?: number; usable?: boolean }
+/** A limit reset the account holds: what it is called, how many uses are left and until when (ms). `whole`: it
+ *  clears the week, not one model's own limit; `used` is how much of what it clears was in use when it was listed. */
+export interface LimitReset { name: string; left: number; until?: number; usable?: boolean; whole?: boolean; used?: number }
 /** An agent's limit resets as last seen, and when that was, the one it uses next first. `counted`: Still has
  *  taken one off since, because use went back. */
 export interface Resets { at: number; list: LimitReset[]; counted?: boolean }

@@ -14,7 +14,7 @@ import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
+  type BgTask, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo } from './ui'
 import { openSettings } from './settings'
@@ -79,9 +79,10 @@ function renderUsage(): void {
     // Extra usage shows once some is spent, in place of a limit that has nothing more to say.
     if (rows.length && u?.extra?.used) rows.push(extraRow(u.extra))
     const held = resetsOf(key, now), spare = held.reduce((n, r) => n + r.left, 0), first = Math.min(...held.map(r => r.until ?? Infinity))
+    const dot = held.some(r => worth(key, r, now))
     return rows.length ? [h('div', { class: 'usage-group' + (usageWho === key && usagePop ? ' open' : ''), 'data-who': key, onclick: () => void toggleUsage(key),
       title: `Show ${name} usage details` + (spare ? `\n${spare} limit ${spare > 1 ? 'resets' : 'reset'} available` + (isFinite(first) ? `, ${timeLeft(first - now)} left on the first` : '') : '') },
-      h('span', { class: 'usage-who' + (spare ? ' spare' : ''), 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows))] : []
+      h('span', { class: 'usage-who' + (dot ? ' spare' : ''), 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows))] : []
   }
   const groups = [...group('Claude', 'agent', 'claude', ws.usage), ...group('Codex', 'codex', 'codex', codex)]
   usageEl.hidden = !groups.length
@@ -92,6 +93,19 @@ function renderUsage(): void {
 const SESSION = 5 * 3600_000, WEEK = 7 * 86400_000
 /** The limit resets an agent's account still holds, as last seen: those with uses left and time to use them. */
 const resetsOf = (who: Who, now: number) => ws.resets?.[who]?.list.filter(r => r.left > 0 && (!r.until || r.until > now)) ?? []
+/** Whether a reset is worth pointing at, with the dot on the agent's mark: using it now would give something
+ *  back. What it clears is mostly used (from 70%, where Claude Code's own meter starts), or it runs out within
+ *  a day with something to clear. One held for a limit that is barely touched waits in the details. */
+function worth(who: Who, r: LimitReset, now: number): boolean {
+  if (r.usable === false) return false
+  const u = who === 'claude' ? ws.usage : ws.codexUsage
+  const pct = (w?: UsageWindow) => (w && w.resets > now ? w.pct : 0)
+  // A model's own limit: its latest reading this week, else what the list said.
+  const log = who === 'claude' ? ws.usageLog : undefined
+  const model = log?.model?.length && log.resets > now ? log.model[log.model.length - 1][1] : r.used ?? 0
+  const used = who === 'codex' || r.whole !== false ? Math.max(pct(u?.week), pct(u?.session)) : model
+  return used >= 70 || (!!r.until && r.until - now < 86400_000 && used >= 5)
+}
 /** How far through its window a limit is, in percent, from when it resets. */
 const passed = (resets: number, len: number, now: number) => Math.max(0, Math.min(100, (1 - (resets - now) / len) * 100))
 const clampPct = (p: number) => Math.max(0, Math.min(100, Math.round(p)))
