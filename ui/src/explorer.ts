@@ -5,7 +5,7 @@ import { boot, rpc, send } from './bridge'
 import { dragFrom, viewLabel } from './canvas'
 import { gitMarks } from './changes'
 import { currentView, focusedGroup, locate, vkey } from './layout'
-import { type ExplorerState, type View, cv, invalidate, proj, rootById, save, sess, tildify, ws } from './store'
+import { type ExplorerState, type View, cv, hostOf, invalidate, local, proj, rootById, save, sess, tildify, ws } from './store'
 import { terms } from './term'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup } from './ui'
 import { absPath, copyPath, dropDoc } from './views'
@@ -115,7 +115,7 @@ class Explorer {
         { label: 'Show Ignored Files', checked: ws.settings.showIgnored, run: () => { ws.settings.showIgnored = !ws.settings.showIgnored; save(); this.renderTree() } },
         { sep: true },
         { label: 'Refresh', run: () => this.refresh() },
-        { label: 'Reveal in Finder', run: () => rpc('reveal', { path: rootPath(rootId) }) },
+        ...(local(rootId) ? [{ label: 'Reveal in Finder', run: () => rpc('reveal', { path: rootPath(rootId) }) }] : []),
       ])),
     )
     this.crumb.replaceChildren(h('span', { class: 'ell' }, why))
@@ -125,7 +125,7 @@ class Explorer {
     const hit = this.cache.get(dir)
     if (hit) return hit
     const r = this.shown ? rootById(this.shown)?.root : undefined
-    const entries = await rpc<Entry[]>('fs.list', { path: dir, top: r?.git ? r.path : null }).catch(() => [])
+    const entries = await rpc<Entry[]>('fs.list', { path: dir, top: r?.git ? r.path : null, host: r?.host }).catch(() => [])
     this.cache.set(dir, entries)
     return entries
   }
@@ -135,7 +135,7 @@ class Explorer {
     if (!this.shown) { this.tree.replaceChildren(h('div', { class: 'empty-side' }, 'Open a folder to browse its files.')); return }
     const base = rootPath(this.shown)
     if (!base) return
-    const st = await rpc<any>('fs.stat', { path: base }).catch(() => null)
+    const st = await rpc<any>('fs.stat', { path: base, host: hostOf(this.shown) }).catch(() => null)
     if (g !== this.gen) return
     if (!st?.exists) {
       this.tree.replaceChildren(h('div', { class: 'empty-side' }, h('b', null, 'This folder is missing. '), `${tildify(base)} was moved, deleted or unmounted.`,
@@ -240,9 +240,9 @@ class Explorer {
       { label: 'Insert Path in Terminal', run: () => insertPath(root, abs) },
       { label: 'Copy Path', run: () => copyPath(root, path) },
       { label: 'Copy Relative Path', run: () => copyPath(root, path, true) },
-      { sep: true },
+      ...(local(root) ? [{ sep: true },
       { label: 'Reveal in Finder', run: () => rpc('reveal', { path: abs }) },
-      { label: 'Open in Editor', run: () => rpc('open.file', { path: abs, app: ws.settings.editor }) },
+      { label: 'Open in Editor', run: () => rpc('open.file', { path: abs, app: ws.settings.editor }) }] : []),
     )
     return items
   }

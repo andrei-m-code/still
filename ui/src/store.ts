@@ -8,8 +8,19 @@ export const isAgent = (k: Kind | undefined): boolean => k === 'claude' || k ===
 export const agentName = (k: Kind): string => (k === 'codex' ? 'Codex' : 'Claude')
 export type Side = 'left' | 'right' | 'top' | 'bottom'
 
-export interface Root { id: string; path: string; name: string; git?: { top: string; branch?: string; worktree?: boolean } | null }
-export interface Project { id: string; name: string; roots: Root[]; canvas: string; sessions: string[]; open: boolean; historyOpen?: boolean }
+/** `host` names the server a folder is on (Still Connect). Unset, it is on this Mac. */
+export interface Root { id: string; path: string; name: string; host?: string; git?: { top: string; branch?: string; worktree?: boolean } | null }
+export interface Project {
+  id: string; name: string; roots: Root[]; canvas: string; sessions: string[]; open: boolean; historyOpen?: boolean
+  /** A project that lives on a server a team shares: the server, its id there, and what you may do in it. */
+  shared?: { host: string; id: string; role?: Role }
+}
+export type Role = 'viewer' | 'member' | 'owner'
+/** A server this Mac has joined. `id` is its key's pin, `rev` the number of the last change of its state seen here. */
+export interface Host {
+  id: string; name: string; addrs: string[]; device: string; person: string; os?: string; rev?: number
+  people?: Record<string, { name: string; email?: string }>
+}
 export interface RunRec {
   id: string; started: number; ended?: number; code?: number; sig?: number; lost?: boolean
   child?: number; userStop?: boolean; error?: string; mode?: string
@@ -31,6 +42,9 @@ export interface Session {
   muted?: boolean
   /** Background shells and subagents Claude started during the current run. */
   tasks?: BgTask[]; tasksOpen?: boolean
+  /** On a server: which, whose it is there, who may type into it (its person, or every member), and the
+   *  number of its last change. */
+  host?: string; owner?: string; typing?: 'owner' | 'members'; rev?: number
 }
 export interface BgTask {
   id: string; kind: 'shell' | 'agent'; label: string; detail?: string; out?: string; note?: string
@@ -82,6 +96,10 @@ export interface UsageWindow { pct: number; resets: number }
 /** Extra usage, paid for past a limit: what this month's came to, and the monthly cap if one is set. */
 export interface ExtraUsage { used: number; limit?: number; pct?: number; currency: string }
 export interface Usage { at: number; session?: UsageWindow; week?: UsageWindow; extra?: ExtraUsage }
+/** A limit reset the account holds: what it is called, how many uses are left and until when (ms). */
+export interface LimitReset { name: string; left: number; until?: number; usable?: boolean }
+/** An agent's limit resets as last seen, and when that was. */
+export interface Resets { at: number; list: LimitReset[] }
 /** One weekly window's readings, as [time, percent]: all models, and the model with its own limit. */
 export interface UsageLog { resets: number; all: [number, number][]; model?: [number, number][]; name?: string }
 
@@ -93,12 +111,16 @@ export interface Workspace {
   versions?: Record<string, string>
   /** The effort Claude reported for a model (by full name) when it was given none: its default there. */
   efforts?: Record<string, string>
-  /** Codex's limits, as its latest conversation recorded them. */
+  /** Codex's limits, as its latest conversation recorded them, or as Codex last answered. */
   codexUsage?: Usage
+  /** The limit resets each agent's account holds, as last seen. Claude Code saves its own only now and then. */
+  resets?: { claude?: Resets; codex?: Resets }
   /** Codex's weekly readings, for its burn-up chart. */
   codexUsageLog?: UsageLog
   projects: Project[]
   sessions: Record<string, Session>
+  /** The servers this Mac has joined, by id. */
+  hosts?: Record<string, Host>
   canvases: Record<string, Canvas>
   active: string | null
   sidebar: { w: number; hidden: boolean; mode: 'sessions' | 'files' | 'changes' }
@@ -165,8 +187,11 @@ export const uuid = (): string => crypto.randomUUID()
 
 // ------------------------------------------------------------ persistence
 
+/** Called on every save: what changed may be someone else's to hear of. */
+export const onSave: (() => void)[] = []
 let saveTimer = 0
 export function save(now = false): Promise<unknown> | void {
+  for (const f of onSave) f()
   clearTimeout(saveTimer)
   if (now) return rpc('ws.save', { json: JSON.stringify(ws) }).catch(() => {})
   saveTimer = window.setTimeout(() => rpc('ws.save', { json: JSON.stringify(ws) }).catch(() => {}), 250)
@@ -181,6 +206,23 @@ export function rootById(id: string | null | undefined): { root: Root; project: 
   for (const p of ws.projects) for (const r of p.roots) if (r.id === id) return { root: r, project: p }
 }
 export const cv = (): Canvas | undefined => (ws.active ? ws.canvases[ws.active] : undefined)
+/** The servers that answer right now. */
+export const online = new Set<string>()
+/** Whether a folder is on this Mac: Finder and other apps can open what is in it. */
+export const local = (rootId: string | null | undefined): boolean => !rootById(rootId)?.root.host
+/** The server a folder is on, to send its file and Git requests there. Nothing for one on this Mac. */
+export const hostOf = (rootId: string | null | undefined): string | undefined => rootById(rootId)?.root.host
+/** Whether a session is yours to answer for: any on this Mac, and on a server those you started. */
+export const mine = (s: Session | undefined): boolean => !!s && (!s.host || s.owner === ws.hosts?.[s.host]?.person)
+/** Whether a session is yours to start, stop and remove. On a server: your own, any in a project you own, and
+ *  a process, which every member may restart. The server holds to the same rule. */
+export function canRun(s: Session | undefined): boolean {
+  if (!s?.host || mine(s)) return !!s
+  const role = proj(s.project)?.shared?.role
+  return role === 'owner' || (s.kind === 'process' && role === 'member')
+}
+/** A person of a server, by name. */
+export const person = (host: string | undefined, id: string | undefined): string => (host && id && ws.hosts?.[host]?.people?.[id]?.name) || 'Someone'
 export const lastRun = (s: Session): RunRec | undefined => s.runs[s.runs.length - 1]
 
 export function tildify(p: string): string {
@@ -226,6 +268,8 @@ export const isLive = (sid: string): boolean => {
 // ------------------------------------------------------------ invalidation
 
 export type Topic = 'sidebar' | 'canvas' | 'headers' | 'toolbar' | 'explorer' | 'changes' | 'usage'
+/** Checkouts an agent has just finished a turn in: their Git status is read again. */
+export const touched = new Set<string>()
 const listeners = new Map<Topic, Set<() => void>>()
 const dirty = new Set<Topic>()
 let raf = 0
@@ -271,7 +315,8 @@ function syncSpin(): void {
 
 export function attention(): { sid: string; a: Attn }[] {
   const out: { sid: string; a: Attn }[] = []
-  for (const [sid, r] of rts) if (r.attn && !r.attn.acked && ws.sessions[sid] && !ws.sessions[sid].archived && !ws.sessions[sid].muted) out.push({ sid, a: r.attn })
+  // A teammate's session calls for them, not for you.
+  for (const [sid, r] of rts) if (r.attn && !r.attn.acked && ws.sessions[sid] && !ws.sessions[sid].archived && !ws.sessions[sid].muted && mine(ws.sessions[sid])) out.push({ sid, a: r.attn })
   const rank = (a: Attn) => (a.kind === 'failed' ? 1 : 0)
   return out.sort((x, y) => rank(x.a) - rank(y.a) || x.a.since - y.a.since)
 }
@@ -292,7 +337,8 @@ export function syncBadge(): void {
   const n = attention().filter(x => x.a.kind !== 'failed').length
   if (n !== badgeSent) send('badge', { n: (badgeSent = n) })
   let live = 0, working = false
-  for (const id in ws.sessions) if (isLive(id)) { live++; working ||= isWorking(id) }
+  // What runs on a server needs nothing of this Mac: it is neither kept awake for it nor asked about it on quitting.
+  for (const id in ws.sessions) if (isLive(id) && !ws.sessions[id].host) { live++; working ||= isWorking(id) }
   if (live !== liveSent) send('live', { n: (liveSent = live) })
   // Work that ends lets go of the Mac a little later (`linger`); the switch does at once.
   const st = ws.settings, awake = !st.awake || !(st.awakeWhen === 'always' || working) ? 0 : st.awakeDisplay ? 2 : 1

@@ -81,6 +81,10 @@ const GL_IDLE = 6, GL_MAX = 12
 const glIdle: TermView[] = []
 let glCount = 0
 
+/** What a terminal sends unasked by its user: its kind, where the cursor is, a mode, its colors, its size, and
+ *  that it took or lost the keyboard. */
+const ANSWER = /^(?:\x1b\[[?>]?[\d;]*c|\x1b\[\??\d+;\d+(?:;\d+)?R|\x1b\[\?[\d;]+\$y|\x1b\[\d*n|\x1b\[[468];\d+;\d+t|\x1b\[\?\d*u|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\|\x1b\[[IO])+$/
+
 export class TermView {
   readonly el: HTMLElement
   private host: HTMLElement
@@ -101,6 +105,14 @@ export class TermView {
   private ro?: ResizeObserver
   private fitTimer = 0
   private sent = ''
+  /** On a server: the size the terminal has there, the size this window would give it, and whether it follows
+   *  this window (it does for whoever typed last). */
+  private pty?: { cols: number; rows: number }
+  private want?: { cols: number; rows: number }
+  private holding = false
+  private sizeTimer = 0
+  private chip?: HTMLElement
+  private chipTimer = 0
   title = ''
   info?: RunInfo
   /** Called once the first frame of a (re)attached run is in sync. */
@@ -140,7 +152,9 @@ export class TermView {
 
     this.term.onData(d => {
       if (!this.run || !this.live || this.replaying) return
-      send('w', { id: this.run, d })
+      // What the terminal says by itself is an answer to the program, not typing. On a server the two part ways:
+      // every copy of a shared terminal answers, and the program must hear one.
+      send(ANSWER.test(d) ? 'wa' : 'w', { id: this.run, d })
       if (!d.startsWith('\x1b[<') && !d.startsWith('\x1b[M')) inputHook(this.sid, d) // mouse reports aren't typing
     })
     this.term.onBinary(d => { if (this.run && this.live && !this.replaying) send('wb', { id: this.run, d }) })
@@ -234,7 +248,9 @@ export class TermView {
       const col = Math.min(this.term.cols, Math.max(1, Math.ceil((e.clientX - r.left) / (r.width / this.term.cols))))
       const row = Math.min(this.term.rows, Math.max(1, Math.ceil((e.clientY - r.top) / cellH)))
       const one = `\x1b[<${lines < 0 ? 64 : 65};${col};${row}M`
-      send('w', { id: this.run, d: one.repeat(Math.min(Math.abs(lines), 10)) })
+      // Up to a screenful at once: a busy page gets its wheel events late and merged into few large ones, and
+      // a smaller limit threw most of that distance away.
+      send('w', { id: this.run, d: one.repeat(Math.min(Math.abs(lines), this.term.rows)) })
     } else if (this.term.buffer.active.type === 'normal') this.term.scrollLines(lines)
     else return false
     return true
@@ -258,17 +274,65 @@ export class TermView {
     if (!this.mounted || !this.opened || this.host.clientWidth < 20 || this.host.clientHeight < 20) return
     const d = this.fit.proposeDimensions()
     if (!d || !isFinite(d.cols) || !isFinite(d.rows)) return
-    const cols = Math.max(20, d.cols), rows = Math.max(4, d.rows)
-    if (cols !== this.term.cols || rows !== this.term.rows) this.term.resize(cols, rows)
+    const o = this.term.options, base = ws.settings.fontSize
+    // What fits this window in the font of the settings. `d` was measured in the font in use, which is smaller
+    // while someone else's size shows.
+    const k = (o.fontSize || base) / base
+    const cols = Math.max(20, Math.floor(d.cols * k)), rows = Math.max(4, Math.floor(d.rows * k))
+    this.want = { cols, rows }
+    const pty = this.live ? this.pty : undefined
+    if (pty && pty.cols === cols && pty.rows === rows) this.holding = true
+    // A terminal on a server has the size of the window it is typed in. In any other window it is drawn at that
+    // size, in a smaller font where it has to be, so that everyone who watches sees the same lines.
+    if (pty && !this.holding) {
+      const size = Math.max(6, Math.floor(base * Math.min(1, cols / pty.cols, rows / pty.rows) * 2) / 2)
+      if (o.fontSize !== size) o.fontSize = size
+      if (pty.cols !== this.term.cols || pty.rows !== this.term.rows) this.term.resize(pty.cols, pty.rows)
+    } else {
+      if (o.fontSize !== base) { o.fontSize = base; this.scheduleFit(30) } // measured again in its own font
+      if (cols !== this.term.cols || rows !== this.term.rows) this.term.resize(cols, rows)
+    }
     this.syncSize()
   }
 
   syncSize(): void {
     if (!this.run || !this.live || this.replaying) return
-    const k = `${this.term.cols}x${this.term.rows}`
+    const { cols, rows } = this.pty && this.want ? this.want : this.term
+    const k = `${cols}x${rows}`
     if (k === this.sent) return
     this.sent = k
-    send('resize', { id: this.run, cols: this.term.cols, rows: this.term.rows })
+    send('resize', { id: this.run, cols, rows })
+    if (!this.pty) return
+    // The server gives the terminal this size if it is this window's to set. If it doesn't, the size it has shows.
+    clearTimeout(this.sizeTimer)
+    this.sizeTimer = window.setTimeout(() => {
+      if (this.pty && this.want && (this.pty.cols !== this.want.cols || this.pty.rows !== this.want.rows)) { this.holding = false; this.doFit() }
+    }, 600)
+  }
+
+  /** A terminal on a server has a new size: this window's, or the one of whoever types now. */
+  sized(cols: number, rows: number): void {
+    this.pty = { cols, rows }
+    this.holding = !!this.want && this.want.cols === cols && this.want.rows === rows
+    if (!this.replaying) this.doFit()
+  }
+
+  /** The server can't be reached, or the session is no longer shown to you. It runs on there. */
+  away(): void {
+    this.live = false
+    this.typing()
+    this.showVeil('Waiting for the server…')
+  }
+
+  /** Says who types in a shared terminal, for as long as it is theirs. */
+  typing(name?: string, until = 0): void {
+    clearTimeout(this.chipTimer)
+    this.chip?.remove()
+    this.chip = undefined
+    if (!name || until <= Date.now()) return
+    this.chip = h('div', { class: 'term-typing' }, `${name} is typing`)
+    this.el.append(this.chip)
+    this.chipTimer = window.setTimeout(() => this.typing(), until - Date.now())
   }
 
   size(): { cols: number; rows: number } {
@@ -312,6 +376,8 @@ export class TermView {
     this.run = runId
     this.live = true
     this.sent = ''
+    this.pty = undefined
+    this.holding = false
     this.freshAttach = fresh
     this.el.classList.remove('inert')
     this.term.options.disableStdin = false
@@ -331,14 +397,22 @@ export class TermView {
     this.term.options.disableStdin = true
   }
 
-  onInfo(info: RunInfo): void { this.info = info }
+  onInfo(info: RunInfo): void {
+    this.info = info
+    if (sess(this.sid)?.host) this.sized(info.cols, info.rows)
+  }
 
   /** Output played back (a saved run, or what a reattached one printed before) doesn't rush past: the terminal
    *  stays out of sight until it is all there, then fades in. */
   private cover(on: boolean): void { this.el.classList.toggle('playing', on) }
 
-  async onReplay(data: Uint8Array): Promise<void> {
+  /** `cut`: the app left out the start of what a full-screen program printed. */
+  async onReplay(data: Uint8Array, cut = false): Promise<void> {
     const info = this.info
+    // With the start gone (left out, or dropped by a full buffer) a full-screen program is asked to draw its
+    // screen again, and the terminal shows once that has had a moment to land, not half a picture before it.
+    const repaint = !!info?.alt && (cut || !!info.trunc)
+    clearTimeout(this.revealTimer)
     this.replaying = true
     if (!this.freshAttach) { this.cover(true); this.term.reset() }
     try {
@@ -354,22 +428,33 @@ export class TermView {
     } finally {
       this.replaying = false
       this.doFit() // before it shows, so it appears at its size
-      this.cover(false)
+      if (!repaint) this.cover(false)
     }
     if (this.live && this.title) titleHook(this.sid, this.title) // the replay's last title is the current one
     const p = this.pending
     this.pending = []
     for (const b of p) this.term.write(b)
     this.syncSize()
-    if (info?.trunc && info.alt && this.run) send('nudge', { id: this.run })
-    this.hideVeil()
+    if (repaint) {
+      if (this.run) send('nudge', { id: this.run })
+      this.awaited = true
+      this.revealIn(1000) // a program that draws nothing shows what was replayed
+    } else this.hideVeil()
     this.updateJump()
     this.onSynced?.()
   }
 
+  private awaited = false
+  private revealTimer = 0
+  private revealIn(ms: number): void {
+    clearTimeout(this.revealTimer)
+    this.revealTimer = window.setTimeout(() => { this.awaited = false; this.cover(false); this.hideVeil() }, ms)
+  }
+
   data(b: Uint8Array): void {
-    if (this.replaying) this.pending.push(b)
-    else this.term.write(b, () => this.updateJumpSoon())
+    if (this.replaying) { this.pending.push(b); return }
+    if (this.awaited) { this.awaited = false; this.revealIn(200) }
+    this.term.write(b, () => this.updateJumpSoon())
   }
 
   /** Plays journal records (output and resizes) into the terminal. */
@@ -407,7 +492,7 @@ export class TermView {
     const slow = window.setTimeout(() => this.showVeil('Loading…'), 250)
     this.cover(true)
     try {
-      const hist = await rpc<any>('run.history', { id: runId, max: 4 << 20 }).catch(() => null)
+      const hist = await rpc<any>('run.history', { id: runId, max: 4 << 20, host: sess(this.sid)?.host }).catch(() => null)
       if (!hist || hist.none) return false
       this.replaying = true
       this.term.reset()

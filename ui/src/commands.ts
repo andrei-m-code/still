@@ -4,12 +4,14 @@ import {
   focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, setAwake, setWindows, stop,
 } from './actions'
 import { cycleTab, focusDir, moveActive, stepGridSize } from './canvas'
+import { joinShared } from './connect'
 import { activeView, currentView, focusedGroup, groups, redoLayout, undoLayout, vkey } from './layout'
 import { openPalette } from './palette'
 import { openSettings } from './settings'
 import { setMode, toggleSidebar } from './sidebar'
-import { type View, cv, invalidate, save, sess, ws } from './store'
+import { type View, cv, invalidate, local, save, sess, ws } from './store'
 import { terms } from './term'
+import { exportProjects, importProjects } from './transfer'
 import { prompt } from './ui'
 import { rpc } from './bridge'
 
@@ -38,6 +40,8 @@ export function runCommand(id: string): void {
     case 'back': goBack(); break
     case 'forward': goForward(); break
     case 'settings': openSettings(); break
+    case 'exportProjects': exportProjects(); break
+    case 'importProjects': void importProjects(); break
     case 'toggleAwake': setAwake(!ws.settings.awake); break
     case 'modeSessions': setMode('sessions'); break
     case 'modeFiles': setMode('files'); break
@@ -48,6 +52,7 @@ export function runCommand(id: string): void {
     case 'newCodex': void newSession('codex'); break
     case 'addProcess': void newSession('process'); break
     case 'openFolder': void openFolder(); break
+    case 'joinShared': void joinShared(); break
     case 'hidePane': {
       const v = c && activeView(focusedGroup(c))
       if (v) hideView(vkey(v))
@@ -90,7 +95,7 @@ export function runCommand(id: string): void {
     }
     case 'openInEditor': {
       const v = focusedDoc()
-      if (v) import('./views').then(m => rpc('open.file', { path: m.absPath(v.root, v.path), app: ws.settings.editor }))
+      if (v && (local(v.root) || v.root === '/')) import('./views').then(m => rpc('open.file', { path: m.absPath(v.root, v.path), app: ws.settings.editor }))
       break
     }
     case 'clearTerminal': if (sid) terms.get(sid)?.term.clear(); break

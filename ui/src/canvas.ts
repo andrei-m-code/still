@@ -8,7 +8,7 @@ import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate
 import { keyLabel } from './keymap'
 import {
   type Canvas, type Group, type Node, type Session, type Side, type Split, type View,
-  afterRender, basename, cv, invalidate, isAgent, isLive, on, rootById, rt, save, sess, tildify, ws,
+  afterRender, basename, cv, invalidate, isAgent, isLive, on, rootById, rt, save, sess, tildify, ws, local,
 } from './store'
 import { terms, termFor } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup, setKids } from './ui'
@@ -265,7 +265,7 @@ function fillBar(bar: HTMLElement, s: Session): void {
 function docButtons(v: Exclude<View, { t: 's' }>): HTMLElement[] {
   const out: HTMLElement[] = []
   if (v.t === 'f' && !v.chat && v.root !== '/') out.push(ibtn('pencil', `Edit  ${keyLabel('editFile')}`, () => docFor(v).edit?.()))
-  out.push(ibtn('open', `Open in Editor  ${keyLabel('openInEditor')}`, () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
+  if (local(v.root) || v.root === '/') out.push(ibtn('open', `Open in Editor  ${keyLabel('openInEditor')}`, () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
   return out
 }
 
@@ -617,8 +617,9 @@ async function tabMenu(c: Canvas, g: Group, v: View): Promise<MenuItem[]> {
     items.push(
       { label: 'Copy Path', run: () => copyPath(v.root, v.path) },
       { label: 'Copy Relative Path', run: () => copyPath(v.root, v.path, true) },
-      { label: 'Reveal in Finder', run: () => rpc('reveal', { path: absPath(v.root, v.path) }) },
-      { label: 'Open in Editor', run: () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor }) },
+      ...(local(v.root) || v.root === '/' ? [
+        { label: 'Reveal in Finder', run: () => rpc('reveal', { path: absPath(v.root, v.path) }) },
+        { label: 'Open in Editor', run: () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor }) }] : []),
       { sep: true },
       { label: 'Close', run: () => closeTab(c, key) },
     )

@@ -8,6 +8,7 @@ final class Runs {
     var rsrc: DispatchSourceRead?
     var wsrc: DispatchSourceWrite?
     var inbuf = Data()
+    var fullScreen = false  // its program holds the alternate screen, as the worker's info says
     var outbuf = Data()
     init(id: String, fd: Int32) { self.id = id; self.fd = fd }
   }
@@ -99,10 +100,11 @@ final class Runs {
 
   func write(_ id: String, _ d: Data) { send(id, "i", d) }
 
-  func resize(_ id: String, cols: Int, rows: Int) {
-    var d = Data(count: 4)
-    d[0] = UInt8(cols & 0xff); d[1] = UInt8(cols >> 8 & 0xff); d[2] = UInt8(rows & 0xff); d[3] = UInt8(rows >> 8 & 0xff)
-    send(id, "r", d)
+  func resize(_ id: String, cols: Int, rows: Int) { send(id, "r", Runs.size(cols, rows)) }
+
+  /// A terminal's size as a frame carries it.
+  static func size(_ cols: Int, _ rows: Int) -> Data {
+    Data([UInt8(cols & 0xff), UInt8(cols >> 8 & 0xff), UInt8(rows & 0xff), UInt8(rows >> 8 & 0xff)])
   }
 
   func signal(_ id: String, _ sig: Int32) {
@@ -168,7 +170,7 @@ final class Runs {
         if total - off - 5 < len { break }
         let type = p[off]
         let payload = Data(p[(off + 5)..<(off + 5 + len)])
-        frame(c.id, type, payload)
+        frame(c, type, payload)
         off += 5 + len
       }
     }
@@ -182,15 +184,54 @@ final class Runs {
     push(.js("__still.closed(\(lit(c.id)))"))
   }
 
-  private func frame(_ id: String, _ type: UInt8, _ p: Data) {
+  private func frame(_ c: Conn, _ type: UInt8, _ p: Data) {
+    let id = c.id
+    switch type {
+    case UInt8(ascii: "I"):
+      c.fullScreen = p.range(of: Data("\"alt\":1".utf8)) != nil
+      push(.js("__still.info(\(lit(id)),\(lit(String(decoding: p, as: UTF8.self))))"))
+    case UInt8(ascii: "R"):
+      let (d, cut) = c.fullScreen ? Runs.tail(p, keep: 256 << 10) : (p, false)
+      push(.js("__still.replay(\(lit(id)),\"\(d.base64EncodedString())\",\(cut))"))
+    case UInt8(ascii: "r"): break  // this Mac's own window set that size
+    default: remote(id, type, p)
+    }
+  }
+
+  /// A frame of a run on a server, as Connect receives it. It reaches the page the way a local run's does, with
+  /// two more: `T`, a replay the server cut to its end, and `c`, the channel closed and why. And `r`: the
+  /// terminal has a new size, which someone else's window set.
+  func remote(_ id: String, _ type: UInt8, _ p: Data) {
+    let text = { lit(String(decoding: p, as: UTF8.self)) }
     switch type {
     case UInt8(ascii: "o"): push(.data(id, p))
-    case UInt8(ascii: "I"): push(.js("__still.info(\(lit(id)),\(lit(String(decoding: p, as: UTF8.self))))"))
-    case UInt8(ascii: "R"): push(.js("__still.replay(\(lit(id)),\"\(p.base64EncodedString())\")"))
-    case UInt8(ascii: "e"): push(.js("__still.ev(\(lit(id)),\(lit(String(decoding: p, as: UTF8.self))))"))
-    case UInt8(ascii: "x"): push(.js("__still.exit(\(lit(id)),\(lit(String(decoding: p, as: UTF8.self))))"))
+    case UInt8(ascii: "I"): push(.js("__still.info(\(lit(id)),\(text()))"))
+    case UInt8(ascii: "R"), UInt8(ascii: "T"): push(.js("__still.replay(\(lit(id)),\"\(p.base64EncodedString())\",\(type == UInt8(ascii: "T")))"))
+    case UInt8(ascii: "r"): if p.count >= 4 { push(.js("__still.size(\(lit(id)),\(Int(p[p.startIndex]) | Int(p[p.startIndex + 1]) << 8),\(Int(p[p.startIndex + 2]) | Int(p[p.startIndex + 3]) << 8))")) }
+    case UInt8(ascii: "e"): push(.js("__still.ev(\(lit(id)),\(text()))"))
+    case UInt8(ascii: "x"): push(.js("__still.exit(\(lit(id)),\(text()))"))
+    case UInt8(ascii: "c"): push(.js("__still.closed(\(lit(id)),\(text()))"))
     default: break
     }
+  }
+
+  /// The end of a replay, for a program that holds the whole screen: what it printed long ago is painted over,
+  /// megabytes of it in a long session, and it draws its screen again when asked. Cut on a record boundary,
+  /// behind a record for the size in effect there.
+  static func tail(_ d: Data, keep: Int) -> (Data, Bool) {
+    guard d.count > keep else { return (d, false) }
+    var off = 0
+    var size = Data()
+    d.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
+      while off + 13 <= p.count, p.count - off > keep {
+        let len = Int(p[off + 1]) | Int(p[off + 2]) << 8 | Int(p[off + 3]) << 16 | Int(p[off + 4]) << 24
+        if off + 13 + len > p.count { break }
+        if p[off] == UInt8(ascii: "r") && len >= 4 { size = Data(p[off..<(off + 13 + len)]) }
+        off += 13 + len
+      }
+    }
+    guard off > 0 else { return (d, false) }
+    return (size + d.suffix(d.count - off), true)
   }
 
   // MARK: pumping to the page

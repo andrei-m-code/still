@@ -6,7 +6,7 @@ import { rpc } from './bridge'
 import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
 import { commands, keyLabel } from './keymap'
-import { basename, dirname, isLive, proj, rootById, rt, ws } from './store'
+import { basename, dirname, hostOf, isLive, proj, rootById, rt, ws } from './store'
 import { THEME_CHOICES, openSettings, setTheme, settingSections, settingsIndex } from './settings'
 import { showUsage } from './sidebar'
 import { h, icon, kindIcon } from './ui'
@@ -193,7 +193,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
     const path = root === '~' ? null : rootById(root)?.root.path
     const cached = fileCache.get(root)
     if (cached && Date.now() - cached.at < 30000) { files = cached.files; render() }
-    else if (path) rpc<string[]>('fs.walk', { path }).then(f => { files = f; fileCache.set(root, { at: Date.now(), files: f }); if (input.isConnected) render() }).catch(() => { files = []; render() })
+    else if (path) rpc<string[]>('fs.walk', { path, host: hostOf(root) }).then(f => { files = f; fileCache.set(root, { at: Date.now(), files: f }); if (input.isConnected) render() }).catch(() => { files = []; render() })
     else { files = []; render() }
   }
 }

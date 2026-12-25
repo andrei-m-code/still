@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
@@ -8,11 +9,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   var window: NSWindow!
   var web: WKWebView!
   let runs = Runs()
+  let connect = Connect()
   var dragRects: [NSRect] = []
   var liveCount = 0
   var quitting = false
   var pageReady = false
   var pendingOpen: String?
+  /// An invite link opened before the page could take it.
+  var pendingJoin: String?
 
   // MARK: lifecycle
 
@@ -29,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     buildWindow()
     UNUserNotificationCenter.current().delegate = self
     runs.eval = { [weak self] js in self?.web.evaluateJavaScript(js, completionHandler: nil) }
+    connect.event = { [weak self] host, name, json in self?.js("__still.remote(\(lit(host)),\(lit(name)),\(json))") }
+    connect.frame = { [weak self] run, type, payload in self?.runs.remote(run, type, payload) }
 
     if ProcessInfo.processInfo.environment["STILL_DEBUG"] == "1" { installDebugHooks() }
 
@@ -75,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
   }
 
-  func applicationWillTerminate(_ n: Notification) { runs.detachAll() }
+  func applicationWillTerminate(_ n: Notification) { runs.detachAll(); connect.closeAll() }
 
   @objc func stopAllAndQuit(_ s: Any?) {
     if hidden { return }
@@ -245,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       stopQuit,
       item("Quit Still", #selector(NSApplication.terminate(_:)), "q"),
     ])
-    sub("File", [cmd("Open Folder…", "openFolder"), cmd("Quick Open File…", "quickOpen")])
+    sub("File", [cmd("Open Folder…", "openFolder"), cmd("Join Shared Project…", "joinShared"), .separator(), cmd("Quick Open File…", "quickOpen")])
     sub("Edit", [
       item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(),
       item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
@@ -277,6 +283,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     decisionHandler(.cancel)
   }
 
+  /// An invite link (still://join/…) clicked in a message or a browser.
+  func application(_ application: NSApplication, open urls: [URL]) {
+    guard let link = urls.first(where: { $0.scheme == "still" })?.absoluteString else { return }
+    if !hidden { NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil) }
+    if pageReady { js("__still.join(\(lit(link)))") } else { pendingJoin = link }
+  }
+
   func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
     pageReady = true
     if let sid = pendingOpen { pendingOpen = nil; js("__still.open(\(lit(sid)))") }
@@ -286,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     // The renderer died; workers are untouched. Reload and reattach.
     pageReady = false
     runs.detachAll()
+    connect.detachAll()
     // The page starts from the workspace as it is saved now, not as it was when the app launched.
     let ucc = w.configuration.userContentController
     ucc.removeAllUserScripts()
@@ -315,8 +329,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     guard let b = m.body as? [String: Any], let k = b["m"] as? String else { return }
     let a = b["a"] as? [String: Any] ?? [:]
     let id = a["id"] as? String ?? ""
+    if connect.has(id) {  // a run on a server: the same messages, sent there
+      switch k {
+      case "w": if let s = a["d"] as? String { connect.send(id, "i", Data(s.utf8)) }
+      case "wa": if let s = a["d"] as? String { connect.send(id, "a", Data(s.utf8)) }
+      case "wb": if let s = a["d"] as? String { connect.send(id, "i", Data(s.unicodeScalars.map { UInt8(truncatingIfNeeded: $0.value) })) }
+      case "resize": connect.send(id, "r", Runs.size(a["cols"] as? Int ?? 80, a["rows"] as? Int ?? 24))
+      case "nudge": connect.send(id, "n")
+      case "detach": connect.detach(id)
+      default: break
+      }
+      return
+    }
     switch k {
-    case "w": if let s = a["d"] as? String { runs.write(id, Data(s.utf8)) }
+    case "w", "wa": if let s = a["d"] as? String { runs.write(id, Data(s.utf8)) }
     case "wb": if let s = a["d"] as? String { runs.write(id, Data(s.unicodeScalars.map { UInt8(truncatingIfNeeded: $0.value) })) }
     case "resize": runs.resize(id, cols: a["cols"] as? Int ?? 80, rows: a["rows"] as? Int ?? 24)
     case "nudge": runs.nudge(id)
@@ -334,6 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   private var awake: NSObjectProtocol?
   private var awakeDisplay = false
   private var letGo: DispatchWorkItem?
+
+  private let saves = DispatchQueue(label: "app.still.saves", qos: .utility)
 
   /// Holds off the Mac's idle sleep, and with `display` keeps the screen on too (so it doesn't lock by itself).
   /// With `linger` it lets go half a minute later, so a pause between an agent's turns is no chance to fall asleep.
@@ -375,10 +403,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
     let s = { (key: String) in a[key] as? String ?? "" }
 
+    // A request that names a server is that server's to answer.
+    if let host = a["host"] as? String, !host.isEmpty, !k.hasPrefix("connect.") {
+      connect.rpc(host, k, a, reply: reply, fail: fail)
+      return
+    }
+
     switch k {
+    case "connect.join": connect.join(link: s("link"), name: s("name"), email: s("email"), reply: reply, fail: fail)
+    case "connect.open": connect.open(host: s("host"), addrs: a["addrs"] as? [String] ?? [], device: s("device"), reply: reply, fail: fail)
+    case "connect.forget": connect.forget(host: s("host")); reply(true)
     case "ws.save":
       let json = s("json")
-      DispatchQueue.global(qos: .utility).async {
+      saves.async { // one at a time, so an older save never lands on a newer one
         try? Data(json.utf8).write(to: Paths.workspace, options: .atomic)
         chmod(Paths.workspace.path, 0o600)
         reply(true)
@@ -444,6 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "claude.usage": bg { ClaudeUsage.cached() }
     case "claude.usage.refresh": Env.shared.whenReady { bg { ClaudeUsage.fetch() } }
     case "codex.usage": Env.shared.whenReady { bg { Codex.usage() } }
+    case "codex.account": Env.shared.whenReady { bg { Codex.account() } }
     case "codex.usage.history": Env.shared.whenReady { bg { Codex.history() } }
     case "codex.models": Env.shared.whenReady { bg { Codex.models() } }
     case "agent.defaults": let codex = s("kind") == "codex"; Env.shared.whenReady { bg { codex ? Codex.defaults() : Codex.claudeDefaults() } }
@@ -489,6 +527,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       if let d = a["dir"] as? String { p.directoryURL = URL(fileURLWithPath: d) }
       p.beginSheetModal(for: window) { r in
         if r == .OK, let u = p.url { reply(FS.real(u.path)) } else { reply(NSNull()) }
+      }
+    case "dialog.save":
+      if hidden { reply(NSNull()); return }
+      let p = NSSavePanel(), text = s("text")
+      p.nameFieldStringValue = s("name")
+      p.allowedContentTypes = [UTType(filenameExtension: "stillprojects") ?? .json]
+      p.beginSheetModal(for: window) { r in
+        guard r == .OK, let u = p.url else { reply(NSNull()); return }
+        do {
+          try Data(text.utf8).write(to: u, options: .atomic)
+          chmod(u.path, 0o600)
+          reply(["path": u.path])
+        } catch { reply(["error": error.localizedDescription]) }
+      }
+    case "dialog.open":
+      if hidden { reply(NSNull()); return }
+      let p = NSOpenPanel()
+      p.allowsMultipleSelection = false
+      p.message = "Choose a file exported from Still"
+      p.allowedContentTypes = [UTType(filenameExtension: "stillprojects"), .json].compactMap { $0 }
+      p.beginSheetModal(for: window) { r in
+        guard r == .OK, let u = p.url else { reply(NSNull()); return }
+        let size = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if size > 10 << 20 { reply(["error": "This file is too large to be an export from Still."]); return }
+        do { reply(["text": String(decoding: try Data(contentsOf: u), as: UTF8.self)]) } catch { reply(["error": error.localizedDescription]) }
       }
     case "open.url":
       if let u = URL(string: s("url")), ["http", "https"].contains(u.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(u) }
@@ -596,6 +659,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "ready":
       pageReady = true
       reply(["fullscreen": window.styleMask.contains(.fullScreen), "focused": window.isKeyWindow])
+      if let link = pendingJoin { pendingJoin = nil; js("__still.join(\(lit(link)))") }
     default:
       replyHandler(nil, "Unknown method \(k)")
     }

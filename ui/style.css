@@ -123,6 +123,9 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .usage-rows { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .usage-who { flex: none; display: flex; height: 14px; align-items: center; color: var(--text2); }
 .usage-who svg.i { width: 13px; height: 13px; }
+/* A limit reset is there to use: a dot on the agent's mark. */
+.usage-who.spare { position: relative; }
+.usage-who.spare::after { content: ''; position: absolute; right: -3px; top: -1px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .usage-line { display: flex; align-items: baseline; gap: 6px; font-size: 11px; line-height: 14px; color: var(--text3); }
 .usage-label { color: var(--text2); font-weight: 500; }
 .usage-reset { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -133,28 +136,50 @@ body.fullscreen .sb-head { padding-left: 12px; }
 .warm > .usage-bar i { background: var(--warn); }
 .hot > .usage-bar i { background: var(--danger); }
 .usage-row.hot .usage-pct, .uitem.hot .uitem-pct { color: var(--danger); }
-.upop { position: fixed; z-index: 60; width: 284px; padding: 12px 14px 14px; border-radius: 12px; display: flex; flex-direction: column; gap: 14px;
+.upop { position: fixed; z-index: 60; width: 284px; padding: 12px 14px 14px; border-radius: 12px; display: flex; flex-direction: column; gap: 12px;
   background: var(--bg); box-shadow: var(--shadow), 0 0 0 .5px var(--sep-strong); font-size: 12px; cursor: default;
-  animation: upop-in .14s var(--ease); transform-origin: bottom left; }
+  animation: upop-in .14s var(--ease); transform-origin: bottom left; overflow-y: auto; overscroll-behavior: contain; }
+.upop > * { flex: none; } /* in a short window it scrolls; nothing is squeezed */
 @keyframes upop-in { from { opacity: 0; transform: translateY(4px) scale(.98); } }
-.upop-head { display: flex; align-items: baseline; font-weight: 600; font-size: 13px; color: var(--text); }
+.upop-head { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13px; color: var(--text); }
 .upop-head > span:first-of-type { flex: 1; }
-.upop-head > svg.i { width: 14px; height: 14px; align-self: center; margin-right: 7px; }
-.upop-at { font-size: 11px; font-weight: 400; color: var(--text3); }
-.upop-head .ibtn { width: 22px; height: 22px; margin: -4px -6px -4px 4px; align-self: center; }
-.upop.loading .upop-at { visibility: hidden; }
+.upop-head > svg.i { width: 14px; height: 14px; }
+.upop-acct { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 7px; border-radius: 6px; background: var(--seg-bg); color: var(--text2); font-size: 11.5px; font-weight: 500; }
+.upop-acct:hover { background: var(--press); color: var(--text); }
+.upop-acct svg.i { width: 10px; height: 10px; }
+.upop-head .ibtn { width: 22px; height: 22px; margin: -4px -6px -4px -3px; }
 .upop.loading .upop-head .ibtn svg { animation: upop-spin .8s linear infinite; }
 @keyframes upop-spin { to { transform: rotate(360deg); } }
-.upop-sec { display: flex; flex-direction: column; gap: 10px; }
-.upop-sec-h { display: flex; align-items: baseline; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text3); }
+/* Each part under a hairline, its title at the left and when its limits reset at the right. */
+.upop-sec { display: flex; flex-direction: column; gap: 8px; }
+.upop-sec + .upop-sec { border-top: 1px solid var(--sep); padding-top: 12px; }
+.upop-sec-h { display: flex; align-items: baseline; gap: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text3); }
 .upop-sec-h span:first-child { flex: 1; }
-.upop-day { font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 11px; }
+.upop-side { font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; }
+/* The limit resets an account holds stand out from the limits: a tinted card, one line for each. */
+.ureset-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 11px 11px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.ureset-h { display: flex; align-items: center; gap: 7px; margin-bottom: 2px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.ureset-h svg.i { flex: none; width: 14px; height: 14px; color: var(--accent); }
+.ureset { position: relative; display: flex; align-items: center; gap: 10px; }
+.ureset-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+/* How long it can still be used, as one would say it. Amber on its last day, red in its last hour. */
+.ureset-by { flex: none; padding: 1.5px 7px; border-radius: 999px; background: color-mix(in srgb, var(--text) 9%, transparent); font-size: 11px; font-weight: 500; color: var(--text2); font-variant-numeric: tabular-nums; }
+.ureset.soon .ureset-by { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); font-weight: 600; }
+.ureset.last .ureset-by { background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger); font-weight: 600; }
+.ureset.off > .ureset-name, .ureset.off > .ureset-by { color: var(--text3); }
+/* Under the pointer: the reset's whole name and the moment it expires, with the time zone. */
+.ureset-tip { position: absolute; left: -5px; right: -5px; top: calc(100% + 5px); z-index: 3; display: flex; flex-direction: column; gap: 2px; padding: 7px 9px 8px; border-radius: 7px;
+  background: var(--bg-raised); box-shadow: var(--shadow); font-size: 11.5px; line-height: 1.4; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .12s; }
+.ureset-tip b { font-weight: 600; color: var(--text); }
+.ureset-tip span { color: var(--text2); font-variant-numeric: tabular-nums; }
+.ureset:hover .ureset-tip { opacity: 1; visibility: visible; transition-delay: .1s; }
 .uitem { display: flex; flex-direction: column; gap: 5px; }
 .uitem-top { display: flex; align-items: baseline; gap: 8px; }
 .uitem-name { flex: 1; min-width: 0; color: var(--text); }
 .uitem-pct { color: var(--text2); font-variant-numeric: tabular-nums; }
 .uitem .usage-bar { height: 4px; margin-top: 1px; }
 .uitem-sub { font-size: 11px; color: var(--text3); }
+.uitem-sub:empty { display: none; }
 .ub-wrap { display: flex; flex-direction: column; gap: 8px; }
 .ub { position: relative; width: 256px; }
 .ub svg { display: block; overflow: visible; }
@@ -260,6 +285,17 @@ svg.i.i-codex { fill: currentColor; stroke: none; scale: 1.415; }
 /* A project is a heading, as in Finder's sidebar: small, quiet, with air above it. The one in front is brighter. */
 .proj { height: 26px; margin-top: 14px; gap: 2px; font-size: 11px; font-weight: 600; letter-spacing: .01em; }
 .sess-list > .proj:first-child { margin-top: 2px; }
+/* How many files in the project's checkout are uncommitted: a dot and the count, which opens Changes. */
+.proj-changes { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 16px; margin-left: 5px; padding: 0 4px; border-radius: 4px; font-size: 10.5px; font-weight: 500; letter-spacing: 0; color: var(--text3); font-variant-numeric: tabular-nums; }
+/* Still Connect: a project on a server, and the people in it. */
+.proj-shared { flex: none; display: inline-flex; margin-left: 5px; color: var(--text3); }
+.proj-shared .i { width: 12px; height: 12px; }
+.proj-shared.off { opacity: .45; }
+.face { flex: none; display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 4px; padding: 0 3px; border-radius: 8px; font-size: 9px; font-weight: 600; letter-spacing: .02em; line-height: 1; color: #fff; background: hsl(var(--hue, 210) 42% 48%); }
+.row.sess .face { margin-left: 6px; }
+.term-typing { position: absolute; right: 14px; bottom: 10px; z-index: 3; pointer-events: none; font-size: 11px; color: var(--text2); background: var(--glass); border-radius: 10px; padding: 2px 9px; box-shadow: 0 0 0 .5px var(--sep-strong); -webkit-backdrop-filter: blur(8px); }
+.proj-changes::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
+.proj-changes:hover { background: var(--hover); color: var(--text); }
 .row.proj:hover { background: none; }
 .row.proj .name { flex: 0 1 auto; color: var(--text3); }
 .row.proj:hover .name { color: var(--text2); }
@@ -383,7 +419,8 @@ body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
 #toolbar[data-tight="2"] .awake-when span { display: none; }
 .search-pill { height: 32px; min-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; background: var(--seg-bg); color: var(--text3); margin-left: 6px; }
 .search-pill:hover { color: var(--text2); }
-/* Keep Awake: a coffee cup that stays pressed while it's on, and when it holds. Steam rises while the Mac is kept awake. */
+/* Keep Awake: a coffee cup that stays pressed while it's on, and when it holds. It steams while the Mac is kept awake:
+   still steam, since anything that moves inside an SVG is restyled and repainted by the page on every frame. */
 .awake { flex: none; display: flex; align-items: center; gap: 1px; height: 32px; box-sizing: border-box; padding: 2px; border-radius: 8px; background: var(--seg-bg); color: var(--text2); font-size: 12.5px; font-weight: 500; }
 .awake button { height: 28px; display: inline-flex; align-items: center; border-radius: 6px; color: inherit; font: inherit; white-space: nowrap; }
 .awake button.awake-sw { width: 34px; justify-content: center; color: var(--text3); transition: background .16s, color .16s, box-shadow .16s, transform .12s var(--ease); }
@@ -395,9 +432,7 @@ body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
 .awake-sw svg.i > path:first-child { transform: translateY(-1.4px); transition: transform .3s var(--ease); }
 .awake.held .awake-sw svg.i > path:first-child { transform: none; }
 .awake-sw .steam { opacity: 0; transition: opacity .3s; }
-.awake.held .steam { opacity: 1; animation: cup-steam 2.8s ease-in-out infinite; }
-.awake.held .steam + .steam { animation-delay: -1.4s; }
-@keyframes cup-steam { 0%, 100% { transform: translateY(.7px); opacity: .2; } 50% { transform: translateY(-.6px); opacity: 1; } }
+.awake.held .steam { opacity: 1; }
 .awake button.awake-when { gap: 2px; padding: 0 6px 0 8px; color: var(--text3); }
 .awake.on button.awake-when { color: var(--text2); }
 .awake button.awake-when:hover { color: var(--text); }
@@ -682,6 +717,17 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 200; padding: 8px 14px; border-radius: 10px; background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(20px); font-size: 12px; max-width: 70vw; animation: rise .18s var(--ease); }
 .toast.err { color: var(--danger); }
+.toast button { margin-left: 10px; font-weight: 600; color: var(--accent); }
+
+.sheet.transfer { width: 560px; background: var(--bg); }
+.sheet.transfer:focus { outline: none; }
+.sheet.transfer header { border-bottom: 0; }
+.sheet.transfer .set-body { min-height: 0; padding: 2px 20px 16px; }
+.sheet.transfer footer { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--sep); }
+.sheet.transfer .btn:disabled { opacity: .45; }
+.sheet.transfer .set input[type=checkbox] { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.transfer-cmd label { display: flex; align-items: center; gap: 8px; }
+.transfer-cmd pre { margin: 0; font: 12px/17px var(--mono); color: var(--text2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
@@ -737,9 +783,10 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .win.lifted .win-bar { cursor: grabbing; }
 @media (prefers-reduced-motion: reduce) { .win { transition: box-shadow .16s var(--ease); } }
 .win.focused { box-shadow: 0 0 0 1.5px var(--accent), 0 2px 4px rgba(0, 0, 0, .06), 0 12px 32px rgba(0, 0, 0, .12); }
-/* Waiting for you: a warm ring and a glow that breathes, focused or not. */
+/* Waiting for you: a warm ring and a glow that breathes, focused or not. A shadow can't be animated without the page
+   repainting it, so it breathes in a few steps a second rather than sixty. */
 .win.needs { box-shadow: 0 0 0 2px var(--warn), 0 0 0 5px color-mix(in srgb, var(--warn) 34%, transparent), 0 0 24px 3px color-mix(in srgb, var(--warn) 80%, transparent);
-  animation: win-needs 2.4s ease-in-out infinite; }
+  animation: win-needs 2.4s steps(5, jump-none) infinite; }
 @keyframes win-needs { 50% { box-shadow: 0 0 0 2px var(--warn), 0 0 0 5px color-mix(in srgb, var(--warn) 18%, transparent), 0 0 18px 1px color-mix(in srgb, var(--warn) 45%, transparent); } }
 /* Finished and not looked at yet: a steady glow in the color of the finished dot. */
 .win.done { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 28%, transparent), 0 0 24px 3px color-mix(in srgb, var(--accent) 70%, transparent); }

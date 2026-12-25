@@ -168,7 +168,7 @@ enum FS {
       if isLink { e["l"] = true }
       if outside { e["out"] = true }
       out.append(e)
-      dirsForIgnore.append(isDir ? n + "/" : n)
+      dirsForIgnore.append(isDir && !isLink ? n + "/" : n) // git stops at a path that leads through a link
     }
     if top != nil, !dirsForIgnore.isEmpty, let git = Env.shared.which("git") {
       let input = Data(dirsForIgnore.joined(separator: "\0").utf8 + [0])
@@ -529,6 +529,16 @@ enum ClaudeUsage {
       return o
     }
     var out: [String: Any] = ["at": at, "session": win("five_hour"), "week": win("seven_day"), "limits": limits]
+    // The limit resets the account holds. Claude Code asks for them only from its own /usage view and the like,
+    // so most copies come without: no "resets" then, and the page keeps the last it saw.
+    if let e = u["cedar_ember"] as? [String: Any] {
+      out["resets"] = (e["grants"] as? [[String: Any]] ?? []).compactMap { g -> [String: Any]? in
+        guard let left = g["resets_left"] as? Double, left > 0 else { return nil }
+        var o: [String: Any] = ["name": g["label"] as? String ?? "Limit reset", "left": left, "usable": g["usable_now"] as? Bool ?? true]
+        if let r = g["ends_at"] as? String, let d = plain.date(from: r) ?? frac.date(from: r) { o["until"] = d.timeIntervalSince1970 * 1000 }
+        return o
+      }
+    }
     // Extra usage, paid for once a limit is reached: amounts come in the currency's smallest unit.
     if let e = u["extra_usage"] as? [String: Any], e["is_enabled"] as? Bool == true {
       let unit = pow(10, e["decimal_places"] as? Double ?? 2)
@@ -554,6 +564,71 @@ enum ClaudeUsage {
 /// sessions folder by day. Old ones are compressed (`.jsonl.zst`) or moved to `archived_sessions`.
 enum Codex {
   static var home: String { Env.shared.full["CODEX_HOME"] ?? Paths.home + "/.codex" }
+
+  /// Codex's own answer about the account, asked of its app server: the limits as they stand now, and the
+  /// limit resets it holds. It only reads: nothing here uses a reset.
+  static func account() -> Any {
+    guard let codex = Env.shared.which("codex") else { return NSNull() }
+    let p = Process(), inp = Pipe(), outp = Pipe()
+    p.executableURL = URL(fileURLWithPath: codex)
+    p.arguments = ["app-server"]
+    p.environment = Env.shared.full
+    p.currentDirectoryURL = URL(fileURLWithPath: Paths.support.path)
+    p.standardInput = inp
+    p.standardOutput = outp
+    p.standardError = FileHandle.nullDevice
+    guard (try? p.run()) != nil else { return NSNull() }
+    let w = inp.fileHandleForWriting
+    _ = fcntl(w.fileDescriptor, F_SETNOSIGPIPE, 1)  // it may be gone by the time we write
+    func send(_ o: [String: Any]) {
+      guard var d = try? JSONSerialization.data(withJSONObject: o) else { return }
+      d.append(10)
+      try? w.write(contentsOf: d)
+    }
+    let done = DispatchSemaphore(value: 0), lock = NSLock()
+    var answer: [String: Any]?
+    DispatchQueue.global().async {
+      var buf = Data()
+      read: while true {
+        let d = outp.fileHandleForReading.availableData
+        if d.isEmpty { break }
+        buf.append(d)
+        while let nl = buf.firstIndex(of: 10) {
+          let line = buf.subdata(in: buf.startIndex..<nl)
+          buf.removeSubrange(buf.startIndex...nl)
+          guard let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let id = o["id"] as? Int else { continue }
+          if id == 0 { send(["method": "initialized"]); send(["id": 1, "method": "account/rateLimits/read"]) }
+          if id == 1 { lock.lock(); answer = o["result"] as? [String: Any]; lock.unlock(); break read }
+        }
+      }
+      done.signal()
+    }
+    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    send(["id": 0, "method": "initialize", "params": ["clientInfo": ["name": "still", "title": "Still", "version": version]]])
+    _ = done.wait(timeout: .now() + 20)
+    try? w.close()
+    if p.isRunning { p.terminate() }
+    lock.lock()
+    let r = answer
+    lock.unlock()
+    guard let r, let rl = r["rateLimits"] as? [String: Any] else { return NSNull() }
+    var out: [String: Any] = ["at": Date().timeIntervalSince1970 * 1000, "session": NSNull(), "week": NSNull()]
+    for k in ["primary", "secondary"] {
+      guard let win = rl[k] as? [String: Any], let pct = win["usedPercent"] as? Double,
+            let mins = win["windowDurationMins"] as? Double, let at = win["resetsAt"] as? Double else { continue }
+      out[mins <= 24 * 60 ? "session" : "week"] = ["pct": pct, "resets": at * 1000]
+    }
+    let credits = r["rateLimitResetCredits"] as? [String: Any]
+    var resets: [[String: Any]] = (credits?["credits"] as? [[String: Any]] ?? []).compactMap { c in
+      guard c["status"] as? String == "available" else { return nil }
+      var o: [String: Any] = ["name": c["title"] as? String ?? "Limit reset", "left": 1, "usable": true]
+      if let e = c["expiresAt"] as? Double { o["until"] = e * 1000 }
+      return o
+    }
+    if resets.isEmpty, let n = credits?["availableCount"] as? Double, n > 0 { resets = [["name": "Limit reset", "left": n, "usable": true]] }
+    out["resets"] = resets
+    return out
+  }
 
   private static func rollouts(_ dirs: [String] = ["sessions", "archived_sessions"]) -> [String] {
     var out: [String] = []

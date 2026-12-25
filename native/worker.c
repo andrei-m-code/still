@@ -16,8 +16,11 @@
 //   'o' output bytes   'r' resize (cols:u16le rows:u16le)   'x' exit ("code sig")
 // Frames (socket):               type:u8 len:u32le payload[len]
 //   client -> worker: 'H' attach, 'i' input, 'r' resize, 'k' signal(i32le), 'n' redraw nudge, 'e' event
-//   worker -> client: 'I' info json, 'R' replay records, 'o' output, 'e' event json, 'x' exit
+//   worker -> client: 'I' info json, 'R' replay records, 'o' output, 'r' resized, 'e' event json, 'x' exit
 
+#ifdef __linux__
+#define _GNU_SOURCE  // glibc keeps forkpty and a peer's credentials behind it
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -36,7 +39,11 @@
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <pty.h>
+#else
 #include <util.h>
+#endif
 
 #define RING_CAP (4u << 20)   // replay buffer kept in memory
 #define RING_KEEP (3u << 20)  // trim target when the ring is full
@@ -610,6 +617,7 @@ static void on_frame(client_t *c, uint8_t type, const uint8_t *d, uint32_t len) 
         g_rows = rows;
         set_size(cols, rows);
         record('r', d, 4);
+        broadcast('r', d, 4);  // whoever else watches draws at the size it has now
       }
       break;
     case 'k':
@@ -651,13 +659,24 @@ static void client_read(client_t *c) {
   if (eof) client_close(c);
 }
 
+// Only the user the worker runs as may talk to it.
+static int peer_is_me(int fd) {
+#ifdef __linux__
+  struct ucred c;
+  socklen_t n = sizeof c;
+  return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &c, &n) == 0 && c.uid == getuid();
+#else
+  uid_t uid;
+  gid_t gid;
+  return getpeereid(fd, &uid, &gid) == 0 && uid == getuid();
+#endif
+}
+
 static void accept_client(void) {
   for (;;) {
     int fd = accept(g_listen, NULL, NULL);
     if (fd < 0) return;
-    uid_t uid;
-    gid_t gid;
-    if (getpeereid(fd, &uid, &gid) != 0 || uid != getuid()) { close(fd); continue; }
+    if (!peer_is_me(fd)) { close(fd); continue; }
     cloexec(fd);
     nonblock(fd);
     int slot = -1;

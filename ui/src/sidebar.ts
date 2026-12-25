@@ -3,21 +3,21 @@
 import {
   acknowledge, activate, archive, envInfo, focusActive, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
   backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
-  changeFolder, hideEverywhere,
+  changeFolder, dropProject,
   unwake, wake,
 } from './actions'
 import { rpc } from './bridge'
 import { type DragSide, dragFrom, removeRing } from './canvas'
-import { changes } from './changes'
+import { changes, scanChanges, uncommitted } from './changes'
+import { invite, isOnline, leave, present, setTyping } from './connect'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, on, proj, rt, save, setShown, shown, syncBadge, tildify, usageOn, ws, isWorking, afterRender,
+  type BgTask, type ExtraUsage, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, setShown, shown, tildify, usageOn, ws, isWorking, afterRender,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo } from './ui'
 import { openSettings } from './settings'
-import { terms } from './term'
 
 const sb = () => document.getElementById('sidebar')!
 let bodyEl: HTMLElement
@@ -78,8 +78,10 @@ function renderUsage(): void {
     })
     // Extra usage shows once some is spent, in place of a limit that has nothing more to say.
     if (rows.length && u?.extra?.used) rows.push(extraRow(u.extra))
-    return rows.length ? [h('div', { class: 'usage-group' + (usageWho === key && usagePop ? ' open' : ''), 'data-who': key, title: `Show ${name} usage details`, onclick: () => void toggleUsage(key) },
-      h('span', { class: 'usage-who', 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows))] : []
+    const held = resetsOf(key, now), spare = held.reduce((n, r) => n + r.left, 0), first = Math.min(...held.map(r => r.until ?? Infinity))
+    return rows.length ? [h('div', { class: 'usage-group' + (usageWho === key && usagePop ? ' open' : ''), 'data-who': key, onclick: () => void toggleUsage(key),
+      title: `Show ${name} usage details` + (spare ? `\n${spare} limit ${spare > 1 ? 'resets' : 'reset'} available` + (isFinite(first) ? `, ${timeLeft(first - now)} left on the first` : '') : '') },
+      h('span', { class: 'usage-who' + (spare ? ' spare' : ''), 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows))] : []
   }
   const groups = [...group('Claude', 'agent', 'claude', ws.usage), ...group('Codex', 'codex', 'codex', codex)]
   usageEl.hidden = !groups.length
@@ -88,10 +90,23 @@ function renderUsage(): void {
 }
 
 const SESSION = 5 * 3600_000, WEEK = 7 * 86400_000
+/** The limit resets an agent's account still holds, as last seen: those with uses left and time to use them. */
+const resetsOf = (who: Who, now: number) => ws.resets?.[who]?.list.filter(r => r.left > 0 && (!r.until || r.until > now)) ?? []
 /** How far through its window a limit is, in percent, from when it resets. */
 const passed = (resets: number, len: number, now: number) => Math.max(0, Math.min(100, (1 - (resets - now) / len) * 100))
 const clampPct = (p: number) => Math.max(0, Math.min(100, Math.round(p)))
 const heat = (pct: number) => (pct >= 90 ? ' hot' : pct >= 75 ? ' warm' : '')
+/** When a limit resets, briefly: in 3h 12m, or Thu 4 AM. */
+const weekTime = (t: number) => { const d = new Date(t); return d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', ...(d.getMinutes() ? { minute: '2-digit' } : {}) }) }
+const resetsText = (t: number, now: number) => (t <= now ? 'Reset' : 'Resets ' + (t - now < 24 * 3600_000 ? `in ${span(t - now)}` : weekTime(t)))
+const lower = (t: string) => t[0].toLowerCase() + t.slice(1)
+/** How long is left, the way one would say it: 45 min, 2 hrs, 3 days, 2 months. Rounded down, so it never promises more. */
+const timeLeft = (ms: number) => {
+  const m = Math.floor(ms / 60_000), hr = Math.floor(m / 60), d = Math.floor(hr / 24)
+  return m < 60 ? `${Math.max(1, m)} min` : hr < 24 ? `${hr} ${hr === 1 ? 'hr' : 'hrs'}` : d < 60 ? `${d} ${d === 1 ? 'day' : 'days'}` : `${Math.floor(d / 30)} months`
+}
+/** The moment itself, with its time zone: Fri, Dec 25, 2:59 AM EST. The year is said only when it is far off. */
+const exactTime = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...(t - Date.now() > 300 * 86400_000 ? { year: 'numeric' } : {}), hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 const longDate = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 /** A usage bar with a tick at how much of the window has gone by. */
@@ -104,9 +119,7 @@ function usageBar(pct: number, resets: number, len: number, now: number): HTMLEl
 function usageRow(label: string, w: UsageWindow, now: number, len: number): HTMLElement {
   const over = w.resets <= now // it has reset since Claude last reported it
   const pct = over ? 0 : clampPct(w.pct)
-  const when = new Date(w.resets)
-  const reset = over ? 'reset' : w.resets - now < 24 * 3600_000 ? `resets in ${span(w.resets - now)}`
-    : `resets ${when.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', ...(when.getMinutes() ? { minute: '2-digit' } : {}) })}`
+  const reset = lower(resetsText(w.resets, now))
   return h('div', { class: 'usage-row' + heat(pct) },
     h('div', { class: 'usage-line' }, h('span', { class: 'usage-label' }, label), h('span', { class: 'usage-reset' }, reset), h('span', { class: 'usage-pct' }, over ? '—' : `${pct}%`)),
     usageBar(pct, w.resets, len, now))
@@ -155,14 +168,16 @@ async function toggleUsage(who: Who): Promise<void> {
   const g = groupEl(who)
   if (usagePop || usageWho !== who || !g) return
   const r = g.getBoundingClientRect()
-  usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': 'Usage limits', style: { left: `${r.left + 8}px`, bottom: `${innerHeight - r.top + 8}px` } },
+  usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': 'Usage limits', style: { left: `${r.left + 8}px`, bottom: `${innerHeight - r.top + 8}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } },
     ...(who === 'claude' ? usageDetail(d) : codexDetail()))
   document.body.append(usagePop)
   g.classList.add('open')
   document.addEventListener('mousedown', outsideUsage, true)
   document.addEventListener('keydown', escUsage, true)
   window.addEventListener('blur', closeUsage)
-  if (who === 'claude' && Date.now() - Math.max(d?.at ?? 0, ws.usage?.at ?? 0) > 5 * 60_000) void reloadUsage() // stale: fetch on open
+  // Stale: fetch on open. Codex answers for itself, which is also where its limit resets come from.
+  const at = who === 'claude' ? Math.max(d?.at ?? 0, ws.usage?.at ?? 0) : Math.min(ws.codexUsage?.at ?? 0, ws.resets?.codex?.at ?? 0)
+  if (Date.now() - at > 5 * 60_000) void reloadUsage()
 }
 
 /** Opens the usage details, from search. */
@@ -177,34 +192,63 @@ async function reloadUsage(): Promise<void> {
   const pop = usagePop, who = usageWho
   if (!pop || pop.classList.contains('loading')) return
   pop.classList.add('loading')
-  const d: UsageDetail | null = who === 'claude' ? await refreshUsage(true) : (await refreshCodexUsage(), null)
+  const d: UsageDetail | null = who === 'claude' ? await refreshUsage(true) : (await refreshCodexUsage(true), null)
   pop.classList.remove('loading')
   if (usagePop === pop) pop.replaceChildren(...(who === 'claude' ? usageDetail(d) : codexDetail()))
 }
 
-const upopHead = (name: string, glyph: string, at: number) => h('div', { class: 'upop-head' }, icon(glyph), h('span', null, name),
-  h('span', { class: 'upop-at' }, at ? `Updated ${timeAgo(at)}` : ''), ibtn('refresh', 'Refresh', () => void reloadUsage()))
+/** The agent, a way out to its account on the web, where the plan, the limits and the resets are managed, and Refresh. */
+const upopHead = (name: string, glyph: string, at: number, url: string) => h('div', { class: 'upop-head' }, icon(glyph), h('span', null, name),
+  h('button', { class: 'upop-acct', title: url.replace('https://', ''), onclick: () => { void rpc('open.url', { url }); closeUsage() } }, icon('open'), 'Account'),
+  ibtn('refresh', at ? `Refresh · updated ${timeAgo(at)}` : 'Refresh', () => void reloadUsage()))
 
+/** A titled part of the details. `side` sits at the right of the title: as a rule, when its limits reset. */
+const usec = (title: string, side: string, tip: string, ...kids: (HTMLElement | null)[]) => h('div', { class: 'upop-sec' },
+  h('div', { class: 'upop-sec-h' }, h('span', null, title), side ? h('span', { class: 'upop-side', ...(tip ? { title: tip } : {}) }, side) : null), ...kids)
+const weekDay = (resets: number, now: number) => (resets > now ? `Day ${Math.min(7, Math.floor(passed(resets, WEEK, now) / 100 * 7) + 1)} of 7` : '')
+
+/** The limit resets an agent holds, set apart at the top: one line each, with the day it must be used by.
+ *  Claude Code saves its own only now and then, so they may be an older reading: the tooltip says how old. */
+function resetsCard(who: Who, now: number): HTMLElement | null {
+  // The one to use first comes first.
+  const list = resetsOf(who, now).sort((a, b) => (a.until ?? Infinity) - (b.until ?? Infinity)), seen = ws.resets?.[who]?.at ?? 0
+  if (!list.length) return null
+  const n = list.reduce((a, r) => a + r.left, 0)
+  // "New model launch: one Fable reset…" is named by what it is, not by what it was given for.
+  const short = (name: string) => { const t = name.slice(name.indexOf(': ') + 1).trim() || name; return t[0].toUpperCase() + t.slice(1) }
+  return h('div', { class: 'ureset-card' },
+    h('div', { class: 'ureset-h', ...(now - seen > 600_000 ? { title: `As ${who === 'claude' ? 'Claude Code' : 'Codex'} last reported, ${timeAgo(seen)}` } : {}) },
+      icon('gift'), `${n} limit ${n > 1 ? 'resets' : 'reset'} available`),
+    ...list.map(r => {
+      const ms = r.until ? r.until - now : Infinity
+      // Hover says which reset it is in full, and the moment it expires.
+      const more = [r.until ? `Expires ${exactTime(r.until)}` : '', r.left > 1 ? `${r.left} uses left` : '', r.usable === false ? 'Not usable right now' : ''].filter(Boolean)
+      return h('div', { class: 'ureset' + (r.usable === false ? ' off' : ms < 3600_000 ? ' last' : ms < 86400_000 ? ' soon' : '') },
+        h('span', { class: 'ureset-name' }, short(r.name) + (r.left > 1 ? ` ×${r.left}` : '')),
+        r.until ? h('span', { class: 'ureset-by' }, `${timeLeft(ms)} left`) : null,
+        h('span', { class: 'ureset-tip', role: 'tooltip' }, h('b', null, r.name), ...more.map(l => h('span', null, l))))
+    }))
+}
+
+/** One limit: its name, how much is used, and a bar with a tick for how far its window has gone. */
 function usageItem(name: string, pctRaw: number, resets: number | undefined, len: number, now: number, note?: string): HTMLElement {
   const over = !!resets && resets <= now
   const pct = over ? 0 : clampPct(pctRaw)
-  const sub = note ? [note] : [resets ? `${over ? 'Reset' : 'Resets'} ${resets - now < 24 * 3600_000 && !over ? `in ${span(resets - now)}` : longDate(resets)}` : '']
   return h('div', { class: 'uitem' + heat(pct) },
     h('div', { class: 'uitem-top' }, h('span', { class: 'uitem-name' }, name), h('span', { class: 'uitem-pct' }, over ? '—' : `${pct}%`)),
     resets ? usageBar(pct, resets, len, now) : h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })),
-    h('div', { class: 'uitem-sub' }, sub.filter(Boolean).join(' · ')))
+    note ? h('div', { class: 'uitem-sub' }, note) : null)
 }
 
 /** Codex's two limits, as its latest conversation recorded them. */
 function codexDetail(): HTMLElement[] {
   const x = ws.codexUsage, now = Date.now()
   const chart = ws.codexUsageLog ? burnup(now, ws.codexUsageLog) : null
-  const resets = x?.week && x.week.resets > now ? x.week.resets : 0
-  const day = resets ? Math.min(7, Math.floor(passed(resets, WEEK, now) / 100 * 7) + 1) : 0
-  const out: (HTMLElement | null)[] = [upopHead('Codex', 'codex', x?.at ?? 0),
-    x?.session ? h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'Current session')), usageItem('All models', x.session.pct, x.session.resets, SESSION, now)) : null,
-    x?.week ? h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'Weekly limits'), day ? h('span', { class: 'upop-day', title: `${Math.round(passed(resets, WEEK, now))}% of the week has gone by` }, `Day ${day} of 7`) : null), usageItem('All models', x.week.pct, x.week.resets, WEEK, now)) : null,
-    chart ? h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'This week')), chart) : null,
+  const out: (HTMLElement | null)[] = [upopHead('Codex', 'codex', x?.at ?? 0, 'https://chatgpt.com/settings/usage'),
+    resetsCard('codex', now),
+    x?.session ? usec('Current session', resetsText(x.session.resets, now), '', usageItem('All models', x.session.pct, x.session.resets, SESSION, now)) : null,
+    x?.week ? usec('Weekly limit', resetsText(x.week.resets, now), weekDay(x.week.resets, now), usageItem('All models', x.week.pct, x.week.resets, WEEK, now)) : null,
+    chart ? chartSec(chart) : null,
   ]
   // The first time, the week so far is read from Codex's own records, then drawn.
   void backfillCodexUsage().then(more => { if (more && usagePop && usageWho === 'codex') usagePop.replaceChildren(...codexDetail()) })
@@ -218,42 +262,39 @@ function usageDetail(d: UsageDetail | null): HTMLElement[] {
   const item = (name: string, pct: number, resets: number | undefined, len: number, note?: string) => usageItem(name, pct, resets, len, now, note)
   const out: HTMLElement[] = []
   const at = Math.max(u?.at ?? 0, d?.at ?? 0)
-  out.push(upopHead('Claude', 'agent', at))
+  out.push(upopHead('Claude', 'agent', at, 'https://claude.ai/settings/usage'))
+  const spare = resetsCard('claude', now)
+  if (spare) out.push(spare)
 
-  if (u?.session) {
-    out.push(h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'Current session')),
-      item('All models', u.session.pct, u.session.resets, SESSION)))
-  }
+  if (u?.session) out.push(usec('Current session', resetsText(u.session.resets, now), '', item('All models', u.session.pct, u.session.resets, SESSION)))
 
   const weekly = d?.limits?.filter(l => l.group === 'weekly').length ? d.limits.filter(l => l.group === 'weekly')
     : u?.week ? [{ kind: 'weekly_all', group: 'weekly', pct: u.week.pct, resets: u.week.resets } as UsageLimit] : []
   if (weekly.length) {
     const resets = weekly.find(l => l.resets && l.resets > now)?.resets
-    const day = resets ? Math.min(7, Math.floor(passed(resets, WEEK, now) / 100 * 7) + 1) : 0
-    out.push(h('div', { class: 'upop-sec' },
-      h('div', { class: 'upop-sec-h' }, h('span', null, 'Weekly limits'), day ? h('span', { class: 'upop-day', title: `${Math.round(passed(resets!, WEEK, now))}% of the week has gone by` }, `Day ${day} of 7`) : null),
+    out.push(usec('Weekly limits', resets ? resetsText(resets, now) : '', resets ? weekDay(resets, now) : '',
       ...weekly.map(l => {
         const all = l.kind === 'weekly_all'
         const w = all && live && u?.week ? u.week : l
         return item(all ? 'All models' : l.name ?? l.kind.replace(/_/g, ' '), w.pct, w.resets, WEEK,
           // A model's own limit usually resets with the weekly one; say only what's different about it.
-          all ? undefined : [l.allowance ? `Up to ${Math.round(l.allowance)}% of the weekly limit` : '', l.resets && l.resets !== resets ? `resets ${longDate(l.resets)}` : '']
+          all ? undefined : [l.allowance ? `Up to ${Math.round(l.allowance)}% of weekly` : '', l.resets && l.resets !== resets ? lower(resetsText(l.resets, now)) : '']
             .filter(Boolean).join(' · ') || undefined)
       })))
   }
 
+  // Extra usage, paid for past the limits: what this month's came to, against its cap if it has one.
   const x = u?.extra
   if (x) {
     const pct = extraPct(x)
-    out.push(h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'Extra usage')),
+    out.push(usec('Extra usage', x.limit ? extraText(x) : 'No monthly cap', 'Paid for past your limits',
       h('div', { class: 'uitem' + heat(pct) },
         h('div', { class: 'uitem-top' }, h('span', { class: 'uitem-name' }, 'This month'), h('span', { class: 'uitem-pct' }, x.limit ? `${pct}%` : money(x.used, x.currency))),
-        x.limit ? h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })) : null,
-        h('div', { class: 'uitem-sub' }, x.limit ? extraText(x) : 'Paid for past your limits, with no monthly cap'))))
+        x.limit ? h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })) : null)))
   }
 
   const chart = burnup(now)
-  if (chart) out.push(h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, 'This week')), chart))
+  if (chart) out.push(chartSec(chart))
   return out
 }
 
@@ -317,10 +358,14 @@ function burnup(now: number, log = ws.usageLog): HTMLElement | null {
   box.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden') })
 
   const key = (k: string, name: string) => h('span', null, h('i', { class: 'ub-k ' + k }), name)
-  const since = all[0][0] - start > 3600_000 ? h('div', { class: 'uitem-sub' }, `Recorded from ${longDate(all[0][0])}`) : null
-  return h('div', { class: 'ub-wrap' }, box,
-    h('div', { class: 'ub-leg' }, key('all', 'All models'), m ? key('m', log.name ?? 'Model') : null, key('p', 'Even pace')), since)
+  const el = h('div', { class: 'ub-wrap' }, box,
+    h('div', { class: 'ub-leg' }, key('all', 'All models'), m ? key('m', log.name ?? 'Model') : null, key('p', 'Even pace')))
+  // Still began to record partway through the week: its title says since when.
+  if (all[0][0] - start > 3600_000) el.dataset.since = `since ${weekTime(all[0][0])}`
+  return el
 }
+
+const chartSec = (chart: HTMLElement) => usec('This week', chart.dataset.since ?? '', 'Still’s first reading this week. The line before it is dotted.', chart)
 
 const span = (ms: number) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m` }
 
@@ -419,6 +464,16 @@ function onCanvasAnywhere(sid: string): boolean {
   return Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
 }
 
+/** Someone on a server, as their initials. */
+export function face(host: string, id: string | undefined, title: string): HTMLElement {
+  const name = person(host, id)
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('')
+  // A color of their own, the same on every Mac.
+  let n = 0
+  for (const c of id ?? '') n = (n * 31 + c.charCodeAt(0)) >>> 0
+  return h('span', { class: 'face', title, style: `--hue:${n % 360}` }, initials)
+}
+
 /** A session's menu: in the list here, and on its window in the windows view. */
 export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   const live = isLive(s.id)
@@ -426,29 +481,36 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   const items: MenuItem[] = []
   if (r.attn && !r.attn.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
   items.push({ label: 'Rename…', icon: 'pencil', run: () => beginRename(s.id) })
-  if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { label: 'New Conversation', run: () => newConversation(s.id) })
+  const can = canRun(s)
+  if (!can) { /* a teammate's: theirs to start */ }
+  else if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { label: 'New Conversation', run: () => newConversation(s.id) })
   else if (!live) items.push({ label: s.kind === 'shell' ? 'New Shell' : 'Start', run: () => start(s.id) })
-  if (s.kind === 'process') {
+  if (s.kind === 'process' && can) {
     items.push({ label: 'Edit Command…', run: async () => {
       const v = await prompt('Edit command', `Runs in ${tildify(s.cwd)}. The change applies on the next start.`, [{ label: 'Command', value: s.command, mono: true }], 'Save')
       if (v && v[0].trim()) { s.command = v[0].trim(); save() }
     } })
   }
-  if (isAgent(s.kind)) items.push({ sep: true }, ...await sessionLaunch(s))
+  if (isAgent(s.kind) && mine(s)) items.push({ sep: true }, ...await sessionLaunch(s))
   items.push({ sep: true }, sessionTheme(s))
   // Listening ports are looked up only when the menu opens.
   // Not for Codex: it listens on a port of its own, which is no page to open.
-  const child = live && s.kind !== 'codex' ? lastRun(s)?.child : undefined
+  const child = live && s.kind !== 'codex' && !s.host ? lastRun(s)?.child : undefined
   const ports = child
     ? (await rpc<Record<string, number[]>>('ports', { pids: { [s.id]: child }, skipRoot: s.kind === 'claude' ? [s.id] : [] }).catch(() => ({} as Record<string, number[]>)))[s.id] ?? []
     : []
   if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: `Open http://localhost:${p}`, run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
-  items.push({ sep: true }, { label: 'Reveal Folder in Finder', icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
+  if (!s.host) items.push({ sep: true }, { label: 'Reveal Folder in Finder', icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
+  else if (mine(s)) {
+    // An agent runs on your account there: nobody else types into it unless you say so.
+    const all = s.typing === 'members'
+    items.push({ sep: true }, { label: 'Let Members Type', checked: all, run: () => void setTyping(s.id, all ? 'owner' : 'members') })
+  } else items.push({ sep: true }, { header: true, label: `${person(s.host, s.owner)}’s session · ${s.typing === 'members' ? 'members can type' : 'only they type'}` })
   items.push({ sep: true })
   items.push(muteItem(s))
   if (s.archived) items.push({ label: 'Unarchive', icon: 'archivebox', run: () => unarchive(s.id) })
   else items.push({ label: 'Archive', icon: 'archivebox', run: () => archive(s.id) })
-  items.push({ label: 'Remove', icon: 'trash', run: () => stopAndRemove(s.id) })
+  if (can) items.push({ label: 'Remove', icon: 'trash', run: () => stopAndRemove(s.id) })
   return items
 }
 
@@ -546,10 +608,11 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
     return row
   }
   const acts = h('span', { class: 'acts' })
-  if (live) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
+  if (!canRun(s)) { /* a teammate's session: theirs to stop, start and remove */ }
+  else if (live) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
   else if (isAgent(s.kind) && lastRun(s)) acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)))
   else acts.append(ibtn('play', s.kind === 'shell' ? 'New shell' : 'Start', () => start(s.id)))
-  if (!live) acts.append(ibtn('trash', 'Remove', () => removeSession(s.id)))
+  if (!live && canRun(s)) acts.append(ibtn('trash', 'Remove', () => removeSession(s.id)))
   const st = statusText(s)
   const tasks = nest ? [] : runningTasks(s)
   const open = s.tasksOpen === true
@@ -557,6 +620,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const done = isAgent(s.kind) && isLive(s.id) && !!r.unseen && !isWorking(s.id) && !(r.attn && !r.attn.acked)
   row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? 'Finished while you were away' : null }, icon(kindIcon(s.kind))),
     name, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
+  if (s.host && !mine(s)) name.after(face(s.host, s.owner, `${person(s.host, s.owner)}’s session`))
   if (tasks.length) {
     // The arrow for its background tasks follows the name.
     name.after(h('span', {
@@ -713,6 +777,19 @@ function newMenu(p: Project): MenuItem[] {
 
 function projectMenu(p: Project): MenuItem[] {
   const root = p.roots[0]
+  // One on a server: its folder is there, and it isn't yours alone to rename or remove.
+  if (p.shared) {
+    const h = ws.hosts?.[p.shared.host], role = p.shared.role
+    const people = present(p).map(id => person(p.shared!.host, id))
+    return [
+      ...(role === 'viewer' ? [] : [...newMenu(p), { sep: true }]),
+      { header: true, label: `On ${h?.name || 'a server'}${isOnline(p.shared.host) ? '' : ' · not connected'} · ${role === 'owner' ? 'you own it' : role === 'viewer' ? 'you can look' : 'you’re a member'}` },
+      ...(people.length ? [{ header: true, label: `Here now: ${people.join(', ')}` }] : []),
+      ...(role === 'owner' ? [{ label: 'Invite Someone…', icon: 'people', run: () => void invite(p) }] : []),
+      { sep: true },
+      { label: 'Leave Project…', icon: 'trash', run: () => void leave(p) },
+    ]
+  }
   return [
     ...newMenu(p), { sep: true },
     { label: 'Rename', icon: 'pencil', run: () => beginProjectRename(p.id) },
@@ -734,15 +811,7 @@ async function removeProject(p: Project): Promise<void> {
   await Promise.all(live.map(sid => stop(sid)))
   for (let i = 0; i < 30 && live.some(isLive); i++) await new Promise(done => setTimeout(done, 100))
   await Promise.all(live.filter(isLive).map(sid => stop(sid, true)))
-  for (const sid of p.sessions) { hideEverywhere(sid); terms.get(sid)?.dispose(); terms.delete(sid) } // other canvases show them too
-  for (const sid of p.sessions) delete ws.sessions[sid]
-  ws.hiddenRecent = ws.hiddenRecent.filter(sid => !p.sessions.includes(sid))
-  delete ws.canvases[p.canvas]
-  ws.projects = ws.projects.filter(x => x !== p)
-  if (ws.active === p.canvas) ws.active = ws.projects[0]?.canvas ?? Object.keys(ws.canvases)[0] ?? null
-  save()
-  invalidate('sidebar', 'canvas', 'toolbar', 'explorer', 'changes')
-  syncBadge()
+  dropProject(p)
 }
 
 export function renderSessions(): void {
@@ -780,20 +849,28 @@ export function renderSessions(): void {
   }
 
   const activeProject = cv()?.project
+  // Uncommitted files beside each project: the checkouts not read yet are read now.
+  const marks = shown('git.changes')
+  if (marks) void scanChanges()
   for (const p of ws.projects) {
     const root = p.roots[0]
+    const loose = marks && root?.git ? uncommitted(root.id) : 0
     // The name, then the arrow that folds it: after the name on hover or while folded, or before it in the Tree layout.
     const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (activeProject === p.id ? ' cur' : ''), title: root ? tildify(root.path) : '' },
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
         : h('span', { class: 'name' }, p.name),
+      p.shared ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: `On ${ws.hosts?.[p.shared.host]?.name || 'a server'}${isOnline(p.shared.host) ? '' : ' · not connected'}` }, icon('people')) : null,
+      ...(p.shared ? present(p).slice(0, 4).map(id => face(p.shared!.host, id, `${person(p.shared!.host, id)} is here`)) : []),
+      loose ? h('span', { class: 'proj-changes', title: `${loose} uncommitted ${loose === 1 ? 'file' : 'files'}\nClick to show Changes`,
+        onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
       h('span', { class: 'glyph', title: p.open ? 'Fold' : 'Unfold', onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
       h('span', { class: 'acts' },
         hasCodex && shown('btn.codex') ? ibtn('codex', `New Codex  ${keyLabel('newCodex')}`, () => newSession('codex', { rootId: p.roots[0]?.id })) : null,
         shown('btn.claude') ? newClaudeButton(p) : null))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
     head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; renderSessions() } })
-    head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph')) beginProjectRename(p.id) })
+    head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph, .proj-changes')) beginProjectRename(p.id) })
     head.addEventListener('contextmenu', e => { e.preventDefault(); void popup(projectMenu(p), e.clientX, e.clientY) })
     out.push(head)
     if (!p.open) continue
@@ -838,6 +915,10 @@ async function promptCanvas(): Promise<void> {
 
 on('sidebar', () => { renderModes(); if (ws.sidebar.mode === 'sessions') renderSessions() })
 on('explorer', () => { if (ws.sidebar.mode === 'files') explorer.update() })
-on('changes', () => { if (ws.sidebar.mode === 'changes') changes.update(false) })
+on('changes', () => { if (ws.sidebar.mode === 'changes') changes.update(false); else if (listShown()) void scanChanges() })
+// A commit made in a shell or another app shows when Still comes to the front, or within half a minute while it stays there.
+const listShown = () => ws.sidebar.mode === 'sessions' && !ws.sidebar.hidden
+window.addEventListener('focus', () => { if (listShown()) void scanChanges(5000) })
+setInterval(() => { if (document.hasFocus() && listShown()) void scanChanges(20_000) }, 30_000)
 
 export { renderModes }

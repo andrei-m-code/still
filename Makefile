@@ -3,8 +3,11 @@ CONTENTS := $(APP)/Contents
 SWIFT    := $(wildcard native/*.swift)
 UI       := $(wildcard ui/src/*.ts) ui/index.html ui/style.css
 TARGET   := arm64-apple-macos13.0
+# macOS ties permissions to an app's signature. Signed ad hoc, every build is a new app to it and asks for them again,
+# so a build is signed with your Apple Development certificate when there is one.
+SIGN     ?= $(or $(shell security find-identity -v -p codesigning | awk '/Apple Development/ { print $$2; exit }'),-)
 
-.PHONY: all run check clean install screenshots release
+.PHONY: all run check clean install screenshots release server server-test
 
 all: $(APP)
 
@@ -62,7 +65,7 @@ $(APP): build/Still build/still-worker build/ui/app.js $(ICON) native/Info.plist
 	cp -R build/ui $(CONTENTS)/Resources/ui
 	cp $(ICON) $(CONTENTS)/Resources/
 	sips -s format png -Z 176 $(filter %.icns,$(ICON)) --out $(CONTENTS)/Resources/ui/icon.png >/dev/null
-	codesign --force --deep --sign - $(APP) 2>/dev/null
+	codesign --force --deep --timestamp=none --sign $(SIGN) $(APP) 2>/dev/null
 	@du -sh $(APP) | awk '{print "built " $$2 " (" $$1 ")"}'
 
 check: node_modules/.ok
@@ -89,7 +92,7 @@ install: $(APP)
 	@echo "installed /Applications/Still.app"
 
 # A universal (Apple silicon and Intel) app for a GitHub release: zipped, in a disk image, with checksums.
-# Signed ad hoc, like every build: not notarized.
+# Signed ad hoc, not with a personal certificate: not notarized.
 VERSION = $(shell plutil -extract CFBundleShortVersionString raw native/Info.plist)
 REL := build/release
 
@@ -108,5 +111,13 @@ release: $(APP)
 	cd $(REL) && shasum -a 256 Still-$(VERSION).dmg Still-$(VERSION).zip > SHA256SUMS
 	@cd $(REL) && ls -lh Still-$(VERSION).* | awk '{print "release " $$NF " (" $$5 ")"}'
 
+# still-server (Still Connect), for the machine this runs on. Needs Go; see server/README.md.
+server:
+	$(MAKE) -C server
+
+server-test:
+	$(MAKE) -C server check test
+
 clean:
 	rm -rf build
+	$(MAKE) -C server clean

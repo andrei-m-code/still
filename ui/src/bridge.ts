@@ -19,10 +19,17 @@ export function send(m: string, a: Record<string, unknown> = {}): void {
 export interface NativeEvents {
   d(id: string, b64: string): void
   info(id: string, json: string): void
-  replay(id: string, b64: string): void
+  replay(id: string, b64: string, cut?: boolean): void
   ev(id: string, json: string): void
   exit(id: string, s: string): void
-  closed(id: string): void
+  /** A run's connection closed. For one on a server, `why` says so: ended, behind, denied or offline. */
+  closed(id: string, why?: string): void
+  /** A run on a server has a new terminal size, which someone's window set. */
+  size(id: string, cols: number, rows: number): void
+  /** What a server told, or what became of its connection (`up`, `down`, `denied`). */
+  remote(host: string, name: string, data: any): void
+  /** An invite link was opened. */
+  join(link: string): void
   menu(cmd: string): void
   open(sid: string): void
   focus(on: boolean): void
@@ -31,7 +38,7 @@ export interface NativeEvents {
 }
 const noop = () => {}
 export const native: NativeEvents = {
-  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, menu: noop, open: noop, focus: noop, fullscreen: noop, drop: noop,
+  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, fullscreen: noop, drop: noop,
 }
 w.__still = native
 

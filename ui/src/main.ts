@@ -6,6 +6,7 @@ import { boot as bootInfo, native, rpc, send } from './bridge'
 import { boardControls, renderCanvas } from './canvas'
 import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
+import * as connect from './connect'
 import { explorer } from './explorer'
 import { commandFor, keyLabel } from './keymap'
 import { buildSidebar, toggleSidebar } from './sidebar'
@@ -13,6 +14,7 @@ import { applyTheme, setTheme } from './settings'
 import * as store from './store'
 import { cv, invalidate, on, proj, rootById, tildify, ws } from './store'
 import { terms } from './term'
+import * as transfer from './transfer'
 import { h, ibtn, icon, menuAt } from './ui'
 
 // ------------------------------------------------------------ toolbar
@@ -186,7 +188,8 @@ function boot(): void {
   renderCanvas()
   syncDrag()
   rpc<{ fullscreen: boolean }>('ready').then(s => { document.body.classList.toggle('fullscreen', !!s?.fullscreen); syncDrag() }).catch(() => {})
-  void reconcile()
+  void reconcile().then(() => connect.startConnect())
+  for (const t of ['canvas', 'headers', 'toolbar'] as const) on(t, connect.tell)
   for (const p of ws.projects) for (const r of p.roots) if (rootById(r.id)) void refreshRootInfo(r.id)
   invalidate('explorer', 'changes')
   // Branches change from terminals inside Still too: re-check the current project while Still is active.
@@ -196,4 +199,4 @@ function boot(): void {
 boot()
 
 // STILL_DEBUG=1 exposes internals for scripted checks during development.
-if (bootInfo.debug) (window as any).__s = { actions, store, terms, runCommand, setTheme }
+if (bootInfo.debug) (window as any).__s = { actions, store, terms, runCommand, setTheme, transfer, connect }

@@ -6,6 +6,7 @@ import { type Kind, type Settings, invalidate, save, setShown, shown, syncBadge,
 import { refreshTermThemes, terms } from './term'
 import { type MenuItem, h, ibtn, icon, menuAt } from './ui'
 import { fmtSize } from './views'
+import { exportProjects, importProjects } from './transfer'
 import { defaultEffort, defaultModel, effortName, effortSlider, modelMenu, modelName, refreshUsage, setAwake } from './actions'
 import { THEMES as COLOR_THEMES, cssVars, sidebarVars, swatch, themeById } from './themes'
 
@@ -174,6 +175,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     const size = h('span', { class: 'dim num' }, '…')
     rpc<number>('run.bytes').then(n => { size.textContent = fmtSize(n) }).catch(() => { size.textContent = '' })
     return card('Data',
+      row('Export projects', 'Folders, sessions and windows in one file. Code and conversations stay where they are.', h('button', { class: 'btn', onclick: exportProjects }, 'Export…')),
+      row('Import projects', 'Adds projects from a file. Nothing you have is changed, and nothing is started.', h('button', { class: 'btn', onclick: () => void importProjects() }, 'Import…')),
       row('Saved terminal history', 'Kept on this Mac, readable only by your user, not encrypted. Deleting a session’s history removes it.', size),
       row('Data folder', null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, 'Show in Finder')))
   }
@@ -209,7 +212,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     sidebar: () => h('div', null,
       card('Projects',
         row('Project layout', 'Headings set each project apart, with its sessions flush under it. Tree indents them under a row for the project.',
-          choice<Settings['projects']>([[undefined, 'Headings'], ['tree', 'Tree']], () => st.projects, v => { st.projects = v; invalidate('sidebar') }))),
+          choice<Settings['projects']>([[undefined, 'Headings'], ['tree', 'Tree']], () => st.projects, v => { st.projects = v; invalidate('sidebar') })),
+        row('Uncommitted files', 'Marks a project in a Git repository with how many of its files have changes that aren’t committed.', show('git.changes', 'sidebar'))),
       card('On each project',
         row('New Claude button', null, show('btn.claude', 'sidebar'), 'agent'),
         row('New Codex button', 'Only when Codex is installed.', show('btn.codex', 'sidebar'), 'codex')),

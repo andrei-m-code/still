@@ -3,9 +3,9 @@
 import { b64, boot, native, rpc } from './bridge'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
-  type BgTask, type Canvas, type ExtraUsage, type Kind, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
-  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, isWorking, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, uid, uuid, ws,
-  usageOn, dirname,
+  type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
+  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, isWorking, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
+  usageOn, dirname, canRun, mine, online, person,
 } from './store'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, onInput, onNotify, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
@@ -16,8 +16,18 @@ let windowFocused = true
 
 // ------------------------------------------------------------ environment
 
-let envP: Promise<{ shell: string; claude: string | null; codex?: string | null; git: string | null; claudeTheme?: string | null }> | undefined
-export const envInfo = () => (envP ??= rpc('env'))
+interface EnvInfo { shell: string; claude: string | null; codex?: string | null; git: string | null; claudeTheme?: string | null; worker?: string }
+let envP: Promise<EnvInfo> | undefined
+const envs = new Map<string, Promise<EnvInfo>>()
+/** What this Mac has to start sessions with, or what a server has. */
+export function envInfo(host?: string): Promise<EnvInfo> {
+  if (!host) return (envP ??= rpc('env'))
+  let p = envs.get(host)
+  if (!p) { envs.set(host, (p = rpc<EnvInfo>('env', { host }))); p.catch(() => envs.delete(host)) }
+  return p
+}
+/** A request about a session goes to the server it is on, if it is on one. */
+const at = (s: Session | undefined): { host?: string } => (s?.host ? { host: s.host } : {})
 
 /** Claude's own theme, flipped to match Still's appearance. Keeps a daltonized or ANSI variant if the user picked one. */
 function claudeTheme(userTheme: string | null | undefined, s: Session): string {
@@ -27,12 +37,13 @@ function claudeTheme(userTheme: string | null | undefined, s: Session): string {
   return (themeDark(id) ? 'dark' : 'light') + (themeById(id) ? variant || '-ansi' : variant)
 }
 
-function claudeSettings(s: Session, userTheme: string | null | undefined, own: StatusLine | null): string[] {
+function claudeSettings(s: Session, userTheme: string | null | undefined, own: StatusLine | null, worker = boot.worker): string[] {
   const cfg: Record<string, unknown> = {}
   if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme, s)
-  if (ws.settings.claudeHooks) cfg.hooks = JSON.parse(hooksJson()).hooks
+  if (ws.settings.claudeHooks) cfg.hooks = JSON.parse(hooksJson(worker)).hooks
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
-  if (usageOn('claude')) {
+  // Not on a server: the account there is the server's, and its limits aren't this sidebar's to show.
+  if (usageOn('claude') && !s.host) {
     cfg.statusLine = { type: 'command', command: `${shq(boot.worker)} statusline${own ? ' ' + shq(own.command) : ''}`, ...(own?.padding !== undefined ? { padding: own.padding } : {}) }
   }
   return Object.keys(cfg).length ? ['--settings', JSON.stringify(cfg)] : []
@@ -219,6 +230,7 @@ function switchModel(sid: string): void {
 }
 
 const hasTranscript = (s: Session): Promise<boolean> =>
+  s.host ? Promise.resolve(true) : // it is on the server, where the agent will look for it
   (s.kind === 'codex' ? rpc<unknown>('codex.session', { id: s.claudeId }) : rpc<string | null>('claude.transcript', { id: s.claudeId })).then(t => !!t, () => false)
 
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
@@ -298,9 +310,10 @@ function logUsage(at: number, resets: number, all?: number, model?: { name: stri
 export async function refreshUsage(fetch = false): Promise<any> {
   void refreshCodexUsage()
   if (!usageOn('claude')) return null
-  const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: any[]; extra?: ExtraUsage } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
+  const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: any[]; extra?: ExtraUsage; resets?: LimitReset[] } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
   if (!c) return c
   setUsage(c.at, c.session ?? undefined, c.week ?? undefined)
+  if (c.resets) setResets('claude', c.at, c.resets)
   if (ws.usage && c.at >= ws.usage.at - 1 && JSON.stringify(ws.usage.extra) !== JSON.stringify(c.extra)) { ws.usage.extra = c.extra; save(); invalidate('usage') }
   // The first model with its own weekly limit, such as Fable.
   const m = c.limits?.find(l => l.group === 'weekly' && l.kind !== 'weekly_all' && l.name && typeof l.pct === 'number')
@@ -308,10 +321,27 @@ export async function refreshUsage(fetch = false): Promise<any> {
   return c
 }
 
-/** Codex records its limits in a conversation after each turn. Read when one finishes, and with Claude's. */
-export async function refreshCodexUsage(): Promise<void> {
+/** Keeps an agent's limit resets as just seen. An older reading never replaces a newer one. */
+function setResets(who: 'claude' | 'codex', at: number, list: LimitReset[]): void {
+  const prev = ws.resets?.[who]
+  if (prev && prev.at > at) return
+  const same = prev && JSON.stringify(prev.list) === JSON.stringify(list)
+  ;(ws.resets ??= {})[who] = { at, list }
+  save()
+  if (!same) invalidate('usage')
+}
+
+/** Codex records its limits in a conversation after each turn. Read when one finishes, and with Claude's.
+ *  `ask` has Codex itself answer, for its usage details: the limits as they stand, and its limit resets. */
+let codexAsked = 0
+export async function refreshCodexUsage(ask = false): Promise<void> {
   if (!usageOn('codex') || !(ws.codexUsage || Object.values(ws.sessions).some(s => s.kind === 'codex'))) return
-  const c = await rpc<Usage | null>('codex.usage').catch(() => null)
+  // Unasked, Codex is asked every six hours, so a limit reset shows in the sidebar without its details opened.
+  ask ||= Date.now() - Math.max(codexAsked, ws.resets?.codex?.at ?? 0) > 6 * 3600_000
+  if (ask) codexAsked = Date.now()
+  const told = ask ? await rpc<(Usage & { resets?: LimitReset[] }) | null>('codex.account').catch(() => null) : null
+  if (told?.resets) setResets('codex', told.at, told.resets)
+  const c = told ?? await rpc<Usage | null>('codex.usage').catch(() => null)
   const prev = ws.codexUsage
   if (!c || (prev && prev.at >= c.at)) return
   ws.codexUsage = { at: c.at, session: c.session ?? undefined, week: c.week ?? undefined }
@@ -342,8 +372,8 @@ export async function backfillCodexUsage(): Promise<boolean> {
   return true
 }
 
-function hooksJson(): string {
-  const cmd = `${shq(boot.worker)} hook`
+function hooksJson(worker = boot.worker): string {
+  const cmd = `${shq(worker)} hook`
   const h = (matcher?: string) => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd, timeout: 5 }] }]
   return JSON.stringify({
     hooks: {
@@ -378,7 +408,7 @@ export async function openFolder(path?: string): Promise<Project | undefined> {
   path ??= (await rpc<string | null>('dialog.folder', {})) ?? undefined
   if (!path) return
   for (const p of ws.projects) {
-    if (p.roots.some(r => r.path === path)) { activate(p.canvas); return p }
+    if (p.roots.some(r => r.path === path && !r.host)) { activate(p.canvas); return p }
   }
   let info = await rpc<any>('git.info', { path }).catch(() => ({ git: false }))
   let rootPath = path
@@ -391,7 +421,7 @@ export async function openFolder(path?: string): Promise<Project | undefined> {
     if (r === 2) return
     if (r === 1) {
       rootPath = info.top
-      for (const p of ws.projects) if (p.roots.some(x => x.path === rootPath)) { activate(p.canvas); return p }
+      for (const p of ws.projects) if (p.roots.some(x => x.path === rootPath && !x.host)) { activate(p.canvas); return p }
     }
   }
   if (rootPath !== path) info = await rpc<any>('git.info', { path: rootPath }).catch(() => ({ git: false }))
@@ -416,7 +446,7 @@ export async function changeFolder(rootId: string, path?: string): Promise<void>
   const { root: r, project: p } = at
   path ??= (await rpc<string | null>('dialog.folder', { message: `Choose the folder for “${p.name}”`, dir: dirname(r.path) })) ?? undefined
   if (!path || path === r.path) return
-  const taken = ws.projects.find(x => x.roots.some(y => y.path === path))
+  const taken = ws.projects.find(x => x.roots.some(y => y.path === path && !y.host))
   if (taken) { toast(`That folder is already open as “${taken.name}”.`, true); return }
   const old = r.path
   for (const sid of p.sessions) {
@@ -435,7 +465,7 @@ export async function changeFolder(rootId: string, path?: string): Promise<void>
 export async function refreshRootInfo(rootId: string): Promise<void> {
   const r = rootById(rootId)?.root
   if (!r) return
-  const info = await rpc<any>('git.info', { path: r.path }).catch(() => null)
+  const info = await rpc<any>('git.info', { path: r.path, host: r.host }).catch(() => null)
   if (!info) return
   const next = info.git ? { top: info.top, branch: info.branch, worktree: info.worktree } : null
   if (JSON.stringify(next) !== JSON.stringify(r.git ?? null)) {
@@ -493,9 +523,15 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
     o.command = r[0].trim()
     o.name = r[1].trim() || o.command.split(/\s+/).slice(0, 3).join(' ')
   }
+  if (project.shared?.role === 'viewer') { toast(`You can look around ${project.name}, but not start sessions in it. Ask its owner to make you a member.`, true); return }
   const s: Session = {
     id: uid(), project: project.id, root: root.id, kind, name: o.name || defaultName(kind, project), cwd: o.cwd ?? root.path,
     created: Date.now(), runs: [], command: o.command, claudeId: kind === 'claude' ? uuid() : undefined, named: !!o.name,
+  }
+  if (root.host) {
+    s.host = root.host
+    s.owner = ws.hosts?.[root.host]?.person
+    s.typing = isAgent(kind) ? 'owner' : 'members' // an agent runs on your account: nobody else types into it unless you say so
   }
   ws.sessions[s.id] = s
   project.sessions.push(s.id)
@@ -519,14 +555,27 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
     return
   }
   if (!sess(s.id)) return
+  if (s.host) { // the session exists for everyone before its program starts
+    try { await rpc('session.create', { host: s.host, id: s.id, project: project.shared?.id, kind, name: s.name, cwd: s.cwd, typing: s.typing, more: sharedMore(s) }) } catch (e) {
+      forget(s.id)
+      invalidate('canvas', 'sidebar', 'toolbar')
+      refused(e)
+      return
+    }
+  }
   await start(s.id, 'new')
   afterRender(() => terms.get(s.id)?.focus())
   return s.id
 }
 
+/** What of a session is the same for everyone who sees it on a server, beside what the server keeps itself. */
+export const sharedMore = (s: Session): Record<string, unknown> =>
+  ({ command: s.command ?? null, claudeId: s.claudeId ?? null, claudeIds: s.claudeIds ?? null, model: s.model ?? null, effort: s.effort ?? null, named: s.named ?? null })
+
 export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'): Promise<boolean> {
   const s = sess(sid)
   if (!s || isLive(sid)) return !!s
+  if (!canRun(s)) { toast(`This is ${person(s.host, s.owner)}’s session. Only they can start it.`, true); return false }
   // Starting from this moment: a second press while the launch is prepared does nothing, and the button says so.
   const r = rt(sid), was = r.state
   r.state = 'starting'
@@ -544,7 +593,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   const r = rt(sid)
   const t = termFor(sid)
   await histories.get(sid)
-  const env = await envInfo().catch(() => null)
+  const env = await envInfo(s.host).catch(() => null)
   let argv: string[]
   let envKind = 'full'
   let titled = false
@@ -562,7 +611,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
     r.pendingName = mode !== 'resume' && s.named ? s.name : undefined
   } else {
     const claude = env?.claude || 'claude'
-    const hooks = claudeSettings(s, env?.claudeTheme, usageOn('claude') ? await ownStatusLine(s.cwd) : null)
+    const hooks = claudeSettings(s, env?.claudeTheme, usageOn('claude') && !s.host ? await ownStatusLine(s.cwd) : null, s.host ? env?.worker : undefined)
     const args = splitArgs(ws.settings.claudeArgs)
     const extra = [...launchArgs(s, args), ...args]
     // Claude shows Still's session name and reports renames back through its terminal title.
@@ -597,11 +646,12 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
     t.writeNote(label)
   }
   try {
-    const res = await rpc<{ pid: number; child: number }>('run.spawn', { id: rec.id, cwd: s.cwd, argv, cols, rows, env: envKind, extra: { STILL_SESSION: sid } })
+    if (s.host && !env) throw new Error(`Not connected to ${ws.hosts?.[s.host]?.name || 'the server'}.`)
+    const res = await rpc<{ pid: number; child: number }>('run.spawn', { id: rec.id, cwd: s.cwd, argv, cols, rows, env: envKind, extra: { STILL_SESSION: sid }, ...(s.host ? { host: s.host, session: sid } : {}) })
     rec.child = res.child
     t.attach(rec.id, true)
     t.onSynced = undefined
-    const ok = await rpc<boolean>('run.attach', { id: rec.id })
+    const ok = await rpc<boolean>('run.attach', { id: rec.id, ...at(s) })
     if (!ok) throw new Error('The session started but could not be reached.')
     save()
     syncBadge()
@@ -637,12 +687,13 @@ const waking = new Map<string, number>()
  *  (`unwake`), and it asks nothing: a conversation that can't be found, or one that just failed to start, keeps its card. */
 export function wake(sid: string): void {
   const s = sess(sid), rec = s && lastRun(s)
-  if (!s || !isAgent(s.kind) || s.archived || isLive(sid) || resuming.has(sid)) return
+  if (!s || !isAgent(s.kind) || s.archived || isLive(sid) || resuming.has(sid) || !mine(s)) return
   if (rec?.error || (rec?.mode === 'resume' && !rec.userStop && !!(rec.code || rec.sig) && (rec.ended ?? 0) - rec.started < 5000)) return
-  unwake(sid)
+  clearTimeout(waking.get(sid))
   waking.set(sid, window.setTimeout(() => {
     waking.delete(sid)
-    void (s.bg ? start(sid, 'bg') : resume(sid, true))
+    // Its saved output wasn't played, since the agent draws over it (`ensureHistory`), unless nothing came of this.
+    void (s.bg ? start(sid, 'bg') : resume(sid, true)).then(() => { if (lastRun(s) === rec) ensureHistory(sid); else historyShown.add(sid) })
   }, 300))
   renderEnd(sid)
 }
@@ -653,6 +704,7 @@ export function unwake(sid: string): void {
   clearTimeout(timer)
   waking.delete(sid)
   renderEnd(sid)
+  ensureHistory(sid)
 }
 
 async function resumeOnce(sid: string, quiet: boolean): Promise<void> {
@@ -660,7 +712,8 @@ async function resumeOnce(sid: string, quiet: boolean): Promise<void> {
   if (!s || isLive(sid)) return
   if (!isAgent(s.kind)) { await start(sid); return }
   if (!s.claudeId) { await start(sid, 'new'); return }
-  const where = await rpc<any>('fs.stat', { path: s.cwd })
+  const where = await rpc<any>('fs.stat', { path: s.cwd, ...at(s) }).catch(() => null)
+  if (s.host && !where) { toast(`Not connected to ${ws.hosts?.[s.host]?.name || 'the server'}.`, true); return }
   if (!where?.exists) {
     toast(`The folder ${tildify(s.cwd)} no longer exists. Change Folder in the project’s menu points it to the new place.`, true)
     return
@@ -694,10 +747,10 @@ export async function stop(sid: string, force = false): Promise<void> {
   rec.userStop = true
   const r = rt(sid)
   if (force) {
-    await rpc('run.signal', { id: rec.id, sig: 9 })
+    await rpc('run.signal', { id: rec.id, sig: 9, ...at(s) }).catch(refused)
     return
   }
-  await rpc('run.signal', { id: rec.id, sig: 1 }) // hangup, like closing a terminal window
+  await rpc('run.signal', { id: rec.id, sig: 1, ...at(s) }).catch(refused) // hangup, like closing a terminal window
   r.stopAt = Date.now()
   setTimeout(() => { if (isLive(sid) && rt(sid).stopAt) { invalidate('headers'); renderEnd(sid, true) } }, 5000)
 }
@@ -763,12 +816,33 @@ async function finishRemove(sid: string): Promise<void> {
   removing.delete(sid)
   const s = sess(sid)
   if (!s || isLive(sid)) { invalidate('sidebar', 'headers'); return }
+  if (s.host) { // on a server it is removed for everyone, if you may: yours, or any in a project you own
+    try { await rpc('session.remove', { id: sid, host: s.host }) } catch (e) { refused(e); invalidate('sidebar', 'headers'); return }
+    forget(sid)
+    return
+  }
   forget(sid)
   await rpc('run.delete', { ids: s.runs.map(x => x.id) }).catch(() => {})
 }
 
+/** Says why a server wouldn't do what was asked. */
+function refused(e: unknown): void { toast(String((e as Error)?.message ?? e), true) }
+
+/** Takes a project out of Still, with its sessions and its layout. What runs is left for the caller to stop. */
+export function dropProject(p: Project): void {
+  for (const sid of p.sessions) { hideEverywhere(sid); terms.get(sid)?.dispose(); terms.delete(sid) } // other canvases show them too
+  for (const sid of p.sessions) delete ws.sessions[sid]
+  ws.hiddenRecent = ws.hiddenRecent.filter(sid => !p.sessions.includes(sid))
+  delete ws.canvases[p.canvas]
+  ws.projects = ws.projects.filter(x => x !== p)
+  if (ws.active === p.canvas) ws.active = ws.projects[0]?.canvas ?? Object.keys(ws.canvases)[0] ?? null
+  save()
+  invalidate('sidebar', 'canvas', 'toolbar', 'explorer', 'changes')
+  syncBadge()
+}
+
 /** Takes a session out of Still. Its saved runs are left for the caller. */
-function forget(sid: string): void {
+export function forget(sid: string): void {
   const s = sess(sid)
   if (!s) return
   hideEverywhere(sid)
@@ -791,13 +865,14 @@ export function rename(sid: string, name: string): void {
   const s = sess(sid)
   name = name.replace(/\s+/g, ' ').trim()
   if (!s || !name || name === s.name) return
+  if (!canRun(s)) { toast(`This is ${person(s.host, s.owner)}’s session. Only they can rename it.`, true); return }
   s.name = name
   s.named = true
   save()
   invalidate('sidebar', 'headers', 'toolbar')
   // A running Claude or Codex learns the new name with /rename, typed when it's idle with an empty prompt.
   const rec = lastRun(s)
-  if (isAgent(s.kind) && rec?.titled && !rec.ended) { rt(sid).pendingName = name; tellClaudeName(sid) }
+  if (isAgent(s.kind) && rec?.titled && !rec.ended && mine(s)) { rt(sid).pendingName = name; tellClaudeName(sid) }
 }
 
 function tellClaudeName(sid: string): void {
@@ -842,9 +917,11 @@ onInput((sid, d) => {
 /** Work ended. It earns the finished dot only if something started it: Claude also works on its own (a
  *  recap when you come back to a session, compaction before the prompt cache expires), and that isn't news. */
 function finished(sid: string): void {
-  const r = rt(sid)
-  if (r.turn && !isVisible(sid) && !sess(sid)?.muted) r.unseen = true
+  const r = rt(sid), s = sess(sid)
+  if (r.turn && !isVisible(sid) && !s?.muted && mine(s)) r.unseen = true // a teammate's turn isn't yours to look at
   r.turn = false
+  // What it changed shows in Changes, and in the count of uncommitted files beside its project.
+  if (s) { touched.add(s.root); invalidate('changes') }
 }
 
 // Claude's title is "<status> <name>": ✳ when idle or waiting on you, a spinner while it works.
@@ -909,7 +986,7 @@ function codexTitle(s: Session, title: string): void {
     r.idle = true
     r.agent = 'ready'
     clear()
-    if (worked) { finished(sid); void refreshCodexUsage() }
+    if (worked) { finished(sid); if (!sess(sid)?.host) void refreshCodexUsage() }
   }
   if (was !== `${r.agent} ${r.idle} ${r.attn?.kind}`) { invalidate('sidebar', 'headers'); syncBadge() }
 
@@ -936,6 +1013,7 @@ function codexThread(s: Session, short: string, name: string): void {
   if (UUID.test(name) && name.startsWith(short)) return set(name)
   if (Date.now() - (threadLookups.get(short) ?? 0) < 5000) return
   threadLookups.set(short, Date.now())
+  if (s.host) return // its rollout files are on the server
   void rpc<{ id: string } | null>('codex.session', { id: short }).then(x => { if (x?.id && sess(s.id) === s) set(x.id) }).catch(() => {})
 }
 
@@ -1247,6 +1325,7 @@ export function renderEnd(sid: string, rise = false): void {
 
 function startButtons(s: Session): HTMLElement[] {
   const sid = s.id
+  if (!canRun(s)) return []
   if (isAgent(s.kind)) {
     const out: HTMLElement[] = []
     if (s.bg) out.push(h('button', { class: 'btn primary', onclick: () => start(sid, 'bg') }, 'Reattach'))
@@ -1288,7 +1367,7 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   save()
   invalidate('sidebar', 'headers', 'toolbar')
   syncBadge()
-  if (s.kind === 'claude' && !rec.userStop && rec.mode !== 'bg' && !st.lost && !quiet) void checkBackgrounded(sid)
+  if (s.kind === 'claude' && !rec.userStop && rec.mode !== 'bg' && !st.lost && !quiet && !s.host) void checkBackgrounded(sid)
   // Stopped to switch model or effort: back into the conversation, or a new one if nothing was said yet.
   if (again) void (async () => start(sid, s.claudeId && await hasTranscript(s) ? 'resume' : 'new'))()
 }
@@ -1310,7 +1389,7 @@ function raise(sid: string, kind: 'input' | 'question', msg: string, at?: number
   if (r.attn && !r.attn.acked && r.attn.kind === kind) { r.attn.msg = msg; return }
   r.attn = { kind, since: at || Date.now(), msg }
   const s = sess(sid)
-  if (s && !s.muted && ws.settings.notifications && !windowFocused) {
+  if (s && !s.muted && mine(s) && ws.settings.notifications && !windowFocused) {
     rpc('notify', { title: `${s.name} · ${proj(s.project)?.name ?? ''}`, body: msg, sid }).catch(() => {})
   }
 }
@@ -1406,7 +1485,7 @@ function noteEffort(s: Session, d: any): void {
 function onEvent(sid: string, ev: any): void {
   const s = sess(sid)
   if (!s || typeof ev?.event !== 'string') return
-  if (ev.event === 'StatusLine') { noteUsage(ev.data?.rate_limits); noteEffort(s, ev.data); return }
+  if (ev.event === 'StatusLine') { if (!s.host) noteUsage(ev.data?.rate_limits); noteEffort(s, ev.data); return }
   const key = `${ev.event}:${ev.at}:${ev.use ?? ev.agent ?? ''}`
   if (lastEv.get(sid) === key) return
   lastEv.set(sid, key)
@@ -1482,7 +1561,7 @@ native.info = (id, json) => {
   invalidate('sidebar', 'headers')
   syncBadge()
 }
-native.replay = (id, data) => { const sid = runToSid.get(id); if (sid) void terms.get(sid)?.onReplay(b64(data)) }
+native.replay = (id, data, cut) => { const sid = runToSid.get(id); if (sid) void terms.get(sid)?.onReplay(b64(data), cut) }
 native.d = (id, data) => { const sid = runToSid.get(id); if (sid) terms.get(sid)?.data(b64(data)) }
 native.ev = (id, json) => {
   const sid = runToSid.get(id)
@@ -1495,20 +1574,36 @@ native.exit = (id, s) => {
   const [code, sig] = s.split(' ').map(Number)
   finishRun(sid, id, { code, sig, ended: Date.now() })
 }
-native.closed = async id => {
+native.closed = async (id, why) => {
   const sid = runToSid.get(id)
   const s = sid && sess(sid)
   const rec = s && s.runs.find(r => r.id === id)
-  if (!sid || !rec || rec.ended) return
-  const st = (await rpc<any>('run.status', { ids: [id] }).catch(() => ({})))[id]
+  if (!sid || !s || !rec || rec.ended) return
+  // The server is out of reach, or the session is no longer yours to watch. It runs on, and is back when you are.
+  if (why === 'offline' || why === 'denied') { unreachable(sid); return }
+  const st = (await rpc<any>('run.status', { ids: [id], ...at(s) }).catch(() => null))?.[id]
+  if (s.host && !st) { unreachable(sid); return }
   if (st?.s === 'live') {
     // Our connection dropped but the worker is fine: reconnect.
     const t = termFor(sid)
     t.attach(id, false)
-    await rpc('run.attach', { id })
+    await rpc('run.attach', { id, ...at(s) }).catch(() => unreachable(sid))
   } else if (st?.s === 'exited') finishRun(sid, id, { code: st.code, sig: st.sig, ended: st.ended })
   else finishRun(sid, id, { ended: Date.now(), lost: true })
 }
+/** A session on a server that can't be reached now. */
+function unreachable(sid: string): void {
+  const r = rt(sid)
+  if (r.state === 'unreachable') return
+  r.state = 'unreachable'
+  r.agent = 'unknown'
+  terms.get(sid)?.away()
+  invalidate('sidebar', 'headers')
+  syncBadge()
+}
+
+native.size = (id, cols, rows) => { const sid = runToSid.get(id); if (sid) terms.get(sid)?.sized(cols, rows) }
+
 native.focus = on => {
   windowFocused = on
   if (on) {
@@ -1525,30 +1620,41 @@ native.open = sid => { if (sess(sid)) openView({ t: 's', sid }) }
 /** Reattaches surviving runs before anything is launched. Dead runs show their saved output. */
 export async function reconcile(): Promise<void> {
   void refreshUsage()
+  const all = Object.values(ws.sessions)
+  // What is on a server waits for its connection (`settle` again, from connect.ts).
+  for (const s of all) if (s.host) { for (const rec of s.runs) runToSid.set(rec.id, s.id); const rec = lastRun(s); rt(s.id).state = !rec ? 'none' : !rec.ended ? 'unreachable' : rec.lost ? 'lost' : 'exited' }
+  await settle(all.filter(s => !s.host))
+}
+
+/** Brings sessions in line with their runs, on this Mac or on one server: a run that is alive is attached,
+ *  unless it is already, and one that has ended is marked so. */
+export async function settle(list: Session[], host?: string): Promise<void> {
   const pending: string[] = []
-  for (const s of Object.values(ws.sessions)) {
+  for (const s of list) {
     for (const rec of s.runs) runToSid.set(rec.id, s.id)
     const rec = lastRun(s)
     if (rec && !rec.ended) pending.push(rec.id)
   }
-  const st = pending.length ? await rpc<Record<string, any>>('run.status', { ids: pending }).catch(() => ({} as Record<string, any>)) : {}
-  for (const s of Object.values(ws.sessions)) {
+  const st = pending.length ? await rpc<Record<string, any>>('run.status', { ids: pending, host }).catch(() => ({} as Record<string, any>)) : {}
+  for (const s of list) {
+    if (sess(s.id) !== s) continue
     const rec = lastRun(s)
     if (!rec) continue
     const r = rt(s.id)
     if (rec.ended) {
-      r.state = rec.lost ? 'lost' : 'exited'
+      if (!isLive(s.id)) r.state = rec.lost ? 'lost' : 'exited'
       continue
     }
     const x = st[rec.id]
     if (x?.s === 'live') {
-      r.state = 'starting'
       const t = termFor(s.id)
+      if (isLive(s.id) && (r.state === 'starting' || t.run === rec.id)) continue // attached already, or being started here
+      r.state = 'starting'
       t.attach(rec.id, false)
-      rpc('run.attach', { id: rec.id }).then(ok => { if (!ok) native.closed(rec.id) })
+      rpc('run.attach', { id: rec.id, host }).then(ok => { if (!ok) native.closed(rec.id) }, () => native.closed(rec.id, host ? 'offline' : undefined))
     } else if (x?.s === 'exited') {
-      finishRun(s.id, rec.id, { code: x.code, sig: x.sig, ended: x.ended }, false)
-    } else if (x) {
+      finishRun(s.id, rec.id, { code: x.code, sig: x.sig, ended: x.ended }, !mine(s))
+    } else if (x && !(host && x.s === 'none')) { // a server says none of a run that isn't yours to watch
       r.state = 'lost'
       finishRun(s.id, rec.id, { ended: Date.now(), lost: true }, true)
     } else {
@@ -1569,6 +1675,10 @@ export function ensureHistory(sid: string): void {
   if (!s) return
   const rec = lastRun(s)
   if (!rec || !rec.ended || isLive(sid)) { if (rec) historyShown.add(sid); return }
+  if (s.host && !online.has(s.host)) return // its output is on the server: read when that answers
+  // About to run again (`wake`): megabytes of a long session's old output would be read and played only for the
+  // agent to draw over them, and its start would wait for that.
+  if (waking.has(sid)) return
   historyShown.add(sid)
   const t = termFor(sid)
   const shown = t.showHistory(rec.id).then(found => {

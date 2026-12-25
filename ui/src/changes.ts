@@ -3,16 +3,57 @@
 import { rpc } from './bridge'
 import { dragFrom } from './canvas'
 import { openPreview, resolveRoot } from './explorer'
-import { basename, dirname, invalidate, rootById, tildify } from './store'
+import { basename, dirname, hostOf, invalidate, rootById, shown, tildify, touched, ws } from './store'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, prompt, setKids, toast } from './ui'
 import { absPath, copyPath, refreshDocs } from './views'
 
 interface Item { path: string; orig?: string; x: string; y: string; kind: 'staged' | 'unstaged' | 'untracked' | 'conflict' }
-interface Status { branch: string; oid: string; upstream: boolean; ahead: number; behind: number; items: Item[]; error?: string; at: number }
+/** `n`: how many files have something uncommitted. A file changed both in the index and on disk is two items. */
+interface Status { branch: string; oid: string; upstream: boolean; ahead: number; behind: number; items: Item[]; n: number; error?: string; at: number }
 interface Commit { hash: string; short: string; author: string; at: number; subject: string; local: boolean }
 interface Log { key: string; commits: Commit[]; files: Map<string, { path: string; st: string }[]> }
 
 const byRoot = new Map<string, Status>()
+const reads = new Map<string, number>()
+
+/** Reads a checkout's status, for the Changes panel and for the count beside its project. A read that a newer
+ *  one of the same checkout overtook is dropped. */
+async function readStatus(rootId: string): Promise<Status | null> {
+  const r = rootById(rootId)?.root
+  if (!r) return null
+  const mine = (reads.get(rootId) ?? 0) + 1
+  reads.set(rootId, mine)
+  const res = await rpc<any>('git.status', { path: r.path, host: r.host }).catch((e: Error) => ({ error: e.message }))
+  if (reads.get(rootId) !== mine) return null
+  const before = byRoot.get(rootId)
+  const none = { branch: '', oid: '', upstream: false, ahead: 0, behind: 0, items: [], n: 0 }
+  const under = r.git?.top && r.path.startsWith(r.git.top + '/') ? r.path.slice(r.git.top.length + 1) + '/' : ''
+  const st: Status = res.error ? { ...none, error: res.error, at: Date.now() } : { ...parse(res.raw, under), at: Date.now() }
+  byRoot.set(rootId, st)
+  if (st.branch && r.git && r.git.branch !== st.branch && st.branch !== '(detached)') { r.git.branch = st.branch; invalidate('sidebar', 'toolbar', 'headers') }
+  if (JSON.stringify(st.items) !== JSON.stringify(before?.items ?? [])) { invalidate('explorer'); refreshDocs() }
+  if (st.n !== (before?.n ?? 0)) invalidate('sidebar')
+  return st
+}
+
+/** How many files a checkout has uncommitted, once it has been read. */
+export const uncommitted = (rootId: string): number => byRoot.get(rootId)?.n ?? 0
+
+/** Keeps the count of uncommitted files beside each project: reads the checkouts never read, those not read for
+ *  `maxAge` ms and those an agent has just finished a turn in, one at a time. Nothing is read with the count hidden. */
+let scanning = false
+export async function scanChanges(maxAge = Infinity): Promise<void> {
+  if (!shown('git.changes')) { touched.clear(); return }
+  if (scanning) return
+  scanning = true
+  try {
+    for (const p of ws.projects) for (const r of p.roots) {
+      if (!r.git) continue
+      const st = byRoot.get(r.id), age = st ? Date.now() - st.at : Infinity
+      if (touched.delete(r.id) ? age > 1500 : !st || age > maxAge) await readStatus(r.id)
+    }
+  } finally { scanning = false }
+}
 
 /** Status letter per changed file, for decorating the tree. */
 export function gitMarks(rootId: string): Map<string, string> {
@@ -30,7 +71,7 @@ export function gitMarks(rootId: string): Map<string, string> {
 /** Git names files from the top of the repository. `under` is where the shown folder lies in it, with a slash
  *  at its end: only the folder's own files are kept, named from the folder, as every Git action here names them. */
 function parse(raw: string, under = ''): Omit<Status, 'at'> {
-  const out: Omit<Status, 'at'> = { branch: '', oid: '', upstream: false, ahead: 0, behind: 0, items: [] }
+  const out: Omit<Status, 'at'> = { branch: '', oid: '', upstream: false, ahead: 0, behind: 0, items: [], n: 0 }
   const f = raw.split('\0')
   for (let i = 0; i < f.length; i++) {
     const e = f[i]
@@ -52,6 +93,7 @@ function parse(raw: string, under = ''): Omit<Status, 'at'> {
     } else if (e[0] === '?') out.items.push({ path: e.slice(2), x: '?', y: '?', kind: 'untracked' })
   }
   if (under) out.items = out.items.filter(i => i.path.startsWith(under)).map(i => ({ ...i, path: i.path.slice(under.length), orig: i.orig?.startsWith(under) ? i.orig.slice(under.length) : i.orig }))
+  out.n = new Set(out.items.map(i => i.path)).size
   return out
 }
 
@@ -73,7 +115,6 @@ class Changes {
   private boxEl = h('div', { class: 'ch-commit', hidden: true }, this.msg, h('div', { class: 'ch-commit-row' }, this.commitBtn, this.moreBtn))
   el = h('div', { class: 'changes' }, this.headEl, this.boxEl, this.listEl)
   private shown: string | null = null
-  private gen = 0
   private timer = 0
   private busy = ''
   private amend = false
@@ -103,25 +144,15 @@ class Changes {
   }
 
   private async fetch(rootId: string): Promise<void> {
-    const r = rootById(rootId)?.root
-    if (!r) return
-    const g = ++this.gen
-    const res = await rpc<any>('git.status', { path: r.path }).catch((e: Error) => ({ error: e.message }))
-    if (g !== this.gen) return
-    const before = JSON.stringify(byRoot.get(rootId)?.items ?? [])
-    const none = { branch: '', oid: '', upstream: false, ahead: 0, behind: 0, items: [] }
-    const under = r.git?.top && r.path.startsWith(r.git.top + '/') ? r.path.slice(r.git.top.length + 1) + '/' : ''
-    const st: Status = res.error ? { ...none, error: res.error, at: Date.now() } : { ...parse(res.raw, under), at: Date.now() }
-    byRoot.set(rootId, st)
-    if (st.branch && r.git && r.git.branch !== st.branch && st.branch !== '(detached)') { r.git.branch = st.branch; invalidate('sidebar', 'toolbar', 'headers') }
-    if (JSON.stringify(st.items) !== before) { invalidate('explorer'); refreshDocs() }
+    const st = await readStatus(rootId), r = rootById(rootId)?.root
+    if (!st || !r) return
     // History follows the tip and what is pushed.
     const key = `${st.oid}:${st.ahead}:${st.behind}`
     if (!st.error && this.logs.get(rootId)?.key !== key) void this.history(rootId, r.path, key)
   }
 
   private async history(rootId: string, path: string, key: string): Promise<void> {
-    const res = await rpc<any>('git.act', { root: path, op: 'log', max: 40 }).catch(() => null)
+    const res = await rpc<any>('git.act', { root: path, op: 'log', max: 40, host: hostOf(rootId) }).catch(() => null)
     if (!res || res.error) return
     const local = new Set<string>(String(res.ahead ?? '').split('\n').filter(Boolean))
     const commits: Commit[] = String(res.text).split('\n').filter(Boolean).map(l => {
@@ -138,7 +169,7 @@ class Changes {
     if (!r || this.busy) return false
     this.busy = busy || op
     this.render()
-    const res = await rpc<any>('git.act', { root: r.path, op, ...args }).catch((e: Error) => ({ error: e.message }))
+    const res = await rpc<any>('git.act', { root: r.path, op, ...args, host: r.host }).catch((e: Error) => ({ error: e.message }))
     this.busy = ''
     if (res.error) void alert('Git couldn’t finish', String(res.error).slice(0, 1200))
     await this.update(true)
@@ -186,7 +217,7 @@ class Changes {
       { label: 'Amend Last Commit', checked: this.amend, disabled: !last, run: async () => {
         this.amend = !this.amend
         if (this.amend && !this.msg.value.trim() && r) {
-          const m = await rpc<any>('git.act', { root: r.path, op: 'message' }).catch(() => null)
+          const m = await rpc<any>('git.act', { root: r.path, op: 'message', host: r.host }).catch(() => null)
           if (m?.text) { this.msg.value = String(m.text).trim(); this.grow() }
         }
         this.paintBox()
@@ -207,7 +238,7 @@ class Changes {
   private async branchMenu(at: HTMLElement, st: Status): Promise<void> {
     const r = this.shown ? rootById(this.shown)?.root : undefined
     if (!r) return
-    const res = await rpc<any>('git.act', { root: r.path, op: 'branches' }).catch(() => ({ text: '' }))
+    const res = await rpc<any>('git.act', { root: r.path, op: 'branches', host: r.host }).catch(() => ({ text: '' }))
     const local: string[] = [], remote: string[] = []
     for (const l of String(res.text ?? '').split('\n')) {
       const ref = l.split('\t')[0]
@@ -310,7 +341,7 @@ class Changes {
       if (open) { this.open.delete(c.hash); this.render(); return }
       this.open.add(c.hash)
       if (!log.files.has(c.hash)) {
-        const res = await rpc<any>('git.act', { root: rootPath, op: 'files', name: c.hash }).catch(() => null)
+        const res = await rpc<any>('git.act', { root: rootPath, op: 'files', name: c.hash, host: hostOf(rootId) }).catch(() => null)
         log.files.set(c.hash, String(res?.text ?? '').split('\n').filter(Boolean).map(l => { const f = l.split('\t'); return { st: f[0][0], path: f[f.length - 1] } }))
       }
       this.render()
@@ -369,7 +400,7 @@ class Changes {
         { sep: true },
         { label: 'Copy Path', run: () => copyPath(rootId, it.path) },
         { label: 'Copy Relative Path', run: () => copyPath(rootId, it.path, true) },
-        { label: 'Reveal in Finder', run: () => rpc('reveal', { path: absPath(rootId, it.path) }) },
+        ...(hostOf(rootId) ? [] : [{ label: 'Reveal in Finder', run: () => rpc('reveal', { path: absPath(rootId, it.path) }) }]),
       ]
       void popup(items, e.clientX, e.clientY)
     })

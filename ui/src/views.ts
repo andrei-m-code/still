@@ -4,7 +4,7 @@ import { goBack, focusActive } from './actions'
 import { boot, rpc } from './bridge'
 import { esc, highlight } from './highlight'
 import { vkey } from './layout'
-import { type View, basename, rootById } from './store'
+import { type View, basename, hostOf, rootById } from './store'
 import { alert, h, icon, toast } from './ui'
 
 export interface DocView {
@@ -170,7 +170,7 @@ class FileView extends Base {
   label(): string { return basename(this.path) }
   async load(): Promise<void> {
     const abs = absPath(this.root, this.path)
-    const st = await rpc<any>('fs.stat', { path: abs }).catch(() => null)
+    const st = await rpc<any>('fs.stat', { path: abs, host: hostOf(this.root) }).catch(() => null)
     if (this.area) { // being edited: the text stays, and a change on disk is only pointed out
       if (!this.stale && (!st?.exists || st.mtime !== this.mtime)) { this.stale = true; this.editBanner() }
       return
@@ -186,8 +186,9 @@ class FileView extends Base {
     this.editable = false // until the text is read again, whole
     const image = IMAGE.test(this.path) && !this.source
     this.el.classList.toggle('pic', image)
+    if (image && hostOf(this.root)) { this.note(`Image · ${fmtSize(st.size)}. Pictures on a server don’t show here yet.`); return }
     if (image) { this.showImage(abs, st.size, st.mtime); return }
-    const r = await rpc<any>('fs.read', { path: abs, max: 2 << 20 }).catch((e: Error) => ({ error: e.message }))
+    const r = await rpc<any>('fs.read', { path: abs, max: 2 << 20, host: hostOf(this.root) }).catch((e: Error) => ({ error: e.message }))
     if (r.error) { this.note(r.error === 'Permission denied' ? 'Still can’t read this file. Check its permissions.' : r.error); return }
     if (r.bin) { this.note(`Binary file · ${fmtSize(r.size)}. Open it in another app to view it.`); return }
     // Output logs (root '/') follow their end while the view is scrolled to the bottom.
@@ -246,7 +247,7 @@ class FileView extends Base {
     if (!area || (!this.dirty && !over)) return
     const typed = area.value
     const text = this.crlf ? typed.replace(/\n/g, '\r\n') : typed
-    const r = await rpc<any>('fs.write', { path: absPath(this.root, this.path), text, mtime: over ? undefined : this.mtime }).catch((e: Error) => ({ error: e.message }))
+    const r = await rpc<any>('fs.write', { path: absPath(this.root, this.path), text, mtime: over ? undefined : this.mtime, host: hostOf(this.root) }).catch((e: Error) => ({ error: e.message }))
     if (r.conflict) { this.stale = true; this.editBanner(); return }
     if (r.error) { toast(r.error, true); return }
     this.mtime = r.mtime
@@ -354,7 +355,7 @@ class DiffView extends Base {
     const rt = rootById(this.root)?.root
     if (!rt) { this.note('This root is no longer part of the workspace.'); return }
     if (this.raw && this.body.childElementCount && !['staged', 'unstaged', 'untracked'].includes(this.kind)) return // a commit doesn't change
-    const r = await rpc<any>('git.diff', { root: rt.path, path: this.path, kind: this.kind }).catch((e: Error) => ({ error: e.message }))
+    const r = await rpc<any>('git.diff', { root: rt.path, path: this.path, kind: this.kind, host: rt.host }).catch((e: Error) => ({ error: e.message }))
     if (r.error) { this.note(r.error); return }
     if (r.text === this.raw && this.body.childElementCount) return
     this.raw = r.text
