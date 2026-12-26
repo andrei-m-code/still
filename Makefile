@@ -17,7 +17,7 @@ build/still-worker: native/worker.c
 
 build/Still: $(SWIFT)
 	@mkdir -p build
-	swiftc -O -swift-version 5 -target $(TARGET) -o $@ $(SWIFT) -framework AppKit -framework WebKit -framework UserNotifications
+	swiftc -O -swift-version 5 -target $(TARGET) -o $@ $(SWIFT) -framework AppKit -framework WebKit -framework UserNotifications -framework IOKit
 
 build/ui/app.js: $(UI) node_modules/.ok
 	@mkdir -p build/ui
@@ -99,7 +99,7 @@ REL := build/release
 release: $(APP)
 	rm -rf $(REL)
 	mkdir -p $(REL)/dmg
-	swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 -o $(REL)/Still-x86_64 $(SWIFT) -framework AppKit -framework WebKit -framework UserNotifications
+	swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 -o $(REL)/Still-x86_64 $(SWIFT) -framework AppKit -framework WebKit -framework UserNotifications -framework IOKit
 	clang -O2 -Wall -Wextra -Wno-unused-parameter -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -o $(REL)/still-worker native/worker.c
 	cp -R $(APP) $(REL)/Still.app
 	lipo -create build/Still $(REL)/Still-x86_64 -output $(REL)/Still.app/Contents/MacOS/Still

@@ -956,14 +956,19 @@ function promptEmpty(t: TermView): boolean {
   return false
 }
 
-// Typing into a session that asks for you answers it: Claude sends no event when a prompt is declined.
+// Typing into a session that asks for you answers it: Claude sends no event when a prompt is declined, nor
+// when a permission is given, and the tool it was given for may run long. So the answer itself says that
+// Claude goes on: Return, or the number of a choice. Codex's title doesn't change when it goes on.
 onInput((sid, d) => {
-  const r = rt(sid)
+  const r = rt(sid), asks = r.attn && r.attn.kind !== 'failed' ? r.attn : undefined
   if (d.includes('\r')) r.turn = true
-  if (r.attn && !r.attn.acked && r.attn.kind !== 'failed') {
-    acknowledge(sid)
-    if (sess(sid)?.kind === 'codex' && r.agent === 'needs') r.agent = 'working' // its title doesn't change when it goes on
+  if (!asks) return
+  const fresh = !asks.acked
+  if (r.agent === 'needs' && (sess(sid)?.kind === 'codex' ? fresh : asks.kind === 'input' && /^[1-9\r]$/.test(d))) {
+    r.agent = 'working'
+    if (!fresh) { invalidate('sidebar', 'headers'); syncBadge() }
   }
+  if (fresh) acknowledge(sid)
 })
 
 /** Work ended. It earns the finished dot only if something started it: Claude also works on its own (a
@@ -1439,10 +1444,10 @@ async function checkBackgrounded(sid: string): Promise<void> {
   await start(sid, 'bg')
 }
 
-function raise(sid: string, kind: 'input' | 'question', msg: string, at?: number): void {
+function raise(sid: string, kind: 'input' | 'question', msg: string, at?: number, from?: { use?: string; by?: string }): void {
   const r = rt(sid)
   if (r.attn && !r.attn.acked && r.attn.kind === kind) { r.attn.msg = msg; return }
-  r.attn = { kind, since: at || Date.now(), msg }
+  r.attn = { kind, since: at || Date.now(), msg, ...from }
   const s = sess(sid)
   if (s && !s.muted && mine(s) && ws.settings.notifications && !windowFocused) {
     rpc('notify', { title: `${s.name} · ${proj(s.project)?.name ?? ''}`, body: msg, sid }).catch(() => {})
@@ -1556,6 +1561,11 @@ function onEvent(sid: string, ev: any): void {
   lastEv.set(sid, key)
   const r = rt(sid)
   const clear = () => { if (r.attn && r.attn.kind !== 'failed') r.attn = undefined }
+  // It asks, and nobody answered in its terminal. Then only the tool it asked about moves it: its question
+  // or plan by the call's id, a permission by who wanted it. Other tools run on meanwhile (a subagent
+  // beside the one that waits, the rest of a batch), and the question stays open.
+  const a = r.attn && !r.attn.acked && r.attn.kind !== 'failed' ? r.attn : undefined
+  const open = !!a && !(a.use ? ev.use === a.use : (ev.agent ?? '') === (a.by ?? ''))
   const running = () => s.tasks?.filter(t => t.state === 'running').length ?? 0
   const before = running(), was = look(sid)
   const tasks = trackTasks(s, ev)
@@ -1580,12 +1590,13 @@ function onEvent(sid: string, ev: any): void {
       break
     case 'PreToolUse':
       r.turn = true
-      if (ev.tool === 'AskUserQuestion') { r.agent = 'needs'; raise(sid, 'question', 'Has a question for you', ev.at) }
-      else if (ev.tool === 'ExitPlanMode') { r.agent = 'needs'; raise(sid, 'input', 'Plan ready for review', ev.at) }
-      else if (!ev.agent || r.idle === undefined) r.agent = 'working'
+      if (ev.tool === 'AskUserQuestion') { r.agent = 'needs'; raise(sid, 'question', 'Has a question for you', ev.at, { use: ev.use }) }
+      else if (ev.tool === 'ExitPlanMode') { r.agent = 'needs'; raise(sid, 'input', 'Plan ready for review', ev.at, { use: ev.use }) }
+      else if (!a && (!ev.agent || r.idle === undefined)) r.agent = 'working'
       break
     case 'PostToolUse':
       r.turn = true
+      if (open) break
       // A tool that ran in the main conversation (`agent` names the subagent otherwise) means Claude is on a
       // turn, whatever its title last said, and however the turn began: not every one sends UserPromptSubmit.
       // A subagent's tool says so only where nothing else can, since one in the background runs while Claude rests.
@@ -1595,8 +1606,8 @@ function onEvent(sid: string, ev: any): void {
     case 'Notification': {
       const type = String(ev.type ?? '')
       const m = String(ev.message ?? '')
-      if (type === 'permission_prompt' || (!type && /permission/i.test(m))) { r.agent = 'needs'; raise(sid, 'input', m || 'Needs your permission', ev.at) }
-      else if (type === 'elicitation_dialog') { r.agent = 'needs'; raise(sid, 'question', m || 'Has a question for you', ev.at) }
+      if (type === 'permission_prompt' || (!type && /permission/i.test(m))) { r.agent = 'needs'; raise(sid, 'input', m || 'Needs your permission', ev.at, { by: ev.agent }) }
+      else if (type === 'elicitation_dialog') { r.agent = 'needs'; raise(sid, 'question', m || 'Has a question for you', ev.at, { by: ev.agent }) }
       else if (type === 'idle_prompt' || /waiting for your input/i.test(m)) { if (r.agent !== 'needs') r.agent = 'ready' }
       break
     }

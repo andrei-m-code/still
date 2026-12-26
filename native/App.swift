@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.pwr_mgt
 import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
@@ -349,7 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "detach": runs.detach(id)
     case "drag": dragRects = (a["r"] as? [[Double]] ?? []).compactMap { $0.count == 4 ? NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
     case "live": liveCount = a["n"] as? Int ?? 0
-    case "awake": keepAwake(a["on"] as? Bool ?? false, display: a["display"] as? Bool ?? false, linger: a["linger"] as? Bool ?? false)
+    case "awake": keepAwake(a["on"] as? Bool ?? false, display: a["display"] as? Bool ?? false, lid: a["lid"] as? Bool ?? false, linger: a["linger"] as? Bool ?? false)
     case "badge": NSApp.dockTile.badgeLabel = (a["n"] as? Int ?? 0) > 0 ? String(a["n"] as! Int) : nil
     default: break
     }
@@ -359,23 +360,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
   private var awake: NSObjectProtocol?
   private var awakeDisplay = false
+  private var lidHold: IOPMAssertionID = 0
   private var letGo: DispatchWorkItem?
 
   private let saves = DispatchQueue(label: "app.still.saves", qos: .utility)
 
   /// Holds off the Mac's idle sleep, and with `display` keeps the screen on too (so it doesn't lock by itself).
+  /// With `lid` it also holds off system sleep itself, as `caffeinate -s` does: closing the lid then turns the
+  /// screen off and leaves the Mac running. macOS honors that on power only; on battery the lid still sleeps it.
   /// With `linger` it lets go half a minute later, so a pause between an agent's turns is no chance to fall asleep.
-  func keepAwake(_ on: Bool, display: Bool, linger: Bool) {
+  func keepAwake(_ on: Bool, display: Bool, lid: Bool, linger: Bool) {
     letGo?.cancel(); letGo = nil
     let end = { [weak self] in
-      if let t = self?.awake { ProcessInfo.processInfo.endActivity(t) }
-      self?.awake = nil
+      guard let self else { return }
+      if let t = self.awake { ProcessInfo.processInfo.endActivity(t) }
+      self.awake = nil
+      if self.lidHold != 0 { IOPMAssertionRelease(self.lidHold); self.lidHold = 0 }
     }
     if on {
-      if awake != nil && display == awakeDisplay { return }
+      if awake != nil && display == awakeDisplay && lid == (lidHold != 0) { return }
       end()
       awakeDisplay = display
       awake = ProcessInfo.processInfo.beginActivity(options: display ? [.idleSystemSleepDisabled, .idleDisplaySleepDisabled] : .idleSystemSleepDisabled, reason: "Keep Awake")
+      if lid {
+        var id: IOPMAssertionID = 0
+        if IOPMAssertionCreateWithName(kIOPMAssertionTypePreventSystemSleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Keep Awake with the lid closed" as CFString, &id) == kIOReturnSuccess { lidHold = id }
+      }
     } else if linger {
       let later = DispatchWorkItem(block: end)
       letGo = later

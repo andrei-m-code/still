@@ -81,6 +81,11 @@ function awakeControl(): HTMLElement {
         { label: 'Keep the Mac Awake', header: true },
         when('While Working', 'Only while Claude or Codex is on a turn', false),
         when('Always', 'The whole time Still is open', true),
+        { sep: true },
+        { label: 'Keep Running with the Lid Closed', note: 'On power; on battery the Mac sleeps', checked: !!st.awakeLid,
+          run: () => { st.awakeLid = !st.awakeLid || undefined; store.save(); store.syncBadge(); store.invalidate('toolbar') } },
+        { sep: true },
+        { label: 'Keep Awake Settings…', run: () => openSettings('general', 'Keep Mac awake') },
       ]) },
       h('span', null, always ? 'Always' : 'While Working'), icon('down')))
 }

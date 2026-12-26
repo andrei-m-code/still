@@ -90,8 +90,9 @@ export interface Settings {
   /** How fine the grid is that windows snap to in a custom layout. Unset is medium. */
   snap?: 'fine' | 'coarse'
   /** Keep Awake: the Mac isn't let to sleep by itself, while an agent works or (`always`) for as long as Still is open.
-   *  The display may still turn off and lock, unless `awakeDisplay` keeps it on too. */
-  awake?: boolean; awakeWhen?: 'always'; awakeDisplay?: boolean
+   *  With the lid open the display may still turn off and lock, unless `awakeDisplay` keeps it on too. Closing
+   *  the lid puts the Mac to sleep, unless `awakeLid` keeps it running (macOS allows that on power only). */
+  awake?: boolean; awakeWhen?: 'always'; awakeDisplay?: boolean; awakeLid?: boolean
 }
 /** Claude's rate limits as its status line last reported them: percent used and when each resets (ms). */
 export interface UsageWindow { pct: number; resets: number }
@@ -252,7 +253,9 @@ export function dirname(p: string): string {
 
 export type RunState = 'none' | 'starting' | 'live' | 'exited' | 'lost' | 'unreachable'
 export type AgentState = 'working' | 'needs' | 'ready' | 'unknown'
-export interface Attn { kind: 'input' | 'question' | 'failed'; since: number; msg: string; acked?: boolean }
+/** A session calls for its user. `use` is the tool call that asks (a question, a plan), `by` the subagent that
+ *  wants a permission (none: the main conversation): what tells the answer from other work going on. */
+export interface Attn { kind: 'input' | 'question' | 'failed'; since: number; msg: string; acked?: boolean; use?: string; by?: string }
 export interface Rt {
   state: RunState; agent: AgentState; attn?: Attn; unseen?: boolean; stopAt?: number; note?: string
   /** A rename made in Still that the agent hasn't been told about yet. */
@@ -336,10 +339,11 @@ export function attention(): { sid: string; a: Attn }[] {
 }
 
 /** A live Claude or Codex session is busy: on its own turn, or (Claude) with a subagent it started still
- *  running in the background. It isn't while it needs you. */
+ *  running in the background. It isn't while it asks you something, whatever else of it runs on: a question
+ *  waits for you, and the Mac is not kept awake for it. */
 export function isWorking(sid: string): boolean {
   const s = sess(sid), r = rt(sid)
-  if (!isAgent(s?.kind) || !isLive(sid) || r.state === 'starting' || (r.attn && !r.attn.acked)) return false
+  if (!isAgent(s?.kind) || !isLive(sid) || r.state === 'starting' || r.agent === 'needs' || (r.attn && !r.attn.acked)) return false
   return r.agent === 'working' || !!s?.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
 }
 
@@ -355,6 +359,7 @@ export function syncBadge(): void {
   for (const id in ws.sessions) if (isLive(id) && !ws.sessions[id].host) { live++; working ||= isWorking(id) }
   if (live !== liveSent) send('live', { n: (liveSent = live) })
   // Work that ends lets go of the Mac a little later (`linger`); the switch does at once.
-  const st = ws.settings, awake = !st.awake || !(st.awakeWhen === 'always' || working) ? 0 : st.awakeDisplay ? 2 : 1
-  if (awake !== awakeSent) { send('awake', { on: (awakeSent = awake) > 0, display: awake > 1, linger: !!st.awake }); invalidate('toolbar') }
+  // What is held, as bits: awake, the display too, with the lid closed too.
+  const st = ws.settings, awake = !st.awake || !(st.awakeWhen === 'always' || working) ? 0 : 1 | (st.awakeDisplay ? 2 : 0) | (st.awakeLid ? 4 : 0)
+  if (awake !== awakeSent) { send('awake', { on: (awakeSent = awake) > 0, display: !!(awake & 2), lid: !!(awake & 4), linger: !!st.awake }); invalidate('toolbar') }
 }
