@@ -976,8 +976,10 @@ function finished(sid: string): void {
   if (s) { touched.add(s.root); invalidate('changes') }
 }
 
-// Claude's title is "<status> <name>": ✳ when idle or waiting on you, a spinner while it works.
-// It is the truth for Working: hooks miss an Esc interrupt, and background subagents fire tool hooks while idle.
+// Claude's title is "<status> <name>": ✳ when idle or waiting on you, a spinner while it works. What it says
+// is true when it is written, but Claude writes it only now and then: it sits on one spinner frame for hours,
+// through turns that end and begin. So a change of title is news (it is how an Esc interrupt shows, which no
+// hook reports), and the lack of one says nothing: the hooks in `onEvent` say the rest.
 onTitle((sid, title) => {
   const s = sess(sid)
   if (s?.kind === 'codex') { codexTitle(s, title); return }
@@ -993,9 +995,10 @@ onTitle((sid, title) => {
     else if (r.agent === 'working') { r.agent = 'ready'; finished(sid) }
     invalidate('sidebar', 'headers')
     syncBadge()
-  } else if (!idle && r.agent === 'ready') {
+  } else if (!idle && (r.agent === 'ready' || (r.agent === 'needs' && !(r.attn && !r.attn.acked)))) {
     // Stop came, and Claude went straight on (a background task ended, a hook sent it back): the title
-    // never turned idle in between, so only the spinner still turning says it works.
+    // never turned idle in between, so only the spinner still turning says it works. Likewise after a
+    // question that was answered here: no spinner frame is written while one waits.
     r.agent = 'working'
     r.turn = true
     invalidate('sidebar', 'headers')
@@ -1458,7 +1461,6 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 /** Follows the background shells and subagents a Claude session starts. Returns whether anything changed. */
 function trackTasks(s: Session, ev: any): boolean {
   const d = ev.data
-  if (!d || typeof d !== 'object') return false
   const list = (s.tasks ??= [])
   const at: number = ev.at || Date.now()
   const find = (id: string) => (id ? list.find(t => t.id === id) : undefined)
@@ -1467,6 +1469,14 @@ function trackTasks(s: Session, ev: any): boolean {
     list.push({ ...t, state: 'running', started: at })
     if (list.length > 40) list.splice(0, list.length - 40)
   }
+  // A subagent's tool call names it. One whose start went unseen (Still was closed, or it runs under a
+  // workflow) is running all the same.
+  let met = false
+  if ((ev.event === 'PreToolUse' || ev.event === 'PostToolUse') && str(ev.agent) && !find(ev.agent)) {
+    add({ id: ev.agent, kind: 'agent', label: 'Agent' })
+    met = true
+  }
+  if (!d || typeof d !== 'object') return met
   const end = (t: BgTask | undefined, state: 'done' | 'stopped') => { if (t?.state === 'running') { t.state = state; t.ended = at } }
   const inp = d.tool_input ?? {}
   const res = d.tool_response ?? {}
@@ -1478,7 +1488,7 @@ function trackTasks(s: Session, ev: any): boolean {
         q.push(str(inp.description) || str(inp.subagent_type))
         pendingAgents.set(s.id, q.slice(-8))
       }
-      return false
+      return met
     case 'PostToolUse':
       if (ev.tool === 'Bash' && str(res.backgroundTaskId)) {
         add({ id: res.backgroundTaskId, kind: 'shell', label: str(inp.description) || str(inp.command) || 'Shell', detail: str(inp.command), out: str(res.backgroundOutputPath) || undefined })
@@ -1494,7 +1504,7 @@ function trackTasks(s: Session, ev: any): boolean {
         return true
       }
       if (/^(TaskStop|KillShell|KillBash)$/.test(ev.tool)) { end(find(str(inp.task_id) || str(inp.shell_id) || str(res.task_id)), 'stopped'); return true }
-      return false
+      return met
     case 'SubagentStart': {
       const id = str(d.agent_id)
       if (!id) return false
@@ -1505,12 +1515,15 @@ function trackTasks(s: Session, ev: any): boolean {
     }
     case 'SubagentStop':
     case 'Stop': {
-      // Both list every background task still running in the session: anything missing has finished.
+      // Both list every background task still running in the session. A workflow is agents at work, as a
+      // subagent is. A shell missing from the list has finished: nothing else says so. A subagent missing
+      // from it may still run (one in the foreground, or under a workflow or another subagent, isn't
+      // listed), so only the end of Claude's own turn ends it this way; its own stop does otherwise.
       if (Array.isArray(d.background_tasks)) {
         const running = d.background_tasks.filter((b: any) => b?.status === 'running' && str(b.id))
-        for (const b of running) add({ id: b.id, kind: b.type === 'subagent' ? 'agent' : 'shell', label: str(b.description) || str(b.command) || str(b.agent_type), detail: str(b.command) || str(b.agent_type) })
+        for (const b of running) add({ id: b.id, kind: b.type === 'subagent' || b.type === 'workflow' ? 'agent' : 'shell', label: str(b.description) || str(b.command) || str(b.agent_type) || str(b.name), detail: str(b.command) || str(b.agent_type) })
         const live = new Set(running.map((b: any) => b.id))
-        for (const t of list) if (!live.has(t.id)) end(t, 'done')
+        for (const t of list) if (!live.has(t.id) && (t.kind === 'shell' || ev.event === 'Stop')) end(t, 'done')
       }
       if (ev.event === 'SubagentStop') {
         const t = find(str(d.agent_id))
@@ -1521,7 +1534,7 @@ function trackTasks(s: Session, ev: any): boolean {
       return true
     }
   }
-  return false
+  return met
 }
 
 /** Claude's status line names the model and effort in use. With no effort asked for, that is the model's default. */
@@ -1569,11 +1582,14 @@ function onEvent(sid: string, ev: any): void {
       r.turn = true
       if (ev.tool === 'AskUserQuestion') { r.agent = 'needs'; raise(sid, 'question', 'Has a question for you', ev.at) }
       else if (ev.tool === 'ExitPlanMode') { r.agent = 'needs'; raise(sid, 'input', 'Plan ready for review', ev.at) }
-      else if (r.idle === undefined) r.agent = 'working'
+      else if (!ev.agent || r.idle === undefined) r.agent = 'working'
       break
     case 'PostToolUse':
       r.turn = true
-      if (r.idle === undefined || (r.agent === 'needs' && !r.idle)) r.agent = 'working'
+      // A tool that ran in the main conversation (`agent` names the subagent otherwise) means Claude is on a
+      // turn, whatever its title last said, and however the turn began: not every one sends UserPromptSubmit.
+      // A subagent's tool says so only where nothing else can, since one in the background runs while Claude rests.
+      if (!ev.agent || r.idle === undefined || (r.agent === 'needs' && !r.idle)) r.agent = 'working'
       clear()
       break
     case 'Notification': {
