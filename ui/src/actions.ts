@@ -127,8 +127,9 @@ export async function defaultEffort(k: Kind, model: string, agent = false): Prom
 }
 
 /** A menu of an agent's models. The first item picks none and says which model that comes to, `def`; any other can be named. */
-export async function modelMenu(kind: Kind, cur: string, def: string, set: (model: string) => void): Promise<MenuItem[]> {
-  const list = await models(kind)
+export async function modelMenu(kind: Kind, cur: string, def: string, set: (model: string) => void, away = false): Promise<MenuItem[]> {
+  // Codex's list is of the computer it runs on: this one's says nothing about a server's.
+  const list = away && kind === 'codex' ? [] : await models(kind)
   return [
     { label: def ? `Default (${await modelName(kind, def)})` : 'Default', checked: !cur, run: () => set('') },
     { sep: true },
@@ -146,7 +147,7 @@ export async function modelMenu(kind: Kind, cur: string, def: string, set: (mode
 export async function sessionLaunch(s: Session): Promise<MenuItem[]> {
   const def = await defaultModel(s.kind), model = s.model || def
   return [
-    { label: model ? `Model: ${await modelName(s.kind, model)}` : 'Model', sub: await modelMenu(s.kind, s.model ?? '', def, m => setLaunch(s.id, 'model', m)) },
+    { label: model ? `Model: ${await modelName(s.kind, model)}` : 'Model', sub: await modelMenu(s.kind, s.model ?? '', def, m => setLaunch(s.id, 'model', m), !!s.host) },
     // A running session that was given no effort says itself what its default came to.
     await effortSlider(s.kind, model, s.effort ?? '', (!effortOf(s) && isLive(s.id) && rt(s.id).effort) || await defaultEffort(s.kind, model), e => setLaunch(s.id, 'effort', e)),
   ]
