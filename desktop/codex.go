@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/andrei-m-code/still/server/internal/proc"
+	"github.com/andrei-m-code/still/shared/proc"
 )
 
 func (h *host) codexHome() string {

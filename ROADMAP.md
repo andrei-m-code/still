@@ -122,11 +122,11 @@ folder the changes mix, so this is best after worktrees.
 This opens Still to Raycast, Shortcuts and scripts, and lets one agent start another. Use a socket checked by user id,
 as the workers do. `send` is powerful: keep it behind a setting.
 
-### 12. Still Connect (L)
+### 12. Still Cloud (L)
 
-Projects that live on a server and are shared by a team: everyone sees the same agents, terminals, files and changes, who
-works where, and can step in. An open source server and a hosted service. It has a spec of its own:
-[ROADMAP-STILL-REMOTE.md](ROADMAP-STILL-REMOTE.md).
+Share the sessions that run on your computer: with your phone, a browser, and your team, who see the same agents,
+terminals, files and changes, and can step in. A hosted relay, so there is no server to run: while your computer is
+off, it shows as offline on the other devices. The apps stay free and open here; the service is a product of its own.
 
 ## Small things
 

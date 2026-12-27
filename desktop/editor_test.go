@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/andrei-m-code/still/server/internal/runs"
+	"github.com/andrei-m-code/still/shared/runs"
 )
 
 func TestChosenEditor(t *testing.T) {

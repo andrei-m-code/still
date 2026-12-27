@@ -1,17 +1,17 @@
 // Still Connect from end to end: a real server on loopback, real sessions on it, and the connector the app has.
+// The server is a program of its own (Still Cloud's still-server), so these run only where STILL_SERVER names one.
 package main
 
 import (
 	"bufio"
-	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -19,23 +19,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andrei-m-code/still/server/internal/files"
-	"github.com/andrei-m-code/still/server/internal/invite"
-	"github.com/andrei-m-code/still/server/internal/keys"
-	"github.com/andrei-m-code/still/server/internal/runs"
-	"github.com/andrei-m-code/still/server/internal/serve"
-	"github.com/andrei-m-code/still/server/internal/state"
+	"github.com/andrei-m-code/still/shared/files"
+	"github.com/andrei-m-code/still/shared/invite"
+	"github.com/andrei-m-code/still/shared/keys"
+	"github.com/andrei-m-code/still/shared/runs"
 )
 
 // TestSignInWithAPassword is the way in without an invite: ask the address for its key, then sign in to the
 // server that has it.
 func TestSignInWithAPassword(t *testing.T) {
-	s, invited, _, _, r := testServer(t)
+	addUser, invited, _, _, r := testServer(t)
 	const password = "correct horse battery"
 	for _, login := range []string{"ben", "cat"} {
-		if _, err := s.AddUser(serve.NewUser{Login: login, Password: password}); err != nil {
-			t.Fatal(err)
-		}
+		addUser(login, password)
 	}
 	addr := r.ln.Addr().String()
 	data := t.TempDir()
@@ -248,8 +244,14 @@ func (r *relay) cut() {
 	r.conns = nil
 }
 
-func testServer(t *testing.T) (s *serve.Server, link invite.Link, project, dir string, r *relay) {
+// testServer starts the server program on loopback, with a project and a link that lets one person in.
+// addUser gives someone a login there.
+func testServer(t *testing.T) (addUser func(login, password string), link invite.Link, project, dir string, r *relay) {
 	t.Helper()
+	program := os.Getenv("STILL_SERVER")
+	if program == "" {
+		t.Skip("there is no server to talk to: STILL_SERVER names a still-server program")
+	}
 	worker := os.Getenv("STILL_WORKER")
 	if worker == "" {
 		name := "../build/still-worker"
@@ -274,40 +276,47 @@ func testServer(t *testing.T) (s *serve.Server, link invite.Link, project, dir s
 		t.Fatal(err)
 	}
 	dir = files.Real(folder)
-	store, err := state.Open(filepath.Join(data, "state.json"))
-	if err != nil {
-		t.Fatal(err)
+	free := func() net.Listener {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ln
 	}
-	id, err := keys.Load(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err := runs.New(filepath.Join(data, "runs"), worker)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	front, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ln := free() // where the server will listen: let go of just before it starts
+	listen := ln.Addr().String()
+	ln.Close()
+	front := free()
 	r = &relay{ln: front}
-	go r.serve(ln.Addr().String())
-	dead, err := net.Listen("tcp", "127.0.0.1:0") // an address where nobody answers, tried first
-	if err != nil {
+	go r.serve(listen)
+	dead := free() // an address where nobody answers, tried first
+	dead.Close()
+
+	var said strings.Builder
+	env := append(os.Environ(), "STILL_SERVER_DATA="+data) // where the server and its commands find each other
+	server := exec.Command(program, "serve", "--listen", listen, "--addr", dead.Addr().String(),
+		"--addr", front.Addr().String(), "--worker", worker, "--app", "off", "--name", "test")
+	server.Env, server.Stdout, server.Stderr = env, &said, &said
+	if err := server.Start(); err != nil {
 		t.Fatal(err)
 	}
-	dead.Close()
-	s = serve.New(serve.Config{Store: store, Runs: m, Env: runs.NewEnv(), Identity: id,
-		Addrs: []string{dead.Addr().String(), front.Addr().String()}, Version: "test", Log: slog.New(slog.DiscardHandler)})
-	ctx, cancel := context.WithCancel(context.Background())
-	go s.Serve(ctx, ln)
+	// run asks the running server for something, as its own commands do.
+	run := func(stdin string, args ...string) (string, error) {
+		c := exec.Command(program, args...)
+		c.Env, c.Stdin = env, strings.NewReader(stdin)
+		var out, complaint strings.Builder
+		c.Stdout, c.Stderr = &out, &complaint
+		if err := c.Run(); err != nil {
+			return "", fmt.Errorf("still-server %s: %v: %s", strings.Join(args, " "), err, complaint.String())
+		}
+		return strings.TrimSpace(out.String()), nil
+	}
 	t.Cleanup(func() {
-		cancel()
-		m.KillAll() // nothing a test started outlives it
+		server.Process.Kill()
+		server.Wait()
+		if m, err := runs.New(filepath.Join(data, "runs"), worker); err == nil {
+			m.KillAll() // nothing a test started outlives it
+		}
 		front.Close()
 		r.cut()
 		for i := 0; i < 50; i++ { // Windows holds a program's folder until it is gone
@@ -317,15 +326,37 @@ func testServer(t *testing.T) (s *serve.Server, link invite.Link, project, dir s
 			time.Sleep(100 * time.Millisecond)
 		}
 	})
-	p, err := s.AddProject("Checkout", dir, "")
-	if err != nil {
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err = run("", "status"); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the server didn't come up: %v\n%s", err, said.String())
+		}
+	}
+	must := func(stdin string, args ...string) string {
+		t.Helper()
+		out, err := run(stdin, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	must("", "project", "add", "--name", "Checkout", dir)
+	var st struct {
+		Projects []struct{ ID string } `json:"projects"`
+	}
+	if err := json.Unmarshal([]byte(must("", "status", "--json")), &st); err != nil || len(st.Projects) != 1 {
+		t.Fatalf("status: %v, %v", st, err)
+	}
+	if link, err = invite.Parse(must("", "invite")); err != nil {
 		t.Fatal(err)
 	}
-	link, err = s.Invite("", "", false)
-	if err != nil {
-		t.Fatal(err)
+	addUser = func(login, password string) {
+		t.Helper()
+		must(password+"\n", "user", "add", login)
 	}
-	return s, link, p.ID, dir, r
+	return addUser, link, st.Projects[0].ID, dir, r
 }
 
 // asked calls the connector as the page does, and returns the answer as the page gets it.

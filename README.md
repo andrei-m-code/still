@@ -62,14 +62,12 @@ framework, about 2 MB, and it opens instantly.
 
 ## Install
 
-**The app**, on your own computer. This is the one you want.
-
 ```sh
-curl -fsSL https://github.com/andrei-m-code/still/raw/main/site/install.sh | sh    # macOS
+curl -fsSL https://github.com/andrei-m-code/still/raw/main/scripts/install.sh | sh    # macOS
 ```
 
 ```powershell
-irm https://github.com/andrei-m-code/still/raw/main/site/install.ps1 | iex         # Windows 11, preview, from the next release
+irm https://github.com/andrei-m-code/still/raw/main/scripts/install.ps1 | iex         # Windows 11, preview, from the next release
 ```
 
 | | macOS | Windows |
@@ -78,23 +76,6 @@ irm https://github.com/andrei-m-code/still/raw/main/site/install.ps1 | iex      
 | Your projects and history | `~/Library/Application Support/Still` | `%LOCALAPPDATA%\Still` |
 
 To remove Still, delete those. Your projects' folders and your agents' own conversations are left alone.
-
-**The server**, [still-server](server/README.md), only for sharing projects with a team (from the next release). It goes
-on a machine the team shares, not on each laptop. It also serves Still to a browser, with accounts for your team.
-
-```sh
-curl -fsSL https://github.com/andrei-m-code/still/raw/main/site/server.sh | sh    # Linux and macOS
-```
-
-```powershell
-irm https://github.com/andrei-m-code/still/raw/main/site/server.ps1 | iex          # Windows
-```
-
-Then open `http://localhost:7455` on that machine and make the first account, the super admin. There you share
-folders as projects and add people. Whoever you let in can use every project and session there, so invite people you
-would give the machine's account to. An activity log says who did what, and everyone can talk: a
-team chat with a room for each project, beside the sessions, on desktop, web and phone. People sign in in a browser, or join with a link from their
-Still app or phone, and see who else is there and what they are on.
 
 Or the Mac app by hand:
 
@@ -136,7 +117,7 @@ make run        # build and open it
 make install    # copy to /Applications
 make check      # type-check the UI
 make release    # a universal app, zipped and in a disk image, in build/release
-sh scripts/package.sh   # then: the Windows app and still-server, for the same release (needs Go and Zig)
+sh scripts/package.sh   # then: the Windows app, for the same release (needs Go and Zig)
 ```
 
 With full Xcode, `make ACTOOL=$(xcrun --find actool)` builds the layered Icon Composer icon instead of the flat one.
@@ -148,6 +129,7 @@ With full Xcode, `make ACTOOL=$(xcrun --find actool)` builds the layered Icon Co
 | `native/worker.c` | `still-worker`, one per run. Daemonizes, owns the PTY, serves a Unix socket, journals output and records the exit. Also forwards Claude's hooks and status line to the app. |
 | `native/*.swift` | The AppKit shell: window, web view, menus, native dialogs, process spawning, files and Git. |
 | `ui/src/*.ts` | The interface: plain TypeScript with xterm.js, bundled by esbuild. |
+| `desktop/`, `shared/` | The Windows app: the same interface in a [Wails](https://wails.io) window, with Go doing what the Swift code does. See [desktop/README.md](desktop/README.md). |
 | `scripts/` | The app icon, the README screenshots, and a small debug client. |
 
 Claude sessions start with their own session id and a `--settings` file for Still's hooks and status line. Still

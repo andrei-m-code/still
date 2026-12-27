@@ -1,0 +1,36 @@
+name: go
+
+# The Go the Windows app is built from, and the worker every session runs in. Still Cloud's server is built from
+# both and runs on Linux, so they are built and tested there and on macOS on every change to either.
+on:
+  push:
+    branches: [main]
+    paths: ['shared/**', 'native/worker*', '.github/workflows/go.yml']
+  pull_request:
+    paths: ['shared/**', 'native/worker*', '.github/workflows/go.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: shared/go.mod
+          cache: false
+      - name: Git identity for the tests
+        run: git config --global user.name CI && git config --global user.email ci@example.com
+      - name: Build the worker
+        run: mkdir -p build && cc -O2 -Wall -Wextra -Wno-unused-parameter -o build/still-worker native/worker.c $([ "$(uname)" = Linux ] && echo -lutil)
+      - name: Test
+        working-directory: shared
+        run: |
+          test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+          go vet ./...
+          STILL_WORKER=$GITHUB_WORKSPACE/build/still-worker go test ./...

@@ -11,7 +11,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/andrei-m-code/still/server/internal/git"
+	"github.com/andrei-m-code/still/shared/git"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 

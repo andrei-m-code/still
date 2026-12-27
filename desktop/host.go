@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/andrei-m-code/still/server/internal/files"
-	"github.com/andrei-m-code/still/server/internal/git"
-	"github.com/andrei-m-code/still/server/internal/runs"
+	"github.com/andrei-m-code/still/shared/files"
+	"github.com/andrei-m-code/still/shared/git"
+	"github.com/andrei-m-code/still/shared/runs"
 )
 
 const version = "0.0.4"

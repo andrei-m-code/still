@@ -1,6 +1,6 @@
 # Still for phones
 
-[Still Connect](../server/README.md) on iOS and Android: the projects your team shares on a server, from your
+Still Connect on iOS and Android: the projects your team shares on a server, from your
 phone. A phone runs no sessions of its own, so this is that and nothing else.
 
 - Join a server with an invite link: tap a `still://` link, or paste it.

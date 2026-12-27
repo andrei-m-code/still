@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/andrei-m-code/still/server/internal/runs"
+	"github.com/andrei-m-code/still/shared/runs"
 )
 
 type attachment struct {

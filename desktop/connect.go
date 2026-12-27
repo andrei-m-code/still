@@ -23,11 +23,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/andrei-m-code/still/server/internal/client"
-	"github.com/andrei-m-code/still/server/internal/invite"
-	"github.com/andrei-m-code/still/server/internal/keys"
-	"github.com/andrei-m-code/still/server/internal/wire"
-	"github.com/andrei-m-code/still/server/internal/ws"
+	"github.com/andrei-m-code/still/shared/client"
+	"github.com/andrei-m-code/still/shared/invite"
+	"github.com/andrei-m-code/still/shared/keys"
+	"github.com/andrei-m-code/still/shared/wire"
+	"github.com/andrei-m-code/still/shared/ws"
 )
 
 const (

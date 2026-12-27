@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andrei-m-code/still/server/internal/runs"
+	"github.com/andrei-m-code/still/shared/runs"
 )
 
 // Stand-ins for claude and codex, installed as npm installs them: a script behind a batch launcher.

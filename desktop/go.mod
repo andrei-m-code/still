@@ -1,11 +1,11 @@
-// The Windows and Linux app. A module of its own so that still-server stays without dependencies; its path lies
-// under the server's so that it can use the server's internal packages.
-module github.com/andrei-m-code/still/server/desktop
+// The Windows and Linux app. A module of its own so that shared/, which a server is built from too, stays
+// without dependencies.
+module github.com/andrei-m-code/still/desktop
 
 go 1.26.0
 
 require (
-	github.com/andrei-m-code/still/server v0.0.0
+	github.com/andrei-m-code/still/shared v0.0.0
 	golang.org/x/sys v0.48.0
 )
 
@@ -19,4 +19,4 @@ require (
 	golang.org/x/term v0.46.0 // indirect
 )
 
-replace github.com/andrei-m-code/still/server => ../server
+replace github.com/andrei-m-code/still/shared => ../shared

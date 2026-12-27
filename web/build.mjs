@@ -1,16 +1,17 @@
-// Builds the web app that still-server serves to a browser, into server/internal/web/dist, where the server
-// takes it in when it is built: node web/build.mjs
+// Builds the web app, Still as a server gives it to a browser, into build/web or the folder named:
+//   node web/build.mjs [folder]
+// Still Cloud's server takes it in when it is built.
 // It is the desktop's own page (ui/) with, in front of it, what signs in and stands where the native side does
 // (web/src), and the menus and dialogs the Windows app draws (desktop/web).
 import { execSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = dirname(here)
-const dist = join(root, 'server', 'internal', 'web', 'dist')
+const dist = process.argv[2] ? resolve(process.argv[2]) : join(root, 'build', 'web')
 mkdirSync(join(root, 'build'), { recursive: true })
 mkdirSync(dist, { recursive: true })
 
@@ -35,4 +36,4 @@ try {
   rmSync(next, { recursive: true, force: true })
 }
 const size = readdirSync(dist).reduce((n, f) => n + statSync(join(dist, f)).size, 0)
-console.log(`built the web app into server/internal/web/dist (${(size / 1048576).toFixed(1)} MB)`)
+console.log(`built the web app into ${relative(process.cwd(), dist) || '.'} (${(size / 1048576).toFixed(1)} MB)`)

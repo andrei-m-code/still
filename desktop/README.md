@@ -19,8 +19,10 @@ Data lives in `%LOCALAPPDATA%\Still`. Closing the window leaves sessions running
 
 ## Test
 
-- `go test ./...` here. The worker's tests are in `server/`: with `STILL_WORKER` naming the built worker,
-  `go test ./internal/runs`.
+- `go test ./...` here. The worker's tests are in `shared/`: with `STILL_WORKER` naming the built worker,
+  `go test ./runs` there.
+- The tests of Still Connect (`connect_test.go`) talk to a real server, which is a program of its own: they run
+  where `STILL_SERVER` names a `still-server`, and are skipped elsewhere.
 - A test copy: set `STILL_HIDDEN=1`, `STILL_DEBUG=1` and `STILL_DATA_DIR=<scratch dir>`, start `Still.exe`, then
   `node desktop/debug.mjs eval '<js>'` or `node desktop/debug.mjs snap <file.png>`.
 
@@ -49,7 +51,7 @@ while a terminal has the keyboard. All can be changed in Settings.
 ## Not ported yet
 
 - Keep Awake with the lid closed: Windows allows it only through the power plan, which Still leaves alone.
-- Code signing. `site/install.ps1` installs a release for one user; there is no setup program.
+- Code signing. `scripts/install.ps1` installs a release for one user; there is no setup program.
 
 ## Linux
 

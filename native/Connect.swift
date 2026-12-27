@@ -5,7 +5,7 @@ import Network
 import UIKit
 #endif
 
-/// Still Connect: projects that live on a server a team shares (server/README.md).
+/// Still Connect: projects that live on a server a team shares.
 ///
 /// One connection to a server carries everything. Each message holds frames, `channel:u32le type:u8 len:u32le payload`.
 /// Channel 0 is JSON: requests `q` and their answers `p`, and what the server tells unasked, `v`. Every other

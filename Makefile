@@ -7,7 +7,7 @@ TARGET   := arm64-apple-macos13.0
 # so a build is signed with your Apple Development certificate when there is one.
 SIGN     ?= $(or $(shell security find-identity -v -p codesigning | awk '/Apple Development/ { print $$2; exit }'),-)
 
-.PHONY: all run check clean install screenshots release server server-test
+.PHONY: all run check clean install screenshots release go-test
 
 all: $(APP)
 
@@ -112,14 +112,12 @@ release: $(APP)
 	cd $(REL) && shasum -a 256 Still-$(VERSION).dmg Still-$(VERSION).zip > SHA256SUMS
 	@cd $(REL) && ls -lh Still-$(VERSION).* | awk '{print "release " $$NF " (" $$5 ")"}'
 
-# still-server (Still Connect), for the machine this runs on. Needs Go, and Node for its web app; see
-# server/README.md.
-server:
-	$(MAKE) -C server
-
-server-test:
-	$(MAKE) -C server check test
+# The Go the Windows app is built from (shared/, desktop/). Needs Go. The tests start real sessions, so they
+# need the worker; the app's own run where it is built, on Windows (see desktop/README.md).
+go-test: build/still-worker
+	@test -z "$$(gofmt -l shared desktop)" || (gofmt -l shared desktop && echo "run gofmt -w on these" && exit 1)
+	cd shared && go vet ./... && STILL_WORKER=$(CURDIR)/build/still-worker go test ./...
+	cd desktop && mkdir -p dist && touch dist/.keep && GOOS=windows GOARCH=amd64 go vet ./...
 
 clean:
 	rm -rf build
-	$(MAKE) -C server clean

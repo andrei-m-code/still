@@ -19,7 +19,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Still Connect: projects that live on a server a team shares (server/README.md). native/Connect.swift in Java.
+ * Still Connect: projects that live on a server a team shares. native/Connect.swift in Java.
  *
  * One connection to a server carries everything. Each message holds frames, `channel:u32le type:u8 len:u32le
  * payload`. Channel 0 is JSON: requests `q` and their answers `p`, and what the server tells unasked, `v`.

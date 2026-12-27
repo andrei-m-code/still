@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/andrei-m-code/still/server/internal/chat"
-	"github.com/andrei-m-code/still/server/internal/proc"
-	"github.com/andrei-m-code/still/server/internal/runs"
+	"github.com/andrei-m-code/still/shared/chat"
+	"github.com/andrei-m-code/still/shared/proc"
+	"github.com/andrei-m-code/still/shared/runs"
 )
 
 // agentCall answers such a request. ok is false for any other.

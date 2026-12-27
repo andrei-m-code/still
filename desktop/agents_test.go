@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/andrei-m-code/still/server/internal/runs"
+	"github.com/andrei-m-code/still/shared/runs"
 )
 
 // fixture is a home of its own with what the agents keep in it, so nothing of this computer's is read.
