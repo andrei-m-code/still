@@ -1,28 +1,24 @@
 // Settings sheet.
 
-import { boot, rpc } from './bridge'
+import { boot, rpc, fileManager, windows, pc, computer } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
-import { type Host, type Kind, type Project, type Role, type Settings, invalidate, person, save, setShown, shown, syncBadge, ws } from './store'
-import { forgetServer, inviteAs, isOnline, join, known, present, removePerson, setRole, setServer, takeOffer, watch } from './connect'
+import { type Host, type Kind, type Settings, invalidate, isAdmin, save, setShown, shown, syncBadge, ws } from './store'
+import { forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
+import { accountHost, accountHosts, accountPage, chooseHost } from './account'
+import { projectsPage, usersPage } from './admin'
+import { activityPage } from './activity'
+import { bubble } from './faces'
+import { button, card, field, note, picker, row, sub } from './form'
 import { refreshTermThemes, terms } from './term'
 import { type MenuItem, h, ibtn, icon, menuAt } from './ui'
 import { fmtSize } from './views'
 import { exportProjects, importProjects } from './transfer'
 import { defaultEffort, defaultModel, effortName, effortSlider, modelMenu, modelName, refreshUsage, setAwake } from './actions'
-import { THEMES as COLOR_THEMES, cssVars, sidebarVars, swatch, themeById } from './themes'
-
-const THEME_VARS = Object.keys(cssVars(COLOR_THEMES[0]))
+import { THEMES as COLOR_THEMES, paint, sidebarVars, swatch, themeById } from './themes'
 
 export function applyTheme(): void {
   const t = themeById(ws.settings.theme)
-  const root = document.documentElement
-  if (t) {
-    root.dataset.theme = t.id
-    for (const [k, v] of Object.entries(cssVars(t))) root.style.setProperty(k, v)
-  } else {
-    delete root.dataset.theme
-    for (const k of THEME_VARS) root.style.removeProperty(k)
-  }
+  const look = paint(ws.settings.theme)
   // A dark sidebar beside a light work area: the sidebar gets its own colors.
   const side = document.getElementById('sidebar')
   if (side) {
@@ -30,7 +26,7 @@ export function applyTheme(): void {
     for (const [k, v] of Object.entries((t && sidebarVars(t)) ?? {})) side.style.setProperty(k, v)
   }
   refreshTermThemes()
-  void rpc('appearance', { theme: t ? (t.dark ? 'dark' : 'light') : ws.settings.theme }).catch(() => {})
+  void rpc('appearance', { theme: look }).catch(() => {})
 }
 
 export function setTheme(id: string): void {
@@ -39,7 +35,7 @@ export function setTheme(id: string): void {
   save()
 }
 
-export type Section = 'general' | 'appearance' | 'sidebar' | 'terminal' | 'claude' | 'codex' | 'connect' | 'shortcuts'
+export type Section = 'general' | 'appearance' | 'sidebar' | 'terminal' | 'claude' | 'codex' | 'connect' | 'account' | 'users' | 'projects' | 'activity' | 'shortcuts'
 const SECTIONS: { id: Section; label: string; icon: string }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'appearance', label: 'Appearance', icon: 'appearance' },
@@ -48,9 +44,26 @@ const SECTIONS: { id: Section; label: string; icon: string }[] = [
   { id: 'claude', label: 'Claude Code', icon: 'agent' },
   { id: 'codex', label: 'Codex', icon: 'codex' },
   { id: 'connect', label: 'Connect', icon: 'people' },
+  { id: 'account', label: 'Account', icon: 'person' },
+  { id: 'users', label: 'Users', icon: 'people' },
+  { id: 'projects', label: 'Projects', icon: 'folder' },
+  { id: 'activity', label: 'Activity', icon: 'history' },
   { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard' },
 ]
-let lastSection: Section = 'general'
+const OF_A_SERVER: Section[] = ['account', 'users', 'projects', 'activity']
+let lastSection: Section = boot.web ? 'account' : 'general'
+
+/** The sections there is something to show in. A browser and the Windows and Linux apps have an account's pages,
+ *  and a super admin's; what was done on a server is there for every app signed in to one. A browser has these first. */
+export function settingSections(): typeof SECTIONS {
+  const host = accountHost()
+  const account = boot.web || pc ? host : undefined
+  const admin = isAdmin(account)
+  const has = (id: Section): boolean => id === 'account' ? !!account : id === 'users' || id === 'projects' ? admin
+    : id === 'activity' ? !!host : id !== 'connect' || !boot.web
+  const list = SECTIONS.filter(x => has(x.id))
+  return boot.web ? list.sort((a, b) => Number(OF_A_SERVER.includes(b.id)) - Number(OF_A_SERVER.includes(a.id))) : list
+}
 
 export const THEME_CHOICES: { id: string; label: string }[] = [
   { id: 'system', label: 'Auto' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }, ...COLOR_THEMES,
@@ -102,15 +115,6 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     return el
   }
   const show = (key: string, topic: 'sidebar' | 'usage') => toggle(() => shown(key), v => { setShown(key, v); invalidate(topic); if (v && topic === 'usage') void refreshUsage() })
-  const row = (label: string, hint: string | null, control: HTMLElement | null, glyph?: string) => {
-    const named = control?.matches('button, input') ? control : control?.querySelector('input')
-    if (named && !named.getAttribute('aria-label')) named.setAttribute('aria-label', label)
-    return h('div', { class: 'set' }, glyph ? icon(glyph) : null, h('label', null, label, hint ? h('small', null, hint) : null), control)
-  }
-  const note = (text: string) => h('p', { class: 'foot' }, text)
-  const card = (title: string | null, ...rows: (HTMLElement | null)[]) =>
-    h('section', null, title ? h('h4', null, title) : null, h('div', { class: 'set-card' }, ...rows))
-
   // ---- sections
   const themes = () => {
     const wrap = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Theme' })
@@ -147,10 +151,12 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
             if (!b.isConnected) { stopRec?.(); return } // Settings was closed, or showed another page: the key is not for it
             e.preventDefault()
             e.stopPropagation()
-            if (['Meta', 'Shift', 'Alt', 'Control'].includes(e.key)) return
+            if (['Meta', 'Shift', 'Alt', 'Control', 'AltGraph'].includes(e.key)) return
             stopRec?.()
             if (e.key === 'Escape') { paint(); return }
-            st.keys[c.id] = e.key === 'Backspace' ? '' : eventKey(e)
+            const key = e.key === 'Backspace' ? '' : eventKey(e)
+            if (e.key !== 'Backspace' && !key) return // typed with AltGr: a character, not a shortcut
+            st.keys[c.id] = key
             resetTable()
             save()
             paint()
@@ -179,57 +185,66 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     return card('Data',
       row('Export projects', 'Folders, sessions and windows in one file. Code and conversations stay where they are.', h('button', { class: 'btn', onclick: exportProjects }, 'Export…')),
       row('Import projects', 'Adds projects from a file. Nothing you have is changed, and nothing is started.', h('button', { class: 'btn', onclick: () => void importProjects() }, 'Import…')),
-      row('Saved terminal history', 'Kept on this Mac, readable only by your user, not encrypted. Deleting a session’s history removes it.', size),
-      row('Data folder', null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, 'Show in Finder')))
+      row('Saved terminal history', `Kept on this ${computer}, readable only by your user, not encrypted. Deleting a session’s history removes it.`, size),
+      row('Data folder', null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, `Show in ${fileManager}`)))
   }
   // Still Connect: the servers this Mac has joined. Each is switched on or off here, and with none on, nothing
   // of this shows anywhere else in Still.
-  const ROLES: [Role, string][] = [['viewer', 'Viewer'], ['member', 'Member'], ['owner', 'Owner']]
-  const roleName = (r: Role | undefined) => ROLES.find(x => x[0] === r)?.[1] ?? ''
-  const field = (placeholder: string, value = '', mono = false) => {
-    const i = h('input', { type: 'text', value, placeholder, spellcheck: 'false', autocomplete: 'off', class: mono ? 'mono' : '' }) as HTMLInputElement
-    i.addEventListener('keydown', e => e.stopPropagation())
-    return i
-  }
-  const sub = (el: HTMLElement) => { el.classList.add('sub'); return el }
   const server = (host: Host): HTMLElement => {
     const on = !host.off, up = isOnline(host.id), me = host.people?.[host.person]?.name
     const where = host.addrs[0] ?? ''
     const state = !on ? 'Off. Still holds no connection to it, and its projects don’t show.'
       : up ? `Connected to ${where}${me ? ` as ${me}` : ''}.` : `Can’t reach ${where}. Still keeps trying.`
     const projects = ws.projects.filter(p => p.shared?.host === host.id)
-    const people = (p: Project) => {
-      const sh = p.shared!, own = sh.role === 'owner', there = new Set(present(p))
-      return Object.entries(sh.members ?? {}).sort((a, b) => person(host.id, a[0]).localeCompare(person(host.id, b[0]))).map(([id, role]) => {
-        const you = id === host.person
-        const pick = h('button', { class: 'btn pick' }, h('span', null, roleName(role)), icon('chev'))
-        pick.addEventListener('click', () => void menuAt(pick, [
-          ...ROLES.map(([r, label]) => ({ label, checked: r === role, run: () => void setRole(p, id, r) })),
-          ...(you ? [] : [{ sep: true }, { label: 'Remove from Project…', run: () => void removePerson(p, id) }]),
-        ]))
-        return sub(row(person(host.id, id) + (you ? ' (you)' : ''), [host.people?.[id]?.email, there.has(id) ? 'here now' : ''].filter(Boolean).join(' · ') || null,
-          own && up ? pick : h('span', { class: 'dim' }, roleName(role))))
-      })
-    }
-    const inviteButton = (p: Project) => {
-      const b = h('button', { class: 'btn' }, 'Invite…')
-      b.addEventListener('click', () => void menuAt(b, [
-        { header: true, label: 'A link for one person, good once, for a week' },
-        { label: 'As Member', note: 'Starts sessions, types, edits files', run: () => void inviteAs(p, 'member') },
-        { label: 'As Viewer', note: 'Looks, and changes nothing', run: () => void inviteAs(p, 'viewer') },
-        { label: 'As Owner', note: 'Also invites and removes people', run: () => void inviteAs(p, 'owner') },
-      ]))
-      return b
-    }
+    const there = new Set(projects.flatMap(p => present(p)))
+    const admin = isAdmin(host.id)
+    const to = (section: Section) => () => { chooseHost(host.id); openSettings(section) }
+    // Everyone with an account there has all of it.
+    const people = Object.entries(host.people ?? {}).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, who]) =>
+      sub(row(who.name + (id === host.person ? ' (you)' : ''), [who.admin ? 'Super admin' : '', who.email, there.has(id) ? 'here now' : ''].filter(Boolean).join(' · ') || null,
+        null, bubble(who.name, id, who.avatar, ''))))
     return card(host.name || 'Server',
       row('Use this server', state, toggle(() => !host.off, v => setServer(host.id, v))),
-      ...(on ? projects.flatMap(p => [
-        row(p.name, `${p.roots[0]?.path ?? ''} · you ${p.shared!.role === 'owner' ? 'own it' : p.shared!.role === 'viewer' ? 'can look' : 'are a member'}`,
-          p.shared!.role === 'owner' && up ? inviteButton(p) : null, 'folder'),
-        ...people(p),
-      ]) : []),
-      on && up && !projects.length ? row('No projects yet', 'Share a folder on the server with “still-server project add <folder>”.', null) : null,
+      pc && up ? row('Your account', 'Your picture, name, password and other devices.', button('Open…', to('account'))) : null,
+      pc && up && admin ? row('Manage server', 'Who has an account, and which folders are shared.', h('span', { class: 'set-acts' }, button('Users…', to('users')), button('Projects…', to('projects')))) : null,
+      up ? row('Activity', 'What has been done on this server, and by whom.', button('Open…', to('activity'))) : null,
+      up && admin ? row('Invite link', 'Adds one person to the server, with all its projects. It works once, within a week.', button('Copy Link', () => void invite(host.id))) : null,
+      ...(on ? projects.map(p => row(p.name, p.roots[0]?.path ?? '', null, 'folder')) : []),
+      on && up && !projects.length ? row('No projects yet', admin ? 'Share a folder on the server with “still-server project add <folder>”.' : 'A super admin adds them.', null) : null,
+      ...(on && people.length ? [row('People', null, null, 'people'), ...people] : []),
       row('Forget this server', 'Takes it and its projects out of this Still. Nothing changes on the server.', h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, 'Forget…')))
+  }
+  // Windows and Linux can also sign in with a login, where there is no invite link to paste.
+  const login = () => {
+    const addr = field('still.example.com:7455', '', true), name = field('Your login'), password = field('Password', '', false, 'password')
+    const go = button('Sign In', async () => {
+      go.disabled = true
+      if (await signIn(addr.value, name.value, password.value)) password.value = ''
+      go.disabled = false
+    })
+    password.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
+    return card('Sign in with a login',
+      row('Server address', 'Where you’d open it in a browser.', addr),
+      row('Login', null, name),
+      row('Password', null, password),
+      row('Sign in', 'Still shows the server’s fingerprint first, for you to check.', go))
+  }
+  // A page of a server's, with which server it is when there are several.
+  const onServer = (page: (host: string) => HTMLElement): (() => HTMLElement) => () => {
+    const host = accountHost()
+    const out = h('div')
+    if (!host) { out.append(note('No server answers right now.')); return out }
+    const all = accountHosts()
+    if (all.length > 1) out.append(card(null, row('Server', null, picker(ws.hosts![host].name, () => all.map(x => ({ label: x.name, checked: x.id === host, run: () => { chooseHost(x.id); out.replaceWith(onServer(page)()) } }))))))
+    out.append(page(host))
+    return out
+  }
+  // A browser asks before a page may notify you, and only when you press something.
+  const permission = () => {
+    if (!boot.web || !('Notification' in window) || Notification.permission === 'granted') return null
+    const blocked = Notification.permission === 'denied'
+    const allow = button('Allow…', () => void Notification.requestPermission().then(p => { if (p === 'granted') allow.closest('.set')?.remove() }))
+    return row('Browser permission', blocked ? 'Notifications are blocked for this page. Allow them in the browser’s settings to get them.' : 'The browser asks before a page may notify you.', blocked ? null : allow)
   }
   const connect = () => {
     const list = h('div')
@@ -252,7 +267,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row('Invite link', 'From whoever runs the server, or printed by still-server the first time. It works once.', link),
         row('Your name', null, name),
         row('Email', 'Goes on the commits you make there.', email),
-        row('Join', 'This Mac gets a key of its own for the server. There is no password.', go)),
+        row('Join', `This ${computer} gets a key of its own for the server. There is no password.`, go)),
+      pc ? login() : null,
       note('A server is a machine running still-server, where your team’s projects and their sessions live. Switch one off and Still looks as if you had never joined it; nothing stops running there.'))
   }
 
@@ -266,14 +282,15 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
   const build: Record<Section, () => HTMLElement> = {
     general: () => h('div', null,
       card(null,
-        row('Notifications', 'When Claude or Codex needs you, while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v)))),
-      card('Keep awake',
-        row('Keep Mac awake', 'Holds off sleep while Still is open: always, or only while Claude or Codex works.',
+        row('Notifications', 'When Claude or Codex needs you, while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v))),
+        permission()),
+      boot.web ? null : card('Keep awake',
+        row(`Keep ${computer} awake`, 'Holds off sleep while Still is open: always, or only while Claude or Codex works.',
           choice<'working' | 'always' | undefined>([[undefined, 'Never'], ['working', 'While Working'], ['always', 'Always']],
             () => (st.awake ? st.awakeWhen ?? 'working' : undefined), v => setAwake(!!v, v ? v === 'always' : undefined))),
-        row('Lid open', 'While the Mac is kept awake, its screen can still turn off and lock, or stay on as well.',
+        row(pc ? 'Screen' : 'Lid open', `While the ${computer} is kept awake, its screen can still turn off and lock, or stay on as well.`,
           choice<boolean>([[false, 'Screen Can Sleep'], [true, 'Screen Stays On']], () => !!st.awakeDisplay, v => { st.awakeDisplay = v || undefined; syncBadge() })),
-        row('Lid closed', 'Keep Running lets the work go on with the lid shut while the Mac is on power. On battery it sleeps, as macOS requires.',
+        pc ? null : row('Lid closed', 'Keep Running lets the work go on with the lid shut while the Mac is on power. On battery it sleeps, as macOS requires.',
           choice<boolean>([[false, 'Sleep'], [true, 'Keep Running']], () => !!st.awakeLid, v => { st.awakeLid = v || undefined; syncBadge(); invalidate('toolbar') })),
         row('Show Keep Awake in toolbar', 'A coffee cup button at the top of the window that turns Keep Awake on and off, with a menu for when. Hiding it changes nothing else: Keep Awake still works as set here.',
           toggle(() => shown('btn.awake'), v => { setShown('btn.awake', v); invalidate('toolbar') }))),
@@ -281,10 +298,13 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row('Snapping', 'How far apart the dots are that windows snap to.',
           choice<Settings['snap']>([['fine', 'Fine'], [undefined, 'Medium'], ['coarse', 'Coarse']], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),
       card('Files',
-        row('External editor', 'App name or bundle ID for Open in Editor. Empty picks Visual Studio Code, Cursor, Zed or Sublime Text, else the system default.', text(() => st.editor, v => (st.editor = v), 'Automatic')),
+        boot.web ? null : row('External editor', windows
+          ? 'A program’s name or the full path of its .exe, for Open in Editor. Empty picks Visual Studio Code, Cursor or Sublime Text, else Notepad.'
+          : pc ? 'A program’s name or full path, for Open in Editor. Empty takes the system default.'
+          : 'App name or bundle ID for Open in Editor. Empty picks Visual Studio Code, Cursor, Zed or Sublime Text, else the system default.', text(() => st.editor, v => (st.editor = v), 'Automatic')),
         row('Show hidden files', 'Files whose names start with a dot.', toggle(() => st.showHidden, v => (st.showHidden = v))),
         row('Show ignored files', 'Files matched by .gitignore.', toggle(() => st.showIgnored, v => (st.showIgnored = v)))),
-      data()),
+      boot.web ? null : data()),
     appearance: () => h('div', null,
       card(null, h('div', { class: 'set col' }, h('label', null, 'Theme', h('small', null, 'Auto follows the system. A color theme also colors the terminals. A session can have its own from its menu.')), themes()))),
     sidebar: () => h('div', null,
@@ -295,19 +315,19 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       card('On each project',
         row('New Claude button', null, show('btn.claude', 'sidebar'), 'agent'),
         row('New Codex button', 'Only when Codex is installed.', show('btn.codex', 'sidebar'), 'codex')),
-      card('Usage limits',
+      ...(boot.web ? [] : [card('Usage limits',
         row('Claude session', null, show('usage.claude.session', 'usage')),
         row('Claude week', null, show('usage.claude.week', 'usage')),
         row('Codex session', null, show('usage.codex.session', 'usage')),
         row('Codex week', null, show('usage.codex.week', 'usage'))),
-      note('Claude’s limits come from its own usage data and its status line; your status line keeps working. Codex’s show once it has run here. With an agent’s rows off, Still doesn’t read its limits.')),
+      note('Claude’s limits come from its own usage data and its status line; your status line keeps working. Codex’s show once it has run here. With an agent’s rows off, Still doesn’t read its limits.')])),
     terminal: () => h('div', null,
       card('Text',
         row('Font', 'Empty picks Berkeley Mono or IBM Plex Mono if installed, else SF Mono.', text(() => st.fontFamily, v => (st.fontFamily = v), 'Automatic')),
         row('Size', null, num(() => st.fontSize, v => (st.fontSize = v), 9, 24, 1, 'pt')),
         row('Line height', null, num(() => st.lineHeight, v => (st.lineHeight = v), 1, 2, 0.05)),
         row('Minimum contrast', 'Raises faint colors. 1 leaves colors as programs send them.', num(() => st.minContrast, v => (st.minContrast = v), 1, 7, 0.5))),
-      card('Keyboard',
+      pc ? null : card('Keyboard',
         row('Use Option as Meta', 'Option-arrows move by word and Option-Return adds a line in Claude and Codex. Turn off to type accented characters with Option.', toggle(() => st.optionMeta, v => (st.optionMeta = v))))),
     claude: () => h('div', null,
       launch('claude', 'Claude', { model: () => st.claudeModel ?? '', effort: () => st.claudeEffort ?? '', args: () => st.claudeArgs },
@@ -323,6 +343,10 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         'How hard Codex thinks. The levels depend on the model.', '--search'),
       note('These apply to sessions started afterwards. Still follows Codex through its terminal title and notifications, set for each session; your Codex configuration isn’t changed.')),
     connect,
+    account: onServer(accountPage),
+    users: onServer(usersPage),
+    projects: onServer(projectsPage),
+    activity: onServer(activityPage),
     shortcuts: keys,
   }
   return build
@@ -335,15 +359,13 @@ let index: SettingRow[] | null = null
 export function settingsIndex(): SettingRow[] {
   if (index) return index
   const b = builders(() => {})
-  index = SECTIONS.filter(x => x.id !== 'shortcuts' && x.id !== 'connect').flatMap(x =>
+  index = SECTIONS.filter(x => x.id !== 'shortcuts' && x.id !== 'connect' && !OF_A_SERVER.includes(x.id)).flatMap(x =>
     [...b[x.id]().querySelectorAll('.set > label')].map(l => ({
       section: x.id, sectionLabel: x.label,
       label: (l.firstChild?.textContent ?? '').trim(), hint: l.querySelector('small')?.textContent ?? '',
     })))
   return index
 }
-
-export const settingSections = SECTIONS
 
 export function openSettings(section: Section = lastSection, focus?: string): void {
   const overlay = document.getElementById('overlay')!
@@ -356,6 +378,8 @@ export function openSettings(section: Section = lastSection, focus?: string): vo
   const nav = h('nav', { class: 'set-nav', role: 'tablist', 'aria-label': 'Settings sections' })
   const title = h('h2')
   const pane = h('div', { class: 'set-body' })
+  const sections = settingSections()
+  if (!sections.some(x => x.id === section)) section = sections[0].id
   const show = (id: Section) => {
     lastSection = id
     nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.id === id))
@@ -363,12 +387,12 @@ export function openSettings(section: Section = lastSection, focus?: string): vo
     pane.replaceChildren(build[id]())
     pane.scrollTop = 0
   }
-  nav.append(...SECTIONS.map(x => h('button', { 'data-id': x.id, role: 'tab', onclick: () => show(x.id) }, icon(x.icon), x.label)))
+  nav.append(...sections.map(x => h('button', { 'data-id': x.id, role: 'tab', onclick: () => show(x.id) }, icon(x.icon), x.label)))
   nav.addEventListener('keydown', e => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const i = SECTIONS.findIndex(x => x.id === lastSection) + (e.key === 'ArrowDown' ? 1 : -1)
-    const next = SECTIONS[(i + SECTIONS.length) % SECTIONS.length].id
+    const i = sections.findIndex(x => x.id === lastSection) + (e.key === 'ArrowDown' ? 1 : -1)
+    const next = sections[(i + sections.length) % sections.length].id
     show(next)
     ;(nav.querySelector(`[data-id="${next}"]`) as HTMLElement).focus()
   })

@@ -1,0 +1,119 @@
+// What the page asks about the agents themselves: usage limits, Codex's models and threads, their defaults,
+// background agents and their conversations, and listening ports. As native/System.swift answers on the Mac.
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/andrei-m-code/still/server/internal/chat"
+	"github.com/andrei-m-code/still/server/internal/proc"
+	"github.com/andrei-m-code/still/server/internal/runs"
+)
+
+// agentCall answers such a request. ok is false for any other.
+func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, err error) {
+	switch m {
+	case "claude.usage":
+		return h.claudeUsage(), true, nil
+	case "claude.usage.refresh":
+		return h.claudeUsageFetch(), true, nil
+	case "claude.agents":
+		return h.claudeAgents(), true, nil
+	case "claude.chat":
+		a := arg[struct {
+			Path string
+			From int
+		}](raw)
+		return chat.Read(native(a.Path), a.From, 0), true, nil
+	case "agent.defaults":
+		if arg[pathArg](raw).Kind == "codex" {
+			return h.codexDefaults(), true, nil
+		}
+		return h.claudeDefaults(), true, nil
+	case "codex.usage":
+		return h.codexUsage(), true, nil
+	case "codex.usage.history":
+		return h.codexHistory(), true, nil
+	case "codex.account":
+		return h.codexAccount(), true, nil
+	case "codex.models":
+		return h.codexModels(), true, nil
+	case "codex.session":
+		return h.codexSession(arg[struct{ ID string }](raw).ID), true, nil
+	case "ports":
+		a := arg[struct {
+			PIDs     map[string]int `json:"pids"`
+			SkipRoot []string
+		}](raw)
+		return scanPorts(a.PIDs, a.SkipRoot), true, nil
+	}
+	return nil, false, nil
+}
+
+// program is the command that runs an agent, or nothing when it isn't there.
+func (h *host) program(name string) []string {
+	if p := h.env.Which(name); p != "" {
+		if cmd, err := runs.Launch(p); err == nil {
+			return cmd
+		}
+	}
+	return nil
+}
+
+// agent runs an agent's command and waits for what it prints.
+func (h *host) agent(cmd []string, dir string, timeout time.Duration, args ...string) proc.Output {
+	return proc.Run(cmd[0], append(cmd[1:len(cmd):len(cmd)], args...), proc.Options{Dir: dir, Env: h.env.For(false, nil), Timeout: timeout})
+}
+
+// getenv is a variable as a session would have it.
+func (h *host) getenv(name string) string {
+	for _, kv := range h.env.For(false, nil) {
+		if k, v, ok := strings.Cut(kv, "="); ok && (k == name || runtime.GOOS == "windows" && strings.EqualFold(k, name)) {
+			return v
+		}
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------- reading JSON that others write
+
+func readJSON(path string) map[string]any {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	return parse(raw)
+}
+
+func parse(raw []byte) (o map[string]any) {
+	if json.Unmarshal(raw, &o) != nil {
+		return nil
+	}
+	return o
+}
+
+func object(v any) map[string]any  { o, _ := v.(map[string]any); return o }
+func array(v any) []any            { a, _ := v.([]any); return a }
+func text(v any) string            { s, _ := v.(string); return s }
+func number(v any) (float64, bool) { n, ok := v.(float64); return n, ok }
+
+// flag is a yes or no, or def where it isn't said.
+func flag(v any, def bool) bool {
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	return def
+}
+
+// millis reads an ISO 8601 time as the page counts it.
+func millis(v any) (float64, bool) {
+	t, err := time.Parse(time.RFC3339, text(v))
+	if err != nil {
+		return 0, false
+	}
+	return float64(t.UnixMicro()) / 1000, true
+}

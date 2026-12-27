@@ -1,0 +1,64 @@
+// What a list says of each session beside its name: where its conversation is, and whether its agent works or
+// waits. The server reads that from the conversation itself, so it costs a line per session, not a terminal.
+
+import { rpc } from '../../../ui/src/bridge'
+import { isOnline } from '../../../ui/src/connect'
+import { type Session, ws } from '../../../ui/src/store'
+
+export interface Glance {
+  state?: 'working' | 'asking'
+  who?: 'u' | 'a' | 'tool'
+  tool?: string
+  text?: string
+  at?: number
+  model?: string
+}
+
+const known = new Map<string, Glance>()
+/** Servers too old to tell. */
+const old = new Set<string>()
+
+export const glance = (sid: string): Glance | undefined => known.get(sid)
+
+/** Asks each server about its sessions among these, and says whether anything is new. */
+export async function readGlances(list: Session[]): Promise<boolean> {
+  let news = false
+  await Promise.all(Object.keys(ws.hosts ?? {}).map(async host => {
+    if (!isOnline(host)) { old.delete(host); return } // it may come back newer
+    const sessions = list.filter(s => s.host === host && s.kind === 'claude').map(s => s.id)
+    if (old.has(host) || !sessions.length) return
+    try {
+      const r = await rpc<Record<string, Glance>>('session.glance', { host, sessions })
+      for (const id of sessions) {
+        const next = r[id] ?? {}
+        if (JSON.stringify(known.get(id) ?? {}) === JSON.stringify(next)) continue
+        known.set(id, next)
+        news = true
+      }
+    } catch (e) {
+      if (/doesn.t know/.test(String((e as Error).message))) old.add(host)
+    }
+  }))
+  return news
+}
+
+const short = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
+
+/** A tool call in words: its icon, what is being done, what was done, and to what. */
+export function doing(tool: string, arg: string): { icon: string; now: string; did: string; what: string } {
+  const say = (icon: string, now: string, did: string, what = arg) => ({ icon, now, did, what })
+  switch (tool) {
+    // A command that came with a description ("Run the tests") is said in those words alone.
+    case 'Bash': case 'PowerShell': return /^[A-Z][a-z]+ /.test(arg) ? say('shell', arg, arg, '') : say('shell', 'Running', 'Ran')
+    case 'Read': return say('file', 'Reading', 'Read', short(arg))
+    case 'Edit': case 'MultiEdit': case 'NotebookEdit': return say('pencil', 'Editing', 'Edited', short(arg))
+    case 'Write': return say('pencil', 'Writing', 'Wrote', short(arg))
+    case 'Grep': case 'Glob': return say('search', 'Searching for', 'Searched for')
+    case 'WebFetch': case 'WebSearch': return say('open', 'Looking up', 'Looked up')
+    case 'Task': case 'Agent': return say('agent', 'Delegating', 'Delegated')
+    case 'AskUserQuestion': return say('people', 'Asking:', 'Asked:')
+    case 'ExitPlanMode': return say('file', 'Proposing a plan', 'Proposed a plan', '')
+    case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': return say('check', 'Planning', 'Updated the tasks', '')
+    default: return say('gear', tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' '), tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' '))
+  }
+}

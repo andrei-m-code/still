@@ -1,7 +1,7 @@
 // Documents: file previews, with plain editing in place, and Git diffs.
 
 import { goBack, focusActive } from './actions'
-import { boot, rpc } from './bridge'
+import { boot, mod, rpc, pc } from './bridge'
 import { esc, highlight } from './highlight'
 import { vkey } from './layout'
 import { type View, basename, hostOf, rootById } from './store'
@@ -94,6 +94,8 @@ abstract class Base implements DocView {
     this.el = h('div', { class: 'doc', tabindex: '-1' }, this.body)
     this.el.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !e.metaKey) { e.preventDefault(); goBack(); focusActive() }
+      // Find in Pane is Ctrl+Shift+F on Windows, so that it works in a terminal. In a file, Ctrl+F does as well.
+      if (pc && mod(e) && !e.shiftKey && e.code === 'KeyF') { e.preventDefault(); this.openFind() }
     })
   }
   abstract load(): Promise<void>
@@ -224,7 +226,7 @@ class FileView extends Base {
     area.value = this.text
     area.addEventListener('input', () => { if (!this.dirty) { this.dirty = true; this.editBanner() } })
     area.addEventListener('keydown', e => {
-      if (e.metaKey && !e.shiftKey && !e.altKey && e.code === 'KeyS') { e.preventDefault(); e.stopPropagation(); void this.save() }
+      if (mod(e) && !e.shiftKey && !e.altKey && e.code === 'KeyS') { e.preventDefault(); e.stopPropagation(); void this.save() }
       else if (e.key === 'Escape' && !e.metaKey) { e.preventDefault(); e.stopPropagation(); void this.leave() }
       else if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); document.execCommand('insertText', false, '\t') }
     })
@@ -273,7 +275,7 @@ class FileView extends Base {
 
   // Fits the pane, never enlarged past its own size. Click for actual size; transparency shows on a soft checkerboard.
   private showImage(abs: string, size: number, mtime: number): void {
-    const src = 'still-img://' + abs.split('/').map(encodeURIComponent).join('/') + '?m=' + mtime
+    const src = (boot.img ?? 'still-img://') + abs.split('/').map(encodeURIComponent).join('/') + '?m=' + mtime
     const img = h('img', { src, alt: basename(this.path), draggable: 'false' }) as HTMLImageElement
     const frame = h('div', { class: 'pic-frame', title: 'Click to toggle actual size' }, img)
     frame.addEventListener('click', () => frame.classList.toggle('actual'))
@@ -291,7 +293,7 @@ class FileView extends Base {
 }
 
 // A Claude conversation (a subagent's transcript), read-only and following new messages.
-interface ChatEntry { r: 'u' | 'a' | 'tool' | 'res'; t?: string; n?: string; a?: string; err?: boolean }
+export interface ChatEntry { r: 'u' | 'a' | 'tool' | 'res' | 'mark'; t?: string; n?: string; a?: string; err?: boolean }
 
 class ChatView extends Base {
   private next = 0
@@ -317,6 +319,7 @@ class ChatView extends Base {
     if (follow) this.el.scrollTop = this.el.scrollHeight
   }
   private entry(e: ChatEntry): HTMLElement {
+    if (e.r === 'mark') return h('div', { class: 'talk-mark' }, e.t ?? '')
     if (e.r === 'tool') return h('div', { class: 'talk-tool', title: e.a ?? '' }, h('b', null, e.n ?? 'Tool'), h('span', null, e.a ?? ''))
     if (e.r === 'res') return h('div', { class: 'talk-res' + (e.err ? ' err' : ''), title: e.t ?? '' }, e.t || '(no output)')
     const cls = e.r === 'a' ? 'talk-msg' : this.first ? 'talk-msg task' : 'talk-msg user'

@@ -18,6 +18,9 @@
 //   client -> worker: 'H' attach, 'i' input, 'r' resize, 'k' signal(i32le), 'n' redraw nudge, 'e' event
 //   worker -> client: 'I' info json, 'R' replay records, 'o' output, 'r' resized, 'e' event json, 'x' exit
 
+#ifdef _WIN32
+#include "worker_win_compat.h"
+#else
 #ifdef __linux__
 #define _GNU_SOURCE  // glibc keeps forkpty and a peer's credentials behind it
 #endif
@@ -43,6 +46,19 @@
 #include <pty.h>
 #else
 #include <util.h>
+#endif
+
+#define io_read read
+#define io_write write
+#define io_writev writev
+#define io_close close
+#define io_getenv getenv
+#define io_linger(fd) ((void)0)
+#define log_writev writev
+#define open_log(p) open(p, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600)
+#define open_new(p) fopen(p, "w")
+#define replace_file rename
+#define remove_file unlink
 #endif
 
 #define RING_CAP (4u << 20)   // replay buffer kept in memory
@@ -79,8 +95,10 @@ static uint64_t now_ms(void) {
   gettimeofday(&tv, NULL);
   return (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
 }
+#ifndef _WIN32
 static void cloexec(int fd) { fcntl(fd, F_SETFD, FD_CLOEXEC); }
 static void nonblock(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK); }
+#endif
 
 // ---------------------------------------------------------------- minimal JSON
 
@@ -254,7 +272,7 @@ static int frame_write(int fd, char type, const void *d, uint32_t len) {
   struct iovec iov[2] = {{h, 5}, {(void *)d, len}};
   size_t total = 5 + len, done = 0;
   while (done < total) {
-    ssize_t w = writev(fd, iov, 2);
+    ssize_t w = io_writev(fd, iov, 2);
     if (w < 0) { if (errno == EINTR) continue; return -1; }
     done += w;
     // advance iovecs
@@ -274,7 +292,7 @@ static int hook_main(void) {
   char tmp[65536];
   ssize_t n;
   while ((n = read(0, tmp, sizeof tmp)) > 0 && in.len < (8u << 20)) buf_put(&in, tmp, n);
-  const char *sock = getenv("STILL_SOCK");
+  const char *sock = io_getenv("STILL_SOCK");
   if (!sock || !in.len) return 0;
 
   enum { NK = 9 };
@@ -318,34 +336,14 @@ static int hook_main(void) {
   a.sun_family = AF_UNIX;
   if (fd < 0 || strlen(sock) >= sizeof a.sun_path) return 0;
   strcpy(a.sun_path, sock);
-  if (connect(fd, (struct sockaddr *)&a, sizeof a) == 0) frame_write(fd, 'e', out.p, out.len);
-  close(fd);
+  if (connect(fd, (struct sockaddr *)&a, sizeof a) == 0 && frame_write(fd, 'e', out.p, out.len) == 0) io_linger(fd);
+  io_close(fd);
   return 0;
 }
 
-static int statusline_main(const char *cmd) {
-  buf_t in = {0};
-  char tmp[65536];
-  ssize_t n;
-  while ((n = read(0, tmp, sizeof tmp)) > 0 && in.len < (1u << 20)) buf_put(&in, tmp, n);
-  const char *sock = getenv("STILL_SOCK");
-  struct sockaddr_un a = {0};
-  if (sock && in.len && strlen(sock) < sizeof a.sun_path) {
-    buf_t out = {0};
-    buf_put(&out, "{\"event\":\"StatusLine\",\"data\":", 29);
-    slim_status = 1;
-    if (jslim((char *)in.p, (char *)in.p + in.len, &out, 4) && out.len < (32u << 10)) {
-      char ts[48];
-      snprintf(ts, sizeof ts, ",\"at\":%llu}", (unsigned long long)now_ms());
-      buf_put(&out, ts, strlen(ts));
-      int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-      a.sun_family = AF_UNIX;
-      strcpy(a.sun_path, sock);
-      if (fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a) == 0) frame_write(fd, 'e', out.p, out.len);
-      if (fd >= 0) close(fd);
-    }
-  }
-  if (!cmd || !*cmd) return 0;
+static int run_status_cmd(const char *cmd, const buf_t *in);
+#ifndef _WIN32
+static int run_status_cmd(const char *cmd, const buf_t *in) {
   // The user's own status line: same input, its output is what Claude shows.
   signal(SIGPIPE, SIG_IGN);
   int p[2];
@@ -359,8 +357,8 @@ static int statusline_main(const char *cmd) {
     _exit(127);
   }
   close(p[0]);
-  for (size_t off = 0; pid > 0 && off < in.len;) {
-    ssize_t w = write(p[1], (char *)in.p + off, in.len - off);
+  for (size_t off = 0; pid > 0 && off < in->len;) {
+    ssize_t w = write(p[1], (char *)in->p + off, in->len - off);
     if (w <= 0) break;
     off += (size_t)w;
   }
@@ -368,6 +366,33 @@ static int statusline_main(const char *cmd) {
   int st;
   if (pid > 0) while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
   return 0;
+}
+#endif
+
+static int statusline_main(const char *cmd) {
+  buf_t in = {0};
+  char tmp[65536];
+  ssize_t n;
+  while ((n = read(0, tmp, sizeof tmp)) > 0 && in.len < (1u << 20)) buf_put(&in, tmp, n);
+  const char *sock = io_getenv("STILL_SOCK");
+  struct sockaddr_un a = {0};
+  if (sock && in.len && strlen(sock) < sizeof a.sun_path) {
+    buf_t out = {0};
+    buf_put(&out, "{\"event\":\"StatusLine\",\"data\":", 29);
+    slim_status = 1;
+    if (jslim((char *)in.p, (char *)in.p + in.len, &out, 4) && out.len < (32u << 10)) {
+      char ts[48];
+      snprintf(ts, sizeof ts, ",\"at\":%llu}", (unsigned long long)now_ms());
+      buf_put(&out, ts, strlen(ts));
+      int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+      a.sun_family = AF_UNIX;
+      strcpy(a.sun_path, sock);
+      if (fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a) == 0 && frame_write(fd, 'e', out.p, out.len) == 0) io_linger(fd);
+      if (fd >= 0) io_close(fd);
+    }
+  }
+  if (!cmd || !*cmd) return 0;
+  return run_status_cmd(cmd, &in);
 }
 
 // ---------------------------------------------------------------- worker state
@@ -395,12 +420,14 @@ static const int k_modes[] = {1, 25, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 2
 static signed char g_mode[NMODES];  // -1 untouched, 0 reset, 1 set
 static int g_alt, g_kp;
 
+#ifndef _WIN32
 static void on_sigchld(int s) {
   (void)s;
   int e = errno;
   if (write(g_sigw, "c", 1) < 0) {}
   errno = e;
 }
+#endif
 
 // ---- mode scanner: tracks ESC [ ? Pm h/l, ESC c, ESC =, ESC >
 static int sc_state, sc_param, sc_priv, sc_np;
@@ -441,7 +468,7 @@ static void scan(const uint8_t *p, size_t n) {
 
 // ---- journal + ring
 static void log_open(void) {
-  g_logfd = open(g_log, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+  g_logfd = open_log(g_log);
   struct stat st;
   g_log_size = (g_logfd >= 0 && fstat(g_logfd, &st) == 0) ? st.st_size : 0;
 }
@@ -450,7 +477,7 @@ static void log_rotate(void) {
   char old[1200];
   snprintf(old, sizeof old, "%s.1", g_log);
   if (g_logfd >= 0) { fsync(g_logfd); close(g_logfd); }
-  rename(g_log, old);
+  replace_file(g_log, old);
   log_open();
 }
 static void ring_trim(size_t incoming) {
@@ -479,7 +506,7 @@ static void record(char type, const void *d, uint32_t len) {
   buf_put(&g_ring, d, len);
   if (g_logfd >= 0) {
     struct iovec iov[2] = {{h, HDR}, {(void *)d, len}};
-    if (writev(g_logfd, iov, 2) > 0) g_log_size += HDR + len;
+    if (log_writev(g_logfd, iov, 2) > 0) g_log_size += HDR + len;
     g_dirty = 1;
     if (g_log_size > LOG_MAX) {
       log_rotate();
@@ -489,7 +516,7 @@ static void record(char type, const void *d, uint32_t len) {
       put32(h2 + 1, 4);
       put64(h2 + 5, now_ms());
       struct iovec v2[2] = {{h2, HDR}, {dims, 4}};
-      if (g_logfd >= 0 && writev(g_logfd, v2, 2) > 0) g_log_size += HDR + 4;
+      if (g_logfd >= 0 && log_writev(g_logfd, v2, 2) > 0) g_log_size += HDR + 4;
     }
   }
 }
@@ -497,7 +524,7 @@ static void record(char type, const void *d, uint32_t len) {
 // ---- clients
 static void client_close(client_t *c) {
   if (c->fd < 0) return;
-  close(c->fd);
+  io_close(c->fd);
   c->fd = -1;
   free(c->in.p);
   free(c->out.p);
@@ -506,7 +533,7 @@ static void client_close(client_t *c) {
 }
 static void client_flush(client_t *c) {
   while (c->fd >= 0 && c->out.len) {
-    ssize_t w = write(c->fd, c->out.p, c->out.len);
+    ssize_t w = io_write(c->fd, c->out.p, c->out.len);
     if (w > 0) buf_drop(&c->out, w);
     else if (w < 0 && errno == EINTR) continue;
     else if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
@@ -551,6 +578,12 @@ static void send_info(client_t *c) {
   free(b.p);
 }
 
+static void loop(void);
+#ifdef _WIN32
+static void reap(void);
+static void log_open(void);
+#include "worker_win.h"
+#else
 static void set_size(int cols, int rows) {
   struct winsize w = {0};
   w.ws_col = cols;
@@ -563,12 +596,13 @@ static void signal_run(int sig) {
   pid_t fg = g_master >= 0 ? tcgetpgrp(g_master) : -1;
   if (fg > 0 && fg != g_child) kill(-fg, sig);
 }
+#endif
 
 static void master_write(const uint8_t *d, size_t n) {
   if (g_master < 0 || g_master_eof) return;
   if (!g_pending_in.len) {
     while (n) {
-      ssize_t w = write(g_master, d, n);
+      ssize_t w = io_write(g_master, d, n);
       if (w > 0) { d += w; n -= w; }
       else if (w < 0 && errno == EINTR) continue;
       else break;
@@ -640,7 +674,7 @@ static void client_read(client_t *c) {
   uint8_t tmp[65536];
   int eof = 0;
   for (;;) {
-    ssize_t n = read(c->fd, tmp, sizeof tmp);
+    ssize_t n = io_read(c->fd, tmp, sizeof tmp);
     if (n > 0) { buf_put(&c->in, tmp, n); continue; }
     if (n < 0 && errno == EINTR) continue;
     if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
@@ -659,6 +693,7 @@ static void client_read(client_t *c) {
   if (eof) client_close(c);
 }
 
+#ifndef _WIN32
 // Only the user the worker runs as may talk to it.
 static int peer_is_me(int fd) {
 #ifdef __linux__
@@ -671,18 +706,19 @@ static int peer_is_me(int fd) {
   return getpeereid(fd, &uid, &gid) == 0 && uid == getuid();
 #endif
 }
+#endif
 
 static void accept_client(void) {
   for (;;) {
-    int fd = accept(g_listen, NULL, NULL);
+    int fd = (int)accept(g_listen, NULL, NULL);
     if (fd < 0) return;
-    if (!peer_is_me(fd)) { close(fd); continue; }
+    if (!peer_is_me(fd)) { io_close(fd); continue; }
     cloexec(fd);
     nonblock(fd);
     int slot = -1;
     for (int i = 0; i < g_nclients; i++) if (g_clients[i].fd < 0) { slot = i; break; }
     if (slot < 0 && g_nclients < MAX_CLIENTS) slot = g_nclients++;
-    if (slot < 0) { close(fd); continue; }
+    if (slot < 0) { io_close(fd); continue; }
     memset(&g_clients[slot], 0, sizeof g_clients[slot]);
     g_clients[slot].fd = fd;
   }
@@ -691,7 +727,7 @@ static void accept_client(void) {
 static void drain_master(void) {
   uint8_t tmp[65536];
   for (;;) {
-    ssize_t n = read(g_master, tmp, sizeof tmp);
+    ssize_t n = io_read(g_master, tmp, sizeof tmp);
     if (n > 0) {
       scan(tmp, n);
       record('o', tmp, n);
@@ -715,14 +751,14 @@ static void finish(void) {
   char path[1200], tmpp[1210];
   snprintf(path, sizeof path, "%s/%s.exit", g_dir, g_id);
   snprintf(tmpp, sizeof tmpp, "%s.tmp", path);
-  FILE *f = fopen(tmpp, "w");
+  FILE *f = open_new(tmpp);
   if (f) {
     fprintf(f, "%d %d %llu\n", g_exit_code, g_exit_sig, (unsigned long long)now_ms());
     fclose(f);
-    rename(tmpp, path);
+    replace_file(tmpp, path);
   }
-  close(g_listen);
-  unlink(g_sock);
+  io_close(g_listen);
+  remove_file(g_sock);
 
   // Give attached clients up to two seconds to receive the tail.
   uint64_t deadline = now_ms() + 2000;
@@ -740,6 +776,7 @@ static void finish(void) {
   exit(0);
 }
 
+#ifndef _WIN32
 static void reap(void) {
   int st;
   pid_t r = waitpid(g_child, &st, WNOHANG);
@@ -748,6 +785,7 @@ static void reap(void) {
   if (WIFEXITED(st)) g_exit_code = WEXITSTATUS(st);
   else if (WIFSIGNALED(st)) g_exit_sig = WTERMSIG(st);
 }
+#endif
 
 static void loop(void) {
   struct pollfd p[3 + MAX_CLIENTS];
@@ -776,14 +814,14 @@ static void loop(void) {
       if (!p[k].revents) continue;
       if (map[k] == -1) {
         char b[64];
-        while (read(g_sigr, b, sizeof b) > 0) {}
+        while (io_read(g_sigr, b, sizeof b) > 0) {}
         reap();
       } else if (map[k] == -2) {
         accept_client();
       } else if (map[k] == -3) {
         if (p[k].revents & (POLLIN | POLLHUP | POLLERR)) drain_master();
         if ((p[k].revents & POLLOUT) && g_pending_in.len) {
-          ssize_t w = write(g_master, g_pending_in.p, g_pending_in.len);
+          ssize_t w = io_write(g_master, g_pending_in.p, g_pending_in.len);
           if (w > 0) buf_drop(&g_pending_in, w);
         }
       } else {
@@ -804,6 +842,7 @@ static void loop(void) {
   }
 }
 
+#ifndef _WIN32
 static void report(int fd, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 static void report(int fd, const char *fmt, ...) {
   char b[1200];
@@ -934,8 +973,24 @@ static int spawn_main(int argc, char **argv) {
   loop();
   return 0;
 }
+#endif
 
+#ifdef _WIN32
+static int run_main(int argc, char **argv);
+int wmain(int argc, wchar_t **wargv) {
+  WSADATA wsa;
+  if (WSAStartup(MAKEWORD(2, 2), &wsa)) return 1;
+  _setmode(0, _O_BINARY);
+  _setmode(1, _O_BINARY);
+  char **argv = calloc(argc + 1, sizeof *argv);
+  for (int i = 0; i < argc; i++) argv[i] = narrow(wargv[i]);
+  return run_main(argc, argv);
+}
+static int run_main(int argc, char **argv) {
+  if (argc >= 2 && !strcmp(argv[1], "serve")) return serve_main(argc, argv);
+#else
 int main(int argc, char **argv) {
+#endif
   if (argc >= 2 && !strcmp(argv[1], "spawn")) return spawn_main(argc, argv);
   if (argc >= 2 && !strcmp(argv[1], "hook")) return hook_main();
   if (argc >= 2 && !strcmp(argv[1], "statusline")) return statusline_main(argc >= 3 ? argv[2] : NULL);

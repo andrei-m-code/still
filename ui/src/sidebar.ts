@@ -6,17 +6,24 @@ import {
   changeFolder, dropProject,
   unwake, wake,
 } from './actions'
-import { rpc } from './bridge'
+import { boot, rpc, fileManager } from './bridge'
+import { accountHost } from './account'
+import { stopSharing } from './admin'
+import { bubble, face, lookers, ownerFace } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
-import { invite, isOnline, leave, present, setTyping } from './connect'
+import { invite, isOnline, present, speakFor, whereabouts } from './connect'
+import { narrowActivity } from './activity'
+import { messageItem, openTalk } from './talkpanel'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
+import { SESSION, WEEK, clampPct, heat, lower, passed, resetsText, usageBar, usageRow, weekTime } from './usage'
 import { activeView, focusedGroup, locate } from './layout'
 import {
-  type BgTask, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
+  type BgTask, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
+  isAdmin,
 } from './store'
-import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo } from './ui'
+import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo, toast } from './ui'
 import { openSettings } from './settings'
 
 const sb = () => document.getElementById('sidebar')!
@@ -43,15 +50,13 @@ export function buildSidebar(): void {
     ], e.clientX, e.clientY)
   })
   s.replaceChildren(
-    h('div', { class: 'sb-head' }, h('div', { class: 'grow', 'data-drag': '1', style: { alignSelf: 'stretch' } }),
-      ibtn('sidebar', `Hide Sidebar  ${keyLabel('toggleSidebar')}`, () => toggleSidebar())),
+    h('div', { class: 'sb-head' }, h('div', { class: 'grow', 'data-drag': '1' })),
     modesEl,
     bodyEl,
     usageEl,
-    h('div', { class: 'sb-foot' },
-      h('div', { class: 'grow' }, h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), 'Open Folder…')),
-      ibtn('gear', 'Settings', () => openSettings())),
+    footEl = h('div', { class: 'sb-foot' }),
   )
+  renderFoot()
   renderModes()
   renderBody()
   renderUsage()
@@ -67,7 +72,7 @@ setInterval(() => { if (!document.hidden) renderUsage() }, 60_000)
 /** Each agent's session and weekly limits above the footer, under its mark: Claude's as its status line last
  *  reported them, Codex's once a Codex session here has. */
 function renderUsage(): void {
-  if (!usageEl) return
+  if (!usageEl || boot.web) return // a browser has no Claude or Codex of its own to have limits
   const now = Date.now()
   // Codex's limits stay once it has been used here, with or without a session of it now. Settings hides them.
   const codex = ws.codexUsage
@@ -90,7 +95,6 @@ function renderUsage(): void {
   if (usagePop && !groups.some(g => g.dataset.who === usageWho)) closeUsage()
 }
 
-const SESSION = 5 * 3600_000, WEEK = 7 * 86400_000
 /** The limit resets an agent's account still holds, as last seen: those with uses left and time to use them. */
 const resetsOf = (who: Who, now: number) => ws.resets?.[who]?.list.filter(r => r.left > 0 && (!r.until || r.until > now)) ?? []
 /** Whether a reset is worth pointing at, with the dot on the agent's mark: using it now would give something
@@ -106,14 +110,6 @@ function worth(who: Who, r: LimitReset, now: number): boolean {
   const used = who === 'codex' || r.whole !== false ? Math.max(pct(u?.week), pct(u?.session)) : model
   return used >= 70 || (!!r.until && r.until - now < 86400_000 && used >= 5)
 }
-/** How far through its window a limit is, in percent, from when it resets. */
-const passed = (resets: number, len: number, now: number) => Math.max(0, Math.min(100, (1 - (resets - now) / len) * 100))
-const clampPct = (p: number) => Math.max(0, Math.min(100, Math.round(p)))
-const heat = (pct: number) => (pct >= 90 ? ' hot' : pct >= 75 ? ' warm' : '')
-/** When a limit resets, briefly: in 3h 12m, or Thu 4 AM. */
-const weekTime = (t: number) => { const d = new Date(t); return d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', ...(d.getMinutes() ? { minute: '2-digit' } : {}) }) }
-const resetsText = (t: number, now: number) => (t <= now ? 'Reset' : 'Resets ' + (t - now < 24 * 3600_000 ? `in ${span(t - now)}` : weekTime(t)))
-const lower = (t: string) => t[0].toLowerCase() + t.slice(1)
 /** How long is left, the way one would say it: 45 min, 2 hrs, 3 days, 2 months. Rounded down, so it never promises more. */
 const timeLeft = (ms: number) => {
   const m = Math.floor(ms / 60_000), hr = Math.floor(m / 60), d = Math.floor(hr / 24)
@@ -122,22 +118,6 @@ const timeLeft = (ms: number) => {
 /** The moment itself, with its time zone: Fri, Dec 25, 2:59 AM EST. The year is said only when it is far off. */
 const exactTime = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...(t - Date.now() > 300 * 86400_000 ? { year: 'numeric' } : {}), hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 const longDate = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-
-/** A usage bar with a tick at how much of the window has gone by. */
-function usageBar(pct: number, resets: number, len: number, now: number): HTMLElement {
-  const at = passed(resets, len, now)
-  return h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } }),
-    resets > now ? h('b', { style: { left: `${at}%` } }) : null)
-}
-
-function usageRow(label: string, w: UsageWindow, now: number, len: number): HTMLElement {
-  const over = w.resets <= now // it has reset since Claude last reported it
-  const pct = over ? 0 : clampPct(w.pct)
-  const reset = lower(resetsText(w.resets, now))
-  return h('div', { class: 'usage-row' + heat(pct) },
-    h('div', { class: 'usage-line' }, h('span', { class: 'usage-label' }, label), h('span', { class: 'usage-reset' }, reset), h('span', { class: 'usage-pct' }, over ? '—' : `${pct}%`)),
-    usageBar(pct, w.resets, len, now))
-}
 
 const money = (v: number, currency: string) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(v) } catch { return `${v.toFixed(2)} ${currency}` } }
 const extraPct = (x: ExtraUsage) => clampPct(x.pct ?? (x.limit ? x.used / x.limit * 100 : 0))
@@ -388,7 +368,6 @@ function burnup(now: number, log = ws.usageLog): HTMLElement | null {
 
 const chartSec = (chart: HTMLElement) => usec('This week', chart.dataset.since ?? '', 'Still’s first reading this week. The line before it is dotted.', chart)
 
-const span = (ms: number) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m` }
 
 export function toggleSidebar(): void {
   ws.sidebar.hidden = !ws.sidebar.hidden
@@ -485,34 +464,24 @@ function onCanvasAnywhere(sid: string): boolean {
   return Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
 }
 
-/** Someone on a server, as their initials. */
-export function face(host: string, id: string | undefined, title: string): HTMLElement {
-  const name = person(host, id)
-  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('')
-  // A color of their own, the same on every Mac.
-  let n = 0
-  for (const c of id ?? '') n = (n * 31 + c.charCodeAt(0)) >>> 0
-  return h('span', { class: 'face', title, style: `--hue:${n % 360}` }, initials)
-}
-
 /** A session's menu: in the list here, and on its window in the windows view. */
 export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   const live = isLive(s.id)
   const r = rt(s.id)
   const items: MenuItem[] = []
   if (r.attn && !r.attn.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
-  items.push({ label: 'Rename…', icon: 'pencil', run: () => beginRename(s.id) })
   const can = canRun(s)
-  if (!can) { /* a teammate's: theirs to start */ }
+  if (can) items.push({ label: 'Rename…', icon: 'pencil', run: () => beginRename(s.id) })
+  if (!can) { /* kept by the app on the server's computer: that one starts it */ }
   else if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { label: 'New Conversation', run: () => newConversation(s.id) })
   else if (!live) items.push({ label: s.kind === 'shell' ? 'New Shell' : 'Start', run: () => start(s.id) })
   if (s.kind === 'process' && can) {
     items.push({ label: 'Edit Command…', run: async () => {
       const v = await prompt('Edit command', `Runs in ${tildify(s.cwd)}. The change applies on the next start.`, [{ label: 'Command', value: s.command, mono: true }], 'Save')
-      if (v && v[0].trim()) { s.command = v[0].trim(); save() }
+      if (v && v[0].trim()) { s.command = v[0].trim(); speakFor(s.id); save() }
     } })
   }
-  if (isAgent(s.kind) && mine(s)) items.push({ sep: true }, ...await sessionLaunch(s))
+  if (isAgent(s.kind) && can) items.push({ sep: true }, ...await sessionLaunch(s))
   items.push({ sep: true }, sessionTheme(s))
   // Listening ports are looked up only when the menu opens.
   // Not for Codex: it listens on a port of its own, which is no page to open.
@@ -521,12 +490,8 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
     ? (await rpc<Record<string, number[]>>('ports', { pids: { [s.id]: child }, skipRoot: s.kind === 'claude' ? [s.id] : [] }).catch(() => ({} as Record<string, number[]>)))[s.id] ?? []
     : []
   if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: `Open http://localhost:${p}`, run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
-  if (!s.host) items.push({ sep: true }, { label: 'Reveal Folder in Finder', icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
-  else if (mine(s)) {
-    // An agent runs on your account there: nobody else types into it unless you say so.
-    const all = s.typing === 'members'
-    items.push({ sep: true }, { label: 'Let Members Type', checked: all, run: () => void setTyping(s.id, all ? 'owner' : 'members') })
-  } else items.push({ sep: true }, { header: true, label: `${person(s.host, s.owner)}’s session · ${s.typing === 'members' ? 'members can type' : 'only they type'}` })
+  if (!s.host) items.push({ sep: true }, { label: `Reveal Folder in ${fileManager}`, icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
+  else if (!mine(s)) items.push({ sep: true }, { header: true, label: `${person(s.host, s.owner)}’s session` })
   items.push({ sep: true })
   items.push(muteItem(s))
   if (s.archived) items.push({ label: 'Unarchive', icon: 'archivebox', run: () => unarchive(s.id) })
@@ -567,6 +532,8 @@ function nameField(value: string, commit: (name: string | null, how: 'key' | 'bl
 
 let renamingProject: string | null = null
 function beginProjectRename(id: string): void {
+  const p = proj(id)
+  if (p?.shared && !p.own && !isAdmin(p.shared.host)) return // the server's to name, and a super admin's to say
   if (ws.sidebar.mode !== 'sessions') setMode('sessions')
   renamingProject = id
   renderSessions()
@@ -574,6 +541,7 @@ function beginProjectRename(id: string): void {
 function renameProject(p: Project, name: string): void {
   name = name.replace(/\s+/g, ' ').trim()
   if (!name || name === p.name) return
+  if (p.shared && !p.own) void rpc('project.update', { host: p.shared.host, id: p.shared.id, name }).catch((e: Error) => toast(e.message, true))
   p.name = name
   const c = ws.canvases[p.canvas]
   if (c) c.name = name
@@ -629,8 +597,8 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
     return row
   }
   const acts = h('span', { class: 'acts' })
-  if (!canRun(s)) { /* a teammate's session: theirs to stop, start and remove */ }
-  else if (live) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
+  if (live) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
+  else if (!canRun(s)) { /* kept by the app on the server's computer: that one starts and removes it */ }
   else if (isAgent(s.kind) && lastRun(s)) acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)))
   else acts.append(ibtn('play', s.kind === 'shell' ? 'New shell' : 'Start', () => start(s.id)))
   if (!live && canRun(s)) acts.append(ibtn('trash', 'Remove', () => removeSession(s.id)))
@@ -641,7 +609,8 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const done = isAgent(s.kind) && isLive(s.id) && !!r.unseen && !isWorking(s.id) && !(r.attn && !r.attn.acked)
   row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? 'Finished while you were away' : null }, icon(kindIcon(s.kind))),
     name, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
-  if (s.host && !mine(s)) name.after(face(s.host, s.owner, `${person(s.host, s.owner)}’s session`))
+  // Whoever has this session in front right now, then whose it is.
+  name.after(...[...lookers(s.id), ownerFace(s)].filter(x => !!x))
   if (tasks.length) {
     // The arrow for its background tasks follows the name.
     name.after(h('span', {
@@ -654,7 +623,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
       if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .disc')) return
       dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => { openFromList(s.id); wake(s.id) }, reorder(s, row))
     })
-    row.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts')) { unwake(s.id); beginRename(s.id) } })
+    row.addEventListener('dblclick', e => { if (canRun(s) && !(e.target as HTMLElement).closest('.acts')) { unwake(s.id); beginRename(s.id) } })
   }
   row.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
   return row
@@ -685,7 +654,8 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
   row.addEventListener('contextmenu', e => {
     e.preventDefault()
     const items: MenuItem[] = []
-    if (t.out) items.push({ label: chat ? 'Show Conversation' : 'Show Output', run: showOutput }, { label: 'Reveal in Finder', run: () => void rpc('reveal', { path: t.out }) })
+    if (t.out) items.push({ label: chat ? 'Show Conversation' : 'Show Output', run: showOutput })
+    if (t.out && !s.host) items.push({ label: `Reveal in ${fileManager}`, run: () => void rpc('reveal', { path: t.out }) })
     if (t.kind === 'shell' && t.detail) items.push({ label: 'Copy Command', run: () => void rpc('clip.write', { text: t.detail }) })
     if (items.length) void popup(items, e.clientX, e.clientY)
   })
@@ -800,25 +770,40 @@ function newMenu(p: Project): MenuItem[] {
   ]
 }
 
+/** Who a shared project is shared with: where it is, who is here, and who is in it. */
+function sharingMenu(p: Project): MenuItem[] {
+  const { host, id } = p.shared!, h = ws.hosts?.[host]
+  const people = present(p).map(who => person(host, who))
+  const admin = isAdmin(host)
+  return [
+    { header: true, label: `${p.own ? 'Shared from this computer' : `On ${h?.name || 'a server'}`}${isOnline(host) ? '' : ' · not connected'}` },
+    ...(people.length ? [{ header: true, label: `Here now: ${people.join(', ')}` }] : []),
+    { label: 'Chat', icon: 'bubble.left', run: () => openTalk(host, id) },
+    { label: 'Activity…', icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host, id); openSettings('activity') } },
+    // A link makes an account, so it is the super admins' to give.
+    ...(admin ? [{ label: 'Invite Someone…', icon: 'person.2', run: () => void invite(host) }] : []),
+    // The Mac has people under Connect; a browser and the other desktops have a page of their own.
+    ...(admin ? [{ label: 'People…', run: () => openSettings(boot.web || boot.os ? 'users' : 'connect') }] : []),
+  ]
+}
+
 function projectMenu(p: Project): MenuItem[] {
   const root = p.roots[0]
   // One on a server: its folder is there, and it isn't yours alone to rename or remove.
-  if (p.shared) {
-    const h = ws.hosts?.[p.shared.host], role = p.shared.role
-    const people = present(p).map(id => person(p.shared!.host, id))
+  if (p.shared && !p.own) {
+    const sh = p.shared
     return [
-      ...(role === 'viewer' ? [] : [...newMenu(p), { sep: true }]),
-      { header: true, label: `On ${h?.name || 'a server'}${isOnline(p.shared.host) ? '' : ' · not connected'} · ${role === 'owner' ? 'you own it' : role === 'viewer' ? 'you can look' : 'you’re a member'}` },
-      ...(people.length ? [{ header: true, label: `Here now: ${people.join(', ')}` }] : []),
-      ...(role === 'owner' ? [{ label: 'Invite Someone…', icon: 'people', run: () => void invite(p) }] : []),
-      { sep: true },
-      { label: 'Leave Project…', icon: 'trash', run: () => void leave(p) },
+      ...newMenu(p), { sep: true },
+      ...sharingMenu(p),
+      ...(isAdmin(sh.host) ? [{ sep: true }, { label: 'Rename', icon: 'pencil', run: () => beginProjectRename(p.id) },
+        { label: 'Stop Sharing…', run: () => void stopSharing(sh.host, sh.id, p.name) }] : []),
     ]
   }
   return [
     ...newMenu(p), { sep: true },
+    ...(p.shared ? [...sharingMenu(p), { sep: true }] : []),
     { label: 'Rename', icon: 'pencil', run: () => beginProjectRename(p.id) },
-    { label: 'Reveal in Finder', icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
+    { label: `Reveal in ${fileManager}`, icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
     { label: 'Open in Terminal', icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
     { label: 'Change Folder…', icon: 'folder.badge.gearshape', run: () => root && void changeFolder(root.id) },
     { sep: true },
@@ -827,12 +812,20 @@ function projectMenu(p: Project): MenuItem[] {
 }
 
 async function removeProject(p: Project): Promise<void> {
-  const live = p.sessions.filter(isLive)
-  const n = live.length
+  const live = p.sessions.filter(id => isLive(id) && !sess(id)?.host) // a teammate's are the server's to stop
+  const n = live.length, sh = p.own ? p.shared : undefined
+  const unshares = sh ? ' It stops being shared: others lose it, and what they started in it is stopped.' : ''
   const r = n
-    ? await alert(`Stop ${n} running session${n === 1 ? '' : 's'} and remove “${p.name}”?`, 'The running sessions are stopped first, which cuts off their work. Project files and saved terminal history on disk are not touched.', ['Stop and Remove', 'Cancel'], 0)
-    : await alert(`Remove “${p.name}” from Still?`, 'Its saved layout and session list are removed. Project files and saved terminal history on disk are not touched.', ['Remove', 'Cancel'], 0)
+    ? await alert(`Stop ${n} running session${n === 1 ? '' : 's'} and remove “${p.name}”?`, 'The running sessions are stopped first, which cuts off their work. Project files and saved terminal history on disk are not touched.' + unshares, ['Stop and Remove', 'Cancel'], 0)
+    : await alert(`Remove “${p.name}” from Still?`, 'Its saved layout and session list are removed. Project files and saved terminal history on disk are not touched.' + unshares, ['Remove', 'Cancel'], 0)
   if (r !== 0) return
+  // Left shared, it would come back from the server with the next change.
+  if (sh) {
+    try { await rpc('project.remove', { host: sh.host, id: sh.id }) } catch (e) {
+      // With the server gone for good this would be the only way to be rid of it.
+      if (await alert(`Still couldn’t stop sharing “${p.name}”`, `${(e as Error).message} You can still remove it here. It comes back if that server runs again, unless you forget the server in Settings › Connect.`, ['Remove Anyway', 'Cancel'], 0) !== 0) return
+    }
+  }
   await Promise.all(live.map(sid => stop(sid)))
   for (let i = 0; i < 30 && live.some(isLive); i++) await new Promise(done => setTimeout(done, 100))
   await Promise.all(live.filter(isLive).map(sid => stop(sid, true)))
@@ -866,12 +859,13 @@ export function renderSessions(): void {
   sessionsEl.classList.toggle('tree', tree)
   if (tree) {
     out.push(h('div', { class: 'sec' }, h('span', { class: 'grow' }, 'Projects'),
-      ibtn('canvas', 'New Canvas', () => promptCanvas()), ibtn('plus', 'Open Folder', () => openFolder())))
+      ibtn('canvas', 'New Canvas', () => promptCanvas()), mayAdd() ? ibtn('plus', boot.web ? 'Add Project' : 'Open Folder', () => openFolder()) : null))
   }
 
   const list = visibleProjects()
   if (!list.length) {
-    out.push(h('div', { class: 'empty-side' }, h('b', null, 'No projects yet. '), 'Open a folder to start Claude, Codex, shells and processes in it.'))
+    out.push(h('div', { class: 'empty-side' }, h('b', null, 'No projects yet. '), !boot.web ? 'Open a folder to start Claude, Codex, shells and processes in it.'
+      : mayAdd() ? 'Add a folder on the server to start sessions in it.' : 'A super admin can let you into one. It shows up here as soon as they do.'))
   }
 
   const activeProject = cv()?.project
@@ -886,8 +880,9 @@ export function renderSessions(): void {
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
         : h('span', { class: 'name' }, p.name),
-      p.shared ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: `On ${ws.hosts?.[p.shared.host]?.name || 'a server'}${isOnline(p.shared.host) ? '' : ' · not connected'}` }, icon('people')) : null,
-      ...(p.shared ? present(p).slice(0, 4).map(id => face(p.shared!.host, id, `${person(p.shared!.host, id)} is here`)) : []),
+      p.shared ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: `${p.own ? 'Shared from this computer' : `On ${ws.hosts?.[p.shared.host]?.name || 'a server'}`}${isOnline(p.shared.host) ? '' : ' · not connected'}` }, icon('people')) : null,
+      // Folded, its faces say who is here. Open, each of them has a line below.
+      ...(p.shared && !p.open ? present(p).slice(0, 4).map(id => face(p.shared!.host, id, `${person(p.shared!.host, id)} is here`)) : []),
       loose ? h('span', { class: 'proj-changes', title: `${loose} uncommitted ${loose === 1 ? 'file' : 'files'}\nClick to show Changes`,
         onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
       h('span', { class: 'glyph', title: p.open ? 'Fold' : 'Unfold', onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
@@ -900,6 +895,11 @@ export function renderSessions(): void {
     head.addEventListener('contextmenu', e => { e.preventDefault(); void popup(projectMenu(p), e.clientX, e.clientY) })
     out.push(head)
     if (!p.open) continue
+    for (const w of whereabouts(p)) {
+      out.push(h('div', { class: 'row who', 'data-at': w.sid ?? '', title: `${w.name} is ${w.what}`, onclick: () => { if (w.sid) openView({ t: 's', sid: w.sid }); else activate(p.canvas) },
+        oncontextmenu: (e: MouseEvent) => { e.preventDefault(); const item = messageItem(p.shared!.host, w.id); if (item) void popup([item], e.clientX, e.clientY) } },
+        face(p.shared!.host, w.id, w.name), h('span', { class: 'name' }, w.name), h('span', { class: 'meta' }, w.what)))
+    }
     const list = p.sessions.map(id => ws.sessions[id]).filter((s): s is Session => !!s && !s.archived)
     const active = list.filter(s => isLive(s.id) || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
     const history = list.filter(s => !active.includes(s))
@@ -939,7 +939,25 @@ async function promptCanvas(): Promise<void> {
   if (v?.[0].trim()) newCanvas(v[0].trim())
 }
 
-on('sidebar', () => { renderModes(); if (ws.sidebar.mode === 'sessions') renderSessions() })
+/** In a browser a project is a folder on the server, and a super admin's to add. */
+function mayAdd(): boolean { return !boot.web || isAdmin(accountHost()) }
+
+let footEl: HTMLElement
+/** Under the list: Open Folder (in a browser, Add Project), your account there, and Settings. */
+function renderFoot(): void {
+  if (!footEl) return
+  const host = boot.web ? accountHost() : undefined
+  const me = host ? ws.hosts?.[host] : undefined, mine_ = me?.people?.[me.person]
+  setKids(footEl, [
+    h('div', { class: 'grow' }, mayAdd() ? h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), boot.web ? 'Add Project…' : 'Open Folder…') : null),
+    ...(me ? [h('button', { class: 'me-btn', title: `${mine_?.name ?? 'Your account'} · Account`, 'aria-label': 'Account', onclick: () => openSettings('account') },
+      bubble(mine_?.name ?? '', me.person, mine_?.avatar, '', 'big'))] : []),
+    ibtn('gear', 'Settings', () => openSettings()),
+  ])
+}
+
+on('sidebar', () => { renderModes(); renderFoot(); if (ws.sidebar.mode === 'sessions') renderSessions() })
+on('presence', () => { if (ws.sidebar.mode === 'files') explorer.repaint(); else if (ws.sidebar.mode === 'changes') changes.repaint() })
 on('explorer', () => { if (ws.sidebar.mode === 'files') explorer.update() })
 on('changes', () => { if (ws.sidebar.mode === 'changes') changes.update(false); else if (listShown()) void scanChanges() })
 // A commit made in a shell or another app shows when Still comes to the front, or within half a minute while it stays there.

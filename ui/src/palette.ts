@@ -2,7 +2,7 @@
 // usage and commands. ⇧⌘P (or ">") runs a command, ⌘P opens a file.
 
 import { activate, openView } from './actions'
-import { rpc } from './bridge'
+import { boot, rpc } from './bridge'
 import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
 import { commands, keyLabel } from './keymap'
@@ -135,7 +135,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
       const inHint = words.every(w => `${r.label} ${r.hint} ${r.sectionLabel}`.toLowerCase().includes(w))
       if (close(f) || inHint) out.push({ glyph: 'gear', title: r.label, sub: `Settings · ${r.sectionLabel}`, score: close(f) ? f!.score : 0, idx: close(f) ? f!.idx : [], run: () => openSettings(r.section, r.label), group: 'Settings' })
     }
-    for (const x of settingSections) {
+    for (const x of settingSections()) {
       const f = fuzzy(q, x.label)
       if (close(f) || /^settings?|prefer/i.test(q.trim())) out.push({ glyph: 'gear', title: x.label, sub: 'Settings', score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => openSettings(x.id), group: 'Settings' })
     }
@@ -144,7 +144,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
       if (close(f) || (words.includes('theme') && words.length === 1)) out.push({ glyph: 'appearance', title: `${t.label} theme`, sub: ws.settings.theme === t.id ? 'Current' : 'Switch theme', score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => setTheme(t.id), group: 'Themes' })
     }
     const u = ws.usage
-    if (words.some(w => /^(usage|limits?|quota|week(ly)?|session|fable|plan|reset)/.test(w))) {
+    if (!boot.web && words.some(w => /^(usage|limits?|quota|week(ly)?|session|fable|plan|reset)/.test(w))) {
       const parts = [u?.session ? `Session ${Math.round(u.session.pct)}%` : '', u?.week ? `Week ${Math.round(u.week.pct)}%` : ''].filter(Boolean)
       out.push({ glyph: 'gauge', title: 'Usage limits', sub: parts.join(' · ') || 'Claude Code', score: 30, idx: [], run: () => showUsage(), group: 'Usage' })
     }

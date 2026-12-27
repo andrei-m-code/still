@@ -1,11 +1,13 @@
 // Files: one stable tree that follows deliberate focus.
 
 import { changeFolder, newSession, openView } from './actions'
-import { boot, rpc, send } from './bridge'
+import { boot, rpc, send, fileManager } from './bridge'
 import { dragFrom, viewLabel } from './canvas'
+import { readers } from './connect'
+import { face } from './faces'
 import { gitMarks } from './changes'
 import { currentView, focusedGroup, locate, vkey } from './layout'
-import { type ExplorerState, type View, cv, hostOf, invalidate, local, proj, visibleProjects, rootById, save, sess, tildify, ws } from './store'
+import { type ExplorerState, type Project, type View,cv, hostOf, invalidate, local, person, proj, visibleProjects, rootById, save, sess, tildify, ws } from './store'
 import { terms } from './term'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup } from './ui'
 import { absPath, copyPath, dropDoc } from './views'
@@ -28,6 +30,11 @@ export function resolveRoot(): { rootId: string | null; why: string } {
 }
 
 const rootPath = (id: string): string | undefined => (id === '~' ? boot.home : rootById(id)?.root.path)
+
+/** The faces of whoever is reading a file of a shared project, or something under a folder that is folded. */
+export function readerFaces(p: Project | undefined, path: string, diff = false): HTMLElement[] {
+  return readers(p, path, diff).slice(0, 3).map(id => face(p!.shared!.host, id, `${person(p!.shared!.host, id)} is ${diff ? 'looking at these changes' : path.endsWith('/') ? 'reading in here' : 'reading this'}`))
+}
 const rootName = (id: string): string => (id === '~' ? '~' : rootById(id)?.root.name ?? '')
 
 export function openPreview(v: Exclude<View, { t: 's' }>, keep = false): void {
@@ -115,7 +122,7 @@ class Explorer {
         { label: 'Show Ignored Files', checked: ws.settings.showIgnored, run: () => { ws.settings.showIgnored = !ws.settings.showIgnored; save(); this.renderTree() } },
         { sep: true },
         { label: 'Refresh', run: () => this.refresh() },
-        ...(local(rootId) ? [{ label: 'Reveal in Finder', run: () => rpc('reveal', { path: rootPath(rootId) }) }] : []),
+        ...(local(rootId) ? [{ label: `Reveal in ${fileManager}`, run: () => rpc('reveal', { path: rootPath(rootId) }) }] : []),
       ])),
     )
     this.crumb.replaceChildren(h('span', { class: 'ell' }, why))
@@ -148,6 +155,9 @@ class Explorer {
     this.renderTree()
   }
 
+  /** Someone moved: the faces in the tree follow, and nothing is read again. */
+  repaint(): void { if (this.el.isConnected) this.renderTree() }
+
   private renderTree(): void {
     this.collapser.hidden = !this.shown || !this.state().open.length
     if (!this.shown) return
@@ -174,6 +184,7 @@ class Explorer {
           icon(e.d ? 'folder' : 'file', 'ic'),
           h('span', { class: 'nm' }, e.n),
           e.l ? h('span', { class: 'lk' }, '↗') : null,
+          ...(e.d && isOpen ? [] : readerFaces(rootById(this.shown!)?.project, e.d ? path + '/' : path)),
           mark ? h('span', { class: 'gs ' + mark }, mark) : null)
         row.addEventListener('pointerdown', ev => {
           if (ev.button !== 0) return
@@ -241,7 +252,7 @@ class Explorer {
       { label: 'Copy Path', run: () => copyPath(root, path) },
       { label: 'Copy Relative Path', run: () => copyPath(root, path, true) },
       ...(local(root) ? [{ sep: true },
-      { label: 'Reveal in Finder', run: () => rpc('reveal', { path: abs }) },
+      { label: `Reveal in ${fileManager}`, run: () => rpc('reveal', { path: abs }) },
       { label: 'Open in Editor', run: () => rpc('open.file', { path: abs, app: ws.settings.editor }) }] : []),
     )
     return items

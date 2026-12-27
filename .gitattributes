@@ -1,0 +1,2 @@
+# Shell scripts are piped to sh from the website and from GitHub: a Windows checkout must not give them CRLF.
+*.sh text eol=lf

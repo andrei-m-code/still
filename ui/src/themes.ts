@@ -3,6 +3,7 @@
 // draws with the terminal palette below and matches.
 
 import type { ITheme } from '@xterm/xterm'
+import { mobile, pc } from './bridge'
 
 export interface Theme {
   id: string; label: string; dark: boolean
@@ -49,6 +50,36 @@ export const THEMES: Theme[] = [
 ]
 
 export const themeById = (id: string): Theme | undefined => THEMES.find(t => t.id === id)
+
+const DARK = '(prefers-color-scheme: dark)'
+let darkRules: CSSMediaRule[] | undefined
+
+/** Turns the page light or dark for a chosen look. The Mac's app does that for its whole window; elsewhere the
+ *  page goes on following the system, so the choice is made in the page's own rules. */
+function pickScheme(look: string): void {
+  if (!pc && !mobile) return
+  const dark = look === 'dark' ? true : look === 'light' ? false : undefined
+  darkRules ??= [...document.styleSheets].flatMap(s => [...s.cssRules])
+    .filter((r): r is CSSMediaRule => r instanceof CSSMediaRule && r.media.mediaText === DARK)
+  for (const r of darkRules) r.media.mediaText = dark === undefined ? DARK : dark ? 'all' : 'not all'
+  document.documentElement.style.colorScheme = dark === undefined ? '' : dark ? 'dark' : 'light'
+}
+
+/** Colors the page for a theme: a named one by its variables, else light, dark or the system's. Returns
+ *  what it turned out to be, for the native window. */
+export function paint(id: string): string {
+  const t = themeById(id), root = document.documentElement
+  const look = t ? (t.dark ? 'dark' : 'light') : id
+  pickScheme(look)
+  if (t) {
+    root.dataset.theme = t.id
+    for (const [k, v] of Object.entries(cssVars(t))) root.style.setProperty(k, v)
+  } else {
+    delete root.dataset.theme
+    for (const k of Object.keys(cssVars(THEMES[0]))) root.style.removeProperty(k)
+  }
+  return look
+}
 
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
 const rgba = (hex: string, a: number) => `rgba(${rgb(hex).join(', ')}, ${a})`

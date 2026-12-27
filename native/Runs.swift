@@ -193,8 +193,7 @@ final class Runs {
     case UInt8(ascii: "R"):
       let (d, cut) = c.fullScreen ? Runs.tail(p, keep: 256 << 10) : (p, false)
       push(.js("__still.replay(\(lit(id)),\"\(d.base64EncodedString())\",\(cut))"))
-    case UInt8(ascii: "r"): break  // this Mac's own window set that size
-    default: remote(id, type, p)
+    default: remote(id, type, p)  // 'r' too: a phone may have set another size
     }
   }
 

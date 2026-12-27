@@ -2,17 +2,19 @@
 
 import { activate, reconcile, refreshRootInfo } from './actions'
 import * as actions from './actions'
-import { boot as bootInfo, native, rpc, send } from './bridge'
+import { boot as bootInfo, native, rpc, send, windows, pc, computer } from './bridge'
 import { boardControls, renderCanvas } from './canvas'
 import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
 import * as connect from './connect'
 import { explorer } from './explorer'
-import { commandFor, keyLabel } from './keymap'
+import { face } from './faces'
+import { commandFor, keyLabel, leftToTerminal } from './keymap'
 import { buildSidebar, toggleSidebar } from './sidebar'
 import { applyTheme, openSettings, setTheme } from './settings'
 import * as store from './store'
 import { cv, invalidate, on, proj, rootById, tildify, ws } from './store'
+import { messageItem, startTalk, talkButton } from './talkpanel'
 import { terms } from './term'
 import * as transfer from './transfer'
 import { h, ibtn, icon, menuAt } from './ui'
@@ -34,11 +36,13 @@ function renderToolbar(): void {
     return items
   }
   tb.replaceChildren(
-    ws.sidebar.hidden ? ibtn('sidebar', `Show Sidebar  ${keyLabel('toggleSidebar')}`, () => toggleSidebar()) : '',
+    ibtn('sidebar', `${ws.sidebar.hidden ? 'Show' : 'Hide'} Sidebar  ${keyLabel('toggleSidebar')}`, () => toggleSidebar()),
     c ? h('button', { class: 'title tbtn', title: `${r ? tildify(r.path) + '\n' : ''}Switch project or canvas`, onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
       h('b', null, c.name), sub ? h('span', null, sub) : null, r?.git?.branch ? h('span', null, r.git.branch) : null, icon('updown', 'dim')) : h('span'),
     h('div', { class: 'drag', 'data-drag': '1' }),
-    store.shown('btn.awake') ? awakeControl() : '',
+    p?.shared ? peopleStack(p) : '',
+    talkButton(),
+    store.shown('btn.awake') && !bootInfo.web ? awakeControl() : '', // a browser can't keep a computer awake
     c?.grid && c.project ? boardControls(c) : '',
     p && c ? viewSwitch(c, p.id) : '',
     h('button', { class: 'search-pill', onclick: () => runCommand('findSession') }, icon('search'), 'Search', h('kbd', null, keyLabel('findSession'))),
@@ -46,8 +50,23 @@ function renderToolbar(): void {
   fitToolbar()
 }
 
+/** Who else is in the project in front, as a stack of faces. Its menu says what each is doing, and goes there. */
+function peopleStack(p: store.Project): HTMLElement | '' {
+  const at = connect.whereabouts(p)
+  if (!at.length) return ''
+  return h('button', { class: 'people-stack', 'data-at': p.id, title: at.map(w => `${w.name} is ${w.what}`).join('\n'), 'aria-label': `${at.length} here: ${at.map(w => w.name).join(', ')}`,
+    onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, [
+      ...at.map(w => ({ label: w.name, note: w.what, run: () => { if (w.sid) actions.openView({ t: 's', sid: w.sid }); else activate(p.canvas) } })),
+      { sep: true },
+      ...[...new Set(at.map(w => w.id))].map(id => messageItem(p.shared!.host, id)),
+    ]) },
+    ...at.slice(0, 4).map(w => face(p.shared!.host, w.id, `${w.name} is ${w.what}`)),
+    at.length > 4 ? h('span', { class: 'face more' }, `+${at.length - 4}`) : null)
+}
+
 /** In a narrow window the toolbar gives things up in turn until the rest fits: the project switch, then the words
- *  for when Keep Awake holds. Measured, so it holds for any project name and either view. */
+ *  for when Keep Awake holds and the search field's width. Measured, so it holds for any project name and either
+ *  view. */
 function fitToolbar(): void {
   const tb = document.getElementById('toolbar')!
   const title = tb.querySelector<HTMLElement>('.title')
@@ -65,7 +84,7 @@ function awakeControl(): HTMLElement {
   const st = ws.settings, on = !!st.awake, always = st.awakeWhen === 'always', held = store.keptAwake()
   // Each note fits on one line, so the two choices come out the same height.
   const when = (label: string, note: string, v: boolean) => ({ label, note, checked: always === v, run: () => actions.setAwake(true, v) })
-  const tip = 'Keep Awake\n' + (held ? 'Keeping the Mac awake' : on ? 'On: keeps the Mac awake while Claude or Codex works' : 'Keeps the Mac from going to sleep by itself')
+  const tip = 'Keep Awake\n' + (held ? `Keeping the ${computer} awake` : on ? `On: keeps the ${computer} awake while Claude or Codex works` : `Keeps the ${computer} from going to sleep by itself`)
   const cup = icon('cup')
   for (const d of ['M5.6 4.4c-.55-.65.55-1.1 0-2', 'M8.3 4.4c-.55-.65.55-1.1 0-2']) {
     const steam = document.createElementNS('http://www.w3.org/2000/svg', 'path')
@@ -78,14 +97,13 @@ function awakeControl(): HTMLElement {
       onclick: () => actions.setAwake(!on) }, cup),
     h('button', { class: 'awake-when', 'aria-label': 'Keep awake when', title: `Keep awake: ${always ? 'always' : 'while Claude or Codex works'}`,
       onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, [
-        { label: 'Keep the Mac Awake', header: true },
+        { label: `Keep the ${computer} Awake`, header: true },
         when('While Working', 'Only while Claude or Codex is on a turn', false),
         when('Always', 'The whole time Still is open', true),
+        ...(pc ? [] : [{ sep: true }, { label: 'Keep Running with the Lid Closed', note: 'On power; on battery the Mac sleeps', checked: !!st.awakeLid,
+          run: () => { st.awakeLid = !st.awakeLid || undefined; store.save(); store.syncBadge(); store.invalidate('toolbar') } }]),
         { sep: true },
-        { label: 'Keep Running with the Lid Closed', note: 'On power; on battery the Mac sleeps', checked: !!st.awakeLid,
-          run: () => { st.awakeLid = !st.awakeLid || undefined; store.save(); store.syncBadge(); store.invalidate('toolbar') } },
-        { sep: true },
-        { label: 'Keep Awake Settings…', run: () => openSettings('general', 'Keep Mac awake') },
+        { label: 'Keep Awake Settings…', run: () => openSettings('general', `Keep ${computer} awake`) },
       ]) },
       h('span', null, always ? 'Always' : 'While Working'), icon('down')))
 }
@@ -112,9 +130,13 @@ function syncDrag(): void {
   cancelAnimationFrame(dragRaf)
   dragRaf = requestAnimationFrame(() => {
     const r: number[][] = []
+    // What the chat panel lies over, in a narrow window, is the panel's to press and not a place to drag by.
+    const chat = document.getElementById('talk')
+    const edge = chat ? chat.offsetLeft : Infinity
     document.querySelectorAll<HTMLElement>('[data-drag]').forEach(el => {
       const b = el.getBoundingClientRect()
-      if (b.width > 0 && b.height > 0 && b.top < 60) r.push([b.left, b.top, b.width, Math.min(b.height, 44)])
+      const width = chat?.contains(el) ? b.width : Math.min(b.right, edge) - b.left
+      if (width > 0 && b.height > 0 && b.top < 60) r.push([b.left, b.top, width, Math.min(b.height, 44)])
     })
     const key = r.join(';')
     if (key !== dragSent) send('drag', { r })
@@ -141,6 +163,7 @@ window.addEventListener('keydown', e => {
     return
   }
   if (inField && (id === 'undoLayout' || id === 'redoLayout' || id === 'find')) return
+  if (inTerminal(t) && leftToTerminal(id)) return
   e.preventDefault()
   e.stopPropagation()
   runCommand(id)
@@ -150,8 +173,16 @@ window.addEventListener('keydown', e => {
 
 native.menu = cmd => runCommand(cmd)
 native.fullscreen = on => { document.body.classList.toggle('fullscreen', on); syncDrag() }
-// Finder drops: over a running terminal, in a pane or a window, the paths are typed, as in Terminal; elsewhere a
-// folder opens as a project.
+/** A dropped path as a terminal gets it: quoted as Terminal does it, and on Windows as Windows Terminal does. */
+function typed(path: string): string {
+  if (!windows) return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`
+  const p = path.replace(/\//g, '\\')
+  if (/^[\w+=:.\\-]+$/.test(p)) return p
+  // PowerShell reads $ and ` inside double quotes, so such a name goes in single ones.
+  return /[$`]/.test(p) ? `'${p.replace(/'/g, "''")}'` : `"${p}"`
+}
+// Files from Finder or File Explorer: over a running terminal, in a pane or a window, the paths are typed;
+// elsewhere a folder opens as a project.
 native.drop = (items, x, y) => {
   const at = document.elementFromPoint(x, y) as HTMLElement | null
   const group = at?.closest<HTMLElement>('.group')
@@ -162,7 +193,7 @@ native.drop = (items, x, y) => {
   const sid = win ?? (v?.t === 's' ? v.sid : undefined)
   const t = sid && store.isLive(sid) ? terms.get(sid) : undefined
   if (t && win) actions.openView({ t: 's', sid: win })
-  if (t) { t.term.paste(items.map(i => (/^[\w@%+=:,./-]+$/.test(i.path) ? i.path : `'${i.path.replace(/'/g, `'\\''`)}'`)).join(' ') + ' '); t.term.focus(); return }
+  if (t) { t.term.paste(items.map(i => typed(i.path)).join(' ') + ' '); t.term.focus(); return }
   const folder = items.find(i => i.dir)
   if (folder) void actions.openFolder(folder.path)
 }
@@ -190,6 +221,12 @@ function boot(): void {
   on('toolbar', syncDrag)
   on('sidebar', syncDrag)
   window.addEventListener('resize', syncDrag)
+  startTalk() // before "ready": a click on a notification may have started Still
+  // A phone that follows this computer's colors has to know what "as the system" comes to here.
+  const system = matchMedia('(prefers-color-scheme: dark)')
+  const noteDark = () => { if (ws.dark !== system.matches) { ws.dark = system.matches; store.save() } }
+  system.addEventListener('change', noteDark)
+  noteDark()
   renderToolbar()
   renderCanvas()
   syncDrag()

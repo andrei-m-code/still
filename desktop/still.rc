@@ -1,0 +1,3 @@
+// Still's icon, made from docs/icon.png cut to its tile. Wails gives the window the one numbered 3, and Explorer shows
+// the program's first.
+3 ICON "still.ico"

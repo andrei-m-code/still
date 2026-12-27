@@ -6,22 +6,24 @@ import { SearchAddon } from '@xterm/addon-search'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { b64, rpc, send } from './bridge'
+import { b64, boot, mobile, mod, rpc, send, windows } from './bridge'
 import { type Session, sess, ws } from './store'
 import { cssVars, termColors, themeById } from './themes'
 import { h, icon } from './ui'
 
 export const MONO = '"Berkeley Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace'
-const dark = matchMedia('(prefers-color-scheme: dark)')
+const system = matchMedia('(prefers-color-scheme: dark)')
+/** Light or dark as the app shows: the system's, unless the page had to make the choice itself (settings.ts). */
+const isDark = (): boolean => (document.documentElement.style.colorScheme || (system.matches ? 'dark' : 'light')) === 'dark'
 
 /** The theme a session draws in: its own, else the app's. */
 export const themeFor = (s?: Session): string => s?.theme || ws.settings.theme
-export const themeDark = (id: string): boolean => themeById(id)?.dark ?? dark.matches
+export const themeDark = (id: string): boolean => themeById(id)?.dark ?? isDark()
 
 export function termTheme(id = ws.settings.theme): ITheme {
   const t = themeById(id)
   if (t) return termColors(t)
-  return dark.matches
+  return isDark()
     ? {
         background: '#17191b', foreground: '#e3e6e2', cursor: '#d8dfff', cursorAccent: '#17191b',
         selectionBackground: 'rgba(166,189,255,.28)', selectionInactiveBackground: 'rgba(166,189,255,.14)',
@@ -66,11 +68,11 @@ function concat(parts: Uint8Array[], len: number): Uint8Array {
 }
 
 /** ⌘-click opens a link, as in Terminal: a plain click belongs to the selection and to the program. Web links
- *  go to the browser, and a file link to the editor. */
-function openLink(e: MouseEvent, uri: string): void {
-  if (!e.metaKey) return
+ *  go to the browser, and a file link to the editor. On a phone, which has no ⌘, a tap does. */
+function openLink(e: MouseEvent, uri: string, away = false): void {
+  if (!mod(e) && !mobile) return
   if (/^https?:/i.test(uri)) void rpc('open.url', { url: uri })
-  else if (/^file:/i.test(uri)) {
+  else if (/^file:/i.test(uri) && !away) { // a file on a server is no file of this computer's
     try { void rpc('open.file', { path: decodeURIComponent(new URL(uri).pathname), app: ws.settings.editor }) } catch { /* not a path */ }
   }
 }
@@ -105,8 +107,8 @@ export class TermView {
   private ro?: ResizeObserver
   private fitTimer = 0
   private sent = ''
-  /** On a server: the size the terminal has there, the size this window would give it, and whether it follows
-   *  this window (it does for whoever typed last). */
+  /** On a server one window sets a terminal's size: the size it has, the size this window would give it, and
+   *  whether this is that window. */
   private pty?: { cols: number; rows: number }
   private want?: { cols: number; rows: number }
   private holding = false
@@ -122,6 +124,10 @@ export class TermView {
     this.host = h('div', { class: 'xt' })
     this.el = h('div', { class: 'term inert', 'data-sid': sid }, this.host)
     const st = ws.settings
+    // The terminal of a session on a server is that machine's, so its system says whether it is ConPTY. A server
+    // doesn't say which build of Windows it is, and any that is likely is new enough to reflow.
+    const on = sess(sid)?.host
+    const conpty = on ? ws.hosts?.[on]?.os === 'windows' : windows
     this.term = new Terminal({
       fontFamily: st.fontFamily || MONO,
       fontSize: st.fontSize,
@@ -141,7 +147,9 @@ export class TermView {
       smoothScrollDuration: 0,
       theme: termTheme(),
       // Hyperlinks a program marks itself (OSC 8), which is how Claude and Codex print most of theirs.
-      linkHandler: { activate: openLink, allowNonHttpProtocols: true },
+      linkHandler: { activate: (e, uri) => openLink(e, uri, !!sess(this.sid)?.host), allowNonHttpProtocols: true },
+      // ConPTY wraps and repaints its own way, and the terminal has to know to reflow with it.
+      ...(conpty ? { windowsPty: { backend: 'conpty' as const, buildNumber: on ? 22000 : boot.build } } : {}),
     })
     this.term.loadAddon(this.fit)
     this.term.loadAddon(this.search)
@@ -165,6 +173,16 @@ export class TermView {
     this.term.attachCustomKeyEventHandler(e => {
       if (e.type !== 'keydown') return true
       if (e.metaKey) return false
+      // Windows has no ⌘: Ctrl+V pastes, and Ctrl+C copies while something is selected, as Windows Terminal does.
+      if (windows && e.ctrlKey && !e.altKey) {
+        if (e.code === 'KeyV') return false // the webview pastes, and the terminal takes what it pastes
+        if (e.code === 'KeyC' && (e.shiftKey || this.term.hasSelection())) {
+          if (this.term.hasSelection()) void rpc('clip.write', { text: this.term.getSelection() })
+          this.term.clearSelection()
+          e.preventDefault()
+          return false
+        }
+      }
       // Shift+Enter adds a line in an agent's prompt: Claude takes Esc Enter, Codex Ctrl+J.
       const kind = sess(this.sid)?.kind
       if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey && (kind === 'claude' || kind === 'codex')) {
@@ -281,11 +299,13 @@ export class TermView {
     const cols = Math.max(20, Math.floor(d.cols * k)), rows = Math.max(4, Math.floor(d.rows * k))
     this.want = { cols, rows }
     const pty = this.live ? this.pty : undefined
-    if (pty && pty.cols === cols && pty.rows === rows) this.holding = true
-    // A terminal on a server has the size of the window it is typed in. In any other window it is drawn at that
+    if (!mobile && pty && pty.cols === cols && pty.rows === rows) this.holding = true
+    // A terminal on a server has the size of one window, its owner's. In any other window it is drawn at that
     // size, in a smaller font where it has to be, so that everyone who watches sees the same lines.
     if (pty && !this.holding) {
-      const size = Math.max(6, Math.floor(base * Math.min(1, cols / pty.cols, rows / pty.rows) * 2) / 2)
+      // A phone pans sideways and up, so there a large terminal doesn't shrink out of reading to fit.
+      const across = Math.max(mobile ? 8 / base : 0, cols / pty.cols)
+      const size = Math.max(6, Math.floor(base * Math.min(1, across, mobile ? 1 : rows / pty.rows) * 2) / 2)
       if (o.fontSize !== size) o.fontSize = size
       if (pty.cols !== this.term.cols || pty.rows !== this.term.rows) this.term.resize(pty.cols, pty.rows)
     } else {
@@ -296,7 +316,8 @@ export class TermView {
   }
 
   syncSize(): void {
-    if (!this.run || !this.live || this.replaying) return
+    // A phone never sizes a terminal: the program would draw for a phone's width on the computer too.
+    if (!this.run || !this.live || this.replaying || mobile) return
     const { cols, rows } = this.pty && this.want ? this.want : this.term
     const k = `${cols}x${rows}`
     if (k === this.sent) return
@@ -310,10 +331,12 @@ export class TermView {
     }, 600)
   }
 
-  /** A terminal on a server has a new size: this window's, or the one of whoever types now. */
+  /** The terminal has a new size, set by the window it follows. */
   sized(cols: number, rows: number): void {
+    // A session of this computer is this window's to size: what its worker says is this window's own, repeated.
+    if (!sess(this.sid)?.host) return
     this.pty = { cols, rows }
-    this.holding = !!this.want && this.want.cols === cols && this.want.rows === rows
+    this.holding = !mobile && !!this.want && this.want.cols === cols && this.want.rows === rows
     if (!this.replaying) this.doFit()
   }
 
@@ -324,13 +347,13 @@ export class TermView {
     this.showVeil('Waiting for the server…')
   }
 
-  /** Says who types in a shared terminal, for as long as it is theirs. */
-  typing(name?: string, until = 0): void {
+  /** Says who types in a shared terminal, for as long as it is theirs. `who` is their face. */
+  typing(name?: string, until = 0, face?: HTMLElement): void {
     clearTimeout(this.chipTimer)
     this.chip?.remove()
     this.chip = undefined
     if (!name || until <= Date.now()) return
-    this.chip = h('div', { class: 'term-typing' }, `${name} is typing`)
+    this.chip = h('div', { class: 'term-typing' }, face ?? null, `${name} is typing`)
     this.el.append(this.chip)
     this.chipTimer = window.setTimeout(() => this.typing(), until - Date.now())
   }
@@ -577,7 +600,7 @@ export class TermView {
     const input = h('input', { type: 'text', placeholder: 'Find', spellcheck: 'false' }) as HTMLInputElement
     const cnt = h('span', { class: 'cnt' })
     const deco = {
-      matchBackground: dark.matches ? '#5a4a1f' : '#f5e3a8', activeMatchBackground: dark.matches ? '#8a6a1f' : '#f0c75e',
+      matchBackground: isDark() ? '#5a4a1f' : '#f5e3a8', activeMatchBackground: isDark() ? '#8a6a1f' : '#f0c75e',
       matchOverviewRuler: '#e3c27a', activeMatchColorOverviewRuler: '#e3a02a',
     }
     const go = (back = false) => {
@@ -619,4 +642,4 @@ export function termFor(sid: string): TermView {
 }
 
 export function refreshTermThemes(): void { for (const t of terms.values()) t.colors() }
-dark.addEventListener('change', refreshTermThemes)
+system.addEventListener('change', refreshTermThemes)

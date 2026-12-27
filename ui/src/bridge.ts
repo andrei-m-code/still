@@ -1,10 +1,29 @@
 // The only door to the native side. Requests return promises; fire-and-forget messages carry input.
 
-export interface Boot { ws: string; home: string; worker: string; runs: string; shell: string; version: string; debug?: boolean }
+export interface Boot {
+  ws: string; home: string; worker: string; runs: string; shell: string; version: string; debug?: boolean
+  /** Set by the app for Windows and Linux (desktop/): the system, its build number, and where images load from. */
+  os?: string; build?: number; img?: string
+  /** Set by the page still-server serves (web/): there is no computer of one's own behind it, only the server.
+   *  `os` then says which system the visitor's keys are of. */
+  web?: boolean
+}
 
 const w = window as any
 export const boot: Boot = w.__STILL_BOOT__ ?? { ws: '', home: '/', worker: '', runs: '', shell: '/bin/zsh', version: 'dev' }
-const handlers = w.webkit?.messageHandlers
+/** Whether this is the Windows app (desktop/). */
+export const windows = boot.os === 'windows'
+/** Windows or Linux, the builds of desktop/: Ctrl is the modifier there, and nothing of the Mac's is. */
+export const pc = windows || boot.os === 'linux'
+/** What this system calls its file browser and itself. */
+export const fileManager = windows ? 'File Explorer' : pc ? 'Files' : 'Finder'
+/** Whether this is the phone app (mobile/), on iOS or Android: Still Connect alone, on a touch screen. */
+export const mobile = boot.os === 'ios' || boot.os === 'android'
+export const computer = boot.web ? 'browser' : windows ? 'PC' : pc ? 'computer' : mobile ? 'device' : 'Mac'
+/** Whether an event holds the system's own modifier: ⌘ on the Mac, Ctrl elsewhere (AltGr reads as Ctrl+Alt). */
+export const mod = (e: MouseEvent | KeyboardEvent): boolean => (pc ? e.ctrlKey && !e.altKey : e.metaKey)
+
+const handlers = w.__STILL_HOST__ ?? w.webkit?.messageHandlers
 
 export function rpc<T = any>(m: string, a: Record<string, unknown> = {}): Promise<T> {
   if (!handlers?.rpc) return Promise.reject(new Error('Native bridge unavailable'))

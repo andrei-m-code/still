@@ -8,6 +8,7 @@ import { activeView, currentView, focusedGroup, groups, redoLayout, undoLayout, 
 import { openPalette } from './palette'
 import { openSettings } from './settings'
 import { setMode, toggleSidebar } from './sidebar'
+import { talkShortcut } from './talkpanel'
 import { type View, cv, invalidate, local, save, sess, ws } from './store'
 import { terms } from './term'
 import { exportProjects, importProjects } from './transfer'
@@ -39,6 +40,7 @@ export function runCommand(id: string): void {
     case 'back': goBack(); break
     case 'forward': goForward(); break
     case 'settings': openSettings(); break
+    case 'toggleTalk': talkShortcut(); break
     case 'exportProjects': exportProjects(); break
     case 'importProjects': void importProjects(); break
     case 'toggleAwake': setAwake(!ws.settings.awake); break
@@ -111,6 +113,5 @@ export function runCommand(id: string): void {
     case 'newCanvas':
       prompt('New canvas', 'A canvas arranges sessions from any project.', [{ placeholder: 'Checkout' }], 'Create').then(v => { if (v?.[0].trim()) newCanvas(v[0].trim()) })
       break
-    case 'stopAll': void rpc('app.stopAllAndQuit').catch(() => {}); break
   }
 }

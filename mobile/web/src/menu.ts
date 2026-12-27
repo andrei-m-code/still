@@ -1,0 +1,99 @@
+// A dialog an agent's terminal holds open (a permission, a question, a plan to approve), read off the screen so
+// a phone can offer its choices as buttons. A button sends the key a person would press.
+
+import { type Terminal } from '@xterm/xterm'
+import { h, icon } from '../../../ui/src/ui'
+
+export interface Menu {
+  /** What kind of thing it is, as its own heading says: "Database", "Bash command". */
+  head: string
+  /** The question itself. */
+  title: string
+  body: string[]
+  options: { n: number; label: string; note: string; checked?: boolean }[]
+  /** The option the terminal's cursor is on. */
+  at: number
+  /** Several questions in a row: each by name, and whether it is answered. */
+  steps: { name: string; done: boolean }[]
+}
+
+const RULE = /^\s*[─━]{20,}\s*$/, DASHES = /^\s*[╌┄]{10,}\s*$/
+const OPTION = /^\s{0,4}(❯\s+|›\s+)?(\d{1,2})\.\s+(\[[ xX✔✓]\]\s*)?(\S.*?)\s*$/
+/** The line of keys a dialog ends with: without it, numbered lines are only a list. */
+const KEYS = /esc to (cancel|reject|exit|go back)|enter to (select|confirm|submit)|↑\/↓/i
+
+export function readMenu(term: Terminal): Menu | null {
+  const b = term.buffer.active, lines: string[] = []
+  for (let i = b.baseY; i < b.baseY + term.rows; i++) lines.push(b.getLine(i)?.translateToString(true) ?? '')
+  // A dialog stands under the last rule across the screen.
+  let from = lines.length - 1
+  while (from >= 0 && !RULE.test(lines[from])) from--
+  const block = lines.slice(from + 1)
+  const options: Menu['options'] = []
+  let at = 0, first = -1, keys = false
+  for (let i = 0; i < block.length; i++) {
+    const line = block[i], m = line.match(OPTION)
+    if (m && Number(m[2]) === options.length + 1) {
+      if (first < 0) first = i
+      options.push({ n: Number(m[2]), label: m[4], note: '', checked: m[3] ? /[xX✔✓]/.test(m[3]) : undefined })
+      if (m[1]) at = options.length
+    } else if (options.length) {
+      const t = line.trim()
+      if (KEYS.test(t)) { keys = true; break }
+      if (/^\s{5,}/.test(line) && t && t !== 'Next' && t !== 'Submit') { const o = options[options.length - 1]; o.note = o.note ? `${o.note} ${t}` : t }
+    }
+  }
+  if (options.length < 2 || !at || !keys) return null
+
+  const above = block.slice(0, first).filter(l => !DASHES.test(l)).map(l => l.trim()).filter(Boolean)
+  let head = '', steps: Menu['steps'] = []
+  if (above.length && /\bSubmit\b/.test(above[0]) && /^(←\s*)?(Ask\b|[☐☒✔])/.test(above[0])) {
+    steps = above.shift()!.split(/\s{2,}/).map(s => s.replace(/^[←☐☒]\s*/, '').trim()).filter(s => s && !/^(Ask|Submit|←|→)$/.test(s))
+      .map(s => ({ name: s.replace(/\s*[✔☒]$/, ''), done: /[✔☒]$/.test(s) }))
+  } else if (above.length > 1) {
+    head = above.shift()!.replace(/^Ask\s*·\s*/, '').replace(/^[☐☒]\s*/, '')
+  }
+  const title = /^Submit answers/.test(options[0].label) ? 'Send these answers?' : above.pop() ?? ''
+  return { head, title, body: above, options, at, steps }
+}
+
+export interface Answer {
+  /** Presses keys in the terminal. */
+  press(keys: string): void
+  /** The choice wants words with it: the field below takes them. */
+  words(): void
+}
+
+const FREE = /^type something|tell claude|^other\b/i
+
+export const takesWords = (m: Menu): boolean => FREE.test(m.options[m.at - 1]?.label ?? '')
+
+/** The dialog as a card with a button a choice. With no \`answer\`, it is somebody else's to give. */
+export function menuCard(m: Menu, answer?: Answer): HTMLElement {
+  const multi = m.options.some(o => o.checked !== undefined)
+  const option = (o: Menu['options'][number]) => {
+    const free = FREE.test(o.label)
+    return h('button', {
+      class: ['m-option', o.checked ? 'on' : '', /^no\b|^cancel/i.test(o.label) ? 'no' : ''].filter(Boolean).join(' '),
+      disabled: !answer,
+      // One tap only: the card is drawn again once the terminal has moved on.
+      onclick: (e: Event) => {
+        const b = e.currentTarget as HTMLButtonElement
+        if (!multi) b.closest('.m-ask')!.classList.add('sent')
+        answer!.press(String(o.n))
+        if (free) answer!.words()
+      },
+    },
+      h('i', { class: multi && !free ? 'box' : 'num' }, multi && !free ? (o.checked ? icon('check') : null) : String(o.n)),
+      h('span', null, h('b', null, o.label), o.note ? h('small', null, o.note) : null))
+  }
+  return h('div', { class: 'm-ask' },
+    m.steps.length > 1 ? h('div', { class: 'm-steps-bar' }, ...m.steps.map(s => h('span', { class: s.done ? 'done' : '' }, s.done ? icon('check') : null, s.name))) : null,
+    m.head ? h('small', { class: 'm-ask-head' }, m.head) : null,
+    ...m.body.map(line => h('p', null, line)),
+    m.title ? h('b', null, m.title) : null,
+    ...m.options.map(option),
+    !answer ? null : h('div', { class: 'm-ask-foot' },
+      m.options.some(o => /^(no\b|cancel)/i.test(o.label)) ? null : h('button', { onclick: () => answer.press('\x1b') }, 'Cancel'),
+      multi ? h('button', { class: 'm-next', onclick: () => answer.press('\x1b[C') }, 'Continue') : null))
+}

@@ -12,20 +12,28 @@ export type Side = 'left' | 'right' | 'top' | 'bottom'
 export interface Root { id: string; path: string; name: string; host?: string; git?: { top: string; branch?: string; worktree?: boolean } | null }
 export interface Project {
   id: string; name: string; roots: Root[]; canvas: string; sessions: string[]; open: boolean; historyOpen?: boolean
-  /** A project that lives on a server a team shares: the server, its id there, what you may do in it, and
-   *  who else is in it. */
-  shared?: { host: string; id: string; role?: Role; members?: Record<string, Role> }
+  /** A project that lives on a server a team shares: the server, and its id there. Everyone with an account
+   *  there has it. */
+  shared?: { host: string; id: string }
+  /** A shared project that is this computer's own: its server runs here, its folders and its sessions are
+   *  local, and only what others start there lives on the server. */
+  own?: boolean
 }
-export type Role = 'viewer' | 'member' | 'owner'
 /** A server this Mac has joined. `id` is its key's pin, `rev` the number of the last change of its state seen here.
  *  Switched `off` (Settings › Connect), Still holds no connection to it and shows nothing of its projects. */
 export interface Host {
   id: string; name: string; addrs: string[]; device: string; person: string; os?: string; version?: string; rev?: number; off?: boolean
-  people?: Record<string, { name: string; email?: string }>
+  people?: Record<string, { name: string; email?: string; avatar?: string; admin?: boolean }>
+  /** The newest message read in each room (talk.ts), and under "*" what counts as read in all of them. */
+  read?: Record<string, number>
+  /** It runs on this computer and shows this app's sessions. */
+  self?: boolean
 }
 export interface RunRec {
   id: string; started: number; ended?: number; code?: number; sig?: number; lost?: boolean
   child?: number; userStop?: boolean; error?: string; mode?: string
+  /** The agent was in the middle of a turn when last heard of: working, or waiting for your answer. */
+  busy?: 'working' | 'asking'
   /** The agent's terminal title carries the session name: Claude started with --name, or any Codex. */
   titled?: boolean
   /** Claude started in a dark theme. It keeps drawing in it until it restarts. */
@@ -44,9 +52,10 @@ export interface Session {
   muted?: boolean
   /** Background shells and subagents Claude started during the current run. */
   tasks?: BgTask[]; tasksOpen?: boolean
-  /** On a server: which, whose it is there, who may type into it (its person, or every member), and the
-   *  number of its last change. */
-  host?: string; owner?: string; typing?: 'owner' | 'members'; rev?: number
+  /** On a server: which, who started it there, and the number of its last change. */
+  host?: string; owner?: string; rev?: number
+  /** On a server, one that the Still app on that computer keeps: it shows here, and is run there. */
+  appsOwn?: boolean
 }
 export interface BgTask {
   id: string; kind: 'shell' | 'agent'; label: string; detail?: string; out?: string; note?: string
@@ -77,6 +86,8 @@ export interface Canvas {
 export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
 export interface Settings {
   theme: string; fontSize: number; fontFamily: string; lineHeight: number
+  /** On a phone: open an agent on its terminal rather than its conversation. */
+  phoneTerminal?: boolean
   optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
   showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
   claudeArgs: string; claudeTheme?: boolean; codexArgs: string
@@ -111,6 +122,8 @@ export interface UsageLog { resets: number; all: [number, number][]; model?: [nu
 
 export interface Workspace {
   v: 1
+  /** Whether this computer's system is in dark mode, for a phone that follows its colors. */
+  dark?: boolean
   usage?: Usage
   usageLog?: UsageLog
   /** The newest version a Claude session reported for each model alias, such as opus: 5.6. */
@@ -129,6 +142,8 @@ export interface Workspace {
   hosts?: Record<string, Host>
   canvases: Record<string, Canvas>
   active: string | null
+  /** The chat panel's width, once it has been dragged. */
+  talkWidth?: number
   sidebar: { w: number; hidden: boolean; mode: 'sessions' | 'files' | 'changes' }
   explorer: Record<string, ExplorerState>
   settings: Settings
@@ -174,7 +189,7 @@ export const ws: Workspace = load()
 
 export const shown = (key: string): boolean => !ws.settings.hide?.includes(key)
 /** Whether any of an agent's limits show in the sidebar. With none, Still doesn't read them. */
-export const usageOn = (who: 'claude' | 'codex'): boolean => shown(`usage.${who}.session`) || shown(`usage.${who}.week`)
+export const usageOn = (who: 'claude' | 'codex'): boolean => !boot.web && (shown(`usage.${who}.session`) || shown(`usage.${who}.week`))
 export function setShown(key: string, on: boolean): void {
   const rest = (ws.settings.hide ?? []).filter(k => k !== key)
   ws.settings.hide = on ? rest : [...rest, key]
@@ -213,26 +228,27 @@ export function rootById(id: string | null | undefined): { root: Root; project: 
 }
 export const cv = (): Canvas | undefined => (ws.active ? ws.canvases[ws.active] : undefined)
 /** Whether a project is out of sight: it lives on a server that is switched off. */
-export const hidden = (p: Project | undefined): boolean => !!p?.shared && !!ws.hosts?.[p.shared.host]?.off
+export const hidden = (p: Project | undefined): boolean => !!p?.shared && !p.own && !!ws.hosts?.[p.shared.host]?.off
 /** The projects that show: this Mac's, and those of the servers that are on. */
 export const visibleProjects = (): Project[] => (ws.hosts ? ws.projects.filter(p => !hidden(p)) : ws.projects)
 /** The canvas to show when the one in front goes away. */
 export const fallbackCanvas = (): string | null => visibleProjects()[0]?.canvas ?? Object.values(ws.canvases).find(c => !c.project)?.id ?? null
 /** The servers that answer right now. */
 export const online = new Set<string>()
-/** Whether a folder is on this Mac: Finder and other apps can open what is in it. */
-export const local = (rootId: string | null | undefined): boolean => !rootById(rootId)?.root.host
+/** Whether a folder is on this Mac: Finder and other apps can open what is in it. A browser has none. */
+export const local = (rootId: string | null | undefined): boolean => !boot.web && !rootById(rootId)?.root.host
 /** The server a folder is on, to send its file and Git requests there. Nothing for one on this Mac. */
 export const hostOf = (rootId: string | null | undefined): string | undefined => rootById(rootId)?.root.host
 /** Whether a session is yours to answer for: any on this Mac, and on a server those you started. */
 export const mine = (s: Session | undefined): boolean => !!s && (!s.host || s.owner === ws.hosts?.[s.host]?.person)
-/** Whether a session is yours to start, stop and remove. On a server: your own, any in a project you own, and
- *  a process, which every member may restart. The server holds to the same rule. */
-export function canRun(s: Session | undefined): boolean {
-  if (!s?.host || mine(s)) return !!s
-  const role = proj(s.project)?.shared?.role
-  return role === 'owner' || (s.kind === 'process' && role === 'member')
+/** Whether you are a super admin of a server: the one who makes its accounts and projects. */
+export const isAdmin = (host: string | undefined): boolean => {
+  const h = host ? ws.hosts?.[host] : undefined
+  return !!h?.people?.[h.person]?.admin
 }
+/** Whether a session can be started, renamed and removed from here: any but one that the Still app on the
+ *  server's computer keeps. Stopping and typing into that one work like any other. */
+export const canRun = (s: Session | undefined): boolean => !!s && !s.appsOwn
 /** A person of a server, by name. */
 export const person = (host: string | undefined, id: string | undefined): string => (host && id && ws.hosts?.[host]?.people?.[id]?.name) || 'Someone'
 export const lastRun = (s: Session): RunRec | undefined => s.runs[s.runs.length - 1]
@@ -258,6 +274,8 @@ export type AgentState = 'working' | 'needs' | 'ready' | 'unknown'
 export interface Attn { kind: 'input' | 'question' | 'failed'; since: number; msg: string; acked?: boolean; use?: string; by?: string }
 export interface Rt {
   state: RunState; agent: AgentState; attn?: Attn; unseen?: boolean; stopAt?: number; note?: string
+  /** What to tell the agent as its conversation resumes, after closing Still cut it off. */
+  say?: string
   /** A rename made in Still that the agent hasn't been told about yet. */
   pendingName?: string; idle?: boolean
   /** A model or effort chosen in Still for a running agent: it waits for the agent to be idle, then restarts it. */
@@ -284,7 +302,8 @@ export const isLive = (sid: string): boolean => {
 
 // ------------------------------------------------------------ invalidation
 
-export type Topic = 'sidebar' | 'canvas' | 'headers' | 'toolbar' | 'explorer' | 'changes' | 'usage'
+/** `presence` is who is where on a server: the lists that show faces repaint, and read nothing again. */
+export type Topic = 'sidebar' | 'canvas' | 'headers' | 'toolbar' | 'explorer' | 'changes' | 'usage' | 'presence'
 /** Checkouts an agent has just finished a turn in: their Git status is read again. */
 export const touched = new Set<string>()
 const listeners = new Map<Topic, Set<() => void>>()
@@ -348,16 +367,27 @@ export function isWorking(sid: string): boolean {
 }
 
 // The native side is told only when a value changes: this is called on every change of state.
-let badgeSent = -1, liveSent = -1, awakeSent = 0
+let badgeSent = -1, busySent = -1, awakeSent = 0
 /** Whether the Mac is being kept awake right now: the toolbar's cup steams. */
 export const keptAwake = (): boolean => awakeSent > 0
 export function syncBadge(): void {
   const n = attention().filter(x => x.a.kind !== 'failed').length
   if (n !== badgeSent) send('badge', { n: (badgeSent = n) })
-  let live = 0, working = false
+  let busy = 0, working = false, changed = false
   // What runs on a server needs nothing of this Mac: it is neither kept awake for it nor asked about it on quitting.
-  for (const id in ws.sessions) if (isLive(id) && !ws.sessions[id].host) { live++; working ||= isWorking(id) }
-  if (live !== liveSent) send('live', { n: (liveSent = live) })
+  // Closing Still cuts off an agent in the middle of a turn, working or asking: it asks first, and the run keeps
+  // which it was, for the next launch.
+  for (const id in ws.sessions) if (isLive(id) && !ws.sessions[id].host) {
+    const s = ws.sessions[id], r = rt(id), on = isWorking(id)
+    const now = on ? 'working' : r.agent === 'needs' || (r.attn && !r.attn.acked && r.attn.kind !== 'failed') ? 'asking' : undefined
+    working ||= on
+    if (now) busy++
+    // One just attached hasn't said yet where it is: what was last known stands.
+    const rec = s.runs[s.runs.length - 1]
+    if (rec && isAgent(s.kind) && r.state !== 'starting' && (now || r.agent !== 'unknown') && rec.busy !== now) { rec.busy = now; changed = true }
+  }
+  if (busy !== busySent) send('busy', { n: (busySent = busy) })
+  if (changed) save()
   // Work that ends lets go of the Mac a little later (`linger`); the switch does at once.
   // What is held, as bits: awake, the display too, with the lid closed too.
   const st = ws.settings, awake = !st.awake || !(st.awakeWhen === 'always' || working) ? 0 : 1 | (st.awakeDisplay ? 2 : 0) | (st.awakeLid ? 4 : 0)

@@ -1,0 +1,30 @@
+//go:build !windows
+
+// Linux remembers the window's size and notifies. It has no badge, menu bar or notice on closing: closing just
+// quits, and the sessions keep running.
+package main
+
+import "github.com/wailsapp/wails/v3/pkg/application"
+
+const canAskToClose = false
+
+func (h *host) platformOptions(*application.Options) {}
+
+func (h *host) platformReady(shell, *outbox) {}
+
+func hideFromTaskbar(*application.WebviewWindowOptions) {}
+
+func startMaximised(o *application.WebviewWindowOptions) {
+	o.StartState = application.WindowStateMaximised
+}
+
+// Only the size comes back: a Wayland window can't say where it goes, or know where it was.
+func onScreen(int, int) bool { return false }
+
+func titlePoint(*application.WebviewWindow) (int, int) { return 0, 0 }
+
+func setTitleTheme(*application.WebviewWindow, string) {}
+
+func setBadge(*application.WebviewWindow, int) {}
+
+func closeNotice(*application.WebviewWindow, int) (closing, bool) { return closeQuit, false }

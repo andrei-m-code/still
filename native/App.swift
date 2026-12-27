@@ -12,8 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   let runs = Runs()
   let connect = Connect()
   var dragRects: [NSRect] = []
-  var liveCount = 0
-  var quitting = false
+  var busyCount = 0
   var pageReady = false
   var pendingOpen: String?
   /// An invite link opened before the page could take it.
@@ -63,44 +62,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    // A hidden development instance quits quietly; its sessions keep running.
-    if hidden || quitting || liveCount == 0 || UserDefaults.standard.bool(forKey: "quitExplained") { return .terminateNow }
-    let a = NSAlert()
-    a.messageText = "Your sessions keep running"
-    a.informativeText = "Quitting closes Still, not your work. \(liveCount) running session\(liveCount == 1 ? "" : "s") will continue, and reopening Still reconnects to them exactly where you left off."
-    a.addButton(withTitle: "Quit")
-    a.addButton(withTitle: "Cancel")
-    a.addButton(withTitle: "Stop Sessions and Quit")
-    a.showsSuppressionButton = true
-    a.suppressionButton?.title = "Don’t explain again"
-    let r = a.runModal()
-    if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: "quitExplained") }
-    switch r {
-    case .alertFirstButtonReturn: return .terminateNow
-    case .alertThirdButtonReturn: stopAll(); return .terminateNow
-    default: return .terminateCancel
+    // Quitting ends what Still runs on this Mac, and the next launch brings it back. An agent in the middle of
+    // something is what loses by that, so it is what is asked about.
+    if !hidden && busyCount > 0 && !UserDefaults.standard.bool(forKey: "quitUnasked") {
+      let a = NSAlert()
+      a.messageText = busyCount == 1 ? "An agent is still working" : "\(busyCount) agents are still working"
+      a.informativeText = "Closing Still stops \(busyCount == 1 ? "it. It picks" : "them. They pick") up again when you open Still, but a command that is running now is cut off."
+      a.addButton(withTitle: "Quit")
+      a.addButton(withTitle: "Cancel")
+      a.showsSuppressionButton = true
+      a.suppressionButton?.title = "Don’t ask again"
+      if a.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+      if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: "quitUnasked") }
     }
+    endSessions()
+    return .terminateNow
   }
 
   func applicationWillTerminate(_ n: Notification) { runs.detachAll(); connect.closeAll() }
 
-  @objc func stopAllAndQuit(_ s: Any?) {
-    if hidden { return }
-    let a = NSAlert()
-    let n = runs.liveIds().count
-    a.messageText = n == 0 ? "Quit Still?" : "Stop \(n) running session\(n == 1 ? "" : "s") and quit?"
-    a.informativeText = n == 0 ? "" : "Every shell, Claude or Codex conversation and process started by Still is sent a hangup signal. Saved history stays readable. Claude background sessions you started elsewhere are not affected."
-    a.addButton(withTitle: n == 0 ? "Quit" : "Stop and Quit")
-    a.addButton(withTitle: "Cancel")
-    if n > 0 { a.buttons[0].hasDestructiveAction = true }
-    guard a.runModal() == .alertFirstButtonReturn else { return }
-    stopAll()
-    quitting = true
-    NSApp.terminate(nil)
-  }
-
-  func stopAll() {
-    for id in runs.liveIds() { runs.signal(id, SIGHUP); runs.signal(id, SIGTERM) }
+  /// Hangs up every run on this Mac and waits for them to end, killing what stays. The page hears nothing of it,
+  /// so it still takes those runs for running, and brings them back at the next launch.
+  func endSessions() {
+    runs.detachAll()
+    var ids = runs.liveIds()
+    for id in ids { runs.signal(id, SIGHUP); runs.signal(id, SIGTERM) }
+    for _ in 0..<40 where !ids.isEmpty { usleep(50_000); ids = runs.liveIds() }
+    for id in ids { runs.signal(id, SIGKILL) }
   }
 
   // MARK: window
@@ -207,6 +195,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     for (i, b) in [close, mini, zoom].enumerated() { b.setFrameOrigin(NSPoint(x: 18 + CGFloat(i) * gap, y: b.frame.origin.y)) }
   }
 
+  // The red button closes Still altogether, sessions and all, as Quit does. Through terminate, so Cancel keeps
+  // the window.
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    NSApp.terminate(nil)
+    return false
+  }
   func windowDidResize(_ n: Notification) { placeTrafficLights() }
   func windowDidEndLiveResize(_ n: Notification) { placeTrafficLights() }
   func windowDidEnterFullScreen(_ n: Notification) { js("__still.fullscreen(true)") }
@@ -238,8 +232,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       i.target = self
       return i
     }
-    let stopQuit = item("Stop Sessions and Quit…", #selector(stopAllAndQuit(_:)))
-    stopQuit.target = self
     sub("Still", [
       item("About Still", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
       .separator(),
@@ -249,7 +241,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
       item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
       .separator(),
-      stopQuit,
       item("Quit Still", #selector(NSApplication.terminate(_:)), "q"),
     ])
     sub("File", [cmd("Open Folder…", "openFolder"), cmd("Join Shared Project…", "joinShared"), .separator(), cmd("Quick Open File…", "quickOpen")])
@@ -349,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "nudge": runs.nudge(id)
     case "detach": runs.detach(id)
     case "drag": dragRects = (a["r"] as? [[Double]] ?? []).compactMap { $0.count == 4 ? NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
-    case "live": liveCount = a["n"] as? Int ?? 0
+    case "busy": busyCount = a["n"] as? Int ?? 0
     case "awake": keepAwake(a["on"] as? Bool ?? false, display: a["display"] as? Bool ?? false, lid: a["lid"] as? Bool ?? false, linger: a["linger"] as? Bool ?? false)
     case "badge": NSApp.dockTile.badgeLabel = (a["n"] as? Int ?? 0) > 0 ? String(a["n"] as! Int) : nil
     default: break
@@ -663,9 +654,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       al.beginSheetModal(for: window) { r in
         reply(r == .alertFirstButtonReturn ? inputs.map { $0.stringValue } : NSNull() as Any)
       }
-    case "app.stopAllAndQuit":
-      reply(true)
-      DispatchQueue.main.async { self.stopAllAndQuit(nil) }
     case "ready":
       pageReady = true
       reply(["fullscreen": window.styleMask.contains(.fullScreen), "focused": window.isKeyWindow])

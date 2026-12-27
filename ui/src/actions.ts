@@ -1,12 +1,14 @@
 // Session lifecycle, recovery, status and navigation.
 
-import { b64, boot, native, rpc } from './bridge'
+import { b64, boot, native, rpc, windows } from './bridge'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
   type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, isWorking, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
+import { addProjectHere } from './admin'
+import { speakFor } from './connect'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, onInput, onNotify, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
@@ -217,6 +219,7 @@ export async function setLaunch(sid: string, key: 'model' | 'effort', v: string)
   if (tasks && await alert(`Restart “${s.name}” to switch its ${key}?`, `The conversation resumes, but ${tasks === 1 ? 'its background task stops' : `its ${tasks} background tasks stop`}.`, ['Restart', 'Cancel']) !== 0) return
   if (v) s[key] = v
   else delete s[key]
+  if (s.host) speakFor(sid)
   save()
   if (live) { rt(sid).pendingModel = 'wait'; switchModel(sid) }
 }
@@ -456,7 +459,8 @@ export function activate(canvasId: string): void {
 }
 
 export async function openFolder(path?: string): Promise<Project | undefined> {
-  path ??= (await rpc<string | null>('dialog.folder', {})) ?? undefined
+  if (boot.web) return addProjectHere() // a folder on the server, not one of the visitor's
+  path ??=(await rpc<string | null>('dialog.folder', {})) ?? undefined
   if (!path) return
   for (const p of ws.projects) {
     if (p.roots.some(r => r.path === path && !r.host)) { activate(p.canvas); return p }
@@ -574,7 +578,6 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
     o.command = r[0].trim()
     o.name = r[1].trim() || o.command.split(/\s+/).slice(0, 3).join(' ')
   }
-  if (project.shared?.role === 'viewer') { toast(`You can look around ${project.name}, but not start sessions in it. Ask its owner to make you a member.`, true); return }
   const s: Session = {
     id: uid(), project: project.id, root: root.id, kind, name: o.name || defaultName(kind, project), cwd: o.cwd ?? root.path,
     created: Date.now(), runs: [], command: o.command, claudeId: kind === 'claude' ? uuid() : undefined, named: !!o.name,
@@ -582,7 +585,6 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   if (root.host) {
     s.host = root.host
     s.owner = ws.hosts?.[root.host]?.person
-    s.typing = isAgent(kind) ? 'owner' : 'members' // an agent runs on your account: nobody else types into it unless you say so
   }
   ws.sessions[s.id] = s
   project.sessions.push(s.id)
@@ -607,7 +609,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   }
   if (!sess(s.id)) return
   if (s.host) { // the session exists for everyone before its program starts
-    try { await rpc('session.create', { host: s.host, id: s.id, project: project.shared?.id, kind, name: s.name, cwd: s.cwd, typing: s.typing, more: sharedMore(s) }) } catch (e) {
+    try { await rpc('session.create', { host: s.host, id: s.id, project: project.shared?.id, kind, name: s.name, cwd: s.cwd, more: sharedMore(s) }) } catch (e) {
       forget(s.id)
       invalidate('canvas', 'sidebar', 'toolbar')
       refused(e)
@@ -626,7 +628,8 @@ export const sharedMore = (s: Session): Record<string, unknown> =>
 export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'): Promise<boolean> {
   const s = sess(sid)
   if (!s || isLive(sid)) return !!s
-  if (!canRun(s)) { toast(`This is ${person(s.host, s.owner)}’s session. Only they can start it.`, true); return false }
+  if (!canRun(s)) { toast(`${person(s.host, s.owner)} runs this one in the Still app on that computer: it starts there.`, true); return false }
+  if (s.host) speakFor(sid)
   // Starting from this moment: a second press while the launch is prepared does nothing, and the button says so.
   const r = rt(sid), was = r.state
   r.state = 'starting'
@@ -675,10 +678,14 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
       titled = !!name.length
     }
   }
+  // Resumed with something to say: the agent takes it as its next prompt.
+  const say = mode === 'resume' && s.claudeId ? r.say : undefined
+  r.say = undefined
+  if (say) argv.push('--', say)
   const hadRuns = s.runs.length > 0
   const { cols, rows } = t.size()
   const ctheme = s.kind !== 'claude' || mode === 'bg' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme, s) : env?.claudeTheme ?? undefined
-  const rec: RunRec = { id: uid(), started: Date.now(), mode, titled: titled || undefined, dark: ctheme ? ctheme.startsWith('dark') : undefined }
+  const rec: RunRec = { id: uid(), started: Date.now(), mode, titled: titled || undefined, dark: ctheme ? ctheme.startsWith('dark') : undefined, busy: say ? 'working' : undefined }
   s.runs.push(rec)
   t.colors()
   s.tasks = undefined
@@ -696,6 +703,8 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   if (hadRuns) {
     const label = mode === 'resume' ? `Resumed ${clock(rec.started)}` : mode === 'bg' ? `Attached to background session ${clock(rec.started)}` : s.kind === 'shell' ? `New shell ${clock(rec.started)}` : `Started ${clock(rec.started)}`
     t.writeNote(label)
+    // Windows' console clears the screen as a program starts: what is on it moves up into the scrollback first.
+    if (windows && !s.host) t.term.write('\r\n'.repeat(t.term.rows))
   }
   try {
     if (s.host && !env) throw new Error(`Not connected to ${ws.hosts?.[s.host]?.name || 'the server'}.`)
@@ -739,7 +748,7 @@ const waking = new Map<string, number>()
  *  (`unwake`), and it asks nothing: a conversation that can't be found, or one that just failed to start, keeps its card. */
 export function wake(sid: string): void {
   const s = sess(sid), rec = s && lastRun(s)
-  if (!s || !isAgent(s.kind) || s.archived || isLive(sid) || resuming.has(sid) || !mine(s)) return
+  if (!s || !isAgent(s.kind) || s.archived || isLive(sid) || resuming.has(sid) || !mine(s) || !canRun(s)) return
   if (rec?.error || (rec?.mode === 'resume' && !rec.userStop && !!(rec.code || rec.sig) && (rec.ended ?? 0) - rec.started < 5000)) return
   clearTimeout(waking.get(sid))
   waking.set(sid, window.setTimeout(() => {
@@ -868,7 +877,7 @@ async function finishRemove(sid: string): Promise<void> {
   removing.delete(sid)
   const s = sess(sid)
   if (!s || isLive(sid)) { invalidate('sidebar', 'headers'); return }
-  if (s.host) { // on a server it is removed for everyone, if you may: yours, or any in a project you own
+  if (s.host) { // on a server it is removed for everyone
     try { await rpc('session.remove', { id: sid, host: s.host }) } catch (e) { refused(e); invalidate('sidebar', 'headers'); return }
     forget(sid)
     return
@@ -917,14 +926,15 @@ export function rename(sid: string, name: string): void {
   const s = sess(sid)
   name = name.replace(/\s+/g, ' ').trim()
   if (!s || !name || name === s.name) return
-  if (!canRun(s)) { toast(`This is ${person(s.host, s.owner)}’s session. Only they can rename it.`, true); return }
+  if (!canRun(s)) { toast(`${person(s.host, s.owner)} runs this one in the Still app on that computer: rename it there.`, true); return }
   s.name = name
   s.named = true
+  if (s.host) speakFor(sid)
   save()
   invalidate('sidebar', 'headers', 'toolbar')
   // A running Claude or Codex learns the new name with /rename, typed when it's idle with an empty prompt.
   const rec = lastRun(s)
-  if (isAgent(s.kind) && rec?.titled && !rec.ended && mine(s)) { rt(sid).pendingName = name; tellClaudeName(sid) }
+  if (isAgent(s.kind) && rec?.titled && !rec.ended) { rt(sid).pendingName = name; tellClaudeName(sid) }
 }
 
 function tellClaudeName(sid: string): void {
@@ -1359,6 +1369,7 @@ export function renderEnd(sid: string, rise = false): void {
   const r = rt(sid)
   const rec = lastRun(s)
   if (waking.has(sid) || (resuming.has(sid) && !isLive(sid))) { t.clearEnd(); return } // on its way back
+  if (s.host && r.state === 'unreachable') { t.clearEnd(); return } // its server can't say, and it may well run on
   if (isLive(sid)) {
     if (r.stopAt && Date.now() - r.stopAt >= 5000) {
       t.showEnd(h('div', { class: 'endbar' },
@@ -1696,13 +1707,58 @@ native.open = sid => { if (sess(sid)) openView({ t: 's', sid }) }
 
 // ------------------------------------------------------------ startup reconciliation
 
-/** Reattaches surviving runs before anything is launched. Dead runs show their saved output. */
+/** Reattaches runs that are still alive, and brings back the sessions that closing Still stopped. Dead runs show
+ *  their saved output. */
 export async function reconcile(): Promise<void> {
   void refreshUsage()
   const all = Object.values(ws.sessions)
   // What is on a server waits for its connection (`settle` again, from connect.ts).
   for (const s of all) if (s.host) { for (const rec of s.runs) runToSid.set(rec.id, s.id); const rec = lastRun(s); rt(s.id).state = !rec ? 'none' : !rec.ended ? 'unreachable' : rec.lost ? 'lost' : 'exited' }
-  await settle(all.filter(s => !s.host))
+  const local = all.filter(s => !s.host)
+  // Closing Still ends what runs on this computer, without the page hearing of it: a run that isn't marked ended
+  // was on then, or when the computer went down.
+  const on = local.filter(s => { const rec = lastRun(s); return !!rec && !rec.ended && !rec.userStop && !s.archived })
+  await settle(local)
+  for (const s of on) {
+    const rec = lastRun(s)
+    // A command that had finished by itself is not run again: closing Still cuts one off, which it ends by a signal.
+    if (s.kind === 'process' && rec?.code === 0 && !rec.sig) continue
+    if (!isLive(s.id) && rec?.ended) await bringBack(s)
+  }
+}
+
+/** Starts a session again: an agent in its conversation, a shell or a process anew under its old output. An
+ *  agent that was cut off in the middle of a turn is told to go on, or to ask again what it had asked. */
+async function bringBack(s: Session): Promise<void> {
+  const rec = lastRun(s)
+  if (rec?.busy) rt(s.id).say = rec.busy === 'asking' ? 'Still was closed while you were waiting for my answer. Ask me again.' : 'Continue where you left off.'
+  if (isAgent(s.kind)) historyShown.add(s.id) // it draws its conversation itself
+  else { historyShown.delete(s.id); ensureHistory(s.id) }
+  try {
+    if (!isAgent(s.kind)) await start(s.id)
+    else if (s.bg && rec?.mode === 'bg') await start(s.id, 'bg')
+    // One that never had a prompt has nothing to resume.
+    else if (s.claudeId && !await hasTranscript(s)) await (s.kind === 'codex' ? newConversation(s.id) : start(s.id, 'new'))
+    else await resume(s.id, true)
+  } catch (e) { console.error(e) } // one that can't start doesn't hold up the rest
+  rt(s.id).say = undefined // not for a later start by hand
+  if (lastRun(s) === rec) { historyShown.delete(s.id); ensureHistory(s.id) } // nothing started: what it printed, and its card
+}
+
+/** Which live runs are streamed into their terminals. A computer streams them all; a phone only what it shows
+ *  or answers for (mobile/web), since every stream costs it data. */
+let streams: (s: Session) => boolean = () => true
+export function setStreams(f: (s: Session) => boolean): void { streams = f }
+
+/** Streams a session's live run into its terminal, unless it does already. */
+export function follow(sid: string): void {
+  const s = sess(sid), rec = s && lastRun(s)
+  if (!s || !rec || rec.ended) return
+  const r = rt(sid), t = termFor(sid)
+  if (isLive(sid) && (r.state === 'starting' || (t.run === rec.id && t.live))) return // attached already, or being started here
+  r.state = 'starting'
+  t.attach(rec.id, false)
+  rpc('run.attach', { id: rec.id, host: s.host }).then(ok => { if (!ok) native.closed(rec.id) }, () => native.closed(rec.id, s.host ? 'offline' : undefined))
 }
 
 /** Brings sessions in line with their runs, on this Mac or on one server: a run that is alive is attached,
@@ -1726,13 +1782,10 @@ export async function settle(list: Session[], host?: string): Promise<void> {
     }
     const x = st[rec.id]
     if (x?.s === 'live') {
-      const t = termFor(s.id)
-      if (isLive(s.id) && (r.state === 'starting' || t.run === rec.id)) continue // attached already, or being started here
-      r.state = 'starting'
-      t.attach(rec.id, false)
-      rpc('run.attach', { id: rec.id, host }).then(ok => { if (!ok) native.closed(rec.id) }, () => native.closed(rec.id, host ? 'offline' : undefined))
+      if (streams(s)) follow(s.id)
+      else if (!isLive(s.id)) r.state = 'live'
     } else if (x?.s === 'exited') {
-      finishRun(s.id, rec.id, { code: x.code, sig: x.sig, ended: x.ended }, !mine(s))
+      finishRun(s.id, rec.id, { code: x.code, sig: x.sig, ended: x.ended }, !host || !mine(s))
     } else if (x && !(host && x.s === 'none')) { // a server says none of a run that isn't yours to watch
       r.state = 'lost'
       finishRun(s.id, rec.id, { ended: Date.now(), lost: true }, true)

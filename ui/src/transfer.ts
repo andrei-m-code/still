@@ -2,7 +2,7 @@
 // else, so what it says is checked field by field, and nothing it brings is started.
 
 import { removingSince } from './actions'
-import { boot, rpc } from './bridge'
+import { boot, rpc, fileManager, computer, windows } from './bridge'
 import { commands, resetTable } from './keymap'
 import { groups, newGroup, normalize, removeKey, vkey } from './layout'
 import { applyTheme, openSettings } from './settings'
@@ -48,7 +48,7 @@ export function pack(ids: string[], o: { archived?: boolean; settings?: boolean 
   const projects = chosen.map(p => ({
     id: p.id, name: p.name,
     roots: p.roots.map(r => ({ id: r.id, path: tildify(r.path) })),
-    sessions: p.sessions.map(sess).filter((s): s is Session => !!s && (o.archived || !s.archived) && !removingSince(s.id)).map(s => ({
+    sessions: p.sessions.map(sess).filter((s): s is Session => !!s && !s.host && (o.archived || !s.archived) && !removingSince(s.id)).map(s => ({
       id: s.id, root: s.root, kind: s.kind, name: s.name,
       cwd: inside(s.cwd, p.roots.find(r => r.id === s.root)?.path ?? '\0') ?? tildify(s.cwd),
       created: s.created, command: s.command, conversation: s.claudeId, model: s.model, effort: s.effort, theme: s.theme,
@@ -75,7 +75,14 @@ const line = (v: unknown): string => str(v).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/
 const ident = (v: unknown): string => (/^[A-Za-z0-9]{1,40}$/.test(str(v)) ? str(v) : '')
 const time = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined)
 const int = (v: unknown, max: number): number => Math.max(1, Math.min(max, Math.round(Number(v)) || 1))
-const path = (v: unknown): string => { const p = str(v, 2000); return p.includes('\0') || p.split('/').includes('..') ? '' : p }
+/** Windows takes "\" for "/", and opening a path that names another computer (`//host/share`) signs in to it: a
+ *  file from someone else may do neither. */
+const path = (v: unknown): string => {
+  const p = windows ? str(v, 2000).replaceAll('\\', '/') : str(v, 2000)
+  return p.includes('\0') || (windows && p.startsWith('//')) || p.split('/').includes('..') ? '' : p
+}
+/** A path that says where it starts, on either kind of system: the file may come from the other. */
+const absolute = (p: string): boolean => /^([/~]|[A-Za-z]:\/)/.test(p)
 /** These become arguments of a command, so they hold nothing but a plain name. */
 const word = (v: unknown): string | undefined => (/^[A-Za-z0-9][\w.:/[\]-]{0,80}$/.test(str(v)) ? str(v) : undefined)
 const theme = (v: unknown): string | undefined => (themeById(str(v)) || ['light', 'dark'].includes(str(v)) ? str(v) : undefined)
@@ -89,7 +96,7 @@ export function readPack(text: string): Pack {
   let skipped = 0
   const projects: PackedProject[] = []
   for (const p of recs(f.projects)) {
-    const roots = recs(p.roots).map(r => ({ id: ident(r.id), path: path(r.path) })).filter(r => r.id && /^[/~]/.test(r.path))
+    const roots = recs(p.roots).map(r => ({ id: ident(r.id), path: path(r.path) })).filter(r => r.id && absolute(r.path))
     if (!roots.length) { skipped += recs(p.sessions).length; continue }
     const sessions: PackedSession[] = []
     for (const s of recs(p.sessions)) {
@@ -154,11 +161,11 @@ export async function locateItem(src: PackedProject, chosen?: string): Promise<I
   const it: Item = { src, on: false, at: {}, cwd: {}, found: new Set() }
   for (const [i, r] of src.roots.entries()) it.at[r.id] = await folder(i === 0 && chosen ? chosen : full(r.path))
   const main = it.at[src.roots[0].id]
-  it.into = main ? ws.projects.find(p => !p.shared && p.roots.some(r => r.path === main)) : undefined
+  it.into = main ? ws.projects.find(p => (!p.shared || p.own) && p.roots.some(r => r.path === main)) : undefined
   it.on = !!main && !it.into
   await Promise.all(src.sessions.map(async s => {
     const root = it.at[s.root] ?? main
-    if (root) it.cwd[s.id] = (s.cwd === '.' ? root : await folder(/^[/~]/.test(s.cwd) ? full(s.cwd) : `${root}/${s.cwd}`)) ?? root
+    if (root) it.cwd[s.id] = (s.cwd === '.' ? root : await folder(absolute(s.cwd) ? full(s.cwd) : `${root}/${s.cwd}`)) ?? root
     if (s.conversation && await rpc(s.kind === 'codex' ? 'codex.session' : 'claude.transcript', { id: s.conversation }).catch(() => null)) it.found.add(s.conversation)
   }))
   return it
@@ -228,7 +235,7 @@ export function addPacked(f: Pack, items: Item[], settings = false): { projects:
   for (const it of items) {
     const main = it.at[it.src.roots[0].id]
     if (!it.on || !main) continue
-    const into = ws.projects.find(p => !p.shared && p.roots.some(r => r.path === main))
+    const into = ws.projects.find(p => (!p.shared || p.own) && p.roots.some(r => r.path === main))
     const p: Project = into ?? { id: uid(), name: it.src.name, canvas: '', sessions: [], open: true, roots: [] }
     for (const r of it.src.roots) {
       const at = it.at[r.id]
@@ -354,7 +361,7 @@ function sheet(title: string, ok: string, run: () => void): { body: HTMLElement;
 
 export function exportProjects(): void {
   // A project on a server isn't this Mac's to pack: one joins it with an invite.
-  const own = ws.projects.filter(p => !p.shared)
+  const own = ws.projects.filter(p => !p.shared || p.own)
   if (!own.length) { toast('There are no projects to export.'); return }
   const on = new Set(own.map(p => p.id))
   const o = { archived: false, settings: false }
@@ -365,7 +372,7 @@ export function exportProjects(): void {
     if (r.error || !r.path) { toast(`Still couldn’t save the file. ${r.error ?? ''}`, true); return }
     const at = r.path
     s.close()
-    toast(`Exported ${plural(on.size, 'project')}.`, false, { label: 'Show in Finder', run: () => void rpc('reveal', { path: at }) })
+    toast(`Exported ${plural(on.size, 'project')}.`, false, { label: `Show in ${fileManager}`, run: () => void rpc('reveal', { path: at }) })
   })
   const paint = () => {
     const count = (p: Project) => p.sessions.map(sess).filter(x => x && (o.archived || !x.archived))
@@ -427,7 +434,7 @@ export async function showImport(f: Pack): Promise<void> {
       ...(runs.length ? [card('Commands in this file', ...runs.map(x => h('div', { class: 'set col transfer-cmd' }, h('label', null, icon(kindIcon(x.kind)), x.name), h('pre', null, visible(x.command!)))))] : []),
       ...(f.settings ? [card('Include', check('Settings and shortcuts', 'Replaces yours with the file’s.', settings, v => { settings = v; paint() }))] : []),
       h('p', { class: 'foot' }, ['Nothing is started, and what you have stays as it is.',
-        fresh ? `${plural(fresh, 'session')} will start fresh, since ${fresh === 1 ? 'its conversation isn’t' : 'their conversations aren’t'} on this Mac.` : '',
+        fresh ? `${plural(fresh, 'session')} will start fresh, since ${fresh === 1 ? 'its conversation isn’t' : 'their conversations aren’t'} on this ${computer}.` : '',
         f.skipped ? `${plural(f.skipped, 'session')} couldn’t be read and ${f.skipped === 1 ? 'is' : 'are'} left out.` : ''].filter(Boolean).join(' ')))
     s.go.textContent = news.length ? `Import ${plural(news.length, 'Session')}` : 'Import'
     s.body.scrollTop = top

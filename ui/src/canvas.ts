@@ -1,20 +1,23 @@
 // The tiled canvas: split tree, tab groups, dividers, drag and drop.
 
 import {
-  acknowledge, cancelRemove, ensureHistory, focusActive, hideView, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
+  acknowledge, cancelRemove, ensureHistory, focusActive, hideView, newSession, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
   effortName, effortNow, muteItem, sessionLaunch, sessionTheme, spin, stop, wake, windowSessions,
 } from './actions'
+import { accountHost } from './account'
+import { readerFaces } from './explorer'
+import { lookers, ownerFace } from './faces'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
   type Canvas, type Group, type Node, type Session, type Side, type Split, type View,
-  afterRender, basename, cv, invalidate, isAgent, isLive, on, rootById, rt, save, sess, tildify, ws, local,
+  afterRender, basename, canRun, cv, invalidate, isAdmin,isAgent, isLive, on, proj, rootById, rt, save, sess, tildify, ws, local,
 } from './store'
 import { terms, termFor } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup, setKids } from './ui'
 import { absPath, copyPath, docFor, dropDoc, mayClose } from './views'
 import { sessionMenu } from './sidebar'
-import { rpc } from './bridge'
+import { boot, rpc, fileManager } from './bridge'
 
 const mounted = new Map<string, { unmount(): void }>()
 
@@ -250,7 +253,7 @@ function fillBar(bar: HTMLElement, s: Session): void {
   const acts = h('span', { class: 'win-acts' })
   if (since !== undefined) acts.append(removeRing(s.id, since))
   else if (isLive(s.id)) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
-  else acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)), ibtn('trash', 'Remove', () => removeSession(s.id)))
+  else if (canRun(s)) acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)), ibtn('trash', 'Remove', () => removeSession(s.id)))
   // The buttons aren't part of the bar's drag and double-click.
   acts.addEventListener('pointerdown', e => e.stopPropagation())
   acts.addEventListener('dblclick', e => e.stopPropagation())
@@ -258,14 +261,18 @@ function fillBar(bar: HTMLElement, s: Session): void {
   bar.parentElement?.classList.toggle('done', !needsYou(s.id) && doneUnseen(s.id)) // and after it finished, until you look
   const effort = isAgent(s.kind) ? effortNow(s) : ''
   setKids(bar, [h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name' }, s.name),
+    ownerFace(s, 'own'), ...lookers(s.id),
     effort && h('span', { class: 'win-effort', title: 'Effort' }, effortName(effort)), statusMark(s.id), acts].filter((x): x is HTMLElement => !!x))
 }
+
+/** Whoever else is reading this file, or looking at these changes. */
+const docReaders = (v: Exclude<View, { t: 's' }>): HTMLElement[] => readerFaces(rootById(v.root)?.project, v.path, v.t === 'd')
 
 /** What a file's tab and its window offer: Edit, for a file that can be edited in place, and Open in Editor. */
 function docButtons(v: Exclude<View, { t: 's' }>): HTMLElement[] {
   const out: HTMLElement[] = []
   if (v.t === 'f' && !v.chat && v.root !== '/') out.push(ibtn('pencil', `Edit  ${keyLabel('editFile')}`, () => docFor(v).edit?.()))
-  if (local(v.root) || v.root === '/') out.push(ibtn('open', `Open in Editor  ${keyLabel('openInEditor')}`, () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
+  if (local(v.root) || (!boot.web && v.root === '/')) out.push(ibtn('open', `Open in Editor  ${keyLabel('openInEditor')}`, () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
   return out
 }
 
@@ -284,7 +291,7 @@ function fillDocBar(bar: HTMLElement, c: Canvas, v: Exclude<View, { t: 's' }>): 
   }))
   acts.addEventListener('pointerdown', e => e.stopPropagation())
   acts.addEventListener('dblclick', e => e.stopPropagation())
-  bar.replaceChildren(h('span', { class: 'glyph' }, icon(l.glyph)), h('span', { class: 'name' + (v.pre ? ' pre' : ''), title: l.title }, l.label), acts)
+  bar.replaceChildren(h('span', { class: 'glyph' }, icon(l.glyph)), h('span', { class: 'name' + (v.pre ? ' pre' : ''), title: l.title }, l.label), ...docReaders(v), acts)
 }
 /** Whether a window with this id is still on the board: a session, or a file opened there. */
 const onBoard = (c: Canvas, id: string) => !!sess(id) || !!c.gridViews?.some(v => vkey(v) === id)
@@ -516,6 +523,7 @@ function tabStrip(c: Canvas, g: Group): HTMLElement {
     const tab = h('div', { class: 'tab' + (i === g.active ? ' on' : '') + (sp.cls ? ' ' + sp.cls : ''), 'data-until': sp.until ? String(sp.until) : null, role: 'tab', 'aria-selected': String(i === g.active), title, 'data-k': key },
       h('span', { class: 'glyph' }, icon(glyph)),
       h('span', { class: 'lbl' + (pre ? ' pre' : '') }, label),
+      ...(v.t === 's' ? lookers(v.sid) : docReaders(v)),
       v.t === 's' ? statusMark(v.sid) : null,
       h('button', { class: 'x', title: v.t === 's' ? 'Hide (keeps running)' : 'Close', 'aria-label': 'Close tab', onclick: (e: MouseEvent) => { e.stopPropagation(); closeTab(c, key) } }, icon('close')))
     tab.addEventListener('pointerdown', e => {
@@ -560,12 +568,30 @@ function groupMeta(c: Canvas, g: Group, v: View | undefined): HTMLElement {
   return h('div', { class: 'gmeta' }, where ? h('span', { class: 'where', title: where }, midTrunc(where, 48)) : null, acts)
 }
 
+/** In a browser a project is a folder on the server: what there is to do is to start something in one, or add one. */
+function webStart(): HTMLElement {
+  const c = cv(), p = c?.project ? proj(c.project) : undefined
+  const admin = isAdmin(accountHost())
+  const root = p?.roots[0]?.id
+  const start = (kind: 'claude' | 'codex' | 'shell', label: string, primary = false) =>
+    h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: () => void newSession(kind, { rootId: root }) }, icon(kindIcon(kind)), label)
+  const [title, text, acts] = p
+    ? ['Start a session', 'Claude, Codex or a shell, running on the server in this project’s folder. It runs on when you close the browser.', [start('claude', 'New Claude', true), start('codex', 'New Codex'), start('shell', 'New Shell')]]
+    : admin
+      ? ['Add a project', 'A project is a folder on the server, with its sessions, files and changes, for everyone with an account.', [h('button', { class: 'btn primary', onclick: () => void openFolder() }, 'Add Project…')]]
+      : ['No projects yet', 'A super admin adds them. They show up here as soon as one does.', []]
+  return h('div', { class: 'empty' }, h('div', { class: 'start' },
+    h('img', { src: 'icon.png', alt: '', draggable: 'false' }), h('h2', null, title as string), h('p', null, text as string),
+    h('div', { class: 'start-acts' }, ...acts as HTMLElement[])))
+}
+
 // Every project starts from a folder, so an empty canvas offers exactly that.
 function startScreen(): HTMLElement {
+  if (boot.web) return webStart()
   return h('div', { class: 'empty' }, h('div', { class: 'start' },
     h('img', { src: 'icon.png', alt: '', draggable: 'false' }),
     h('h2', null, 'Start from a folder'),
-    h('p', null, 'Open a folder to make it a project, with its own Claude and Codex sessions, shells, files and changes. Everything keeps running when you close a view or quit Still.'),
+    h('p', null, 'Open a folder to make it a project, with its own Claude and Codex sessions, shells, files and changes. A session keeps running when you close its view, and is back where it was when you open Still again.'),
     h('button', { class: 'btn primary open', onclick: () => openFolder() }, 'Open Folder…', h('kbd', null, keyLabel('openFolder'))),
     h('div', { class: 'hint' }, 'or drop a folder onto this window'),
   ))
@@ -599,8 +625,8 @@ export async function closeTab(c: Canvas, key: string): Promise<void> {
 async function sessionItems(s: Session): Promise<MenuItem[]> {
   const items: MenuItem[] = []
   if (rt(s.id).attn && !rt(s.id).attn!.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
-  if (!isLive(s.id) && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { sep: true })
-  if (isAgent(s.kind)) items.push(...await sessionLaunch(s), { sep: true })
+  if (!isLive(s.id) && isAgent(s.kind) && canRun(s)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { sep: true })
+  if (isAgent(s.kind) && canRun(s)) items.push(...await sessionLaunch(s), { sep: true })
   items.push(sessionTheme(s), { sep: true }, muteItem(s))
   return items
 }
@@ -617,8 +643,8 @@ async function tabMenu(c: Canvas, g: Group, v: View): Promise<MenuItem[]> {
     items.push(
       { label: 'Copy Path', run: () => copyPath(v.root, v.path) },
       { label: 'Copy Relative Path', run: () => copyPath(v.root, v.path, true) },
-      ...(local(v.root) || v.root === '/' ? [
-        { label: 'Reveal in Finder', run: () => rpc('reveal', { path: absPath(v.root, v.path) }) },
+      ...(local(v.root) || (!boot.web && v.root === '/') ? [
+        { label: `Reveal in ${fileManager}`, run: () => rpc('reveal', { path: absPath(v.root, v.path) }) },
         { label: 'Open in Editor', run: () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor }) }] : []),
       { sep: true },
       { label: 'Close', run: () => closeTab(c, key) },

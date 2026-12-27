@@ -70,6 +70,7 @@ $(APP): build/Still build/still-worker build/ui/app.js $(ICON) native/Info.plist
 
 check: node_modules/.ok
 	npx tsc --noEmit -p .
+	npx tsc --noEmit -p mobile/tsconfig.json
 
 # Talks to a copy started with STILL_DEBUG=1: `build/still-dbg eval <js>` and `build/still-dbg snap <png>`.
 build/still-dbg: scripts/dbg.swift
@@ -111,7 +112,8 @@ release: $(APP)
 	cd $(REL) && shasum -a 256 Still-$(VERSION).dmg Still-$(VERSION).zip > SHA256SUMS
 	@cd $(REL) && ls -lh Still-$(VERSION).* | awk '{print "release " $$NF " (" $$5 ")"}'
 
-# still-server (Still Connect), for the machine this runs on. Needs Go; see server/README.md.
+# still-server (Still Connect), for the machine this runs on. Needs Go, and Node for its web app; see
+# server/README.md.
 server:
 	$(MAKE) -C server
 

@@ -1,6 +1,9 @@
 import CryptoKit
 import Foundation
 import Network
+#if os(iOS)
+import UIKit
+#endif
 
 /// Still Connect: projects that live on a server a team shares (server/README.md).
 ///
@@ -8,8 +11,19 @@ import Network
 /// Channel 0 is JSON: requests `q` and their answers `p`, and what the server tells unasked, `v`. Every other
 /// channel is one open terminal, with the worker's own frames, so a run on a server reaches the page the way a
 /// run on this Mac does. Everything here happens on the main thread.
+///
+/// The Mac app and the iOS app (mobile/ios) compile this same file.
 final class Connect {
   static let version = 1
+
+  /// What this computer is called in an error, and what a server calls it among its person's devices.
+  #if os(iOS)
+  static var here: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+  static var deviceName: String { UIDevice.current.name }
+  #else
+  static let here = "Mac"
+  static var deviceName: String { Host.current().localizedName ?? "Mac" }
+  #endif
 
   /// What a server told, or what became of its connection (`up`, `down`, `denied`): host, name, JSON.
   var event: ((String, String, String) -> Void)?
@@ -29,6 +43,12 @@ final class Connect {
     let k = P256.Signing.PrivateKey()
     try? k.rawRepresentation.write(to: url, options: .atomic)
     chmod(url.path, 0o600)
+    #if os(iOS)
+    // A backup put back on another phone must not carry the key: that phone joins with a link of its own.
+    var file = url, v = URLResourceValues()
+    v.isExcludedFromBackup = true
+    try? file.setResourceValues(v)
+    #endif
     return k
   }()
 
@@ -52,13 +72,13 @@ final class Connect {
     l.whenGreeted { err in
       if let err { if l.device == nil { self.links[inv.pin] = nil }; fail(err); return }
       let args: [String: Any] = [
-        "secret": inv.secret, "name": name, "email": email, "device": Host.current().localizedName ?? "Mac",
+        "secret": inv.secret, "name": name, "email": email, "device": Connect.deviceName,
         "key": self.publicKey, "sig": self.sign("join", l.nonce, l.pin),
       ]
       l.call("join", args, signedIn: false) { r, e in
         guard let r = r as? [String: Any], let device = r["device"] as? String else {
           if l.device == nil { l.close(); self.links[inv.pin] = nil }
-          fail(e ?? "The server didn’t let this Mac in.")
+          fail(e ?? "The server didn’t let this \(Connect.here) in.")
           return
         }
         l.signedIn(device: device, person: r["person"] as? String ?? "")
@@ -86,7 +106,7 @@ final class Connect {
 
   /// A request of the page that names a server. Its answer has the shape the same request has on this Mac.
   func rpc(_ pin: String, _ m: String, _ a: [String: Any], reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
-    guard let l = links[pin] else { fail("This Mac isn’t connected to that server."); return }
+    guard let l = links[pin] else { fail("This \(Connect.here) isn’t connected to that server."); return }
     var args = a
     args["host"] = nil
     switch m {
@@ -119,6 +139,10 @@ final class Connect {
   func detachAll() { for run in Array(byRun.keys) { detach(run) } }
 
   func closeAll() { for l in links.values { l.close() } }
+
+  /// The app is in front again, after a phone let its connections lie: each is asked whether it still answers,
+  /// and one that is down is tried again at once.
+  func wake() { for l in links.values { l.wake() } }
 }
 
 /// An invite link, taken apart.
@@ -306,7 +330,7 @@ private final class Link {
       self.wanted = false
       self.lastWord = e
       self.owner.event?(self.pin, "denied", Link.json(["reason": e ?? ""]))
-      if let c = self.conn { self.lost(c, e ?? "The server didn’t let this Mac in.") }
+      if let c = self.conn { self.lost(c, e ?? "The server didn’t let this \(Connect.here) in.") }
     }
   }
 
@@ -335,6 +359,25 @@ private final class Link {
     let m = NWProtocolWebSocket.Metadata(opcode: .ping)
     m.setPongHandler(.main) { [weak self] err in if err == nil { self?.unanswered = 0 } }
     c.send(content: Data(), contentContext: .init(identifier: "ping", metadata: [m]), isComplete: true, completion: .idempotent)
+  }
+
+  func wake() {
+    guard let c = conn else {
+      guard wanted, device != nil else { return }
+      retry?.cancel()
+      trying = 0
+      failures = 0
+      dial()
+      return
+    }
+    guard up else { return }
+    var answered = false
+    let m = NWProtocolWebSocket.Metadata(opcode: .ping)
+    m.setPongHandler(.main) { err in if err == nil { answered = true } }
+    c.send(content: Data(), contentContext: .init(identifier: "wake", metadata: [m]), isComplete: true, completion: .idempotent)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak c] in
+      if let self, let c, !answered { self.lost(c, "The connection to the server was lost.") }
+    }
   }
 
   // MARK: frames
@@ -419,7 +462,11 @@ private final class Link {
     channels[ch] = run
     byRun[run] = ch
     // For a program that holds the whole screen, the end of what it printed is enough: it draws again when asked.
-    call("run.open", ["run": run, "channel": ch, "tail": 256 << 10]) { [weak self] r, _ in
+    var open: [String: Any] = ["run": run, "channel": ch, "tail": 256 << 10]
+#if os(iOS)
+    open["short"] = true // a phone asks for the end of any program's output, not all of it
+#endif
+    call("run.open", open) { [weak self] r, _ in
       guard let self else { done(false); return }
       guard r != nil, self.channels[ch] == run else {
         if self.channels[ch] == run { self.channels[ch] = nil }

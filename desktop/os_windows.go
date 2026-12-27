@@ -1,0 +1,83 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"syscall"
+
+	"golang.org/x/sys/windows"
+)
+
+// fail says why the app can’t start: a windowed program has no console to say it in.
+func fail(err error) {
+	text, _ := windows.UTF16PtrFromString(err.Error())
+	title, _ := windows.UTF16PtrFromString("Still")
+	windows.MessageBox(0, text, title, windows.MB_ICONERROR)
+	os.Exit(1)
+}
+
+// What SetThreadExecutionState takes.
+const (
+	esContinuous      = 0x80000000
+	esSystemRequired  = 0x00000001
+	esDisplayRequired = 0x00000002
+)
+
+var executionState = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadExecutionState")
+
+func setExecutionState(flags uintptr) uintptr {
+	was, _, _ := executionState.Call(flags)
+	return was
+}
+
+// holdAwake keeps Windows from its idle sleep, or lets go. The hold belongs to the calling thread. What a closed
+// lid does is the power plan's, which Still leaves alone.
+func holdAwake(system, display bool) {
+	flags := uintptr(esContinuous)
+	if system {
+		flags |= esSystemRequired
+		if display {
+			flags |= esDisplayRequired
+		}
+	}
+	setExecutionState(flags)
+}
+
+func windowsBuild() uint32 {
+	_, _, build := windows.RtlGetNtVersionNumbers()
+	return build
+}
+
+// openTerminal opens a window of Windows Terminal in a folder, or of the shell where there is none. ShellExecute
+// gives it a console of its own, which os/exec would leave with no input.
+func openTerminal(dir, shell string) error {
+	open := func(file, args string) error {
+		f, err := windows.UTF16PtrFromString(file)
+		if err != nil {
+			return err
+		}
+		a, err := windows.UTF16PtrFromString(args)
+		if err != nil {
+			return err
+		}
+		d, err := windows.UTF16PtrFromString(dir)
+		if err != nil {
+			return err
+		}
+		return windows.ShellExecute(0, nil, f, a, d, windows.SW_SHOWNORMAL)
+	}
+	if open("wt.exe", terminalArgs(dir)) == nil {
+		return nil
+	}
+	return open(shell, "")
+}
+
+// Windows Terminal takes a ";" in its arguments as the start of another command, and a folder's name may hold one.
+func terminalArgs(dir string) string {
+	return "-d " + syscall.EscapeArg(strings.ReplaceAll(dir, ";", `\;`))
+}
+
+// Explorer reads its command line its own way: the quotes go around the path only.
+func explorerSelect(path string) *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + path + `"`}
+}

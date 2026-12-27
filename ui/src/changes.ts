@@ -1,15 +1,15 @@
 // Changes: Git status of the selected checkout, scoped like Files.
 
-import { rpc } from './bridge'
+import { rpc, fileManager, pc } from './bridge'
 import { dragFrom } from './canvas'
-import { openPreview, resolveRoot } from './explorer'
-import { basename, dirname, hostOf, invalidate, rootById, shown, tildify, touched, visibleProjects } from './store'
+import { openPreview, readerFaces, resolveRoot } from './explorer'
+import { prettyKey } from './keymap'
+import { type Item, type Porcelain, parse } from './porcelain'
+import { basename, dirname,hostOf, invalidate, rootById, shown, tildify, touched, visibleProjects } from './store'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, prompt, setKids, toast } from './ui'
 import { absPath, copyPath, refreshDocs } from './views'
 
-interface Item { path: string; orig?: string; x: string; y: string; kind: 'staged' | 'unstaged' | 'untracked' | 'conflict' }
-/** `n`: how many files have something uncommitted. A file changed both in the index and on disk is two items. */
-interface Status { branch: string; oid: string; upstream: boolean; ahead: number; behind: number; items: Item[]; n: number; error?: string; at: number }
+interface Status extends Porcelain { error?: string; at: number }
 interface Commit { hash: string; short: string; author: string; at: number; subject: string; local: boolean }
 interface Log { key: string; commits: Commit[]; files: Map<string, { path: string; st: string }[]> }
 
@@ -66,35 +66,6 @@ export function gitMarks(rootId: string): Map<string, string> {
   }
   for (const [k, v] of m) if (v === 'U?') m.set(k, 'U?')
   return m
-}
-
-/** Git names files from the top of the repository. `under` is where the shown folder lies in it, with a slash
- *  at its end: only the folder's own files are kept, named from the folder, as every Git action here names them. */
-function parse(raw: string, under = ''): Omit<Status, 'at'> {
-  const out: Omit<Status, 'at'> = { branch: '', oid: '', upstream: false, ahead: 0, behind: 0, items: [], n: 0 }
-  const f = raw.split('\0')
-  for (let i = 0; i < f.length; i++) {
-    const e = f[i]
-    if (!e) continue
-    if (e.startsWith('# branch.head ')) out.branch = e.slice(14)
-    else if (e.startsWith('# branch.oid ')) out.oid = e.slice(13)
-    else if (e.startsWith('# branch.upstream ')) out.upstream = true
-    else if (e.startsWith('# branch.ab ')) { const m = /\+(\d+) -(\d+)/.exec(e); if (m) { out.ahead = +m[1]; out.behind = +m[2] } }
-    else if (e[0] === '1' || e[0] === '2') {
-      const parts = e.split(' ')
-      const xy = parts[1]
-      const path = parts.slice(e[0] === '1' ? 8 : 9).join(' ')
-      const orig = e[0] === '2' ? f[++i] : undefined
-      if (xy[0] !== '.') out.items.push({ path, orig, x: xy[0], y: xy[1], kind: 'staged' })
-      if (xy[1] !== '.') out.items.push({ path, orig, x: xy[0], y: xy[1], kind: 'unstaged' })
-    } else if (e[0] === 'u') {
-      const parts = e.split(' ')
-      out.items.push({ path: parts.slice(10).join(' '), x: 'U', y: 'U', kind: 'conflict' })
-    } else if (e[0] === '?') out.items.push({ path: e.slice(2), x: '?', y: '?', kind: 'untracked' })
-  }
-  if (under) out.items = out.items.filter(i => i.path.startsWith(under)).map(i => ({ ...i, path: i.path.slice(under.length), orig: i.orig?.startsWith(under) ? i.orig.slice(under.length) : i.orig }))
-  out.n = new Set(out.items.map(i => i.path)).size
-  return out
 }
 
 /** How long ago, briefly: 5m, 3h, 2d, then the date. */
@@ -176,6 +147,9 @@ class Changes {
     return !res.error
   }
 
+  /** Someone moved: the faces on the rows follow, and nothing is read again. */
+  repaint(): void { if (this.el.isConnected) this.render() }
+
   private grow(): void {
     this.msg.style.height = 'auto'
     this.msg.style.height = Math.min(160, Math.max(28, this.msg.scrollHeight)) + 'px'
@@ -187,7 +161,7 @@ class Changes {
     this.boxEl.hidden = !st || !!st.error
     const label = this.busy === 'commit' ? 'Committing…' : this.amend ? 'Amend Commit' : staged || !any ? 'Commit' : 'Commit All'
     if (this.commitBtn.textContent !== label) this.commitBtn.textContent = label
-    this.commitBtn.title = staged ? 'Commit what is staged  ⌘↩' : 'Stage everything and commit  ⌘↩'
+    this.commitBtn.title = `${staged ? 'Commit what is staged' : 'Stage everything and commit'}  ${prettyKey(pc ? 'Ctrl+Enter' : 'Cmd+Enter')}`
     this.commitBtn.disabled = !!this.busy || !this.msg.value.trim() || (!any && !this.amend)
     this.msg.placeholder = this.amend ? 'Message for the amended commit' : `Message${st?.branch && st.branch !== '(detached)' ? ` for ${st.branch}` : ''}`
   }
@@ -382,6 +356,7 @@ class Changes {
     const row = h('div', { class: 'ch-row', title: it.orig ? `${it.orig} → ${it.path}` : it.path },
       h('span', { class: 'gs ' + cls }, letter),
       h('span', { class: 'p' }, basename(it.path), dir ? h('span', { class: 'd' }, '  ' + dir) : null),
+      ...readerFaces(rootById(rootId)?.project, it.path, true),
       h('span', { class: 'ch-acts' }, ...acts))
     for (const b of row.querySelectorAll('.ibtn')) b.addEventListener('pointerdown', e => e.stopPropagation())
     row.addEventListener('pointerdown', e => {
@@ -400,7 +375,7 @@ class Changes {
         { sep: true },
         { label: 'Copy Path', run: () => copyPath(rootId, it.path) },
         { label: 'Copy Relative Path', run: () => copyPath(rootId, it.path, true) },
-        ...(hostOf(rootId) ? [] : [{ label: 'Reveal in Finder', run: () => rpc('reveal', { path: absPath(rootId, it.path) }) }]),
+        ...(hostOf(rootId) ? [] : [{ label: `Reveal in ${fileManager}`, run: () => rpc('reveal', { path: absPath(rootId, it.path) }) }]),
       ]
       void popup(items, e.clientX, e.clientY)
     })

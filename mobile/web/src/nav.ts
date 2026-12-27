@@ -1,0 +1,199 @@
+// Screens, one on another, and the pieces they are made of.
+
+import { type Session, isLive, isWorking, lastRun, mine, online, person, proj, rt, ws } from '../../../ui/src/store'
+import { deviceOf, present } from '../../../ui/src/connect'
+import { bubble, ownerFace } from '../../../ui/src/faces'
+import { h, icon, kindIcon, timeAgo } from '../../../ui/src/ui'
+import { doing, glance } from './glance'
+
+export interface Screen {
+  el: HTMLElement
+  /** Draws what shows. Asked again whenever something changes. */
+  draw(): void
+  /** Came to the front, or back to it. */
+  shown?(): void
+  /** Another screen covers it, or it is going. */
+  covered?(): void
+  /** Left for good. */
+  closed?(): void
+}
+
+const stack: Screen[] = []
+export const top = (): Screen | undefined => stack[stack.length - 1]
+
+export function push(s: Screen): void {
+  const under = top()
+  under?.covered?.()
+  stack.push(s)
+  document.body.append(s.el)
+  if (under) {
+    s.el.classList.add('m-in')
+    s.el.addEventListener('animationend', () => { s.el.classList.remove('m-in'); if (top() !== under) under.el.hidden = true }, { once: true })
+  }
+  s.draw()
+  s.shown?.()
+}
+
+/** Leaves the screen on top. The first one stays. */
+export function pop(): boolean {
+  if (stack.length < 2) return false
+  const s = stack.pop()!
+  s.covered?.()
+  s.closed?.()
+  s.el.remove()
+  const under = top()!
+  under.el.hidden = false
+  under.draw()
+  under.shown?.()
+  return true
+}
+
+/** Back to the first screen. */
+export function home(): void { while (pop()); }
+
+export const redraw = (): void => top()?.draw()
+
+export const screen = (...kids: Node[]): HTMLElement => h('section', { class: 'm-screen' }, ...kids)
+
+/** A screen's title bar: back (but on the first), the title and what stands under it, and buttons. */
+export function bar(title: string, sub: string, actions: Node[] = [], back = true): HTMLElement {
+  return h('header', { class: 'm-bar' },
+    back ? h('button', { class: 'm-back', 'aria-label': 'Back', onclick: () => pop() }, icon('back')) : null,
+    h('div', { class: 'm-titles' }, h('b', null, title), sub ? h('span', null, sub) : null),
+    ...actions)
+}
+
+export const barButton = (name: string, label: string, run: () => void, cls = ''): HTMLElement =>
+  h('button', { class: cls ? 'm-act ' + cls : 'm-act', 'aria-label': label, onclick: run }, icon(name))
+
+/** A press held rather than tapped: WebKit on a phone has no context menu of its own to hear it by. */
+export function hold(el: HTMLElement, run: () => void): void {
+  let timer = 0, x = 0, y = 0
+  const off = () => clearTimeout(timer)
+  el.addEventListener('pointerdown', e => {
+    ;[x, y] = [e.clientX, e.clientY]
+    off()
+    timer = window.setTimeout(() => {
+      // Letting go of this press is a tap on nothing: not on the row, and not on the menu now under the finger.
+      const eat = (c: Event) => { c.stopPropagation(); c.preventDefault() }
+      const released = () => setTimeout(() => removeEventListener('click', eat, true), 80)
+      addEventListener('click', eat, true)
+      for (const t of ['pointerup', 'pointercancel']) addEventListener(t, released, { once: true, capture: true })
+      run()
+    }, 450)
+  })
+  el.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 8) off() })
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(t, off)
+  el.addEventListener('contextmenu', e => e.preventDefault())
+}
+
+export const serverUp = (host: string | undefined): boolean => !host || online.has(host)
+
+/** A 16px stroke glyph that the desktop's set (ui.ts) hasn't. */
+export function glyph(d: string): SVGSVGElement {
+  const svg = icon('')
+  svg.firstElementChild!.setAttribute('d', d)
+  return svg
+}
+
+/** Someone on a server, as the desktop draws them (faces.ts): their picture, or their initials on their color;
+ *  you, on another of your devices, as that device, unless `initials` are wanted. */
+export function face(host: string, id: string, cls = '', initials = false): HTMLElement {
+  const on = !initials && id === ws.hosts?.[host]?.person ? deviceOf(host, id) : undefined
+  if (on) return h('span', { class: 'face me ' + cls, title: on === 'phone' ? 'You, on your other phone' : 'You, on your computer' }, icon(on))
+  const name = person(host, id)
+  return bubble(name, id, ws.hosts?.[host]?.people?.[id]?.avatar, name, cls)
+}
+
+/** What a session's row says about it, as the desktop's does: nothing for an agent that rests or works, whose
+ *  mark turns while it works and wears a dot when it finished unseen. */
+function status(s: Session): { text: string; tone: '' | 'input' | 'failed' } | null {
+  if (!serverUp(s.host)) return { text: 'Offline', tone: '' }
+  const r = rt(s.id), rec = lastRun(s)
+  if (r.attn && !r.attn.acked && mine(s)) {
+    if (r.attn.kind === 'failed') return { text: r.attn.msg.replace('Exited with code', 'Exit') || 'Failed', tone: 'failed' }
+    return { text: r.attn.kind === 'question' ? 'Question' : 'Needs input', tone: 'input' }
+  }
+  if (r.state === 'starting') return { text: 'Starting…', tone: '' }
+  if (r.state === 'unreachable') return { text: 'Unknown', tone: '' }
+  if (isLive(s.id)) return r.agent === 'needs' ? { text: 'Needs input', tone: 'input' } : null
+  if (!rec) return null
+  if (rec.error) return { text: 'Failed', tone: 'failed' }
+  return { text: rec.ended ? timeAgo(rec.ended) : 'Ended', tone: '' }
+}
+
+/** The same for the title bar of a session, where there is room to say it of one that rests or works too. */
+export function say(s: Session): string {
+  const r = rt(s.id), st = status(s), rec = lastRun(s)
+  if (st) return !isLive(s.id) && st.text !== 'Ended' && !st.tone && serverUp(s.host) && rec?.ended ? `Ended ${st.text}` : st.text
+  if (!isLive(s.id)) return 'Not started'
+  // What a teammate's agent does isn't followed here, unless it is open.
+  if (r.agent === 'working' || s.tasks?.some(t => t.kind === 'agent' && t.state === 'running')) return 'Working'
+  // After a reconnect nothing has happened yet, but the replayed title still says whether it rests.
+  const ready = r.agent === 'ready' || (r.agent === 'unknown' && r.idle)
+  return r.unseen ? 'Finished' : ready ? 'Ready' : 'Running'
+}
+
+/** The faces of whoever has the session in front right now. */
+export function lookers(s: Session): HTMLElement[] {
+  const p = proj(s.project)
+  return p?.shared ? present(p, s.id).slice(0, 3).map(id => face(p.shared!.host, id)) : []
+}
+
+/** How long ago, as short as a list wants it. */
+function ago(t: number): string {
+  const s = Math.max(0, (Date.now() - t) / 1000)
+  if (s < 60) return 'now'
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (s < 86400) return `${Math.floor(s / 3600)}h`
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+export type Mood = '' | 'working' | 'input' | 'failed' | 'done' | 'off'
+
+/** Where a session stands, and the line that says it: what its agent is doing, waits for, or said last. */
+export function state(s: Session): { mood: Mood; line: string } {
+  const r = rt(s.id), rec = lastRun(s), g = glance(s.id), live = isLive(s.id)
+  if (!serverUp(s.host)) return { mood: 'off', line: 'Offline' }
+  const call = g?.who === 'tool' ? doing(g.tool ?? '', g.text ?? '') : null
+  const last = !g?.text && !call ? '' : call ? `${call.did} ${call.what}`.trim() : g!.who === 'u' ? `Asked: ${g!.text}` : g!.text ?? ''
+  const called = r.attn && !r.attn.acked && mine(s) ? r.attn : null
+  if (called?.kind === 'failed') return { mood: 'failed', line: called.msg.replace('Exited with code', 'Exited') || 'Failed' }
+  if (!live && r.state !== 'unreachable') {
+    if (!rec) return { mood: 'off', line: 'Not started' }
+    if (rec.error) return { mood: 'failed', line: 'Failed to start' }
+    return { mood: 'off', line: last || 'Ended' }
+  }
+  if (called || r.agent === 'needs' || g?.state === 'asking') {
+    const line = g?.tool === 'AskUserQuestion' ? g.text! : call ? `Waiting for your OK: ${call.what || call.did}` : 'Waiting for your answer'
+    return { mood: 'input', line: mine(s) ? line : 'Waiting for an answer' }
+  }
+  // What a teammate's agent does isn't streamed to a phone: the server says whether it works.
+  if (isWorking(s.id) || (g?.state === 'working' && !(mine(s) && r.agent === 'ready'))) {
+    return { mood: 'working', line: call ? `${call.now} ${call.what}`.trim() : g?.who === 'u' ? 'Thinking…' : 'Working…' }
+  }
+  const line = last || (r.state === 'starting' ? 'Connecting…' : r.state === 'unreachable' ? 'Unknown' : 'Ready')
+  return { mood: r.unseen ? 'done' : '', line }
+}
+
+/** The mark of a session's agent, drawn as an app's icon is, with where it stands. */
+export const avatar = (s: Session, mood: Mood = ''): HTMLElement => h('span', { class: ['glyph m-ava', s.kind, mood].filter(Boolean).join(' ') }, icon(kindIcon(s.kind)))
+
+/** The row of a session: its mark, its name and when it last moved, and under them what it is at. `detail`
+ *  takes the line's place, and `aside` the time's. */
+export function sessionRow(s: Session, tap: () => void, more: () => void, detail = '', aside = ''): HTMLElement {
+  const { mood, line } = state(s), rec = lastRun(s)
+  const when = glance(s.id)?.at ?? rec?.ended ?? rec?.started
+  // Everything that changes is on a child, so a row stays itself while the list is redrawn, and its mark turns on.
+  const row = h('button', { class: 'm-row m-session', 'data-id': s.id, onclick: tap },
+    avatar(s, detail ? 'input' : mood),
+    h('span', { class: 'm-text' },
+      h('span', { class: 'm-top' }, h('b', null, s.name), h('time', null, aside || (mood === 'working' || !when ? '' : ago(when)))),
+      h('span', { class: 'm-under' }, h('small', { class: detail ? 'input' : mood }, detail || line),
+        ...lookers(s), ownerFace(s))))
+  hold(row, more)
+  return row
+}
+
+export const hostName = (id: string | undefined): string => (id && ws.hosts?.[id]?.name) || 'Server'

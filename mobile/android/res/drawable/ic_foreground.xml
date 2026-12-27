@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A block cursor cut into an S, lit amber to coral: the letter of scripts/icon.swift, scaled so that the
+     part a launcher shows matches the Mac icon's square. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="1024" android:viewportHeight="1024">
+  <group android:scaleX="0.83" android:scaleY="0.83" android:pivotX="512" android:pivotY="512">
+    <path android:pathData="M344,410 A150,150 0 0 1 494,260 L646,260 A34,34 0 0 1 680,294 L680,388 L490,388 A30,30 0 0 0 490,448 L680,448 L680,614 A150,150 0 0 1 530,764 L378,764 A34,34 0 0 1 344,730 L344,636 L534,636 A30,30 0 0 0 534,576 L344,576 Z">
+      <aapt:attr name="android:fillColor">
+        <gradient android:type="linear" android:startX="512" android:startY="260" android:endX="512" android:endY="764">
+          <item android:offset="0" android:color="#ffc46b" />
+          <item android:offset="0.55" android:color="#ff8a3d" />
+          <item android:offset="1" android:color="#ff5f45" />
+        </gradient>
+      </aapt:attr>
+    </path>
+  </group>
+</vector>

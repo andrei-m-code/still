@@ -1,3 +1,9 @@
 build/
+desktop/dist/
+desktop/*.syso
 node_modules/
 .DS_Store
+
+# the web app still-server serves, built by web/build.mjs
+server/internal/web/dist/*
+!server/internal/web/dist/README

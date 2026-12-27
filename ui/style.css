@@ -99,9 +99,12 @@ body.sb-hidden #sidebar, body.sb-hidden #sb-resize { display: none; }
 #sb-resize { width: 5px; margin-left: -3px; margin-right: -2px; cursor: col-resize; z-index: 5; flex: none; }
 #sb-resize:hover, #sb-resize.on { background: linear-gradient(90deg, transparent 2px, var(--sep-strong) 2px, var(--sep-strong) 3px, transparent 3px); }
 
-.sb-head { height: 44px; flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 0 10px 0 84px; gap: 2px; }
-body.fullscreen .sb-head { padding-left: 12px; }
+/* The row the Mac's traffic lights stand in. In full screen there are none, and the mode switch takes its place,
+   level with the toolbar. */
+.sb-head { height: 44px; flex: none; display: flex; padding-left: 84px; }
 .sb-modes { margin: 2px 12px 10px; }
+body.fullscreen .sb-head { display: none; }
+body.fullscreen .sb-modes { margin-top: 9px; }
 
 .seg { display: flex; background: var(--seg-bg); border-radius: 7px; padding: 2px; gap: 2px; }
 .seg button { flex: 1; height: 22px; border-radius: 5px; font-size: 12px; font-weight: 500; color: var(--text2); transition: background .13s, color .13s; }
@@ -293,7 +296,34 @@ svg.i.i-codex { fill: currentColor; stroke: none; scale: 1.415; }
 .proj-shared.off { opacity: .45; }
 .face { flex: none; display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 4px; padding: 0 3px; border-radius: 8px; font-size: 9px; font-weight: 600; letter-spacing: .02em; line-height: 1; color: #fff; background: hsl(var(--hue, 210) 42% 48%); }
 .row.sess .face { margin-left: 6px; }
-.term-typing { position: absolute; right: 14px; bottom: 10px; z-index: 3; pointer-events: none; font-size: 11px; color: var(--text2); background: var(--glass); border-radius: 10px; padding: 2px 9px; box-shadow: 0 0 0 .5px var(--sep-strong); -webkit-backdrop-filter: blur(8px); }
+/* You, on another device: the device, not your initials. */
+.face.me { background: var(--accent-soft); color: var(--accent); }
+.face.me svg.i { width: 10px; height: 10px; }
+.tab .face { margin-left: 5px; }
+/* Who else is in the project, under its heading: their face, name and what they are doing. */
+.row.who { height: 24px; gap: 6px; padding-left: 10px; font-size: 12px; color: var(--text2); }
+.row.who .face { margin: 0; }
+.row.who .name { flex: none; }
+.row.who .meta { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; color: var(--text3); }
+.term-typing { position: absolute; right: 14px; bottom: 10px; z-index: 3; pointer-events: none; font-size: 11px; color: var(--text2); background: var(--glass); border-radius: 10px; padding: 2px 9px; box-shadow: 0 0 0 .5px var(--sep-strong); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+/* A picture instead of initials, wherever a face shows; larger in lists of people and on the account page. */
+.face.pic { padding: 0; width: 16px; color: transparent; background-size: cover; background-position: center; }
+.face.big { min-width: 24px; height: 24px; border-radius: 12px; font-size: 11px; margin-left: 0; }
+.face.big.pic { width: 24px; }
+.face.huge { min-width: 56px; height: 56px; border-radius: 28px; font-size: 20px; margin-left: 0; }
+.face.huge.pic { width: 56px; }
+.face.more { background: var(--seg-bg); color: var(--text2); }
+.tr .face, .ch-row .face, .win-bar .face, .gmeta .face { margin-left: 2px; }
+.term-typing .face { margin: 0 5px 0 -5px; vertical-align: -3px; height: 14px; min-width: 14px; border-radius: 7px; }
+.term-typing .face.pic { width: 14px; }
+/* Who else is in the project in front, at the end of the toolbar: faces that overlap. */
+.people-stack { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 5px 0 9px; border-radius: 6px; }
+.people-stack:hover { background: var(--hover); }
+.people-stack .face { width: 20px; min-width: 20px; height: 20px; border-radius: 10px; margin-left: -4px; box-shadow: 0 0 0 1.5px var(--bg); }
+.people-stack .face.more { width: auto; }
+/* You, at the foot of a browser's sidebar. */
+.me-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 26px; border-radius: 6px; }
+.me-btn:hover { background: var(--hover); }
 .proj-changes::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
 .proj-changes:hover { background: var(--hover); color: var(--text); }
 .row.proj:hover { background: none; }
@@ -414,9 +444,10 @@ body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
 #toolbar .title b { font-weight: 650; font-size: 13px; white-space: nowrap; }
 #toolbar .title span { color: var(--text3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #toolbar .drag { flex: 1 0 28px; align-self: stretch; } /* always somewhere to drag the window by */
-/* In a narrow window the toolbar gives things up in turn (fitToolbar): the project switch, then the words for when Keep Awake holds. */
+/* In a narrow window the toolbar gives things up in turn (fitToolbar): the project switch, then the words for when Keep Awake holds and the search field's width. */
 #toolbar:is([data-tight="1"], [data-tight="2"]) .title { display: none; }
-#toolbar[data-tight="2"] .awake-when span { display: none; }
+#toolbar[data-tight="2"] .awake-when span, #toolbar[data-tight="2"] .search-pill kbd { display: none; }
+#toolbar[data-tight="2"] .search-pill { min-width: 0; }
 .search-pill { height: 32px; min-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; background: var(--seg-bg); color: var(--text3); margin-left: 6px; }
 .search-pill:hover { color: var(--text2); }
 /* Keep Awake: a coffee cup that stays pressed while it's on, and when it holds. It steams while the Mac is kept awake:
@@ -491,9 +522,9 @@ body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
 
 /* landing preview while dragging */
 #drop { position: fixed; pointer-events: none; z-index: 50; border-radius: 6px; background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); transition: left .12s var(--ease), top .12s var(--ease), width .12s var(--ease), height .12s var(--ease); display: none; }
-#drop .lbl { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 12px; font-weight: 590; color: var(--accent); background: var(--glass); padding: 3px 9px; border-radius: 10px; white-space: nowrap; -webkit-backdrop-filter: blur(12px); }
+#drop .lbl { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 12px; font-weight: 590; color: var(--accent); background: var(--glass); padding: 3px 9px; border-radius: 10px; white-space: nowrap; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 #caret { position: fixed; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 51; display: none; }
-#ghost { position: fixed; pointer-events: none; z-index: 52; padding: 4px 10px; border-radius: 7px; background: var(--glass); box-shadow: var(--shadow); font-weight: 590; display: flex; gap: 6px; align-items: center; -webkit-backdrop-filter: blur(16px); white-space: nowrap; }
+#ghost { position: fixed; pointer-events: none; z-index: 52; padding: 4px 10px; border-radius: 7px; background: var(--glass); box-shadow: var(--shadow); font-weight: 590; display: flex; gap: 6px; align-items: center; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); white-space: nowrap; }
 body.dragging, body.dragging * { cursor: grabbing !important; -webkit-user-select: none !important; user-select: none !important; }
 body.resizing-x, body.resizing-x * { cursor: col-resize !important; }
 body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
@@ -514,14 +545,14 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .term.away .xterm-scrollable-element > .scrollbar.vertical { opacity: 1; pointer-events: auto; }
 .term.inert .xterm-cursor-layer, .term.inert .xterm-helper-textarea { display: none; }
 .veil { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) 62%, transparent); display: flex; align-items: flex-start; justify-content: flex-end; padding: 10px 14px; opacity: 1; transition: opacity .12s; pointer-events: none; z-index: 3; }
-.veil span { font-size: 11px; color: var(--text3); background: var(--glass); border-radius: 10px; padding: 2px 9px; box-shadow: 0 0 0 .5px var(--sep-strong); -webkit-backdrop-filter: blur(8px); }
+.veil span { font-size: 11px; color: var(--text3); background: var(--glass); border-radius: 10px; padding: 2px 9px; box-shadow: 0 0 0 .5px var(--sep-strong); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .veil.gone { opacity: 0; }
-.live-jump { position: absolute; right: 18px; bottom: 14px; z-index: 4; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--glass); box-shadow: var(--shadow); font-size: 12px; font-weight: 590; color: var(--text2); display: flex; align-items: center; gap: 6px; -webkit-backdrop-filter: blur(16px); }
+.live-jump { position: absolute; right: 18px; bottom: 14px; z-index: 4; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--glass); box-shadow: var(--shadow); font-size: 12px; font-weight: 590; color: var(--text2); display: flex; align-items: center; gap: 6px; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .live-jump:hover { color: var(--text); }
 
 .endbar {
   position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 10px;
-  padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
   max-width: calc(100% - 32px); white-space: nowrap;
 }
 .endbar .msg { color: var(--text2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; margin-right: 4px; }
@@ -533,7 +564,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .btn.primary:hover { filter: brightness(1.06); }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 6px); } }
 
-.findbar { position: absolute; top: 8px; right: 16px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 9px; background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(20px); }
+.findbar { position: absolute; top: 8px; right: 16px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 9px; background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 .findbar input { width: 200px; height: 24px; border: 0; outline: 0; background: transparent; padding: 0 8px; }
 .findbar .cnt { font-size: 11px; color: var(--text3); min-width: 44px; text-align: right; padding-right: 4px; }
 
@@ -542,6 +573,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .doc:focus, .doc:focus-visible, .row:focus-visible { outline: none; }
 .doc .talk { max-width: 780px; margin: 0 auto; padding: 14px 28px 48px; font: 13px/1.55 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--text); }
 .talk-msg { margin: 14px 0; overflow-wrap: anywhere; }
+.talk-mark { margin: 14px 0; text-align: center; font-size: 11px; color: var(--text3); }
 .talk-msg.task { background: var(--seg-bg); border-radius: 10px; padding: 10px 14px; }
 .talk-msg.task::before { content: 'Task'; display: block; font-size: 11px; font-weight: 600; color: var(--text3); margin-bottom: 2px; }
 .talk-msg.user { padding-left: 12px; border-left: 2px solid var(--accent); color: var(--text2); }
@@ -556,7 +588,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .talk-res { font: 11.5px/1.45 var(--mono); color: var(--text3); white-space: pre-wrap; padding-left: 16px; max-height: 4.35em; overflow: hidden; margin: 1px 0 4px; }
 .talk-res.err { color: var(--danger); }
 .doc { position: absolute; inset: 0; overflow: auto; font: 13px/21px var(--mono); -webkit-user-select: text; user-select: text; cursor: text; }
-.doc .banner { position: sticky; top: 0; z-index: 2; font: 12px/18px var(--ui); padding: 7px 14px; background: var(--glass); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--sep); color: var(--text2); display: flex; gap: 10px; align-items: center; -webkit-user-select: none; user-select: none; cursor: default; }
+.doc .banner { position: sticky; top: 0; z-index: 2; font: 12px/18px var(--ui); padding: 7px 14px; background: var(--glass); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-bottom: 1px solid var(--sep); color: var(--text2); display: flex; gap: 10px; align-items: center; -webkit-user-select: none; user-select: none; cursor: default; }
 .doc .banner.warn { color: var(--warn); }
 .doc .banner .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .code { display: table; min-width: 100%; padding: 8px 0 40px; tab-size: 4; }
@@ -626,7 +658,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .scrim { position: absolute; inset: 0; }
 .palette {
   position: absolute; left: 50%; top: 14vh; transform: translateX(-50%); width: 600px; max-width: calc(100vw - 40px);
-  background: var(--glass); -webkit-backdrop-filter: blur(30px) saturate(1.6); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden;
+  background: var(--glass); -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden;
   animation: pop .14s var(--ease);
 }
 @keyframes pop { from { opacity: 0; transform: translateX(-50%) scale(.985); } }
@@ -672,6 +704,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .set-body { flex: 1; overflow-y: auto; padding: 6px 28px 28px; }
 .set-body section { margin-top: 14px; }
 .set-body section:first-child { margin-top: 2px; }
+.set-body .set-more > section:first-child { margin-top: 14px; }
 .set-body h4 { font-size: 11px; font-weight: 600; color: var(--text3); margin: 0 0 6px 4px; }
 .set-body .foot { font-size: 12px; color: var(--text3); margin: 10px 4px 0; }
 .set-card { background: var(--bg-raised); border-radius: 10px; box-shadow: 0 0 0 1px var(--sep); padding: 0 14px; }
@@ -680,10 +713,10 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .set-card .set.found { margin: 0 -14px; padding: 8px 14px; background: var(--accent-soft); transition: none; }
 .set:last-child { border-bottom: 0; }
 .set.col { flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 0 14px; }
-.set label { flex: 1; min-width: 0; }
+.set label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .set > svg.i { flex: none; width: 16px; height: 16px; color: var(--text2); }
 .set label small { display: block; color: var(--text3); font-size: 12px; line-height: 16px; margin-top: 2px; }
-.set input[type=text], .set input[type=number] { height: 26px; border: 0; border-radius: 6px; padding: 0 8px; background: var(--seg-bg); outline: 0; width: 210px; }
+.set input[type=text], .set input[type=password], .set input[type=email], .set input[type=number] { height: 26px; border: 0; border-radius: 6px; padding: 0 8px; background: var(--seg-bg); outline: 0; width: 210px; }
 .set input.mono { font-family: var(--mono); font-size: 12px; }
 .set input:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
 .set input[type=number] { width: 64px; text-align: right; }
@@ -691,6 +724,104 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .set .unit input { color: var(--text); }
 /* A person under their project, on the Connect page. */
 .set.sub { min-height: 36px; padding: 5px 0 5px 28px; }
+.set[hidden] { display: none; }
+.set-acts { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.badge.super { background: var(--accent-soft); color: var(--accent); }
+/* Your account: your picture, and the ones to pick from. */
+.set.acct-head { gap: 14px; padding: 14px 0; }
+.acct-head label { font-weight: 590; font-size: 15px; }
+.set.acct-presets { flex-wrap: wrap; gap: 8px; padding: 12px 0; }
+.preset { width: 32px; height: 32px; border-radius: 50%; background-size: cover; flex: none; transition: transform .12s var(--ease); }
+.preset:hover { transform: scale(1.08); }
+.preset.on { box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 4px var(--accent); }
+.acct-link { display: flex; gap: 8px; }
+.set .acct-link input { flex: 1; width: auto; min-width: 0; }
+.fingerprint { max-width: 260px; overflow-wrap: anywhere; font-size: 11px; color: var(--text3); user-select: text; }
+/* What was done on a server: one plain sentence a line. */
+.activity section + section { margin-top: 18px; }
+.log-row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 0; border-bottom: 1px solid var(--sep); }
+.log-row:last-child { border-bottom: 0; }
+.log-what { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--text2); }
+.log-what b { font-weight: 590; color: var(--text); }
+.log-what em { font-style: normal; color: var(--text); }
+.log-in { color: var(--text3); }
+.log-at { flex: none; align-self: flex-start; padding-top: 3px; font-size: 11px; color: var(--text3); }
+/* Picking a folder on the server. */
+.sheet.folder-pick { width: 520px; height: min(520px, 76vh); }
+.folder-at { flex: none; padding: 10px 14px 6px; }
+.folder-at input, .folder-foot input { height: 28px; border: 0; border-radius: 6px; padding: 0 9px; background: var(--seg-bg); outline: 0; }
+.folder-at input { width: 100%; font-family: var(--mono); font-size: 12px; }
+.folder-at input:focus, .folder-foot input:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
+.folders { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; }
+.folder { width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 6px; text-align: left; }
+.folder:hover { background: var(--hover); }
+.folder .glyph { width: 12px; color: var(--text3); text-align: center; }
+.folder .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--sep); }
+.folder-foot input { flex: 1; min-width: 0; }
+.start-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.start-acts .btn { height: 32px; padding: 0 14px; border-radius: 8px; }
+/* Chat, at the right of the window. In a narrow one it lies over the work instead of squeezing it. */
+.talk-panel { flex: none; position: relative; display: flex; min-width: 0; background: var(--bg); box-shadow: -1px 0 0 var(--sep); overflow: hidden; }
+@media (max-width: 1040px) { .talk-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; box-shadow: var(--shadow), -1px 0 0 var(--sep-strong); } }
+.talk-in { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; animation: talk-in .18s var(--ease); }
+@keyframes talk-in { from { transform: translateX(100%); } }
+.talk-grip { position: absolute; left: 0; top: 0; bottom: 0; width: 5px; z-index: 2; cursor: col-resize; }
+.talk-grip:hover, .talk-grip.on { background: linear-gradient(90deg, var(--sep-strong) 1px, transparent 1px); }
+.talk-head { flex: none; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--sep); }
+.talk-head b { font-size: 13px; font-weight: 650; }
+.talk-server { margin-left: -8px; color: var(--text); font-weight: 650; }
+.talk-server svg { width: 10px; height: 10px; transform: rotate(90deg); color: var(--text3); }
+.talk-drag { flex: 1; align-self: stretch; }
+.talk-rooms { flex: none; display: flex; gap: 2px; padding: 7px 10px; overflow-x: auto; scrollbar-width: none; }
+.talk-rooms:empty { display: none; }
+.talk-room { flex: none; height: 24px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--text2); white-space: nowrap; }
+.talk-room:hover { background: var(--hover); color: var(--text); }
+.talk-room.on { background: var(--sel); color: var(--text); }
+.talk-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.talk-dot.at { background: var(--warn); }
+.talk-list { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 8px; }
+.talk-list > :first-child { margin-top: auto; }
+.talk-list > * { flex: none; }
+.talk-day { text-align: center; font-size: 11px; font-weight: 600; color: var(--text3); }
+.talk-older { align-self: center; padding: 2px 10px; border-radius: 6px; font-size: 11px; color: var(--text3); }
+.talk-older:hover { background: var(--hover); color: var(--text); }
+.talk-empty { margin-bottom: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; color: var(--text3); text-align: center; }
+.talk-empty b { font-weight: 590; color: var(--text2); }
+.talk-group { display: flex; align-items: flex-start; gap: 9px; }
+.talk-group > .face { margin-top: 1px; }
+.talk-body { flex: 1; min-width: 0; }
+.talk-meta { display: flex; align-items: baseline; gap: 7px; line-height: 16px; }
+.talk-meta b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+.talk-meta time { flex: none; font-size: 10.5px; color: var(--text3); }
+.talk-msg { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 18px; padding: 1px 0; -webkit-user-select: text; user-select: text; cursor: auto; }
+.talk-msg code { font-family: var(--mono); font-size: 12px; padding: 0 4px; border-radius: 4px; background: var(--seg-bg); }
+.talk-link { color: var(--accent); text-decoration: none; cursor: pointer; }
+.talk-link:hover { text-decoration: underline; }
+.talk-at { color: var(--accent); font-weight: 550; }
+.talk-at.me { padding: 0 3px; border-radius: 4px; background: var(--accent-soft); }
+.talk-ref { max-width: 100%; height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 7px; background: var(--seg-bg); font-size: 12px; font-weight: 500; white-space: nowrap; -webkit-user-select: none; user-select: none; }
+.talk-msg > .talk-ref { display: flex; width: fit-content; margin-top: 3px; }
+button.talk-ref:hover { background: var(--press); }
+.talk-ref svg { flex: none; width: 13px; height: 13px; color: var(--text2); }
+.talk-ref > span { overflow: hidden; text-overflow: ellipsis; }
+.talk-ref .ibtn { width: 18px; height: 18px; margin-right: -5px; }
+.talk-compose { flex: none; position: relative; padding: 4px 10px 10px; }
+.talk-attached { display: flex; padding: 0 2px 6px; }
+.talk-attached:empty { display: none; }
+.talk-box { display: flex; align-items: flex-end; gap: 2px; padding: 3px 3px 3px 11px; border-radius: 15px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--sep-strong); }
+.talk-box:focus-within { box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+.talk-box textarea { flex: 1; min-width: 0; height: 24px; padding: 3px 0; border: 0; outline: 0; resize: none; background: none; color: inherit; font: inherit; line-height: 18px; }
+.talk-box textarea::placeholder { color: var(--text3); }
+.talk-box .ibtn { height: 24px; border-radius: 12px; }
+.talk-complete { position: absolute; left: 10px; right: 10px; bottom: calc(100% + 2px); max-height: 180px; overflow-y: auto; padding: 4px; border-radius: 9px; background: var(--bg-raised); box-shadow: var(--shadow), 0 0 0 .5px var(--sep-strong); }
+.talk-complete[hidden] { display: none; }
+.talk-pick { width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 6px; text-align: left; }
+.talk-pick .face { margin: 0; }
+.talk-pick.on { background: var(--sel-key); color: var(--sel-key-text); }
+.talk-btn { position: relative; }
+.talk-badge { position: absolute; top: -1px; right: -2px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; font-size: 9px; font-weight: 700; line-height: 14px; text-align: center; color: var(--bg); background: var(--accent); pointer-events: none; font-variant-numeric: tabular-nums; }
+.talk-badge.at { background: var(--warn); }
 .btn:disabled { opacity: .5; }
 .set-lead { display: flex; align-items: center; gap: 12px; min-height: 28px; margin: 2px 4px 0; font-size: 12px; color: var(--text3); }
 .set-lead span { flex: 1; }
@@ -718,7 +849,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .kb.rec { outline: 2px solid var(--accent); color: var(--accent); }
 .kb.conflict { color: var(--danger); }
 
-.toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 200; padding: 8px 14px; border-radius: 10px; background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(20px); font-size: 12px; max-width: 70vw; animation: rise .18s var(--ease); }
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 200; padding: 8px 14px; border-radius: 10px; background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); font-size: 12px; max-width: 70vw; animation: rise .18s var(--ease); }
 .toast.err { color: var(--danger); }
 .toast button { margin-left: 10px; font-weight: 600; color: var(--accent); }
 

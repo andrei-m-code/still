@@ -5,13 +5,13 @@
 <h1 align="center">Still</h1>
 
 <p align="center">
-  A fast, native control center for your coding agents on macOS.<br>
-  Run Claude Code and Codex side by side, see which one needs you, and quit without losing a session.
+  <b>A desktop app for Claude Code and Codex.</b><br>
+  One window for your agent sessions, shells and dev servers, sorted by project, and all back when you open it again.
 </p>
 
 <p align="center">
-  <a href="https://github.com/andrei-m-code/still/releases/latest"><b>Download for macOS</b></a>
-  &nbsp;·&nbsp; macOS 13 or later &nbsp;·&nbsp; Apple silicon and Intel &nbsp;·&nbsp; about 2 MB
+  <a href="#install"><b>Get Still</b></a>
+  &nbsp;·&nbsp; macOS 13 or later &nbsp;·&nbsp; Windows preview &nbsp;·&nbsp; free, MIT licensed
 </p>
 
 <br>
@@ -23,9 +23,11 @@
 ## Why Still
 
 Agents live in terminals, and terminals are fragile: close the tab and the session is gone, and with five of them
-running it's hard to tell which one is waiting for you. Still gives every session its own small worker process,
-so nothing ends when a window closes, and puts all of them in one native window with their files, Git changes and
-usage limits.
+running it's hard to tell which one is waiting for you. Still keeps them sorted by project in one native window,
+with their files, Git changes and usage limits, and brings them all back the next time you open it.
+
+It is not an AI model, an editor plugin or a subscription: Claude Code and Codex do the work, on your own account.
+There is no Still account and no telemetry.
 
 Native and fast: a Swift shell around a web view, xterm.js, and a tiny C worker per session. No Electron, no
 framework, about 2 MB, and it opens instantly.
@@ -41,7 +43,8 @@ framework, about 2 MB, and it opens instantly.
   windows beside them.
 - **Usage limits.** Session and weekly limits for each provider sit in the sidebar. Click one for the details and
   a burn-up chart of the week against an even pace.
-- **Sessions survive.** Quit Still, reopen it, and every session reattaches with its scrollback.
+- **Sessions come back.** Close Still, reopen it, and everything that was running is back: agents resume their
+  conversations and carry on with what they were doing, shells and dev servers start again, each with its scrollback.
 - **The rest of the desk.** Split panes and tabs, a file tree with previews you can edit in place, Git built in (stage, commit, branches, push and pull, history and diffs), shells, and dev servers
   that run next to your agents.
 - **Yours to set up.** Light, dark and fifteen color themes that color the terminals too, or a theme per session.
@@ -58,6 +61,42 @@ framework, about 2 MB, and it opens instantly.
 </p>
 
 ## Install
+
+**The app**, on your own computer. This is the one you want.
+
+```sh
+curl -fsSL https://github.com/andrei-m-code/still/raw/main/site/install.sh | sh    # macOS
+```
+
+```powershell
+irm https://github.com/andrei-m-code/still/raw/main/site/install.ps1 | iex         # Windows 11, preview, from the next release
+```
+
+| | macOS | Windows |
+| --- | --- | --- |
+| The app | `/Applications/Still.app` | `%LOCALAPPDATA%\Programs\Still` and a Start menu entry |
+| Your projects and history | `~/Library/Application Support/Still` | `%LOCALAPPDATA%\Still` |
+
+To remove Still, delete those. Your projects' folders and your agents' own conversations are left alone.
+
+**The server**, [still-server](server/README.md), only for sharing projects with a team (from the next release). It goes
+on a machine the team shares, not on each laptop. It also serves Still to a browser, with accounts for your team.
+
+```sh
+curl -fsSL https://github.com/andrei-m-code/still/raw/main/site/server.sh | sh    # Linux and macOS
+```
+
+```powershell
+irm https://github.com/andrei-m-code/still/raw/main/site/server.ps1 | iex          # Windows
+```
+
+Then open `http://localhost:7455` on that machine and make the first account, the super admin. There you share
+folders as projects and add people. Whoever you let in can use every project and session there, so invite people you
+would give the machine's account to. An activity log says who did what, and everyone can talk: a
+team chat with a room for each project, beside the sessions, on desktop, web and phone. People sign in in a browser, or join with a link from their
+Still app or phone, and see who else is there and what they are on.
+
+Or the Mac app by hand:
 
 1. Download `Still-0.0.4.dmg` from [Releases](https://github.com/andrei-m-code/still/releases/latest), open it,
    and drag Still to Applications.
@@ -97,6 +136,7 @@ make run        # build and open it
 make install    # copy to /Applications
 make check      # type-check the UI
 make release    # a universal app, zipped and in a disk image, in build/release
+sh scripts/package.sh   # then: the Windows app and still-server, for the same release (needs Go and Zig)
 ```
 
 With full Xcode, `make ACTOOL=$(xcrun --find actool)` builds the layered Icon Composer icon instead of the flat one.

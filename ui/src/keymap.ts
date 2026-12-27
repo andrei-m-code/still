@@ -1,69 +1,84 @@
-// Remappable shortcuts. macOS defaults; every binding can be changed in Settings.
+// Remappable shortcuts, with defaults for macOS and for Windows; every binding can be changed in Settings.
 
+import { boot, computer, pc } from './bridge'
 import { ws } from './store'
 
-export interface Cmd { id: string; label: string; key?: string; group: string }
+/** `key` is the Mac's default and `win` Windows', where Ctrl alone mostly belongs to the program in the terminal. */
+export interface Cmd { id: string; label: string; key?: string; win?: string; group: string }
 
-export const commands: Cmd[] = [
-  { id: 'palette', label: 'Command Palette', key: 'Cmd+Shift+P', group: 'General' },
-  { id: 'findSession', label: 'Find Session', key: 'Cmd+K', group: 'General' },
-  { id: 'quickOpen', label: 'Quick Open File', key: 'Cmd+P', group: 'General' },
-  { id: 'nextAttention', label: 'Next Needing Input', key: 'Cmd+J', group: 'General' },
-  { id: 'back', label: 'Back', key: 'Cmd+[', group: 'General' },
-  { id: 'forward', label: 'Forward', key: 'Cmd+]', group: 'General' },
-  { id: 'settings', label: 'Settings', key: 'Cmd+,', group: 'General' },
-  { id: 'toggleAwake', label: 'Keep Mac Awake', group: 'General' },
+const ALL: Cmd[] = [
+  { id: 'palette', label: 'Command Palette', key: 'Cmd+Shift+P', win: 'Ctrl+Shift+P', group: 'General' },
+  { id: 'findSession', label: 'Find Session', key: 'Cmd+K', win: 'Ctrl+Shift+K', group: 'General' },
+  { id: 'quickOpen', label: 'Quick Open File', key: 'Cmd+P', win: 'Ctrl+P', group: 'General' },
+  { id: 'nextAttention', label: 'Next Needing Input', key: 'Cmd+J', win: 'Ctrl+Shift+J', group: 'General' },
+  { id: 'back', label: 'Back', key: 'Cmd+[', win: 'Ctrl+Shift+[', group: 'General' },
+  { id: 'forward', label: 'Forward', key: 'Cmd+]', win: 'Ctrl+Shift+]', group: 'General' },
+  { id: 'settings', label: 'Settings', key: 'Cmd+,', win: 'Ctrl+,', group: 'General' },
+  { id: 'toggleTalk', label: 'Chat', key: 'Cmd+Shift+M', win: 'Ctrl+Shift+M', group: 'General' },
+  { id: 'toggleAwake', label: `Keep ${computer} Awake`, group: 'General' },
   { id: 'exportProjects', label: 'Export Projects', group: 'General' },
   { id: 'importProjects', label: 'Import Projects', group: 'General' },
-  { id: 'modeSessions', label: 'Show Sessions', key: 'Cmd+1', group: 'Sidebar' },
-  { id: 'modeFiles', label: 'Show Files', key: 'Cmd+2', group: 'Sidebar' },
-  { id: 'modeChanges', label: 'Show Changes', key: 'Cmd+3', group: 'Sidebar' },
-  { id: 'toggleSidebar', label: 'Toggle Sidebar', key: 'Cmd+B', group: 'Sidebar' },
-  { id: 'newShell', label: 'New Shell', key: 'Cmd+T', group: 'Sessions' },
-  { id: 'newClaude', label: 'New Claude', key: 'Cmd+Shift+T', group: 'Sessions' },
-  { id: 'newCodex', label: 'New Codex', key: 'Cmd+Shift+X', group: 'Sessions' },
+  { id: 'modeSessions', label: 'Show Sessions', key: 'Cmd+1', win: 'Ctrl+1', group: 'Sidebar' },
+  { id: 'modeFiles', label: 'Show Files', key: 'Cmd+2', win: 'Ctrl+2', group: 'Sidebar' },
+  { id: 'modeChanges', label: 'Show Changes', key: 'Cmd+3', win: 'Ctrl+3', group: 'Sidebar' },
+  { id: 'toggleSidebar', label: 'Toggle Sidebar', key: 'Cmd+B', win: 'Ctrl+Shift+B', group: 'Sidebar' },
+  { id: 'newShell', label: 'New Shell', key: 'Cmd+T', win: 'Ctrl+Shift+T', group: 'Sessions' },
+  { id: 'newClaude', label: 'New Claude', key: 'Cmd+Shift+T', win: 'Ctrl+Shift+N', group: 'Sessions' },
+  { id: 'newCodex', label: 'New Codex', key: 'Cmd+Shift+X', win: 'Ctrl+Shift+X', group: 'Sessions' },
   { id: 'addProcess', label: 'Add Process', group: 'Sessions' },
-  { id: 'openFolder', label: 'Open Folder', key: 'Cmd+O', group: 'Sessions' },
+  { id: 'openFolder', label: 'Open Folder', key: 'Cmd+O', win: 'Ctrl+Shift+O', group: 'Sessions' },
   { id: 'joinShared', label: 'Join Shared Project', group: 'Sessions' },
-  { id: 'hidePane', label: 'Hide Pane', key: 'Cmd+W', group: 'Canvas' },
-  { id: 'reopenHidden', label: 'Reopen Hidden Pane', key: 'Cmd+Shift+H', group: 'Canvas' },
-  { id: 'toggleWindows', label: 'Show Sessions as Windows', key: 'Cmd+Alt+G', group: 'Canvas' },
-  { id: 'windowsLarger', label: 'Larger Windows', key: 'Cmd+Alt+=', group: 'Canvas' },
-  { id: 'windowsSmaller', label: 'Smaller Windows', key: 'Cmd+Alt+-', group: 'Canvas' },
-  { id: 'splitRight', label: 'New Shell to the Right', key: 'Cmd+D', group: 'Canvas' },
-  { id: 'splitDown', label: 'New Shell Below', key: 'Cmd+Shift+D', group: 'Canvas' },
-  { id: 'focusLeft', label: 'Focus Pane Left', key: 'Cmd+Alt+Left', group: 'Canvas' },
-  { id: 'focusRight', label: 'Focus Pane Right', key: 'Cmd+Alt+Right', group: 'Canvas' },
-  { id: 'focusUp', label: 'Focus Pane Above', key: 'Cmd+Alt+Up', group: 'Canvas' },
-  { id: 'focusDown', label: 'Focus Pane Below', key: 'Cmd+Alt+Down', group: 'Canvas' },
-  { id: 'moveLeft', label: 'Move Pane Left', key: 'Cmd+Alt+Shift+Left', group: 'Canvas' },
-  { id: 'moveRight', label: 'Move Pane Right', key: 'Cmd+Alt+Shift+Right', group: 'Canvas' },
-  { id: 'moveUp', label: 'Move Pane Up', key: 'Cmd+Alt+Shift+Up', group: 'Canvas' },
-  { id: 'moveDown', label: 'Move Pane Down', key: 'Cmd+Alt+Shift+Down', group: 'Canvas' },
-  { id: 'nextTab', label: 'Next Tab', key: 'Cmd+Shift+]', group: 'Canvas' },
-  { id: 'prevTab', label: 'Previous Tab', key: 'Cmd+Shift+[', group: 'Canvas' },
-  { id: 'undoLayout', label: 'Undo Layout Change', key: 'Cmd+Z', group: 'Canvas' },
-  { id: 'redoLayout', label: 'Redo Layout Change', key: 'Cmd+Shift+Z', group: 'Canvas' },
-  { id: 'returnToTerminal', label: 'Return to Terminal', key: 'Cmd+Escape', group: 'Canvas' },
-  { id: 'find', label: 'Find in Pane', key: 'Cmd+F', group: 'Pane' },
-  { id: 'editFile', label: 'Edit File', key: 'Cmd+E', group: 'Pane' },
-  { id: 'openInEditor', label: 'Open File in Editor', key: 'Cmd+Shift+E', group: 'Pane' },
+  { id: 'hidePane', label: 'Hide Pane', key: 'Cmd+W', win: 'Ctrl+Shift+W', group: 'Canvas' },
+  { id: 'reopenHidden', label: 'Reopen Hidden Pane', key: 'Cmd+Shift+H', win: 'Ctrl+Shift+H', group: 'Canvas' },
+  { id: 'toggleWindows', label: 'Show Sessions as Windows', key: 'Cmd+Alt+G', win: 'Ctrl+Shift+G', group: 'Canvas' },
+  { id: 'windowsLarger', label: 'Larger Windows', key: 'Cmd+Alt+=', win: 'Ctrl+Alt+=', group: 'Canvas' },
+  { id: 'windowsSmaller', label: 'Smaller Windows', key: 'Cmd+Alt+-', win: 'Ctrl+Alt+-', group: 'Canvas' },
+  { id: 'splitRight', label: 'New Shell to the Right', key: 'Cmd+D', win: 'Alt+Shift+=', group: 'Canvas' },
+  { id: 'splitDown', label: 'New Shell Below', key: 'Cmd+Shift+D', win: 'Alt+Shift+-', group: 'Canvas' },
+  { id: 'focusLeft', label: 'Focus Pane Left', key: 'Cmd+Alt+Left', win: 'Ctrl+Alt+Left', group: 'Canvas' },
+  { id: 'focusRight', label: 'Focus Pane Right', key: 'Cmd+Alt+Right', win: 'Ctrl+Alt+Right', group: 'Canvas' },
+  { id: 'focusUp', label: 'Focus Pane Above', key: 'Cmd+Alt+Up', win: 'Ctrl+Alt+Up', group: 'Canvas' },
+  { id: 'focusDown', label: 'Focus Pane Below', key: 'Cmd+Alt+Down', win: 'Ctrl+Alt+Down', group: 'Canvas' },
+  { id: 'moveLeft', label: 'Move Pane Left', key: 'Cmd+Alt+Shift+Left', win: 'Ctrl+Alt+Shift+Left', group: 'Canvas' },
+  { id: 'moveRight', label: 'Move Pane Right', key: 'Cmd+Alt+Shift+Right', win: 'Ctrl+Alt+Shift+Right', group: 'Canvas' },
+  { id: 'moveUp', label: 'Move Pane Up', key: 'Cmd+Alt+Shift+Up', win: 'Ctrl+Alt+Shift+Up', group: 'Canvas' },
+  { id: 'moveDown', label: 'Move Pane Down', key: 'Cmd+Alt+Shift+Down', win: 'Ctrl+Alt+Shift+Down', group: 'Canvas' },
+  { id: 'nextTab', label: 'Next Tab', key: 'Cmd+Shift+]', win: 'Ctrl+Tab', group: 'Canvas' },
+  { id: 'prevTab', label: 'Previous Tab', key: 'Cmd+Shift+[', win: 'Ctrl+Shift+Tab', group: 'Canvas' },
+  { id: 'undoLayout', label: 'Undo Layout Change', key: 'Cmd+Z', win: 'Ctrl+Shift+Z', group: 'Canvas' },
+  { id: 'redoLayout', label: 'Redo Layout Change', key: 'Cmd+Shift+Z', win: 'Ctrl+Shift+Y', group: 'Canvas' },
+  { id: 'returnToTerminal', label: 'Return to Terminal', key: 'Cmd+Escape', win: 'Ctrl+`', group: 'Canvas' },
+  { id: 'find', label: 'Find in Pane', key: 'Cmd+F', win: 'Ctrl+Shift+F', group: 'Pane' },
+  { id: 'editFile', label: 'Edit File', key: 'Cmd+E', win: 'Ctrl+E', group: 'Pane' },
+  { id: 'openInEditor', label: 'Open File in Editor', key: 'Cmd+Shift+E', win: 'Ctrl+Shift+E', group: 'Pane' },
   { id: 'clearTerminal', label: 'Clear Scrollback', group: 'Pane' },
   { id: 'stopSession', label: 'Stop Session', group: 'Pane' },
   { id: 'resumeSession', label: 'Resume Conversation', group: 'Pane' },
   { id: 'renameSession', label: 'Rename Session', group: 'Pane' },
   { id: 'newCanvas', label: 'New Canvas', group: 'Canvas' },
-  { id: 'stopAll', label: 'Stop All Sessions and Quit', group: 'General' },
 ]
+
+/** What there is nothing to do for in a browser, which has no computer of its own behind it. */
+const NOT_IN_A_BROWSER = ['toggleAwake', 'exportProjects', 'importProjects', 'joinShared', 'openInEditor']
+export const commands: Cmd[] = !boot.web ? ALL
+  : ALL.filter(c => !NOT_IN_A_BROWSER.includes(c.id)).map(c => (c.id === 'openFolder' ? { ...c, label: 'Add Project' } : c))
 
 export const bindingOf = (id: string): string | undefined => {
   const custom = ws.settings.keys[id]
   if (custom !== undefined) return custom || undefined
-  return commands.find(c => c.id === id)?.key
+  const c = commands.find(c => c.id === id)
+  return pc ? c?.win : c?.key
 }
 
-/** Normalizes a keyboard event into a binding string like "Cmd+Shift+P". */
+/** On Windows a default of Ctrl and a letter waits while a terminal has the keyboard: the program there gets it. One
+ *  chosen in Settings is Still's everywhere. */
+export const leftToTerminal = (id: string): boolean =>
+  pc && ws.settings.keys[id] === undefined && /^Ctrl\+[A-Z]$/.test(bindingOf(id) ?? '')
+
+/** Normalizes a keyboard event into a binding string like "Cmd+Shift+P", or "" for one that is typing a character. */
 export function eventKey(e: KeyboardEvent): string {
+  // AltGr reads as Ctrl+Alt on Windows, and types @, €, ł and the like.
+  if (pc && e.getModifierState('AltGraph')) return ''
   let k = e.key
   if (e.code.startsWith('Key')) k = e.code.slice(3)
   else if (e.code.startsWith('Digit')) k = e.code.slice(5)
@@ -104,13 +119,15 @@ export function commandFor(e: KeyboardEvent): string | undefined {
   return table.get(eventKey(e))
 }
 
-const glyphs: Record<string, string> = { Cmd: '⌘', Shift: '⇧', Alt: '⌥', Ctrl: '⌃', Enter: '↩', Escape: '⎋', Left: '←', Right: '→', Up: '↑', Down: '↓', Space: '␣', Backspace: '⌫' }
+// The Mac writes a shortcut in symbols, Windows in words.
+const glyphs: Record<string, string> = pc ? { Cmd: 'Win', Escape: 'Esc' }
+  : { Cmd: '⌘', Shift: '⇧', Alt: '⌥', Ctrl: '⌃', Enter: '↩', Escape: '⎋', Left: '←', Right: '→', Up: '↑', Down: '↓', Space: '␣', Backspace: '⌫' }
 export function prettyKey(b: string | undefined): string {
   if (!b) return ''
   const parts = canonical(b).split('+')
   const key = parts.pop()!
-  const order = ['Ctrl', 'Alt', 'Shift', 'Cmd']
-  return order.filter(m => parts.includes(m)).map(m => glyphs[m]).join('') + (glyphs[key] ?? key)
+  const order = pc ? ['Cmd', 'Ctrl', 'Alt', 'Shift'] : ['Ctrl', 'Alt', 'Shift', 'Cmd']
+  return [...order.filter(m => parts.includes(m)), key].map(p => glyphs[p] ?? p).join(pc ? '+' : '')
 }
 export const keyLabel = (id: string): string => prettyKey(bindingOf(id))
 
