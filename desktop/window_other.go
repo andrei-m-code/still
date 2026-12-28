@@ -8,7 +8,8 @@ import "github.com/wailsapp/wails/v3/pkg/application"
 
 const canAskToClose = false
 
-func (h *host) platformOptions(*application.Options) {}
+// The id is the name of the entry scripts/install.sh adds to the menu, which is how a desktop finds the icon.
+func (h *host) platformOptions(o *application.Options) { o.Linux.ApplicationID = "app.still.Still" }
 
 func (h *host) platformReady(shell, *outbox) {}
 

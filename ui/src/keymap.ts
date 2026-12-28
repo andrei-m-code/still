@@ -1,6 +1,6 @@
 // Remappable shortcuts, with defaults for macOS and for Windows; every binding can be changed in Settings.
 
-import { boot, computer, pc } from './bridge'
+import { boot, computer, keepsAwake, pc } from './bridge'
 import { ws } from './store'
 
 /** `key` is the Mac's default and `win` Windows', where Ctrl alone mostly belongs to the program in the terminal. */
@@ -60,9 +60,9 @@ const ALL: Cmd[] = [
 ]
 
 /** What there is nothing to do for in a browser, which has no computer of its own behind it. */
-const NOT_IN_A_BROWSER = ['toggleAwake', 'exportProjects', 'importProjects', 'joinShared', 'openInEditor']
-export const commands: Cmd[] = !boot.web ? ALL
-  : ALL.filter(c => !NOT_IN_A_BROWSER.includes(c.id)).map(c => (c.id === 'openFolder' ? { ...c, label: 'Add Project' } : c))
+const NOT_IN_A_BROWSER = ['exportProjects', 'importProjects', 'joinShared', 'openInEditor']
+export const commands: Cmd[] = !boot.web ? ALL.filter(c => keepsAwake || c.id !== 'toggleAwake')
+  : ALL.filter(c => c.id !== 'toggleAwake' && !NOT_IN_A_BROWSER.includes(c.id)).map(c => (c.id === 'openFolder' ? { ...c, label: 'Add Project' } : c))
 
 export const bindingOf = (id: string): string | undefined => {
   const custom = ws.settings.keys[id]

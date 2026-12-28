@@ -1,0 +1,86 @@
+name: apps
+
+# The Windows and Linux apps, built, tested, installed with their one-line installers and started. What it leaves
+# are the files a release carries: scripts/package.sh fetches them on the Mac the release is made on.
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', 'shared/**', 'ui/**', 'native/worker*', 'native/Info.plist', 'scripts/**', 'package*.json', '.github/workflows/apps.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Ubuntu that has WebKitGTK 6.0: what is built there runs on everything newer.
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libwebkitgtk-6.0-dev libgtk-4-dev xvfb xdotool imagemagick dbus-x11
+      - run: sh scripts/package.sh
+      - name: Test
+        working-directory: desktop
+        run: STILL_WORKER=$GITHUB_WORKSPACE/build/linux/still-worker go test ./...
+      - name: Install and start it
+        run: |
+          STILL_RELEASES=file://$PWD/build/release sh scripts/install.sh
+          cat > /tmp/start.sh <<'X'
+          ~/.local/bin/still > /tmp/still.log 2>&1 &
+          pid=$!
+          sleep 12
+          import -window root /tmp/still.png
+          cat /tmp/still.log
+          kill -0 $pid && xdotool search --onlyvisible --name '^Still$'
+          X
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 xvfb-run -s '-screen 0 1400x900x24' dbus-run-session -- sh /tmp/start.sh
+      - uses: actions/upload-artifact@v7
+        with: { name: 'app-${{ matrix.os }}', path: build/release/Still-*, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: 'screen-${{ matrix.os }}', path: /tmp/still.png }
+
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
+      - name: Zig
+        run: |
+          echo 'ziglang==0.17.1 --hash=sha256:69c3dfc3aff6a297ec4017aa904782c0e450eb988982d7f675d83edce27526fb' > zig.txt
+          python -m pip install -q --require-hashes -r zig.txt && rm zig.txt
+          echo "ZIG=$(python -c 'import ziglang, os; print(os.path.join(os.path.dirname(ziglang.__file__), "zig.exe"))')" >> $GITHUB_ENV
+      - run: sh scripts/package.sh
+      - name: Test
+        working-directory: desktop
+        run: STILL_WORKER=$(cygpath -w "$GITHUB_WORKSPACE/build/windows/still-worker.exe") go test ./...
+      - name: Install and start it
+        shell: powershell
+        run: |
+          $env:STILL_RELEASES = "file:///$($PWD.Path -replace '\\','/')/build/release"
+          Get-Content scripts/install.ps1 -Raw | iex
+          Start-Sleep 12
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$PWD\still.png")
+          Get-Process Still | Format-List Name, MainWindowTitle, Path
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Still.lnk")) { throw 'no Start menu entry' }
+      - uses: actions/upload-artifact@v7
+        with: { name: app-windows, path: build/release/Still-*, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screen-windows, path: still.png }

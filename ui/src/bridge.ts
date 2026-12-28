@@ -15,6 +15,8 @@ export const boot: Boot = w.__STILL_BOOT__ ?? { ws: '', home: '/', worker: '', r
 export const windows = boot.os === 'windows'
 /** Windows or Linux, the builds of desktop/: Ctrl is the modifier there, and nothing of the Mac's is. */
 export const pc = windows || boot.os === 'linux'
+/** Whether Still can hold off this computer's sleep: a browser can't, and on Linux it isn't there yet. */
+export const keepsAwake = !boot.web && boot.os !== 'linux'
 /** What this system calls its file browser and itself. */
 export const fileManager = windows ? 'File Explorer' : pc ? 'Files' : 'Finder'
 /** Whether this is the phone app (mobile/), on iOS or Android: Still Connect alone, on a touch screen. */

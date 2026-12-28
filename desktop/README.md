@@ -1,7 +1,7 @@
-# Still for Windows
+# Still for Windows and Linux
 
 The Mac app's web UI (`ui/`) in a [Wails](https://wails.io) window, with this Go program doing what the Swift
-code does on the Mac. Sessions run in the same `native/worker.c`, over ConPTY. Linux is planned and not built yet.
+code does on the Mac. Sessions run in the same `native/worker.c`, over ConPTY on Windows.
 
 ## Build and run
 
@@ -57,6 +57,17 @@ while a terminal has the keyboard. All can be changed in Settings.
 
 ## Linux
 
-It type-checks (`GOOS=linux CGO_ENABLED=0 go vet -tags purego .`) and the worker compiles, but it has never been
-built into an app or run. The page treats it as it does Windows: Ctrl for ⌘, and none of the Mac's own wording.
-Keep Awake does nothing there, and dropping files on a terminal relies on a call only WebView2 has.
+`node desktop/build.mjs` there builds `build/linux/still` for the machine it runs on. It needs Node, Go, a C compiler
+and the headers of GTK 4 and WebKitGTK 6.0 (Debian and Ubuntu: `libgtk-4-dev libwebkitgtk-6.0-dev`). Data lives in
+`~/.config/Still`. To try it without a screen: `xvfb-run dbus-run-session -- build/linux/still`.
+
+The page treats it as it does Windows: Ctrl for ⌘, and none of the Mac's own wording. What differs:
+
+- Ctrl+C and Ctrl+V belong to the program in the terminal. Ctrl+Shift+C copies and Ctrl+Shift+V pastes.
+- No Keep Awake (`keepsAwake` in `ui/src/bridge.ts`), badge or menu bar, and closing doesn't ask first.
+- Dropping files on a terminal relies on a call only WebView2 has.
+
+## Packages
+
+The `apps` workflow builds, tests, installs and starts both apps on GitHub, and keeps a picture of each as it came up.
+`scripts/package.sh` on the Mac fetches what it built for a release.

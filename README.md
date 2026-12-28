@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="#install"><b>Get Still</b></a>
-  &nbsp;·&nbsp; macOS 13 or later &nbsp;·&nbsp; Windows preview &nbsp;·&nbsp; free, MIT licensed
+  &nbsp;·&nbsp; macOS, Windows and Linux &nbsp;·&nbsp; free, MIT licensed
 </p>
 
 <br>
@@ -28,7 +28,7 @@ with their files, Git changes and usage limits, and brings them all back the nex
 
 It is not an AI model, an editor plugin or a subscription: Claude Code, Codex and Antigravity do the
 work, on your own account.
-There is no Still account and no telemetry.
+The app needs no account and has no telemetry.
 
 Native and fast: a Swift shell around a web view, xterm.js, and a tiny C worker per session. No Electron, and on
 the Mac no framework: a 2 MB download that opens instantly.
@@ -64,23 +64,26 @@ the Mac no framework: a 2 MB download that opens instantly.
 ## Install
 
 ```sh
-curl -fsSL https://github.com/andrei-m-code/still/raw/main/scripts/install.sh | sh    # macOS
+curl -fsSL https://github.com/andrei-m-code/still/raw/main/scripts/install.sh | sh    # macOS and Linux
 ```
 
 ```powershell
-irm https://github.com/andrei-m-code/still/raw/main/scripts/install.ps1 | iex         # Windows 11, preview, from the next release
+irm https://github.com/andrei-m-code/still/raw/main/scripts/install.ps1 | iex         # Windows 11
 ```
 
-| | macOS | Windows |
-| --- | --- | --- |
-| The app | `/Applications/Still.app` | `%LOCALAPPDATA%\Programs\Still` and a Start menu entry |
-| Your projects and history | `~/Library/Application Support/Still` | `%LOCALAPPDATA%\Still` |
+The Mac app is the original. The Windows and Linux apps are newer: tell us what breaks. macOS 13 or later;
+Windows 11; Ubuntu 22.04, Debian 13, Fedora 40 or anything as new, with WebKitGTK 6.0, which the installer adds.
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| The app | `/Applications/Still.app` | `%LOCALAPPDATA%\Programs\Still` and a Start menu entry | `~/.local/lib/still`, `~/.local/bin/still` and a menu entry |
+| Your projects and history | `~/Library/Application Support/Still` | `%LOCALAPPDATA%\Still` | `~/.config/Still` |
 
 To remove Still, delete those. Your projects' folders and your agents' own conversations are left alone.
 
 Or the Mac app by hand:
 
-1. Download `Still-0.0.4.dmg` from [Releases](https://github.com/andrei-m-code/still/releases/latest), open it,
+1. Download `Still-0.0.5.dmg` from [Releases](https://github.com/andrei-m-code/still/releases/latest), open it,
    and drag Still to Applications.
 2. Still isn't notarized yet, so macOS stops the first launch. Open **System Settings › Privacy & Security** and
    click **Open Anyway** next to the message about Still. Or, in Terminal:
@@ -120,7 +123,7 @@ make run        # build and open it
 make install    # copy to /Applications
 make check      # type-check the UI
 make release    # a universal app, zipped and in a disk image, in build/release
-sh scripts/package.sh   # then: the Windows app, for the same release (needs Go and Zig)
+sh scripts/package.sh   # then: the Windows and Linux apps of the same commit, as GitHub built them
 ```
 
 With full Xcode, `make ACTOOL=$(xcrun --find actool)` builds the layered Icon Composer icon instead of the flat one.
@@ -132,7 +135,7 @@ With full Xcode, `make ACTOOL=$(xcrun --find actool)` builds the layered Icon Co
 | `native/worker.c` | `still-worker`, one per run. Daemonizes, owns the PTY, serves a Unix socket, journals output and records the exit. Also forwards Claude's hooks and status line to the app. |
 | `native/*.swift` | The AppKit shell: window, web view, menus, native dialogs, process spawning, files and Git. |
 | `ui/src/*.ts` | The interface: plain TypeScript with xterm.js, bundled by esbuild. |
-| `desktop/`, `shared/` | The Windows app: the same interface in a [Wails](https://wails.io) window, with Go doing what the Swift code does. See [desktop/README.md](desktop/README.md). |
+| `desktop/`, `shared/` | The Windows and Linux app: the same interface in a [Wails](https://wails.io) window, with Go doing what the Swift code does. See [desktop/README.md](desktop/README.md). |
 | `web/` | The same interface for a browser, as Still Cloud serves it. |
 | `mobile/` | The phone apps, for iOS and Android, built from source for now. See [mobile/README.md](mobile/README.md). |
 | `scripts/` | The app icon, the README screenshots, the installers, and a small debug client. |

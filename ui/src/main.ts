@@ -2,7 +2,7 @@
 
 import { activate, reconcile, refreshRootInfo } from './actions'
 import * as actions from './actions'
-import { boot as bootInfo, native, rpc, send, windows, pc, computer, fileManager } from './bridge'
+import { boot as bootInfo, keepsAwake, native, rpc, send, windows, pc, computer, fileManager } from './bridge'
 import { boardControls, renderCanvas } from './canvas'
 import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
@@ -42,7 +42,7 @@ function renderToolbar(): void {
     h('div', { class: 'drag', 'data-drag': '1' }),
     p?.shared ? peopleStack(p) : '',
     talkButton(),
-    store.shown('btn.awake') && !bootInfo.web ? awakeControl() : '', // a browser can't keep a computer awake
+    store.shown('btn.awake') && keepsAwake ? awakeControl() : '',
     c?.grid && c.project ? boardControls(c) : '',
     p && c ? viewSwitch(c, p.id) : '',
     h('button', { class: 'search-pill', onclick: () => runCommand('findSession') }, icon('search'), 'Search', h('kbd', null, keyLabel('findSession'))),

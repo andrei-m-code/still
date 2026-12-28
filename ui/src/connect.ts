@@ -253,7 +253,7 @@ export async function invite(host: string): Promise<void> {
 // the sign-in (`cloud.signin`, `cloud.computers`, `cloud.signout`); the page never holds it.
 
 /** Still Cloud's own address, once it has one. Until then Settings asks for it. */
-export const CLOUD = ''
+export const CLOUD = 'https://stilldesk.dev'
 
 export interface CloudAccount { id: string; name: string; email: string; standing: string; may: boolean; left: string }
 export interface CloudComputer { id: string; name: string; os?: string; online: boolean; summary: string }

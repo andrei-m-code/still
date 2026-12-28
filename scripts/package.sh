@@ -1,7 +1,8 @@
 #!/bin/sh
-# What a release carries besides the Mac app (`make release`): the Windows app, then SHA256SUMS over everything
-# in build/release. The install scripts (scripts/install.sh, scripts/install.ps1) fetch these by name.
-# Needs Go, Node and Zig.
+# What a release carries besides the Mac app (`make release`): the Windows and Linux apps, and SHA256SUMS over
+# everything in build/release. The install scripts (scripts/install.sh, scripts/install.ps1) fetch these by name.
+# On Windows and on Linux it builds that system's app and packs it (desktop/README.md says what that needs), which
+# is what the `apps` workflow runs. On a Mac it takes what that workflow built from the commit checked out here.
 set -eu
 cd "$(dirname "$0")/.."
 root=$(pwd)
@@ -11,17 +12,31 @@ work=$root/build/package
 rm -rf "$work"
 mkdir -p "$out" "$work/app"
 
-zipup() { # folder, archive
-  if command -v zip >/dev/null; then (cd "$1" && zip -q -r "$2" .)
-  else (cd "$1" && /c/Windows/System32/tar.exe -a -cf "$(cygpath -w "$2")" *) # Windows' tar writes zip, Git's doesn't
-  fi
-}
+case "$(uname -s)" in
+  Darwin)
+    commit=$(git rev-parse HEAD)
+    run=$(gh run list --workflow apps.yml --commit "$commit" --status success --limit 1 --json databaseId -q '.[0].databaseId')
+    [ -n "$run" ] || { echo "the apps workflow has not finished for $commit: push it first" >&2; exit 1; }
+    gh run download "$run" --dir "$work/run" --pattern 'app-*'
+    rm -f "$out"/Still-*-windows-*.zip "$out"/Still-*-linux-*.tar.gz
+    mv "$work"/run/app-*/Still-"$version"-* "$out/"
+    ;;
+  Linux)
+    node desktop/build.mjs
+    case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+    cp build/linux/still build/linux/still-worker build/linux/still.png "$work/app/"
+    tar --owner=0 --group=0 -C "$work/app" -czf "$out/Still-$version-linux-$arch.tar.gz" still still-worker still.png
+    ;;
+  *)
+    node desktop/build.mjs
+    cp build/windows/Still.exe build/windows/still-worker.exe "$work/app/"
+    zip=$out/Still-$version-windows-x64.zip
+    rm -f "$zip"
+    (cd "$work/app" && /c/Windows/System32/tar.exe -a -cf "$(cygpath -w "$zip")" *) # writes zip, Git's tar doesn't
+    ;;
+esac
 
-node desktop/build.mjs
-cp build/windows/Still.exe build/windows/still-worker.exe "$work/app/"
-rm -f "$out/Still-$version-windows-x64.zip"
-zipup "$work/app" "$out/Still-$version-windows-x64.zip"
-
-(cd "$out" && ls Still-*.dmg Still-*.zip | xargs shasum -a 256 | sed 's/ \*/  /' > SHA256SUMS)
+if command -v sha256sum >/dev/null; then sum=sha256sum; else sum='shasum -a 256'; fi
+(cd "$out" && for f in Still-"$version"*; do $sum "$f"; done | sed 's/ \*/  /' > SHA256SUMS)
 rm -rf "$work"
 cat "$out/SHA256SUMS"

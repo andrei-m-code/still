@@ -6,7 +6,7 @@ import { SearchAddon } from '@xterm/addon-search'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { b64, boot, mobile, mod, rpc, send, windows } from './bridge'
+import { b64, boot, mobile, mod, pc, rpc, send, windows } from './bridge'
 import { type Session, isAgent, sess, ws } from './store'
 import { cssVars, termColors, themeById } from './themes'
 import { h, icon } from './ui'
@@ -196,9 +196,10 @@ export class TermView {
       if (e.type !== 'keydown') return true
       if (e.metaKey) return false
       // Windows has no ⌘: Ctrl+V pastes, and Ctrl+C copies while something is selected, as Windows Terminal does.
-      if (windows && e.ctrlKey && !e.altKey) {
-        if (e.code === 'KeyV') return false // the webview pastes, and the terminal takes what it pastes
-        if (e.code === 'KeyC' && (e.shiftKey || this.term.hasSelection())) {
+      // Linux keeps both for the program, as its terminals do: there Ctrl+Shift+C copies, and the webview pastes on Ctrl+Shift+V.
+      if (pc && e.ctrlKey && !e.altKey) {
+        if (windows && e.code === 'KeyV') return false // the webview pastes, and the terminal takes what it pastes
+        if (e.code === 'KeyC' && (e.shiftKey || windows && this.term.hasSelection())) {
           if (this.term.hasSelection()) void rpc('clip.write', { text: this.term.getSelection() })
           this.term.clearSelection()
           e.preventDefault()

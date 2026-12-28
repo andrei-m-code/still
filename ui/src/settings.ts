@@ -1,6 +1,6 @@
 // Settings sheet.
 
-import { boot, rpc, fileManager, windows, pc, computer } from './bridge'
+import { boot, keepsAwake, rpc, fileManager, windows, pc, computer } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
 import { type Host, type Kind, type Settings, invalidate, isAdmin, save, setShown, shown, syncBadge, ws } from './store'
 import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
@@ -321,7 +321,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       card(null,
         row('Notifications', 'When an agent needs you, while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v))),
         permission()),
-      boot.web ? null : card('Keep awake',
+      !keepsAwake ? null : card('Keep awake',
         row(`Keep ${computer} awake`, 'Holds off sleep while Still is open: always, or only while an agent works.',
           choice<'working' | 'always' | undefined>([[undefined, 'Never'], ['working', 'While Working'], ['always', 'Always']],
             () => (st.awake ? st.awakeWhen ?? 'working' : undefined), v => setAwake(!!v, v ? v === 'always' : undefined))),
