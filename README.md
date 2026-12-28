@@ -72,7 +72,7 @@ irm https://github.com/andrei-m-code/still/raw/main/scripts/install.ps1 | iex   
 ```
 
 The Mac app is the original. The Windows and Linux apps are newer: tell us what breaks. macOS 13 or later;
-Windows 11; Ubuntu 22.04, Debian 13, Fedora 40 or anything as new, with WebKitGTK 6.0, which the installer adds.
+Windows 11; Ubuntu 24.04, Debian 13, Fedora 40 or anything as new, with WebKitGTK 6.0, which the installer adds.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |

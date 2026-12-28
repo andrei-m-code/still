@@ -58,7 +58,7 @@ while a terminal has the keyboard. All can be changed in Settings.
 ## Linux
 
 `node desktop/build.mjs` there builds `build/linux/still` for the machine it runs on. It needs Node, Go, a C compiler
-and the headers of GTK 4 and WebKitGTK 6.0 (Debian and Ubuntu: `libgtk-4-dev libwebkitgtk-6.0-dev`). Data lives in
+and the headers of GTK 4.14 or later and WebKitGTK 6.0 (Debian and Ubuntu: `libgtk-4-dev libwebkitgtk-6.0-dev`). Data lives in
 `~/.config/Still`. To try it without a screen: `xvfb-run dbus-run-session -- build/linux/still`.
 
 The page treats it as it does Windows: Ctrl for ⌘, and none of the Mac's own wording. What differs:
