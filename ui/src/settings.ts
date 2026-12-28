@@ -5,7 +5,7 @@ import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from 
 import { type Host, type Kind, type Settings, invalidate, isAdmin, save, setShown, shown, syncBadge, ws } from './store'
 import { forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
 import { accountHost, accountHosts, accountPage, chooseHost } from './account'
-import { projectsPage, usersPage } from './admin'
+import { addProject, projectsPage, usersPage } from './admin'
 import { activityPage } from './activity'
 import { bubble } from './faces'
 import { button, card, field, note, picker, row, sub } from './form'
@@ -210,7 +210,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       up ? row('Activity', 'What has been done on this server, and by whom.', button('Open…', to('activity'))) : null,
       up && admin ? row('Invite link', 'Adds one person to the server, with all its projects. It works once, within a week.', button('Copy Link', () => void invite(host.id))) : null,
       ...(on ? projects.map(p => row(p.name, p.roots[0]?.path ?? '', null, 'folder')) : []),
-      on && up && !projects.length ? row('No projects yet', admin ? 'Share a folder on the server with “still-server project add <folder>”.' : 'A super admin adds them.', null) : null,
+      on && up && !projects.length ? row('No projects yet', admin ? 'A project is a folder on the server.' : 'A super admin adds them.',
+        admin ? button('Add Project…', () => void addProject(host.id)) : null) : null,
       ...(on && people.length ? [row('People', null, null, 'people'), ...people] : []),
       row('Forget this server', 'Takes it and its projects out of this Still. Nothing changes on the server.', h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, 'Forget…')))
   }
@@ -264,12 +265,12 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     link.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
     return h('div', null, list,
       card('Join a server',
-        row('Invite link', 'From whoever runs the server, or printed by still-server the first time. It works once.', link),
+        row('Invite link', 'From whoever shares their projects with you. It works once.', link),
         row('Your name', null, name),
         row('Email', 'Goes on the commits you make there.', email),
         row('Join', `This ${computer} gets a key of its own for the server. There is no password.`, go)),
       pc ? login() : null,
-      note('A server is a machine running still-server, where your team’s projects and their sessions live. Switch one off and Still looks as if you had never joined it; nothing stops running there.'))
+      note('A server is a computer whose projects and sessions a team shares. Switch one off and Still looks as if you had never joined it; nothing stops running there.'))
   }
 
   const launch = (kind: Kind, who: string, get: { model: () => string; effort: () => string; args: () => string },

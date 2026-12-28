@@ -54,11 +54,19 @@ async function start(): Promise<void> {
       return over(String((e as Error).message))
     }
   }
-  if (hello.setup) setup()
-  else if (hello.accounts) signIn(said())
+  const cloud = /^https?:\/\//.test(hello.linked ?? '') ? hello.linked!.replace(/\/+$/, '') : ''
+  if (hello.accounts) signIn(said())
+  // A computer linked to Still Cloud is opened there, by whoever's account it is on.
+  else if (cloud) gate({
+    title: hello.name || 'Still', error: said(),
+    note: 'This computer is linked to Still Cloud. Its projects and sessions open there, for the account it is linked to.',
+    ok: 'Open Still Cloud', submit: async () => { location.href = cloud + '/app/' },
+    other: { label: 'I have an invite link', go: () => join() },
+  })
+  else if (hello.setup) setup()
   else gate({
     title: hello.name || 'Still', error: said(),
-    note: 'Nobody has a login here yet. On the computer the server runs on, run “still-server user add <login> --admin”. Someone who has joined it from Still can set a password there, under Settings › Account.',
+    note: 'Nobody has a login here yet. Someone who has joined this server from Still can set a password for themselves, under Settings › Account.',
     other: { label: 'I have an invite link', go: () => join() },
   })
 }

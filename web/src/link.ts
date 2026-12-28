@@ -9,7 +9,7 @@ const REPLAY_TAIL = 256 << 10
 const QUIET = 45_000
 
 /** `cloud`: the connection came through Still Cloud, which says who this is. */
-export interface Hello { v: number; name: string; pin: string; nonce: string; version: string; os: string; accounts?: boolean; setup?: boolean; cloud?: string }
+export interface Hello { v: number; name: string; pin: string; nonce: string; version: string; os: string; accounts?: boolean; setup?: boolean; cloud?: string; linked?: string }
 
 /** What the connection tells whoever holds it. */
 export interface Listener {

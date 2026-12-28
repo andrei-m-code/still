@@ -72,7 +72,7 @@ export function homeScreen(): Screen {
     const title = h('h3', { class: 'm-head' }, h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : ' wait') }), host.name || 'Server',
       h('small', null, host.off ? 'Off' : up ? '' : 'Connecting…'))
     if (host.off) return [title, h('button', { class: 'm-row', 'data-id': 'off:' + host.id, onclick: () => setServer(host.id, true) }, h('span', { class: 'm-text' }, h('small', null, 'Switched off. Tap to connect again.')))]
-    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? 'No projects yet. Share a folder on the server with “still-server project add <folder>”.' : 'Still keeps trying.')]
+    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? 'No projects yet. A super admin adds them, from a computer.' : 'Still keeps trying.')]
     // The one server that answers needs no heading of its own over its projects.
     return [...(only && up ? [] : [title]), ...projects.map(project)]
   }
@@ -141,7 +141,7 @@ export function joinScreen(offered = ''): Screen {
   })
   const el = screen(bar('Join a Server', ''), h('div', { class: 'm-scroll m-form' },
     h('label', null, h('span', { class: 'm-label' }, 'Invite link', paste), link),
-    h('p', { class: 'm-note' }, 'From whoever runs the server, or printed by still-server the first time. It works once.'),
+    h('p', { class: 'm-note' }, 'From whoever shares their projects with you. It works once.'),
     h('label', null, 'Your name', name),
     h('label', null, 'Email', email),
     h('p', { class: 'm-note' }, `Your email goes on the commits you make there. This ${computer} gets a key of its own for the server. With a login there, you get your link in a browser, on your profile page.`),
