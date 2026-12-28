@@ -3,14 +3,14 @@
 import { b64, boot, native, rpc, windows } from './bridge'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
-  type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
+  type AgentState, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, isWorking, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
 import { addProjectHere } from './admin'
 import { speakFor } from './connect'
 import { type Theme, THEMES, themeById } from './themes'
-import { type RunInfo, type TermView, onInput, onNotify, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
+import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
 
 const runToSid = new Map<string, string>()
@@ -1592,7 +1592,8 @@ function onEvent(sid: string, ev: any): void {
   }
   switch (ev.event) {
     case 'SessionStart':
-      r.agent = 'ready'
+      // A compaction says SessionStart too, in the middle of a turn as often as not, and so does a subagent's.
+      if (!ev.agent && ev.source !== 'compact') r.agent = 'ready'
       break
     case 'UserPromptSubmit':
       r.agent = 'working'
@@ -1638,6 +1639,50 @@ function onEvent(sid: string, ev: any): void {
   // A busy agent sends an event or two for every tool it runs, and most change nothing that shows.
   if (tasks || look(sid) !== was) { invalidate('sidebar', 'headers'); syncBadge() }
 }
+
+// What the hooks and the title leave out, Claude's screen shows. While it works it draws every second (its
+// spinner, the clock and the token count beside it); at rest it draws what you type and little else. So a
+// screen that keeps moving with nobody at it is Claude at work: after a compaction, or on a turn it began by
+// itself (a background task that ended, a teammate's message), which sends no hook until its first tool is
+// done. And one that falls still after moving is Claude waiting: for a permission it has yet to send word
+// of, or after an Esc that left its title where it was.
+const MOVING = 3000, STILL = 8000
+const pulses = new Map<string, { at: number; from: number; still: number; beats: boolean; was: AgentState }>()
+function pulse(): void {
+  const now = performance.now()
+  let changed = false
+  for (const [sid, t] of terms) {
+    const s = sess(sid), r = rt(sid)
+    if (s?.kind !== 'claude' || r.state !== 'live' || !t.live) { pulses.delete(sid); continue }
+    let p = pulses.get(sid)
+    if (!p) pulses.set(sid, (p = { at: now, from: now, still: 0, beats: false, was: r.agent }))
+    // Stillness adds up look by look, 3 s a look at most: one that came late (the Mac slept, a hidden page's
+    // timers slow down) saw no more than that.
+    p.still = t.outAt > p.at ? 0 : p.still + Math.min(now - p.at, 3000)
+    p.at = now
+    const working = r.agent === 'working'
+    // Moving counts from when the session last stopped working (its screen settles a moment later), and from
+    // when nothing else explains it. A subagent in the background moves the screen too, and is counted as
+    // work already; a question nobody has looked at stays, since what else of the session runs on may be all
+    // that moves.
+    if (!working && (p.was === 'working' || (r.attn && !r.attn.acked) || s.tasks?.some(x => x.kind === 'agent' && x.state === 'running'))) p.from = now
+    const moving = now - t.selfAt < PAUSE && t.selfAt - Math.max(t.selfFrom, p.from) >= MOVING
+    if (!working && moving) {
+      if (r.attn && r.attn.kind !== 'failed') r.attn = undefined
+      r.agent = 'working'
+      changed = true
+    } else if (working && !moving && p.beats && p.still >= STILL) {
+      // Only a screen seen moving says something by falling still.
+      r.agent = 'ready'
+      finished(sid)
+      changed = true
+    }
+    p.beats = r.agent === 'working' && (moving || p.beats)
+    p.was = r.agent
+  }
+  if (changed) { invalidate('sidebar', 'headers'); syncBadge() }
+}
+setInterval(pulse, 1000)
 
 native.info = (id, json) => {
   const sid = runToSid.get(id)

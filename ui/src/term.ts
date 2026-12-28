@@ -87,6 +87,11 @@ let glCount = 0
  *  that it took or lost the keyboard. */
 const ANSWER = /^(?:\x1b\[[?>]?[\d;]*c|\x1b\[\??\d+;\d+(?:;\d+)?R|\x1b\[\?[\d;]+\$y|\x1b\[\d*n|\x1b\[[468];\d+;\d+t|\x1b\[\?\d*u|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\|\x1b\[[IO])+$/
 
+/** For this long after a key, the wheel or a new size, what the program draws is its answer to that. */
+const POKED = 1500
+/** A program that draws by itself again within this long has kept drawing. */
+export const PAUSE = 2000
+
 export class TermView {
   readonly el: HTMLElement
   private host: HTMLElement
@@ -115,6 +120,13 @@ export class TermView {
   private sizeTimer = 0
   private chip?: HTMLElement
   private chipTimer = 0
+  /** When the program last drew, and since when and until when it last kept drawing by itself: with nobody
+   *  having just typed, scrolled or resized (`poked`), and no pause longer than `PAUSE`. A screen that keeps
+   *  moving by itself is a program at work (`pulse` in actions). */
+  outAt = 0
+  selfFrom = 0
+  selfAt = 0
+  private poked = 0
   title = ''
   info?: RunInfo
   /** Called once the first frame of a (re)attached run is in sync. */
@@ -162,10 +174,12 @@ export class TermView {
       if (!this.run || !this.live || this.replaying) return
       // What the terminal says by itself is an answer to the program, not typing. On a server the two part ways:
       // every copy of a shared terminal answers, and the program must hear one.
-      send(ANSWER.test(d) ? 'wa' : 'w', { id: this.run, d })
+      const answer = ANSWER.test(d)
+      send(answer ? 'wa' : 'w', { id: this.run, d })
+      if (!answer) this.poked = performance.now()
       if (!d.startsWith('\x1b[<') && !d.startsWith('\x1b[M')) inputHook(this.sid, d) // mouse reports aren't typing
     })
-    this.term.onBinary(d => { if (this.run && this.live && !this.replaying) send('wb', { id: this.run, d }) })
+    this.term.onBinary(d => { if (this.run && this.live && !this.replaying) { send('wb', { id: this.run, d }); this.poked = performance.now() } })
     this.term.onTitleChange(t => { this.title = t; if (this.live && !this.replaying) titleHook(this.sid, t) })
     // "4;…" is a progress report, not a message.
     this.term.parser.registerOscHandler(9, d => { if (this.live && !this.replaying && !d.startsWith('4;')) notifyHook(this.sid, d); return true })
@@ -186,7 +200,7 @@ export class TermView {
       // Shift+Enter adds a line in an agent's prompt: Claude takes Esc Enter, Codex Ctrl+J.
       const kind = sess(this.sid)?.kind
       if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey && (kind === 'claude' || kind === 'codex')) {
-        if (this.run && this.live && !this.replaying) send('w', { id: this.run, d: kind === 'codex' ? '\n' : '\x1b\r' })
+        if (this.run && this.live && !this.replaying) { send('w', { id: this.run, d: kind === 'codex' ? '\n' : '\x1b\r' }); this.poked = performance.now() }
         e.preventDefault()
         return false
       }
@@ -269,6 +283,7 @@ export class TermView {
       // Up to a screenful at once: a busy page gets its wheel events late and merged into few large ones, and
       // a smaller limit threw most of that distance away.
       send('w', { id: this.run, d: one.repeat(Math.min(Math.abs(lines), this.term.rows)) })
+      this.poked = performance.now()
     } else if (this.term.buffer.active.type === 'normal') this.term.scrollLines(lines)
     else return false
     return true
@@ -323,6 +338,7 @@ export class TermView {
     if (k === this.sent) return
     this.sent = k
     send('resize', { id: this.run, cols, rows })
+    this.poked = performance.now()
     if (!this.pty) return
     // The server gives the terminal this size if it is this window's to set. If it doesn't, the size it has shows.
     clearTimeout(this.sizeTimer)
@@ -353,6 +369,7 @@ export class TermView {
     this.chip?.remove()
     this.chip = undefined
     if (!name || until <= Date.now()) return
+    this.poked = performance.now() + until - Date.now() // what they type is drawn here too
     this.chip = h('div', { class: 'term-typing' }, face ?? null, `${name} is typing`)
     this.el.append(this.chip)
     this.chipTimer = window.setTimeout(() => this.typing(), until - Date.now())
@@ -460,6 +477,7 @@ export class TermView {
     this.syncSize()
     if (repaint) {
       if (this.run) send('nudge', { id: this.run })
+      this.poked = performance.now()
       this.awaited = true
       this.revealIn(1000) // a program that draws nothing shows what was replayed
     } else this.hideVeil()
@@ -477,6 +495,11 @@ export class TermView {
   data(b: Uint8Array): void {
     if (this.replaying) { this.pending.push(b); return }
     if (this.awaited) { this.awaited = false; this.revealIn(200) }
+    const now = (this.outAt = performance.now())
+    if (now - this.poked > POKED) {
+      if (now - this.selfAt > PAUSE) this.selfFrom = now
+      this.selfAt = now
+    }
     this.term.write(b, () => this.updateJumpSoon())
   }
 
