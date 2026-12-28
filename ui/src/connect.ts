@@ -383,6 +383,9 @@ native.remote = (host, name, data) => {
       if (data?.addrs?.length) h.addrs = data.addrs
       if (data?.version) h.version = data.version
       if (data?.os) h.os = data.os
+      // A server first reached after Still opened says only now who you are there.
+      if (data?.person) h.person = data.person
+      if (data?.device) h.device = data.device
       changed()
       void loadTalk(host)
       void sync(host).then(() => { tell(); return settle(Object.values(ws.sessions).filter(s => s.host === host), host) })

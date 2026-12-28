@@ -96,14 +96,41 @@ func Dial(ctx context.Context, addr, path string, cfg *tls.Config) (*Conn, error
 	if err != nil {
 		return nil, err
 	}
+	return Client(ctx, conn, addr, path, nil)
+}
+
+// Refused is a server's answer to a WebSocket request it didn't take.
+type Refused struct {
+	Status int
+	Text   string // what it said, cut short
+}
+
+func (e *Refused) Error() string {
+	return fmt.Sprintf("ws: the server answered %d %s", e.Status, http.StatusText(e.Status))
+}
+
+// Client asks for a WebSocket on a connection that is open already: one to host, plain or with TLS the caller
+// has set up. header is sent along and may be nil. The connection is closed when this fails.
+func Client(ctx context.Context, conn net.Conn, host, path string, header http.Header) (*Conn, error) {
 	if dl, ok := ctx.Deadline(); ok {
 		conn.SetDeadline(dl)
 	}
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	key := base64.StdEncoding.EncodeToString(nonce[:])
-	req := "GET " + path + " HTTP/1.1\r\nHost: " + addr + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n\r\n"
-	if _, err := io.WriteString(conn, req); err != nil {
+	var req strings.Builder
+	req.WriteString("GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n")
+	for name, values := range header {
+		for _, v := range values {
+			if strings.ContainsAny(name+v, "\r\n") {
+				conn.Close()
+				return nil, errors.New("ws: a header can't hold a line break")
+			}
+			req.WriteString(name + ": " + v + "\r\n")
+		}
+	}
+	req.WriteString("\r\n")
+	if _, err := io.WriteString(conn, req.String()); err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -114,8 +141,9 @@ func Dial(ctx context.Context, addr, path string, cfg *tls.Config) (*Conn, error
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols || resp.Header.Get("Sec-WebSocket-Accept") != acceptKey(key) {
+		text, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		conn.Close()
-		return nil, fmt.Errorf("ws: the server answered %s", resp.Status)
+		return nil, &Refused{Status: resp.StatusCode, Text: strings.TrimSpace(string(text))}
 	}
 	conn.SetDeadline(time.Time{})
 	return &Conn{conn: conn, br: br, client: true}, nil

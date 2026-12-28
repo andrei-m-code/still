@@ -1,6 +1,7 @@
 // Builds the web app, Still as a server gives it to a browser, into build/web or the folder named:
 //   node web/build.mjs [folder]
-// Still Cloud's server takes it in when it is built.
+// Still Cloud's server takes it in when it is built, and serves cloud.html in place of index.html: the same
+// page, connected to each of an account's computers (web/src/cloud.ts).
 // It is the desktop's own page (ui/) with, in front of it, what signs in and stands where the native side does
 // (web/src), and the menus and dialogs the Windows app draws (desktop/web).
 import { execSync } from 'node:child_process'
@@ -21,13 +22,13 @@ const esbuild = createRequire(join(root, 'package.json'))('esbuild')
 // Built aside first: a build that fails leaves the last one in place.
 const next = mkdtempSync(join(root, 'build', 'web-'))
 try {
-  for (const [entry, out] of [[join(here, 'src', 'main.ts'), 'host.js'], [join(root, 'ui', 'src', 'main.ts'), 'app.js']]) {
+  for (const [entry, out] of [[join(here, 'src', 'main.ts'), 'host.js'], [join(here, 'src', 'cloud.ts'), 'cloud.js'], [join(root, 'ui', 'src', 'main.ts'), 'app.js']]) {
     esbuild.buildSync({
       entryPoints: [entry], bundle: true, minify: true, format: 'iife', target: ['chrome111', 'firefox115', 'safari16.4'],
       legalComments: 'none', logLevel: 'warning', outfile: join(next, out),
     })
   }
-  for (const f of ['web/index.html', 'web/web.css', 'ui/style.css', 'node_modules/@xterm/xterm/css/xterm.css', 'desktop/web/shim.js', 'desktop/web/platform.css', 'docs/icon.png']) {
+  for (const f of ['web/index.html', 'web/cloud.html', 'web/web.css', 'web/cloud.css', 'ui/style.css', 'node_modules/@xterm/xterm/css/xterm.css', 'desktop/web/shim.js', 'desktop/web/platform.css', 'docs/icon.png']) {
     copyFileSync(join(root, f), join(next, f.split('/').pop()))
   }
   for (const f of readdirSync(dist)) if (f !== 'README') rmSync(join(dist, f), { recursive: true })

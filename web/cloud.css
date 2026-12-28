@@ -1,0 +1,12 @@
+/* What Still has in a browser on Still Cloud: under the sessions, the account's computers and how it stands. */
+
+.cloud-foot { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px 0; }
+.cloud-comp, .cloud-acct { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 6px; min-width: 0; }
+.cloud-name, .cloud-acct span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-comp small, .cloud-acct small { flex: none; font-size: 11px; color: var(--text3); }
+.cloud-comp.off .cloud-name { color: var(--text3); }
+.cloud-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text3); opacity: .5; }
+.cloud-comp.on .cloud-dot { background: var(--ok); opacity: 1; }
+.cloud-comp.wait .cloud-dot { background: var(--warn); opacity: 1; }
+.cloud-acct { margin-top: 3px; color: var(--text2); font-weight: 500; text-decoration: none; }
+.cloud-acct:hover { background: var(--hover); color: var(--text); }

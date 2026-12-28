@@ -1,9 +1,9 @@
 // Who is on a server and what is shared there, for its super admins. Whoever has an account has every project.
 
-import { failed, accountHost } from './account'
+import { failed, accountHost, accountHosts } from './account'
 import { activate } from './actions'
 import { rpc } from './bridge'
-import { invite, watch } from './connect'
+import { invite, isOnline, watch } from './connect'
 import { bubble } from './faces'
 import { button, card, field, note, row } from './form'
 import { type Project, basename, isAdmin, ws } from './store'
@@ -159,7 +159,14 @@ export function addProject(host: string): Promise<string | undefined> {
 
 /** Adds a project to the server in front and goes to it: what Open Folder is in a browser. */
 export async function addProjectHere(): Promise<Project | undefined> {
-  const host = accountHost()
+  let host = accountHost()
+  // With several that answer, as an account's computers on Still Cloud, it is asked which one.
+  const able = accountHosts().filter(x => isOnline(x.id) && isAdmin(x.id))
+  if (able.length > 1 && able.length <= 4) {
+    const i = await alert('Add a project on which computer?', 'A project is a folder there.', [...able.map(x => x.name), 'Cancel'])
+    if (i < 0 || i >= able.length) return
+    host = able[i].id
+  }
   if (!host || !isAdmin(host)) { toast('Only a super admin adds projects. Ask one to add yours.', true); return }
   const id = await addProject(host)
   if (!id) return

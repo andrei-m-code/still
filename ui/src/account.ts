@@ -12,7 +12,11 @@ export const accountHosts = (): Host[] => Object.values(ws.hosts ?? {}).filter(x
 
 let chosen = ''
 export const chooseHost = (id: string): void => { chosen = id }
-export const accountHost = (): string | undefined => accountHosts().find(x => x.id === chosen)?.id ?? accountHosts()[0]?.id
+export const accountHost = (): string | undefined => {
+  const all = accountHosts()
+  // In a browser a server that doesn't answer is listed too: one that does goes first.
+  return (all.find(x => x.id === chosen) ?? all.find(x => isOnline(x.id)) ?? all[0])?.id
+}
 
 export const failed = (e: unknown): void => toast(String((e as Error)?.message ?? e), true)
 

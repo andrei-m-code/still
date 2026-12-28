@@ -24,6 +24,8 @@ type Hello struct {
 	Nonce    string `json:"nonce"`
 	Version  string `json:"version"`
 	OS       string `json:"os"`
+	// Cloud names the Still Cloud a connection came through, when it did.
+	Cloud string `json:"cloud,omitempty"`
 }
 
 // SignedIn is the answer to joining and to signing in.
@@ -54,6 +56,13 @@ func Dial(ctx context.Context, addr, pin string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return Over(ctx, w, pin)
+}
+
+// Over speaks to a server on a connection that is open already, as one Still Cloud passes through, and waits
+// for its hello. With no pin the server's own word for its key is taken: whoever opened the connection knows
+// where it leads.
+func Over(ctx context.Context, w *ws.Conn, pin string) (*Client, error) {
 	c := &Client{Events: make(chan wire.Ev, 1024), ws: w, pin: pin, waiting: map[uint64]chan wire.Rep{}, streams: map[uint32]chan wire.Frame{}, done: make(chan struct{})}
 	go c.read()
 	select {
@@ -67,6 +76,9 @@ func Dial(ctx context.Context, addr, pin string) (*Client, error) {
 	case <-ctx.Done():
 		c.Close()
 		return nil, ctx.Err()
+	}
+	if c.pin == "" {
+		c.pin = c.Hello.Pin
 	}
 	return c, nil
 }
@@ -189,6 +201,13 @@ func (c *Client) Join(link invite.Link, dev *keys.Device, name, email, device st
 func (c *Client) Auth(dev *keys.Device, device string) (SignedIn, error) {
 	var in SignedIn
 	err := c.Call("auth", map[string]string{"device": device, "sig": dev.Sign(keys.Challenge("auth", c.nonce(), c.pin))}, &in)
+	return in, err
+}
+
+// Cloud signs in a device on a connection Still Cloud passed through, on its word for who this is.
+func (c *Client) Cloud(dev *keys.Device, device string) (SignedIn, error) {
+	var in SignedIn
+	err := c.Call("cloud", map[string]string{"device": device, "key": dev.Public(), "sig": dev.Sign(keys.Challenge("signin", c.nonce(), c.pin))}, &in)
 	return in, err
 }
 

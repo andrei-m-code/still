@@ -8,7 +8,8 @@ export const SPEAKS = 1
 const REPLAY_TAIL = 256 << 10
 const QUIET = 45_000
 
-export interface Hello { v: number; name: string; pin: string; nonce: string; version: string; os: string; accounts?: boolean; setup?: boolean }
+/** `cloud`: the connection came through Still Cloud, which says who this is. */
+export interface Hello { v: number; name: string; pin: string; nonce: string; version: string; os: string; accounts?: boolean; setup?: boolean; cloud?: string }
 
 /** What the connection tells whoever holds it. */
 export interface Listener {
@@ -43,10 +44,11 @@ export class Link {
   private watch = 0
   listener: Listener = { event: () => {}, frame: () => {}, down: () => {} }
 
-  /** Connects to the server that served this page. Resolves once it has said hello. */
-  open(): Promise<Hello> {
+  /** Connects to the server that served this page, or to a path there that leads to one. Resolves once it
+   *  has said hello. */
+  open(path = '/'): Promise<Hello> {
     return new Promise((resolve, reject) => {
-      const ws = (this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/`))
+      const ws = (this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`))
       ws.binaryType = 'arraybuffer'
       const give = window.setTimeout(() => this.close('The server can’t be reached.'), 10_000)
       this.greet = h => { clearTimeout(give); resolve(h) }
@@ -140,8 +142,9 @@ export class Link {
     })
   }
 
-  /** Signs in: `auth` for a device the server knows, the others with what a person typed. */
-  async enter(method: 'auth' | 'signin' | 'setup' | 'join', args: object, dev: Device, device = ''): Promise<{ person: string; device: string; project?: string }> {
+  /** Signs in: `auth` for a device the server knows, `cloud` for one Still Cloud vouches for, the others with
+   *  what a person typed. */
+  async enter(method: 'auth' | 'signin' | 'setup' | 'join' | 'cloud', args: object, dev: Device, device = ''): Promise<{ person: string; device: string; project?: string }> {
     const purpose = method === 'auth' || method === 'join' ? method : 'signin'
     const sig = await sign(dev, purpose, this.hello.nonce, this.hello.pin)
     const r = await this.call(method, method === 'auth' ? { device, sig } : { ...args, key: dev.publicKey, sig })

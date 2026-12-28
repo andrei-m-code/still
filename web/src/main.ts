@@ -2,27 +2,14 @@
 // (app.js) and stands where an app's native side does: requests that name the server go to it, and the few that
 // are about "this computer" are answered by the browser.
 
+import { boot, deviceName, type Env, frame, kept, local, outgoing, workspace } from './browser'
 import { deviceKey, forgetKey } from './device'
 import { closeGate, gate } from './gate'
 import { type Hello, Link, type Listener, turnedAway } from './link'
 
 interface Known { device: string; person: string }
-interface Env { name: string; os: string; home: string; shell: string }
 
 const w = window as any
-const deviceName = (): string => {
-  const ua = navigator.userAgent
-  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser'
-  const system = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac/.test(ua) ? 'Mac' : 'Linux'
-  return `${browser} on ${system}`
-}
-
-// What the browser keeps. A private window may keep nothing, and then it asks again next time.
-const kept = {
-  get(key: string): string { try { return localStorage.getItem(key) ?? '' } catch { return '' } },
-  set(key: string, value: string): void { try { localStorage.setItem(key, value) } catch { /* full, or private */ } },
-  drop(key: string): void { try { localStorage.removeItem(key) } catch { /* the same */ } },
-}
 const known = (pin: string): Known | null => { try { return JSON.parse(kept.get('still.device.' + pin)) } catch { return null } }
 
 let link = new Link()
@@ -138,30 +125,13 @@ function join(): void {
 
 // ------------------------------------------------------------ what a server sends
 
-const utf8 = new TextEncoder()
-const text = new TextDecoder()
-const encode = (bytes: Uint8Array): string => {
-  let s = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(s)
-}
-
 /** What arrives before the page listens waits for it. */
 let queue: (() => void)[] | null = []
 const tell = (f: () => void): void => { if (queue) queue.push(f); else f() }
 
 const listener: Listener = {
   event: (name, data) => tell(() => w.__still.remote(pin, name, data)),
-  frame: (run, type, p) => tell(() => {
-    const still = w.__still
-    if (type === 'o') still.d(run, encode(p))
-    else if (type === 'I') still.info(run, text.decode(p))
-    else if (type === 'R' || type === 'T') still.replay(run, encode(p), type === 'T')
-    else if (type === 'r') { if (p.length >= 4) still.size(run, p[0] | (p[1] << 8), p[2] | (p[3] << 8)) }
-    else if (type === 'e') still.ev(run, text.decode(p))
-    else if (type === 'x') still.exit(run, text.decode(p))
-    else if (type === 'c') still.closed(run, text.decode(p))
-  }),
+  frame: (run, type, p) => tell(() => frame(run, type, p)),
   down: (reason, signedIn) => {
     if (!started || !signedIn) return
     tell(() => w.__still.remote(pin, 'down', { reason }))
@@ -211,24 +181,6 @@ async function signOut(): Promise<void> {
   location.reload()
 }
 
-async function copy(s: string): Promise<void> {
-  try { await navigator.clipboard.writeText(s); return } catch { /* not allowed here: the old way */ }
-  const back = document.activeElement as HTMLElement | null
-  const area = document.body.appendChild(document.createElement('textarea'))
-  area.value = s
-  area.select()
-  document.execCommand('copy')
-  area.remove()
-  back?.focus()
-}
-
-function notify(a: { title: string; body: string; sid: string }): void {
-  // Permission is asked for in Settings, by a press: a browser turns down a question nobody asked for.
-  if (!('Notification' in window) || Notification.permission !== 'granted' || document.hasFocus()) return
-  const n = new Notification(a.title, { body: a.body, tag: a.sid, icon: 'icon.png' })
-  n.onclick = () => { window.focus(); w.__still.open(a.sid); n.close() }
-}
-
 async function answer(m: string, a: any): Promise<unknown> {
   switch (m) {
     case 'connect.open':
@@ -252,68 +204,33 @@ async function answer(m: string, a: any): Promise<unknown> {
     return link.call(m, args)
   }
   switch (m) {
-    case 'ready': return null
     case 'ws.save': kept.set(workspaceKey(), a.json); return true
     case 'env': return env
-    case 'run.status': return {}
     case 'run.detachAll': link.detachAll(); return true
-    case 'clip.write': await copy(a.text); return true
-    case 'open.url': if (/^(https?|mailto):/i.test(a.url)) window.open(a.url, '_blank', 'noopener,noreferrer'); return true
-    case 'notify': notify(a); return true
-    case 'appearance': return true
-    case 'dialog.folder': return null
   }
+  const r = await local(m, a)
+  if (r !== undefined) return r
   throw new Error('That isn’t something a browser can do.')
 }
 
 function send(m: string, a: any): void {
-  switch (m) {
-    case 'w': link.send(a.id, 'i', utf8.encode(a.d)); break
-    case 'wa': link.send(a.id, 'a', utf8.encode(a.d)); break
-    case 'wb': link.send(a.id, 'i', Uint8Array.from(a.d as string, c => c.charCodeAt(0))); break
-    case 'resize': link.send(a.id, 'r', new Uint8Array([a.cols, a.cols >> 8, a.rows, a.rows >> 8])); break
-    case 'nudge': link.send(a.id, 'n', new Uint8Array(0)); break
-    case 'detach': link.detach(a.id); break
-    case 'badge': document.title = a.n ? `(${a.n}) Still` : 'Still'; break
-  }
+  const out = outgoing(m, a)
+  if (out) link.send(a.id, ...out)
+  else if (m === 'detach') link.detach(a.id)
+  else if (m === 'badge') document.title = a.n ? `(${a.n}) Still` : 'Still'
 }
 
 // ------------------------------------------------------------ the page itself
 
-const load = (src: string): Promise<void> => new Promise((resolve, reject) => {
-  const s = document.createElement('script')
-  s.src = src
-  s.onload = () => resolve()
-  s.onerror = () => reject(new Error(`${src} could not be loaded.`))
-  document.body.append(s)
-})
-
 async function run(): Promise<void> {
   env = await link.call<Env>('env')
-  let saved: any
-  try { saved = JSON.parse(kept.get(workspaceKey())) } catch { saved = null }
-  saved ??= { v: 1, projects: [], sessions: {}, canvases: {}, active: null, sidebar: { w: 264, hidden: false, mode: 'sessions' }, explorer: {}, settings: {}, hiddenRecent: [] }
+  const saved = workspace(workspaceKey())
   saved.hosts = { [pin]: { ...saved.hosts?.[pin], ...describe(), off: undefined } }
-  const ua = navigator.userAgent
-  w.__STILL_BOOT__ = {
-    ws: JSON.stringify(saved), home: env.home, worker: '', runs: '', shell: env.shell, version: link.hello.version,
-    os: /Windows/.test(ua) ? 'windows' : /Linux|CrOS|X11/.test(ua) && !/Android/.test(ua) ? 'linux' : '', web: true,
-    debug: kept.get('still.debug') === '1', // for driving the page in a test
-  }
-  w.__STILL_NATIVE__ = {
-    rpc: async (m: string, a: any) => { const r = await answer(m, a ?? {}); return r === undefined ? null : JSON.stringify(r) },
-    send,
-  }
   started = true
-  await load('shim.js')
-  await load('app.js')
-
-  addEventListener('focus', () => { w.__still.focus(true); wake() })
-  addEventListener('blur', () => w.__still.focus(false))
+  await boot(saved, env, link.hello.version, answer, send)
+  addEventListener('focus', wake)
   addEventListener('online', wake)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
-  // Ctrl+W deletes a word in a terminal, and closes a browser's tab. It asks first then.
-  addEventListener('beforeunload', e => { if (started && document.activeElement?.closest('.xterm')) e.preventDefault() })
 }
 
 void start()
