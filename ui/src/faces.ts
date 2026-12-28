@@ -7,7 +7,8 @@ import { h, icon } from './ui'
 /** A picture a server sends is shown only as what it says it is: it goes into a style. */
 const PICTURE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/
 
-export const initials = (name: string): string => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => [...w][0].toUpperCase()).join('')
+/** The first letters of the first name and the last. */
+export const initials = (name: string): string => name.split(/\s+/).filter(Boolean).filter((_, i, all) => !i || i === all.length - 1).map(w => [...w][0].toUpperCase()).join('')
 
 /** Someone's bubble. The picture is a background, so a list drawn again and thrown away decodes nothing. */
 export function bubble(name: string, id: string, avatar: string | undefined, title: string, cls = ''): HTMLElement {
