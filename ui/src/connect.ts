@@ -343,7 +343,7 @@ function putSession(h: Host, x: SSession, fresh: Session[]): void {
     agreed.set(s.id, shape(s))
   }
   const before = s.runs.length
-  for (const r of x.runs ?? []) if (!s.runs.some(y => y.id === r.id)) s.runs.push({ id: r.id, started: r.started, mode: s.runs.length ? 'resume' : 'new', titled: s.kind === 'codex' || undefined })
+  for (const r of x.runs ?? []) if (!s.runs.some(y => y.id === r.id)) s.runs.push({ id: r.id, started: r.started, mode: s.runs.length ? 'resume' : 'new', titled: s.kind === 'codex' || s.kind === 'agy' || undefined })
   if (s.runs.length !== before || !agreed.has('seen:' + s.id)) { agreed.set('seen:' + s.id, '1'); fresh.push(s) }
 }
 

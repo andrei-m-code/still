@@ -36,7 +36,7 @@ into a session as one message, each with its file, line numbers and the quoted c
 - Why: reading what agents wrote is the slow part of running several, and today a remark means retyping paths and
   line numbers by hand.
 - How: `DiffView` already knows the old and new number of every line. Notes live in the workspace until sent. The
-  text goes in as a bracketed paste, so it works the same for Claude and Codex, and you press Return.
+  text goes in as a bracketed paste, so it works the same for every agent, and you press Return.
 - Watch out for: a file that changed after the note was written. Keep the quoted code with the note.
 
 ### 2. New session in a worktree (L)

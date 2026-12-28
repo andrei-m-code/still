@@ -244,6 +244,7 @@ class Explorer {
         { label: 'New Shell Here', run: () => newSession('shell', { rootId: root, cwd: dir }) },
         { label: 'New Claude Here', run: () => newSession('claude', { rootId: root, cwd: dir }) },
         { label: 'New Codex Here', run: () => newSession('codex', { rootId: root, cwd: dir }) },
+        { label: 'New Antigravity Here', run: () => newSession('agy', { rootId: root, cwd: dir }) },
         { sep: true },
       )
     }
@@ -267,7 +268,7 @@ export async function insertPath(rootId: string, abs: string): Promise<void> {
   const target = v?.t === 's' ? v.sid : [...terms.keys()].find(id => terms.get(id)?.live && terms.get(id)?.mounted)
   const s = target ? sess(target) : undefined
   const t = target ? terms.get(target) : undefined
-  if (!s || !t?.live || !t.run) { void alert('No running terminal', 'Focus a running shell, Claude or Codex session first.', ['OK']); return }
+  if (!s || !t?.live || !t.run) { void alert('No running terminal', 'Focus a running shell or agent session first.', ['OK']); return }
   const from = rootById(rootId)?.project.id
   if (from && from !== s.project) {
     const r = await alert(`Insert into “${s.name}”?`, `The path belongs to ${rootById(rootId)?.project.name} but “${s.name}” runs in ${proj(s.project)?.name}:\n\n${tildify(abs)}`, ['Insert', 'Cancel'])

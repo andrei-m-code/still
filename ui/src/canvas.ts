@@ -10,7 +10,7 @@ import { lookers, ownerFace } from './faces'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
-  type Canvas, type Group, type Node, type Session, type Side, type Split, type View,
+  type Canvas, type Group, type Kind, type Node, type Session, type Side, type Split, type View,
   afterRender, basename, canRun, cv, invalidate, isAdmin,isAgent, isLive, on, proj, rootById, rt, save, sess, tildify, ws, local,
 } from './store'
 import { terms, termFor } from './term'
@@ -100,7 +100,7 @@ export function renderCanvas(): void {
 
 // ------------------------------------------------------------ windows view
 
-// The project's Claude and Codex sessions as windows on a dotted board. A size picks a window width; the columns
+// The project's agent sessions as windows on a dotted board. A size picks a window width; the columns
 // share the board's width, windows keep a landscape shape, and the board scrolls past what fits.
 // Dragging a window's edge or corner starts the custom layout: the board becomes a fine grid of COLS columns
 // and ROWS rows to its height, and each window has a place and a span on it: its edges resize it, and its
@@ -179,7 +179,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     ensureHistory(id)
     renderEnd(id)
   })
-  if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running Claude or Codex sessions in this project.'))
+  if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running agent sessions in this project.'))
   const n = Math.max(1, list.length)
   const lay = (w: number, hgt: number) => {
     // The dots in the background are the custom layout's grid: a window's corner snaps to one of them.
@@ -573,10 +573,10 @@ function webStart(): HTMLElement {
   const c = cv(), p = c?.project ? proj(c.project) : undefined
   const admin = isAdmin(accountHost())
   const root = p?.roots[0]?.id
-  const start = (kind: 'claude' | 'codex' | 'shell', label: string, primary = false) =>
+  const start = (kind: Kind, label: string, primary = false) =>
     h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: () => void newSession(kind, { rootId: root }) }, icon(kindIcon(kind)), label)
   const [title, text, acts] = p
-    ? ['Start a session', 'Claude, Codex or a shell, running on the server in this project’s folder. It runs on when you close the browser.', [start('claude', 'New Claude', true), start('codex', 'New Codex'), start('shell', 'New Shell')]]
+    ? ['Start a session', 'Claude, Codex, Antigravity or a shell, running on the server in this project’s folder. It runs on when you close the browser.', [start('claude', 'New Claude', true), start('codex', 'New Codex'), start('agy', 'New Antigravity'), start('shell', 'New Shell')]]
     : admin
       ? ['Add a project', 'A project is a folder on the server, with its sessions, files and changes, for everyone with an account.', [h('button', { class: 'btn primary', onclick: () => void openFolder() }, 'Add Project…')]]
       : ['No projects yet', 'A super admin adds them. They show up here as soon as one does.', []]
@@ -591,7 +591,7 @@ function startScreen(): HTMLElement {
   return h('div', { class: 'empty' }, h('div', { class: 'start' },
     h('img', { src: 'icon.png', alt: '', draggable: 'false' }),
     h('h2', null, 'Start from a folder'),
-    h('p', null, 'Open a folder to make it a project, with its own Claude and Codex sessions, shells, files and changes. A session keeps running when you close its view, and is back where it was when you open Still again.'),
+    h('p', null, 'Open a folder to make it a project, with its own Claude, Codex and Antigravity sessions, shells, files and changes. A session keeps running when you close its view, and is back where it was when you open Still again.'),
     h('button', { class: 'btn primary open', onclick: () => openFolder() }, 'Open Folder…', h('kbd', null, keyLabel('openFolder'))),
     h('div', { class: 'hint' }, 'or drop a folder onto this window'),
   ))

@@ -37,6 +37,7 @@ async function create(pid: string, kind: Kind): Promise<void> {
 const AGENTS = [
   { kind: 'claude', name: 'Claude', note: 'Claude Code' },
   { kind: 'codex', name: 'Codex', note: 'OpenAI Codex' },
+  { kind: 'agy', name: 'Antigravity', note: 'Google Antigravity' },
 ] as const
 
 /** Those a server has installed: asked once, and the screens are drawn again when it answers. */
@@ -50,7 +51,7 @@ async function ask(host: string): Promise<(typeof AGENTS)[number][]> {
 
 /** What can be started in a project, each with a picture of its own. */
 function picker(p: Project, have: (typeof AGENTS)[number][], pick: (kind: Kind) => void): HTMLElement {
-  if (!have.length) return h('p', { class: 'm-note' }, `Neither Claude Code nor Codex is installed on ${hostName(p.shared!.host)}.`)
+  if (!have.length) return h('p', { class: 'm-note' }, `No agent is installed on ${hostName(p.shared!.host)}.`)
   return h('div', { class: 'm-new' }, ...have.map(({ kind, name, note }) =>
     h('button', { class: 'm-tile ' + kind, onclick: () => pick(kind) },
       h('span', { class: 'm-art' }, icon(kindIcon(kind))),

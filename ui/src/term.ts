@@ -7,7 +7,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { b64, boot, mobile, mod, rpc, send, windows } from './bridge'
-import { type Session, sess, ws } from './store'
+import { type Session, isAgent, sess, ws } from './store'
 import { cssVars, termColors, themeById } from './themes'
 import { h, icon } from './ui'
 
@@ -51,6 +51,10 @@ export function onTitle(fn: (sid: string, title: string) => void): void { titleH
 /** Hears terminal notifications (OSC 9) from live output, never from replays. Set by actions. */
 let notifyHook: (sid: string, text: string) => void = () => {}
 export function onNotify(fn: (sid: string, text: string) => void): void { notifyHook = fn }
+
+/** Hears what Antigravity reports of itself (OSC 7501). A replay's last report is the current one. Set by actions. */
+let statusHook: (sid: string, d: string) => void = () => {}
+export function onStatus(fn: (sid: string, d: string) => void): void { statusHook = fn }
 
 export interface RunInfo {
   id: string; pid: number; child: number; started: number; cols: number; rows: number; rcols: number; rrows: number
@@ -128,6 +132,8 @@ export class TermView {
   selfAt = 0
   private poked = 0
   title = ''
+  /** The last thing Antigravity reported of itself in this run. */
+  private status = ''
   info?: RunInfo
   /** Called once the first frame of a (re)attached run is in sync. */
   onSynced?: () => void
@@ -158,7 +164,7 @@ export class TermView {
       rescaleOverlappingGlyphs: true,
       smoothScrollDuration: 0,
       theme: termTheme(),
-      // Hyperlinks a program marks itself (OSC 8), which is how Claude and Codex print most of theirs.
+      // Hyperlinks a program marks itself (OSC 8), which is how agents print most of theirs.
       linkHandler: { activate: (e, uri) => openLink(e, uri, !!sess(this.sid)?.host), allowNonHttpProtocols: true },
       // ConPTY wraps and repaints its own way, and the terminal has to know to reflow with it.
       ...(conpty ? { windowsPty: { backend: 'conpty' as const, buildNumber: on ? 22000 : boot.build } } : {}),
@@ -183,6 +189,7 @@ export class TermView {
     this.term.onTitleChange(t => { this.title = t; if (this.live && !this.replaying) titleHook(this.sid, t) })
     // "4;…" is a progress report, not a message.
     this.term.parser.registerOscHandler(9, d => { if (this.live && !this.replaying && !d.startsWith('4;')) notifyHook(this.sid, d); return true })
+    this.term.parser.registerOscHandler(7501, d => { this.status = d; if (this.live && !this.replaying) statusHook(this.sid, d); return true })
     this.term.onScroll(() => this.updateJump())
     this.term.attachCustomKeyEventHandler(e => {
       if (e.type !== 'keydown') return true
@@ -197,9 +204,9 @@ export class TermView {
           return false
         }
       }
-      // Shift+Enter adds a line in an agent's prompt: Claude takes Esc Enter, Codex Ctrl+J.
+      // Shift+Enter adds a line in an agent's prompt: Claude and Antigravity take Esc Enter, Codex Ctrl+J.
       const kind = sess(this.sid)?.kind
-      if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey && (kind === 'claude' || kind === 'codex')) {
+      if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey && isAgent(kind)) {
         if (this.run && this.live && !this.replaying) { send('w', { id: this.run, d: kind === 'codex' ? '\n' : '\x1b\r' }); this.poked = performance.now() }
         e.preventDefault()
         return false
@@ -415,6 +422,7 @@ export class TermView {
   attach(runId: string, fresh: boolean): void {
     this.run = runId
     this.live = true
+    this.status = ''
     this.sent = ''
     this.pty = undefined
     this.holding = false
@@ -471,6 +479,7 @@ export class TermView {
       if (!repaint) this.cover(false)
     }
     if (this.live && this.title) titleHook(this.sid, this.title) // the replay's last title is the current one
+    if (this.live && this.status) statusHook(this.sid, this.status)
     const p = this.pending
     this.pending = []
     for (const b of p) this.term.write(b)

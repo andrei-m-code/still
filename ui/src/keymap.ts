@@ -25,6 +25,7 @@ const ALL: Cmd[] = [
   { id: 'newShell', label: 'New Shell', key: 'Cmd+T', win: 'Ctrl+Shift+T', group: 'Sessions' },
   { id: 'newClaude', label: 'New Claude', key: 'Cmd+Shift+T', win: 'Ctrl+Shift+N', group: 'Sessions' },
   { id: 'newCodex', label: 'New Codex', key: 'Cmd+Shift+X', win: 'Ctrl+Shift+X', group: 'Sessions' },
+  { id: 'newAgy', label: 'New Antigravity', key: 'Cmd+Shift+A', win: 'Ctrl+Shift+A', group: 'Sessions' },
   { id: 'addProcess', label: 'Add Process', group: 'Sessions' },
   { id: 'openFolder', label: 'Open Folder', key: 'Cmd+O', win: 'Ctrl+Shift+O', group: 'Sessions' },
   { id: 'joinShared', label: 'Join Shared Project', group: 'Sessions' },

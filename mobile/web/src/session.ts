@@ -5,10 +5,11 @@ import {
 } from '../../../ui/src/actions'
 import { deviceOf, present, typist } from '../../../ui/src/connect'
 import { face } from '../../../ui/src/faces'
-import { type Session, canRun, isLive, mine, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
+import { type Session, agentName, canRun, isLive, mine, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
 import { type TermView, termFor, terms } from '../../../ui/src/term'
-import { alert, h, icon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
+import { alert, h, icon, kindIcon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
 import { chat } from './chat'
+import { told } from './glance'
 import { type Menu, menuCard, readMenu, takesWords } from './menu'
 import { type Screen, bar, barButton, glyph, pop, push, redraw, say, screen, serverUp, top } from './nav'
 
@@ -114,7 +115,7 @@ function touchScroll(box: HTMLElement, view: () => TermView | undefined): void {
 }
 
 /** A model's id as its name: "claude-opus-5-6" is Opus 5.6. */
-const modelWords = (id: string): string => id.replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-(\d+)$/, ' $1').replace(/^./, c => c.toUpperCase())
+const modelWords = (id: string): string => id.replace(/^(claude|gemini)-/, '').replace(/-(none|low|medium|high|xhigh|max)$/, '').replace(/-\d{8}$/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-(\d+)$/, ' $1').replace(/^./, c => c.toUpperCase())
 
 export function sessionScreen(sid: string): Screen {
   const head = h('div')
@@ -122,9 +123,9 @@ export function sessionScreen(sid: string): Screen {
   const compose = h('textarea', { class: 'm-input', rows: '1', autocapitalize: 'off', 'aria-label': 'Write to the session' }) as HTMLTextAreaElement
   const view = () => terms.get(sid)
 
-  // Claude's conversation reads as text that fits the phone. The terminal is a tap away, for what only it shows:
+  // Claude's and Antigravity's conversations read as text that fits the phone. The terminal is a tap away, for what only it shows:
   // a menu, a permission, a command's screen. Codex, and a server too old to tell a conversation, have it alone.
-  let reading = sess(sid)?.kind === 'claude' && !ws.settings.phoneTerminal, older = false
+  let reading = told(sess(sid)) && !ws.settings.phoneTerminal, older = false
   const talk = chat(sid, why => { if (why.includes('doesn’t know') || why.includes("doesn't know")) { older = true; read(false) } })
   const read = (on: boolean) => {
     reading = on && !older
@@ -156,7 +157,7 @@ export function sessionScreen(sid: string): Screen {
         ...(canRun(s) ? [h('button', { class: 'm-choice', onclick: () => void resume(sid) }, 'Resume')] : [])]
     }
     if (say(s) !== 'Working') return []
-    return [line(h('span', { class: 'm-spark' }, icon('agent')), h('span', { class: 'm-what' }, talk.at() || 'Working'),
+    return [line(h('span', { class: 'm-spark' }, icon(kindIcon(s.kind))), h('span', { class: 'm-what' }, talk.at() || 'Working'),
       h('button', { class: 'm-stop', onclick: () => type('\x1b') }, 'Interrupt'))]
   }
 
@@ -242,7 +243,7 @@ export function sessionScreen(sid: string): Screen {
     const s = sess(sid)
     if (!s) { pop(); return }
     const live = isLive(sid) && serverUp(s.host)
-    const switcher = s.kind === 'claude' && !older
+    const switcher = told(s) && !older
       ? h('button', { class: 'm-mode', onclick: () => { ws.settings.phoneTerminal = reading; save(); read(!reading) } }, reading ? 'Terminal' : 'Chat')
       : null
     setKids(head, [bar(s.name, [proj(s.project)?.name, mine(s) ? '' : person(s.host, s.owner), say(s), modelWords(talk.model())].filter(Boolean).join(' · '),
@@ -252,7 +253,7 @@ export function sessionScreen(sid: string): Screen {
     foot.classList.toggle('reading', reading)
     talk.foot(...(reading ? standing(s) : []))
     foot.hidden = !live
-    compose.placeholder = reading && menu && !takesWords(menu) ? 'Choose an answer above' : s.kind === 'codex' ? 'Message Codex' : 'Message Claude'
+    compose.placeholder = reading && menu && !takesWords(menu) ? 'Choose an answer above' : `Message ${agentName(s.kind)}`
     ensureHistory(sid)
     renderEnd(sid)
   }

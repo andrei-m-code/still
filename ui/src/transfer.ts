@@ -1,7 +1,7 @@
 // Export and import of projects: their folders, sessions and windows in one file. The file may come from someone
 // else, so what it says is checked field by field, and nothing it brings is started.
 
-import { removingSince } from './actions'
+import { conversationCall, removingSince } from './actions'
 import { boot, rpc, fileManager, computer, windows } from './bridge'
 import { commands, resetTable } from './keymap'
 import { groups, newGroup, normalize, removeKey, vkey } from './layout'
@@ -25,8 +25,8 @@ export interface Pack { projects: PackedProject[]; canvases: Rec[]; settings?: R
 
 /** Never in a file, and never taken from one: arguments can turn off an agent's permission prompts, and the editor
  *  names a program to open. */
-const PRIVATE = ['claudeArgs', 'codexArgs', 'editor']
-const KINDS: Kind[] = ['claude', 'codex', 'shell', 'process']
+const PRIVATE = ['claudeArgs', 'codexArgs', 'agyArgs', 'editor']
+const KINDS: Kind[] = ['claude', 'codex', 'agy', 'shell', 'process']
 
 // ------------------------------------------------------------ export
 
@@ -123,7 +123,7 @@ function readSettings(f: Rec): Partial<Settings> {
   const nums: Record<string, [number, number]> = { fontSize: [9, 24], lineHeight: [1, 2], minContrast: [1, 7] }
   for (const k of bools) if (typeof f[k] === 'boolean') out[k] = f[k]
   for (const k in nums) if (typeof f[k] === 'number') out[k] = Math.max(nums[k][0], Math.min(nums[k][1], f[k] as number))
-  for (const k of ['claudeModel', 'codexModel', 'claudeEffort', 'codexEffort']) if (word(f[k])) out[k] = word(f[k])
+  for (const k of ['claudeModel', 'codexModel', 'agyModel', 'claudeEffort', 'codexEffort', 'agyEffort']) if (word(f[k])) out[k] = word(f[k])
   if (typeof f.fontFamily === 'string') out.fontFamily = line(f.fontFamily)
   if (theme(f.theme) || f.theme === 'system') out.theme = f.theme
   if (f.projects === 'tree') out.projects = 'tree'
@@ -166,7 +166,7 @@ export async function locateItem(src: PackedProject, chosen?: string): Promise<I
   await Promise.all(src.sessions.map(async s => {
     const root = it.at[s.root] ?? main
     if (root) it.cwd[s.id] = (s.cwd === '.' ? root : await folder(absolute(s.cwd) ? full(s.cwd) : `${root}/${s.cwd}`)) ?? root
-    if (s.conversation && await rpc(s.kind === 'codex' ? 'codex.session' : 'claude.transcript', { id: s.conversation }).catch(() => null)) it.found.add(s.conversation)
+    if (s.conversation && await rpc(conversationCall(s.kind), { id: s.conversation }).catch(() => null)) it.found.add(s.conversation)
   }))
   return it
 }

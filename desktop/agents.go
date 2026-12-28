@@ -30,8 +30,11 @@ func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, er
 		}](raw)
 		return chat.Read(native(a.Path), a.From, 0), true, nil
 	case "agent.defaults":
-		if arg[pathArg](raw).Kind == "codex" {
+		switch arg[pathArg](raw).Kind {
+		case "codex":
 			return h.codexDefaults(), true, nil
+		case "agy":
+			return h.agyDefaults(), true, nil
 		}
 		return h.claudeDefaults(), true, nil
 	case "codex.usage":
@@ -44,6 +47,12 @@ func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, er
 		return h.codexModels(), true, nil
 	case "codex.session":
 		return h.codexSession(arg[struct{ ID string }](raw).ID), true, nil
+	case "agy.usage":
+		return h.agyUsage(), true, nil
+	case "agy.models":
+		return h.agyModels(), true, nil
+	case "agy.session":
+		return h.agySession(raw), true, nil
 	case "ports":
 		a := arg[struct {
 			PIDs     map[string]int `json:"pids"`

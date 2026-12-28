@@ -1,16 +1,17 @@
 // Session lifecycle, recovery, status and navigation.
 
+import { type AgyStatus, type Model, GROUPS, fitEffort, groupModels, readQuota, readStatus, splitModel } from './agy'
 import { b64, boot, native, rpc, windows } from './bridge'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
-  type AgentState, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
+  type AgentState, type AgyLimits, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, isWorking, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
 import { addProjectHere } from './admin'
 import { speakFor } from './connect'
 import { type Theme, THEMES, themeById } from './themes'
-import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
+import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onStatus, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
 
 const runToSid = new Map<string, string>()
@@ -18,7 +19,7 @@ let windowFocused = true
 
 // ------------------------------------------------------------ environment
 
-interface EnvInfo { shell: string; claude: string | null; codex?: string | null; git: string | null; claudeTheme?: string | null; worker?: string }
+interface EnvInfo { shell: string; claude: string | null; codex?: string | null; agy?: string | null; git: string | null; os?: string; claudeTheme?: string | null; worker?: string }
 let envP: Promise<EnvInfo> | undefined
 const envs = new Map<string, Promise<EnvInfo>>()
 /** What this Mac has to start sessions with, or what a server has. */
@@ -58,9 +59,19 @@ const CODEX_CFG = [
   '-c', 'tui.notifications=true', '-c', 'tui.notification_method="osc9"', '-c', 'tui.notification_condition="always"',
 ]
 
+/** Antigravity reports where it is to its terminal (OSC 7501), when it is asked to. Its status line, run by Still's
+ *  worker, adds which conversation it is in, the model and the limits, and stays as it was to look at: its own under
+ *  it, or yours. All of it goes with the run; nothing is written to the user's Antigravity settings. */
+function agyLaunch(s: Session, own: StatusLine | null, env: EnvInfo | null): { args: string[]; vars: Record<string, string> } {
+  const worker = (s.host ? env?.worker : boot.worker) || boot.worker
+  const quoted = (s.host ? env?.os === 'windows' : windows) ? `"${worker}"` : shq(worker) // cmd.exe runs it there
+  const statusLine = { type: 'command', command: `${quoted} statusline${own ? ' --env' : ''}`, ...(own ? own.look : { stack_with_default: true }) }
+  // The user's own command travels as a variable: no quoting holds in both sh and cmd.exe.
+  return { args: ['--settings', JSON.stringify({ statusLine })], vars: { AGY_CLI_OSC7501: 'on', ...(own ? { STILL_STATUSLINE: own.command } : {}) } }
+}
+
 // ------------------------------------------------------------ models and effort
 
-export interface Model { id: string; name: string; efforts?: string[]; effort?: string }
 // Aliases: Claude resolves each to its latest version. Nothing on disk says which that is, so the name
 // carries the newest version a session has reported (`ws.versions`), or the one known when this was written.
 const CLAUDE_MODELS: (Model & { v: string })[] = [{ id: 'fable', name: 'Fable', v: '5.2' }, { id: 'opus', name: 'Opus', v: '5.6' }, { id: 'sonnet', name: 'Sonnet', v: '5.5' }, { id: 'haiku', name: 'Haiku', v: '5.5' }]
@@ -76,14 +87,29 @@ function noteVersion(id: string): void {
   const v = m[3] ? `${m[2]}.${m[3]}` : m[2], had = ws.versions?.[m[1]]
   if (!had || newer(v, had)) { (ws.versions ??= {})[m[1]] = v; save() }
 }
-/** The models to offer: Claude's aliases, or the list Codex keeps for its own picker. */
-export const models = (k: Kind): Promise<Model[]> => (k === 'codex' ? rpc<Model[]>('codex.models').catch(() => []) : Promise.resolve(claudeModels()))
+/** Antigravity's models, which it asks its account for: that takes seconds, so the list is kept and asked for
+ *  again once a day, behind what is shown. */
+let agyAsking: Promise<Model[]> | undefined
+function agyModels(): Promise<Model[]> {
+  const had = ws.agyModels?.list ?? []
+  if (Date.now() - (ws.agyModels?.at ?? 0) > 86400_000) {
+    agyAsking ??= rpc<{ id: string; name: string }[]>('agy.models').then(l => {
+      const list = groupModels(l ?? [])
+      if (list.length) { ws.agyModels = { at: Date.now(), list }; save() }
+      return list.length ? list : had
+    }, () => had).finally(() => { agyAsking = undefined })
+    if (!had.length) return agyAsking
+  }
+  return Promise.resolve(had)
+}
+/** The models to offer: Claude's aliases, the list Codex keeps for its own picker, or Antigravity's. */
+export const models = (k: Kind): Promise<Model[]> => (k === 'codex' ? rpc<Model[]>('codex.models').catch(() => []) : k === 'agy' ? agyModels() : Promise.resolve(claudeModels()))
 export const modelName = async (k: Kind, id: string): Promise<string> => (await models(k)).find(m => m.id === id)?.name ?? id
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 export const effortName = (e: string): string => (e === 'xhigh' ? 'Extra High' : e.charAt(0).toUpperCase() + e.slice(1))
 
-const setting = (k: Kind, key: 'Model' | 'Effort'): string => ws.settings[`${k === 'codex' ? 'codex' : 'claude'}${key}`] ?? ''
+const setting = (k: Kind, key: 'Model' | 'Effort'): string => ws.settings[`${k === 'codex' || k === 'agy' ? k : 'claude'}${key}`] ?? ''
 /** The model a session starts with: its own, or the one set for its agent in Settings. Empty leaves it to the agent. */
 export const modelOf = (s: Session): string => s.model ?? setting(s.kind, 'Model')
 export const effortOf = (s: Session): string => s.effort ?? setting(s.kind, 'Effort')
@@ -108,7 +134,17 @@ export function effortNow(s: Session): string {
 
 /** What the agent's own configuration says it uses when it's given no model or effort. */
 interface Own { model?: string; effort?: string; efforts?: Record<string, string> }
-const own = (k: Kind): Promise<Own> => rpc<Own>('agent.defaults', { kind: k }).then(o => o ?? {}, () => ({}))
+const own = (k: Kind): Promise<Own> => rpc<Own>('agent.defaults', { kind: k }).then(o => o ?? {}, () => ({})).then(o => (k === 'agy' ? agyOwn(o) : o))
+/** Antigravity saves its choice as its picker shows it, "Gemini Neon (High)". With none saved, what it last ran on
+ *  when it was given none. */
+async function agyOwn(o: Own): Promise<Own> {
+  const [, name, effort] = /^(.*?)(?:\s*\(([^()]*)\))?$/.exec(o.model ?? '') ?? []
+  if (!name) return ws.agyOwn ?? {}
+  const list = await agyModels(), whole = list.find(m => m.name === o.model || m.id === o.model)
+  if (whole) return { model: whole.id }
+  const m = list.find(x => x.name === name)
+  return m ? { model: m.id, effort: effort?.toLowerCase() } : { model: o.model }
+}
 
 /** The model a session gets when it names none: the one in Settings (unless `agent` asks past it), else the agent's own. */
 export const defaultModel = async (k: Kind, agent = false): Promise<string> => (!agent && setting(k, 'Model')) || (await own(k)).model || ''
@@ -118,6 +154,7 @@ export async function defaultEffort(k: Kind, model: string, agent = false): Prom
   const o = await own(k)
   model ||= o.model ?? ''
   if (k === 'codex') return o.effort || (await models(k)).find(m => m.id === model)?.effort || ''
+  if (k === 'agy') return splitModel(model)[1] || fitEffort(o.effort ?? '', (await models(k)).find(m => m.id === model))
   // Its settings first, then what it reported the last time it ran on that model with no effort given.
   for (const known of [o.efforts ?? {}, ws.efforts ?? {}]) {
     const ids = Object.keys(known).filter(id => id === model || id.startsWith(`claude-${model}-`)).sort()
@@ -128,8 +165,8 @@ export async function defaultEffort(k: Kind, model: string, agent = false): Prom
 
 /** A menu of an agent's models. The first item picks none and says which model that comes to, `def`; any other can be named. */
 export async function modelMenu(kind: Kind, cur: string, def: string, set: (model: string) => void, away = false): Promise<MenuItem[]> {
-  // Codex's list is of the computer it runs on: this one's says nothing about a server's.
-  const list = away && kind === 'codex' ? [] : await models(kind)
+  // Codex's and Antigravity's lists are of the computer they run on: this one's says nothing about a server's.
+  const list = away && kind !== 'claude' ? [] : await models(kind)
   return [
     { label: def ? `Default (${await modelName(kind, def)})` : 'Default', checked: !cur, run: () => set('') },
     { sep: true },
@@ -156,7 +193,9 @@ export async function sessionLaunch(s: Session): Promise<MenuItem[]> {
 /** A slider over the effort levels of `model`, for a menu. With none chosen it rests on the default, `def`, and
  *  letting go there chooses none again. An unknown default gets a stop of its own. */
 export async function effortSlider(kind: Kind, model: string, cur: string, def: string, set: (effort: string) => void): Promise<MenuItem> {
-  const listed = kind === 'codex' ? (await models(kind)).find(m => m.id === model)?.efforts : undefined
+  const known = kind === 'claude' ? undefined : (await models(kind)).find(m => m.id === model), listed = known?.efforts
+  if (kind === 'agy' && listed && !listed.length) return { header: true, label: 'Effort: set by the model' }
+  if (kind === 'agy') { cur = fitEffort(cur, known); def = fitEffort(def, known) } // as it will start
   const list = [...(listed?.length ? listed : kind === 'codex' ? EFFORTS.slice(0, 4) : EFFORTS)]
   for (const e of [def, cur]) if (e && !list.includes(e)) list.push(e)
   const stops = def ? list : ['', ...list]
@@ -200,6 +239,18 @@ export function sessionTheme(s: Session): MenuItem {
   }] }
 }
 
+/** The same for Antigravity, which won't start with an effort its model doesn't come in: that becomes the nearest one. */
+async function agyArgs(s: Session, extra: string[]): Promise<string[]> {
+  const has = (name: string) => extra.some(a => new RegExp(`^--?${name}(=.*)?$`).test(a))
+  if (has('model')) return effortOf(s) && !has('effort') ? ['--effort', effortOf(s)] : []
+  const m = modelOf(s), [base, baked] = splitModel(m)
+  // With no model named, the effort has to fit the one it will take by itself, as far as this computer knows.
+  const on = m ? base : s.host ? '' : splitModel(await defaultModel('agy', true))[0]
+  const known = on ? (await agyModels()).find(x => x.id === on) : undefined
+  const e = has('effort') ? '' : fitEffort(effortOf(s) || baked, known)
+  return [...(m ? ['--model', e || has('effort') ? base : m] : []), ...(e ? ['--effort', e] : [])]
+}
+
 /** The model and effort as arguments. Extra arguments that name either win over Still's choice. */
 function launchArgs(s: Session, extra: string[]): string[] {
   const m = modelOf(s), e = effortOf(s)
@@ -235,11 +286,21 @@ function switchModel(sid: string): void {
 
 const hasTranscript = (s: Session): Promise<boolean> =>
   s.host ? Promise.resolve(true) : // it is on the server, where the agent will look for it
-  (s.kind === 'codex' ? rpc<unknown>('codex.session', { id: s.claudeId }) : rpc<string | null>('claude.transcript', { id: s.claudeId })).then(t => !!t, () => false)
+  rpc<unknown>(conversationCall(s.kind), { id: s.claudeId }).then(t => !!t, () => false)
+/** The request that finds an agent's conversation on this computer. */
+export const conversationCall = (k: Kind): string => (k === 'codex' ? 'codex.session' : k === 'agy' ? 'agy.session' : 'claude.transcript')
 
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
-interface StatusLine { command: string; padding?: number }
+interface StatusLine { command: string; padding?: number; look?: Record<string, unknown> }
+/** The status line the user has given Antigravity, if it is on. */
+async function agyStatusLine(): Promise<StatusLine | null> {
+  const r = await rpc<{ text?: string }>('fs.read', { path: `${boot.home}/.gemini/antigravity-cli/settings.json`, max: 1 << 20 }).catch(() => null)
+  try {
+    const { command, type, enabled, ...look } = JSON.parse(r?.text ?? '')?.statusLine ?? {}
+    return typeof command === 'string' && command.trim() && enabled !== false ? { command, look } : null
+  } catch { return null }
+}
 /** The status line Claude would use in `cwd`: local project, then project, then user settings. */
 async function ownStatusLine(cwd: string): Promise<StatusLine | null> {
   for (const f of [`${cwd}/.claude/settings.local.json`, `${cwd}/.claude/settings.json`, `${boot.home}/.claude/settings.json`]) {
@@ -329,7 +390,7 @@ const WEEK = 7 * 86400_000
  *  percent changes; while it holds, the last point moves forward, so a jump shows when it happened.
  *  Readings only climb within a window: a lower one is an old figure that arrived late, unless use `fell`
  *  (a limit reset), which goes in as a straight drop at the moment it was seen. */
-function logUsage(at: number, resets: number, all?: number, model?: { name: string; pct: number }, key: 'usageLog' | 'codexUsageLog' = 'usageLog', fell = false): void {
+function logUsage(at: number, resets: number, all?: number, model?: { name: string; pct: number }, key: 'usageLog' | 'codexUsageLog' | 'agyUsageLog' | 'agyOtherLog' = 'usageLog', fell = false): void {
   let log = ws[key]
   if (resets <= Date.now() || at < resets - WEEK) return
   if (!log || Math.abs(log.resets - resets) > 3600_000) { // another window
@@ -359,6 +420,7 @@ function logUsage(at: number, resets: number, all?: number, model?: { name: stri
  *  before any session started by Still has reported them. */
 export async function refreshUsage(fetch = false): Promise<any> {
   void refreshCodexUsage()
+  void refreshAgyUsage()
   if (!usageOn('claude')) return null
   // What Claude Code holds now is read before a fetch replaces it: its own views save the limit resets, a fetch doesn't.
   if (fetch) await refreshUsage()
@@ -403,6 +465,51 @@ export async function refreshCodexUsage(ask = false): Promise<void> {
   if (was - (c.week?.pct ?? was) >= FELL && !told) void refreshCodexUsage(true) // a reset was used: Codex says what is left
   save()
   invalidate('usage')
+}
+
+/** Takes Antigravity's limits. `exact` is its own answer, just asked for; otherwise a session's status line, which
+ *  may be behind another session's: use only grows within a window, but for a clear fall, which is a limit reset. */
+function setAgyUsage(at: number, limits: AgyLimits, exact = false): void {
+  const prev = ws.agyUsage
+  if ((!limits.gemini && !limits.other) || (prev && prev.at > at)) return
+  const next = { ...limits, at }
+  for (const [k] of GROUPS) {
+    const was = prev?.[k], now = limits[k]
+    if (!now) { if (was) next[k] = was; continue }
+    let fell = false
+    const pick = (w?: UsageWindow, p?: UsageWindow): UsageWindow | undefined => {
+      if (!w || !p || p.resets <= at) return w ?? p
+      const same = Math.abs(w.resets - p.resets) < 3600_000
+      if (same && p.pct - w.pct >= FELL) { fell = true; return w }
+      return exact || (same ? w.pct >= p.pct : w.resets > p.resets) ? w : p
+    }
+    const week = pick(now.week, was?.week), weekFell = fell
+    next[k] = { session: pick(now.session, was?.session), week }
+    if (week?.resets) logUsage(at, week.resets, week.pct, undefined, k === 'gemini' ? 'agyUsageLog' : 'agyOtherLog', weekFell)
+  }
+  const said = (u?: AgyLimits) => JSON.stringify([u?.gemini, u?.other])
+  ws.agyUsage = next
+  if (said(prev) !== said(next)) { save(); invalidate('usage') }
+}
+
+/** A session's status line says its limits again and again: only changed figures are news, as with Claude's. */
+function noteAgyUsage(sid: string, quota: unknown): void {
+  if (!quota || !usageOn('agy')) return
+  const r = rt(sid), limits = readQuota(quota), said = JSON.stringify(limits), before = r.limits
+  r.limits = said
+  // The first word of a session that was already running may be old: it only fills in what is missing.
+  if (said !== before && !(before === undefined && ws.agyUsage)) setAgyUsage(Date.now(), limits)
+}
+
+/** Antigravity's limits as it gives them when asked (`agy usage`): no model call, but it goes to the network, so
+ *  unasked only once an hour, and sessions report them meanwhile. `ask` is for its usage details. */
+let agyAsked = 0
+export async function refreshAgyUsage(ask = false): Promise<void> {
+  if (!usageOn('agy') || !(ws.agyUsage || Object.values(ws.sessions).some(s => s.kind === 'agy' && !s.host))) return
+  if (!ask && Date.now() - Math.max(agyAsked, ws.agyUsage?.at ?? 0) < 3600_000) return
+  agyAsked = Date.now()
+  const u = await rpc<{ at: number; quota: unknown } | null>('agy.usage').catch(() => null)
+  if (u) setAgyUsage(u.at, readQuota(u.quota), true)
 }
 
 /** Fills Codex's chart with the readings its conversations recorded this week, also before Still followed it. */
@@ -601,7 +708,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   }
   invalidate('canvas', 'sidebar', 'toolbar')
   await new Promise<void>(r => afterRender(r))
-  // A new Claude or Codex asks for its name first, so it starts with the right one.
+  // A new agent asks for its name first, so it starts with the right one.
   // Escape cancels the new session, as Escape on a new file's name does in a code editor.
   if (isAgent(kind) && !o.name && askName && !ws.sidebar.hidden && ws.sidebar.mode === 'sessions' && !await askName(s.id)) {
     forget(s.id)
@@ -652,6 +759,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   let argv: string[]
   let envKind = 'full'
   let titled = false
+  let vars: Record<string, string> = {}
   if (s.kind === 'shell') {
     argv = [env?.shell || boot.shell, '-l']
     envKind = 'login'
@@ -663,6 +771,14 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
     argv = [...cmd, ...CODEX_CFG, ...launchArgs(s, extra), ...extra]
     titled = true
     // Codex names a thread itself, after the first prompt. A name chosen here goes to it with /rename.
+    r.pendingName = mode !== 'resume' && s.named ? s.name : undefined
+  } else if (s.kind === 'agy') {
+    const extra = splitArgs(ws.settings.agyArgs)
+    const set = agyLaunch(s, s.host ? null : await agyStatusLine(), env)
+    argv = [env?.agy || 'agy', ...(mode === 'resume' && s.claudeId ? ['--conversation', s.claudeId] : []), ...set.args, ...await agyArgs(s, extra), ...extra]
+    vars = set.vars
+    titled = true
+    // It names a conversation itself, after the first prompt. A name chosen here goes to it with /rename.
     r.pendingName = mode !== 'resume' && s.named ? s.name : undefined
   } else {
     const claude = env?.claude || 'claude'
@@ -682,7 +798,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   // Resumed with something to say: the agent takes it as its next prompt.
   const say = mode === 'resume' && s.claudeId ? r.say : undefined
   r.say = undefined
-  if (say) argv.push('--', say)
+  if (say) argv.push(s.kind === 'agy' ? '--prompt-interactive' : '--', say)
   const hadRuns = s.runs.length > 0
   const { cols, rows } = t.size()
   const ctheme = s.kind !== 'claude' || mode === 'bg' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme, s) : env?.claudeTheme ?? undefined
@@ -696,6 +812,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   r.idle = undefined
   r.pendingModel = undefined
   r.effort = undefined
+  r.said = undefined
   r.limits = mode === 'bg' ? undefined : '' // a background session that is attached was already running
   if (r.attn?.kind === 'failed') r.attn = undefined
   r.stopAt = undefined
@@ -709,7 +826,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   }
   try {
     if (s.host && !env) throw new Error(`Not connected to ${ws.hosts?.[s.host]?.name || 'the server'}.`)
-    const res = await rpc<{ pid: number; child: number }>('run.spawn', { id: rec.id, cwd: s.cwd, argv, cols, rows, env: envKind, extra: { STILL_SESSION: sid }, ...(s.host ? { host: s.host, session: sid } : {}) })
+    const res = await rpc<{ pid: number; child: number }>('run.spawn', { id: rec.id, cwd: s.cwd, argv, cols, rows, env: envKind, extra: { STILL_SESSION: sid, ...vars }, ...(s.host ? { host: s.host, session: sid } : {}) })
     rec.child = res.child
     t.attach(rec.id, true)
     t.onSynced = undefined
@@ -784,7 +901,7 @@ async function resumeOnce(sid: string, quiet: boolean): Promise<void> {
     if (quiet) return
     const r = await alert(
       'This conversation can’t be found',
-      `${s.kind === 'codex' ? 'Codex' : 'Claude Code'} has no saved transcript for conversation ${s.claudeId.slice(0, 8)}. It may have expired or been removed. The terminal history above stays readable.`,
+      `${s.kind === 'claude' ? 'Claude Code' : agentName(s.kind)} has no saved transcript for conversation ${s.claudeId.slice(0, 8)}. It may have expired or been removed. The terminal history above stays readable.`,
       ['Start New Conversation', 'Try Anyway', 'Cancel'],
     )
     if (r === 2) return
@@ -797,7 +914,7 @@ export async function newConversation(sid: string): Promise<void> {
   const s = sess(sid)
   if (!s || isLive(sid)) return
   if (s.claudeId) (s.claudeIds ??= []).push(s.claudeId)
-  s.claudeId = s.kind === 'codex' ? undefined : uuid() // Codex picks its own id and reports it
+  s.claudeId = s.kind === 'claude' ? uuid() : undefined // the others pick their own id and report it
   s.bg = undefined
   await start(sid, 'new')
 }
@@ -933,7 +1050,7 @@ export function rename(sid: string, name: string): void {
   if (s.host) speakFor(sid)
   save()
   invalidate('sidebar', 'headers', 'toolbar')
-  // A running Claude or Codex learns the new name with /rename, typed when it's idle with an empty prompt.
+  // A running agent learns the new name with /rename, typed when it's idle with an empty prompt.
   const rec = lastRun(s)
   if (isAgent(s.kind) && rec?.titled && !rec.ended) { rt(sid).pendingName = name; tellClaudeName(sid) }
 }
@@ -948,13 +1065,13 @@ function tellClaudeName(sid: string): void {
   setTimeout(() => t.term.input('\r'), 300)
 }
 
-/** Whether the agent's prompt line (❯ in Claude, › in Codex) holds no typed text. Placeholder hints don't
+/** Whether the agent's prompt line (❯ in Claude, › in Codex, > in Antigravity) holds no typed text. Placeholder hints don't
  *  count: they are dim, or a plain gray. */
 function promptEmpty(t: TermView): boolean {
-  const b = t.term.buffer.active
+  const b = t.term.buffer.active, mark = sess(t.sid)?.kind === 'agy' ? /^>/ : /^[❯›]/
   for (let y = b.length - 1; y >= Math.max(0, b.length - 60); y--) {
     const line = b.getLine(y)
-    if (!line || !/^[❯›]/.test(line.translateToString(true))) continue
+    if (!line || !mark.test(line.translateToString(true))) continue
     for (let x = 1; x < line.length; x++) {
       const c = line.getCell(x)
       if (!c || !c.getChars().trim() || c.isDim()) continue
@@ -1101,6 +1218,123 @@ onNotify((sid, text) => {
   syncBadge()
 })
 
+// Antigravity says where it is (OSC 7501): idle, working, blocked on you, done, or stopped by an error, each with the
+// conversation's title. It stays at `working` after a turn that leaves something running in the background, a
+// command or a subagent, and there only its status line (`agyLine`) says that the turn has ended.
+onStatus((sid, d) => {
+  const s = sess(sid), st = readStatus(d)
+  if (s?.kind === 'agy' && st) agyStatus(s, st)
+})
+
+const agyLater = new Map<string, number>()
+function agyStatus(s: Session, st: AgyStatus): void {
+  const sid = s.id, r = rt(sid), was = look(sid), idle = r.idle
+  const said = r.said = { state: st.state, at: Date.now() }
+  clearTimeout(agyLater.get(sid))
+  switch (st.state) {
+    case 'working': agyWorks(sid); break
+    case 'blocked':
+      // Every start passes through "sign in required" for a moment, until it has read who is signed in.
+      if (st.kind === 'auth') agyLater.set(sid, window.setTimeout(() => { if (r.said === said) agyAsks(sid, 'input', 'Sign in to Antigravity to go on') }, 2000))
+      else agyAsks(sid, st.kind === 'question' ? 'question' : 'input', st.msg)
+      break
+    case 'idle': case 'done': case 'error': agyRests(sid); break
+  }
+  if (look(sid) !== was || r.idle !== idle) { invalidate('sidebar', 'headers'); syncBadge() }
+  agyNamed(s, st.title)
+}
+
+function agyWorks(sid: string): void {
+  const r = rt(sid)
+  if (r.idle === undefined) r.turn = true // joined mid-work, after a relaunch
+  r.idle = false
+  r.agent = 'working'
+  if (r.attn && r.attn.kind !== 'failed') r.attn = undefined
+}
+function agyAsks(sid: string, kind: 'input' | 'question', msg: string): void {
+  const r = rt(sid)
+  r.idle = false
+  r.agent = 'needs'
+  r.turn = true
+  if (r.attn && r.attn.kind !== 'failed' && r.attn.msg !== msg) r.attn = undefined // another one than before
+  raise(sid, kind, msg || (kind === 'question' ? 'Has a question for you' : 'Needs your approval'))
+  invalidate('sidebar', 'headers')
+  syncBadge()
+}
+function agyRests(sid: string): void {
+  const r = rt(sid), worked = r.agent === 'working' || r.agent === 'needs'
+  r.idle = true
+  r.agent = 'ready'
+  if (r.attn && r.attn.kind !== 'failed') r.attn = undefined
+  if (worked) finished(sid)
+  // Its prompt may not be drawn yet, and nothing more is said once it is.
+  if (r.pendingModel) { switchModel(sid); setTimeout(() => switchModel(sid), 1500) }
+  if (r.pendingName) { tellClaudeName(sid); setTimeout(() => tellClaudeName(sid), 1500) }
+}
+function agyNamed(s: Session, title: string): void {
+  if (!title || rt(s.id).pendingName || title === s.name) return
+  s.name = title
+  s.named = true
+  save()
+  invalidate('sidebar', 'headers', 'toolbar')
+}
+
+/** Antigravity's status line: which conversation, on what model, its subagents, the limits, and whether it is on a turn. */
+function agyLine(s: Session, d: any): void {
+  if (!d || typeof d !== 'object') return
+  const sid = s.id, r = rt(sid), was = look(sid), effort = r.effort
+  const id = str(d.conversation_id)
+  if (UUID.test(id) && id !== s.claudeId) { // it moves to another on /new, /fork and /resume
+    if (s.claudeId) (s.claudeIds ??= []).push(s.claudeId)
+    s.claudeId = id
+    save()
+  }
+  if (!s.host) noteAgyUsage(sid, d.quota)
+  if (str(d.model?.id)) {
+    const [model, level] = splitModel(d.model.id)
+    r.effort = str(d.model.effort) || level || undefined
+    if (!s.host && !modelOf(s) && !effortOf(s) && !splitArgs(ws.settings.agyArgs).some(a => /^--?(model|effort)/.test(a))
+      && (ws.agyOwn?.model !== model || ws.agyOwn?.effort !== r.effort)) { ws.agyOwn = { model, effort: r.effort }; save() }
+  }
+  const tasks = agyTasks(s, Array.isArray(d.subagents) ? d.subagents : [])
+  // Its own report comes first, where there is one: a line that ran a moment late says what was. Without one (a long
+  // session's start is gone from the replay) the line is all there is.
+  const state = str(d.agent_state), open = !r.said || r.said.state === 'working'
+  clearTimeout(agyLater.get(sid + ' line'))
+  if (open && state === 'idle') {
+    const said = r.said
+    const rest = () => { if (r.said === said && isLive(sid) && r.agent !== 'ready') { agyRests(sid); invalidate('sidebar', 'headers'); syncBadge() } }
+    // Right after a prompt the line may still be that of the moment before it.
+    agyLater.set(sid + ' line', window.setTimeout(rest, 1000))
+  } else if (!r.said && d.tool_confirmation_pending) agyAsks(sid, 'input', 'Needs your approval')
+  else if (open && (state === 'working' || state === 'tool_use') && r.agent !== 'working') {
+    // With its last turn over, it went on by itself: what it had left running came back.
+    if (r.agent === 'ready') r.turn = true
+    agyWorks(sid)
+  }
+  if (tasks) save()
+  if (tasks || look(sid) !== was || r.effort !== effort) { invalidate('sidebar', 'headers'); syncBadge() }
+}
+
+/** The subagents it lists, as the session's background tasks. They have no ids: what tells them apart is their
+ *  place in the list and what they are for. */
+function agyTasks(s: Session, list: any[]): boolean {
+  const had = s.tasks ?? [], now = Date.now()
+  let changed = false
+  const seen = new Set<string>()
+  list.slice(0, 40).forEach((a, i) => {
+    // Its role is often the whole of what it was told.
+    const role = str(a?.role), label = (role.length > 80 ? role.slice(0, 79).trimEnd() + '…' : role) || str(a?.name) || 'Agent', id = `${i} ${label}`, on = str(a?.status) !== 'completed'
+    seen.add(id)
+    const t = had.find(x => x.id === id)
+    if (!t) { if (on) { had.push({ id, kind: 'agent', label, detail: str(a?.model) || undefined, state: 'running', started: now }); changed = true } }
+    else if (on !== (t.state === 'running')) { t.state = on ? 'running' : 'done'; t.ended = on ? undefined : now; changed = true }
+  })
+  for (const t of had) if (t.state === 'running' && !seen.has(t.id)) { t.state = 'done'; t.ended = now; changed = true }
+  if (changed) s.tasks = had
+  return changed
+}
+
 // The spark turns while Claude works. When it stops, the spark finishes its turn, then rests.
 // All sparks share one clock (see syncSpin), so a turn ends at a multiple of SPIN_MS.
 export const SPIN_MS = 2800
@@ -1128,7 +1362,7 @@ export function spin(sid: string): { cls: '' | 'working' | 'settling'; until?: n
 
 // ------------------------------------------------------------ windows view
 
-/** The Claude and Codex sessions a project shows as windows: the ones its list shows above History. */
+/** The agent sessions a project shows as windows: the ones its list shows above History. */
 export function windowSessions(projectId: string | null): Session[] {
   const p = projectId ? proj(projectId) : undefined
   if (!p) return []
@@ -1401,7 +1635,7 @@ function startButtons(s: Session): HTMLElement[] {
   if (isAgent(s.kind)) {
     const out: HTMLElement[] = []
     if (s.bg) out.push(h('button', { class: 'btn primary', onclick: () => start(sid, 'bg') }, 'Reattach'))
-    out.push(h('button', { class: 'btn' + (s.bg ? '' : ' primary'), title: s.claudeId ? (s.kind === 'codex' ? `codex resume ${s.claudeId}` : `claude --resume ${s.claudeId}`) : '', onclick: () => resume(sid) }, 'Resume'))
+    out.push(h('button', { class: 'btn' + (s.bg ? '' : ' primary'), title: s.claudeId ? (s.kind === 'codex' ? `codex resume ${s.claudeId}` : s.kind === 'agy' ? `agy --conversation ${s.claudeId}` : `claude --resume ${s.claudeId}`) : '', onclick: () => resume(sid) }, 'Resume'))
     out.push(h('button', { class: 'btn', title: 'Start a new conversation in this session', onclick: () => newConversation(sid) }, 'Start New'))
     return out
   }
@@ -1567,6 +1801,7 @@ function noteEffort(s: Session, d: any): void {
 function onEvent(sid: string, ev: any): void {
   const s = sess(sid)
   if (!s || typeof ev?.event !== 'string') return
+  if (ev.event === 'StatusLine' && s.kind === 'agy') { agyLine(s, ev.data); return }
   if (ev.event === 'StatusLine') { if (!s.host) noteUsage(sid, ev.data?.rate_limits); noteEffort(s, ev.data); return }
   const key = `${ev.event}:${ev.at}:${ev.use ?? ev.agent ?? ''}`
   if (lastEv.get(sid) === key) return
@@ -1784,7 +2019,7 @@ async function bringBack(s: Session): Promise<void> {
     if (!isAgent(s.kind)) await start(s.id)
     else if (s.bg && rec?.mode === 'bg') await start(s.id, 'bg')
     // One that never had a prompt has nothing to resume.
-    else if (s.claudeId && !await hasTranscript(s)) await (s.kind === 'codex' ? newConversation(s.id) : start(s.id, 'new'))
+    else if (s.claudeId && !await hasTranscript(s)) await (s.kind !== 'claude' ? newConversation(s.id) : start(s.id, 'new'))
     else await resume(s.id, true)
   } catch (e) { console.error(e) } // one that can't start doesn't hold up the rest
   rt(s.id).say = undefined // not for a later start by hand

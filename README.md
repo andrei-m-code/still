@@ -5,7 +5,7 @@
 <h1 align="center">Still</h1>
 
 <p align="center">
-  <b>A desktop app for Claude Code and Codex.</b><br>
+  <b>A desktop app for Claude Code, Codex and Antigravity.</b><br>
   One window for your agent sessions, shells and dev servers, sorted by project, and all back when you open it again.
 </p>
 
@@ -26,7 +26,8 @@ Agents live in terminals, and terminals are fragile: close the tab and the sessi
 running it's hard to tell which one is waiting for you. Still keeps them sorted by project in one native window,
 with their files, Git changes and usage limits, and brings them all back the next time you open it.
 
-It is not an AI model, an editor plugin or a subscription: Claude Code and Codex do the work, on your own account.
+It is not an AI model, an editor plugin or a subscription: Claude Code, Codex and Antigravity do the
+work, on your own account.
 There is no Still account and no telemetry.
 
 Native and fast: a Swift shell around a web view, xterm.js, and a tiny C worker per session. No Electron, no
@@ -34,7 +35,7 @@ framework, about 2 MB, and it opens instantly.
 
 ## What you get
 
-- **Claude Code and Codex, together.** Both run in the same project with the same marks for working, finished and
+- **Claude Code, Codex and Antigravity, together.** They run in the same project with the same marks for working, finished and
   waiting, one-click resume, and names that stay in sync with the agent's own.
 - **You see who needs you.** A session waiting for an answer glows amber, and one that finished while you were
   elsewhere glows blue until you look. ⌘J jumps to the next one.
@@ -88,8 +89,9 @@ Or the Mac app by hand:
    xattr -dr com.apple.quarantine /Applications/Still.app
    ```
 
-Claude sessions need [Claude Code](https://code.claude.com/docs/en/overview) installed and signed in, and Codex
-sessions the Codex CLI (the one inside the Codex desktop app is found too). Shells and processes work without either.
+Claude sessions need [Claude Code](https://code.claude.com/docs/en/overview) installed and signed in, Codex
+sessions the Codex CLI (the one inside the Codex desktop app is found too), and Antigravity sessions
+[its CLI](https://antigravity.google/docs), `agy`. Shells and processes work without any of them.
 
 ## Shortcuts
 
@@ -99,6 +101,7 @@ sessions the Codex CLI (the one inside the Codex desktop app is found too). Shel
 | ⌘O | Open a folder as a project |
 | ⇧⌘T / ⌘T | New Claude session / new shell |
 | ⇧⌘X | New Codex session |
+| ⇧⌘A | New Antigravity session |
 | ⌘D / ⇧⌘D | New shell to the right / below |
 | ⌥⌘G | Show the project's sessions as windows |
 | ⌘J | Next session that needs you |
@@ -138,6 +141,10 @@ writes nothing to your Claude configuration, and your own status line keeps runn
 Codex sessions start with a few `-c` settings for the run: a terminal title that carries Codex's state, thread id
 and thread name, and terminal notifications for what it asks. Still reads those, and writes nothing to your Codex
 configuration.
+
+Antigravity sessions start with a `--settings` value for the run, which sets the status line, and with its state
+reports to the terminal turned on. Still writes nothing to your Antigravity settings, and your own status line keeps
+running.
 
 Data lives in `~/Library/Application Support/Still/`: `workspace.json` holds projects, sessions and layout, and
 `runs/` holds each run's socket, output journal and exit status. Output is stored unencrypted, readable only by you.

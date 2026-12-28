@@ -145,8 +145,8 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
     list.append(card)
     calls.set(e.id ?? '', r => {
       card.classList.add('done')
-      for (const q of card.querySelectorAll<HTMLElement>('.m-q')) {
-        const answer = r.answers?.[q.dataset.q!] ?? ''
+      for (const [i, q] of [...card.querySelectorAll<HTMLElement>('.m-q')].entries()) {
+        const answer = r.answers?.[q.dataset.q!] ?? r.answers?.[i + 1] ?? '' // Antigravity numbers them
         const chosen = [...q.querySelectorAll<HTMLElement>('span')].filter(o => answer === o.dataset.label || answer.split(', ').includes(o.dataset.label!))
         for (const o of chosen) o.classList.add('on')
         // An answer in your own words is none of the options.

@@ -18,7 +18,7 @@ if (!boot.ws) Object.assign(ws.settings, { fontSize: 11, lineHeight: 1.3 })
 // A terminal measures its letters when it opens, so its font is read before there is one.
 for (const weight of ['400', '600']) void document.fonts.load(`${weight} 12px "IBM Plex Mono"`)
 // What only a desktop shows is never read: agents' usage limits, and notifications of what it can't see.
-for (const who of ['claude', 'codex']) for (const span of ['session', 'week']) setShown(`usage.${who}.${span}`, false)
+for (const who of ['claude', 'codex', 'agy']) for (const span of ['session', 'week']) setShown(`usage.${who}.${span}`, false)
 ws.settings.notifications = false
 
 // Every stream costs a phone data: your own agents are followed, to say when one needs you, and what is open.

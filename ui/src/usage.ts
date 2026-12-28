@@ -23,10 +23,10 @@ export function usageBar(pct: number, resets: number, len: number, now: number):
 }
 
 export function usageRow(label: string, w: UsageWindow, now: number, len: number): HTMLElement {
-  const over = w.resets <= now // it has reset since Claude last reported it
+  const over = !!w.resets && w.resets <= now // it has reset since Claude last reported it
   const pct = over ? 0 : clampPct(w.pct)
-  const reset = lower(resetsText(w.resets, now))
+  const reset = w.resets ? lower(resetsText(w.resets, now)) : ''
   return h('div', { class: 'usage-row' + heat(pct) },
     h('div', { class: 'usage-line' }, h('span', { class: 'usage-label' }, label), h('span', { class: 'usage-reset' }, reset), h('span', { class: 'usage-pct' }, over ? '—' : `${pct}%`)),
-    usageBar(pct, w.resets, len, now))
+    w.resets ? usageBar(pct, w.resets, len, now) : h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })))
 }

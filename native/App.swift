@@ -424,12 +424,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "env":
       Env.shared.whenReady {
         let claude: Any = Env.shared.which("claude") ?? NSNull(), git: Any = Env.shared.which("git") ?? NSNull()
-        let codex: Any = Env.shared.which("codex") ?? NSNull()
+        let codex: Any = Env.shared.which("codex") ?? NSNull(), agy: Any = Env.shared.which("agy") ?? NSNull()
         // The user's Claude theme, so Still can keep its variant while matching light or dark.
         let cfg = (try? Data(contentsOf: URL(fileURLWithPath: Paths.home + "/.claude/settings.json")))
           .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let theme: Any = cfg?["theme"] as? String ?? NSNull()
-        reply(["shell": Env.shared.shell, "claude": claude, "codex": codex, "git": git, "claudeTheme": theme])
+        reply(["shell": Env.shared.shell, "claude": claude, "codex": codex, "agy": agy, "git": git, "claudeTheme": theme])
       }
     case "run.spawn":
       let id = s("id"), cwd = s("cwd")
@@ -485,8 +485,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "codex.account": Env.shared.whenReady { bg { Codex.account() } }
     case "codex.usage.history": Env.shared.whenReady { bg { Codex.history() } }
     case "codex.models": Env.shared.whenReady { bg { Codex.models() } }
-    case "agent.defaults": let codex = s("kind") == "codex"; Env.shared.whenReady { bg { codex ? Codex.defaults() : Codex.claudeDefaults() } }
+    case "agent.defaults": let kind = s("kind"); Env.shared.whenReady { bg { kind == "codex" ? Codex.defaults() : kind == "agy" ? Antigravity.defaults() : Codex.claudeDefaults() } }
     case "codex.session": let id = s("id"); Env.shared.whenReady { bg { Codex.session(id) } }
+    case "agy.usage": Env.shared.whenReady { bg { Antigravity.usage() } }
+    case "agy.models": Env.shared.whenReady { bg { Antigravity.models() } }
+    case "agy.session": let id = s("id"); bg { Antigravity.session(id) }
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
     case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }

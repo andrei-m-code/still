@@ -134,6 +134,7 @@ final class Env {
     if name.hasPrefix("/") { return FileManager.default.isExecutableFile(atPath: name) ? name : nil }
     var dirs = (full["PATH"] ?? "").split(separator: ":").map(String.init)
     if name == "claude" { dirs += ["\(NSHomeDirectory())/.local/bin", "\(NSHomeDirectory())/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"] }
+    if name == "agy" { dirs += ["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"] }
     // Codex also ships inside its desktop app.
     if name == "codex" { dirs += ["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"] }
     for d in dirs {
@@ -746,6 +747,50 @@ enum Codex {
         out[mins <= 24 * 60 ? "session" : "week"] = ["pct": pct, "resets": r * 1000]
       }
       return out
+    }
+    return NSNull()
+  }
+}
+
+/// Antigravity's CLI keeps its settings and conversations under ~/.gemini/antigravity-cli, and answers for its
+/// account itself: neither call runs a model or leaves a conversation behind.
+enum Antigravity {
+  static var home: String { Paths.home + "/.gemini/antigravity-cli" }
+
+  /// The account's limits as they stand, by bucket (`gemini-5h`, `3p-weekly`…), in the shape its status line gives them.
+  static func usage() -> Any {
+    guard let agy = Env.shared.which("agy") else { return NSNull() }
+    let r = run(agy, ["usage", "--json"], cwd: Paths.support.path, timeout: 30)
+    guard let o = try? JSONSerialization.jsonObject(with: r.out) as? [String: Any],
+          let groups = ((o["command"] as? [String: Any])?["data"] as? [String: Any])?["groups"] as? [[String: Any]] else { return NSNull() }
+    var quota: [String: Any] = [:]
+    for b in groups.flatMap({ $0["buckets"] as? [[String: Any]] ?? [] }) { if let id = b["id"] as? String { quota[id] = b } }
+    return quota.isEmpty ? NSNull() : ["at": Date().timeIntervalSince1970 * 1000, "quota": quota]
+  }
+
+  /// The models it offers, a line each: the id and the name, once for every effort.
+  static func models() -> Any {
+    guard let agy = Env.shared.which("agy") else { return [] }
+    return String(decoding: run(agy, ["models"], cwd: Paths.support.path, timeout: 30).out, as: UTF8.self)
+      .split(whereSeparator: \.isNewline).compactMap { line -> [String: String]? in
+        let f = line.split(separator: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
+        return f.count == 2 && !f[0].contains(" ") ? ["id": f[0], "name": f[1]] : nil
+      }
+  }
+
+  /// The model it uses when it's given none, as its picker names it.
+  static func defaults() -> Any {
+    guard let d = FileManager.default.contents(atPath: home + "/settings.json"),
+          let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let m = o["model"] as? String, !m.isEmpty else { return [String: String]() }
+    return ["model": m]
+  }
+
+  /// A conversation it has, by its id.
+  static func session(_ id: String) -> Any {
+    guard UUID(uuidString: id) != nil else { return NSNull() }
+    for ext in ["db", "pb"] {
+      let p = "\(home)/conversations/\(id).\(ext)"
+      if FileManager.default.fileExists(atPath: p) { return ["id": id, "path": p] }
     }
     return NSNull()
   }

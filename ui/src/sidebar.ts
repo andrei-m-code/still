@@ -2,7 +2,7 @@
 
 import {
   acknowledge, activate, archive, envInfo, focusActive, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
-  backfillCodexUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
+  backfillCodexUsage, refreshAgyUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
   changeFolder, dropProject,
   unwake, wake,
 } from './actions'
@@ -19,8 +19,9 @@ import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { SESSION, WEEK, clampPct, heat, lower, passed, resetsText, usageBar, usageRow, weekTime } from './usage'
 import { activeView, focusedGroup, locate } from './layout'
+import { GROUPS, nearest } from './agy'
 import {
-  type BgTask, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
+  type Agent, type BgTask, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
   isAdmin,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo, toast } from './ui'
@@ -45,6 +46,7 @@ export function buildSidebar(): void {
     void popup([
       pick('Claude Session', 'usage.claude.session'), pick('Claude Week', 'usage.claude.week'),
       pick('Codex Session', 'usage.codex.session'), pick('Codex Week', 'usage.codex.week'),
+      pick('Antigravity Session', 'usage.agy.session'), pick('Antigravity Week', 'usage.agy.week'),
       { sep: true },
       { label: 'Set Up Usage View…', run: () => openSettings('sidebar', 'Claude session') },
     ], e.clientX, e.clientY)
@@ -70,13 +72,13 @@ on('usage', () => renderUsage())
 setInterval(() => { if (!document.hidden) renderUsage() }, 60_000)
 
 /** Each agent's session and weekly limits above the footer, under its mark: Claude's as its status line last
- *  reported them, Codex's once a Codex session here has. */
+ *  reported them, Codex's and Antigravity's once a session of theirs here has. */
 function renderUsage(): void {
-  if (!usageEl || boot.web) return // a browser has no Claude or Codex of its own to have limits
+  if (!usageEl || boot.web) return // a browser has no agents of its own to have limits
   const now = Date.now()
   // Codex's limits stay once it has been used here, with or without a session of it now. Settings hides them.
   const codex = ws.codexUsage
-  const group = (name: string, glyph: string, key: Who, u: typeof ws.usage) => {
+  const group = (name: string, glyph: string, key: Who, u: typeof ws.usage, of = '') => {
     const rows = ([['Session', 'session', SESSION], ['Week', 'week', WEEK]] as const).flatMap(([label, k, len]) => {
       const w = shown(`usage.${key}.${k}`) ? u?.[k] : undefined
       return w ? [usageRow(label, w, now, len)] : []
@@ -86,10 +88,11 @@ function renderUsage(): void {
     const held = resetsOf(key, now), spare = held.reduce((n, r) => n + r.left, 0), first = Math.min(...held.map(r => r.until ?? Infinity))
     const dot = held.some(r => worth(key, r, now))
     return rows.length ? [h('div', { class: 'usage-group' + (usageWho === key && usagePop ? ' open' : ''), 'data-who': key, onclick: () => void toggleUsage(key),
-      title: `Show ${name} usage details` + (spare ? `\n${spare} limit ${spare > 1 ? 'resets' : 'reset'} available` + (isFinite(first) ? `, ${timeLeft(first - now)} left on the first` : '') : '') },
+      title: `Show ${name} usage details` + (of ? `\n${of}: the nearest of its limits` : '') + (spare ? `\n${spare} limit ${spare > 1 ? 'resets' : 'reset'} available` + (isFinite(first) ? `, ${timeLeft(first - now)} left on the first` : '') : '') },
       h('span', { class: 'usage-who' + (dot ? ' spare' : ''), 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows))] : []
   }
-  const groups = [...group('Claude', 'agent', 'claude', ws.usage), ...group('Codex', 'codex', 'codex', codex)]
+  const agy = nearest(ws.agyUsage, now)
+  const groups = [...group('Claude', 'agent', 'claude', ws.usage), ...group('Codex', 'codex', 'codex', codex), ...group('Antigravity', 'agy', 'agy', agy, agy?.of)]
   usageEl.hidden = !groups.length
   usageEl.replaceChildren(...groups)
   if (usagePop && !groups.some(g => g.dataset.who === usageWho)) closeUsage()
@@ -136,7 +139,8 @@ interface UsageLimit { kind: string; group: string; name?: string; pct: number; 
 interface UsageDetail { at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: UsageLimit[] }
 
 /** Each agent has its own details: the popup opens for the group that was clicked. */
-type Who = 'claude' | 'codex'
+type Who = Agent
+const detail = (who: Who, d: UsageDetail | null = null): HTMLElement[] => (who === 'claude' ? usageDetail(d) : who === 'agy' ? agyDetail() : codexDetail())
 let usagePop: HTMLElement | null = null
 let usageWho: Who = 'claude'
 const groupEl = (who: Who) => usageEl.querySelector<HTMLElement>(`.usage-group[data-who="${who}"]`)
@@ -163,37 +167,37 @@ async function toggleUsage(who: Who): Promise<void> {
   if (usagePop || usageWho !== who || !g) return
   const r = g.getBoundingClientRect()
   usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': 'Usage limits', style: { left: `${r.left + 8}px`, bottom: `${innerHeight - r.top + 8}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } },
-    ...(who === 'claude' ? usageDetail(d) : codexDetail()))
+    ...detail(who, d))
   document.body.append(usagePop)
   g.classList.add('open')
   document.addEventListener('mousedown', outsideUsage, true)
   document.addEventListener('keydown', escUsage, true)
   window.addEventListener('blur', closeUsage)
-  // Stale: fetch on open. Codex answers for itself, which is also where its limit resets come from.
-  const at = who === 'claude' ? Math.max(d?.at ?? 0, ws.usage?.at ?? 0) : Math.min(ws.codexUsage?.at ?? 0, ws.resets?.codex?.at ?? 0)
+  // Stale: fetch on open. Antigravity answers for itself, and so does Codex, which is also where its limit resets come from.
+  const at = who === 'agy' ? ws.agyUsage?.at ?? 0 : who === 'claude' ? Math.max(d?.at ?? 0, ws.usage?.at ?? 0) : Math.min(ws.codexUsage?.at ?? 0, ws.resets?.codex?.at ?? 0)
   if (Date.now() - at > 5 * 60_000) void reloadUsage()
 }
 
 /** Opens the usage details, from search. */
 export function showUsage(): void {
-  if (!usageOn('claude') && !usageOn('codex')) { openSettings('sidebar', 'Claude session'); return }
+  if (!usageOn('claude') && !usageOn('codex') && !usageOn('agy')) { openSettings('sidebar', 'Claude session'); return }
   if (ws.sidebar.hidden) toggleSidebar()
   if (!usagePop) requestAnimationFrame(() => { const g = usageEl.querySelector<HTMLElement>('.usage-group'); if (g) void toggleUsage(g.dataset.who as Who) })
 }
 
-/** Asks Claude Code for fresh usage, or reads Codex's latest, then redraws the popup. */
+/** Asks the agent for fresh usage, then redraws the popup. */
 async function reloadUsage(): Promise<void> {
   const pop = usagePop, who = usageWho
   if (!pop || pop.classList.contains('loading')) return
   pop.classList.add('loading')
-  const d: UsageDetail | null = who === 'claude' ? await refreshUsage(true) : (await refreshCodexUsage(true), null)
+  const d: UsageDetail | null = who === 'claude' ? await refreshUsage(true) : (await (who === 'agy' ? refreshAgyUsage(true) : refreshCodexUsage(true)), null)
   pop.classList.remove('loading')
-  if (usagePop === pop) pop.replaceChildren(...(who === 'claude' ? usageDetail(d) : codexDetail()))
+  if (usagePop === pop) pop.replaceChildren(...detail(who, d))
 }
 
 /** The agent, a way out to its account on the web, where the plan, the limits and the resets are managed, and Refresh. */
-const upopHead = (name: string, glyph: string, at: number, url: string) => h('div', { class: 'upop-head' }, icon(glyph), h('span', null, name),
-  h('button', { class: 'upop-acct', title: url.replace('https://', ''), onclick: () => { void rpc('open.url', { url }); closeUsage() } }, icon('open'), 'Account'),
+const upopHead = (name: string, glyph: string, at: number, url: string, page = 'Account') => h('div', { class: 'upop-head' }, icon(glyph), h('span', null, name),
+  h('button', { class: 'upop-acct', title: url.replace('https://', ''), onclick: () => { void rpc('open.url', { url }); closeUsage() } }, icon('open'), page),
   ibtn('refresh', at ? `Refresh · updated ${timeAgo(at)}` : 'Refresh', () => void reloadUsage()))
 
 /** A titled part of the details. `side` sits at the right of the title: as a rule, when its limits reset. */
@@ -203,7 +207,7 @@ const weekDay = (resets: number, now: number) => (resets > now ? `Day ${Math.min
 
 /** The limit resets an agent holds, set apart at the top: one line each, with the day it must be used by.
  *  Claude Code saves its own only now and then, so they may be an older reading: the tooltip says how old. */
-function resetsCard(who: Who, now: number): HTMLElement | null {
+function resetsCard(who: 'claude' | 'codex', now: number): HTMLElement | null {
   // The one to use first comes first.
   const list = resetsOf(who, now).sort((a, b) => (a.until ?? Infinity) - (b.until ?? Infinity)), seen = ws.resets?.[who]?.at ?? 0
   if (!list.length) return null
@@ -249,6 +253,24 @@ function codexDetail(): HTMLElement[] {
   // The first time, the week so far is read from Codex's own records, then drawn.
   void backfillCodexUsage().then(more => { if (more && usagePop && usageWho === 'codex') usagePop.replaceChildren(...codexDetail()) })
   return out.filter((e): e is HTMLElement => !!e)
+}
+
+/** Antigravity's limits: Google's models share one pair, the other makers' another, each with its week's chart. */
+function agyDetail(): HTMLElement[] {
+  const u = ws.agyUsage, now = Date.now()
+  const out = [upopHead('Antigravity', 'agy', u?.at ?? 0, 'https://antigravity.google/docs/plans', 'Plans')]
+  for (const [k, name] of GROUPS) {
+    const g = u?.[k]
+    if (!g) continue
+    const item = (label: string, w: UsageWindow | undefined, len: number) => w
+      ? usageItem(label, w.pct, w.resets || undefined, len, now, w.resets > now ? resetsText(w.resets, now) : w.resets ? undefined : 'Nothing used') : null
+    out.push(usec(name, '', '', item('Current session', g.session, SESSION), item('Week', g.week, WEEK)))
+    // A chart for a week that something was used in.
+    const log = k === 'gemini' ? ws.agyUsageLog : ws.agyOtherLog
+    const chart = g.week?.pct && log ? burnup(now, log) : null
+    if (chart) out.push(chartSec(chart))
+  }
+  return out
 }
 
 /** Every limit Claude Code knows, newest figures first, with a tick for how far the window has gone. */
@@ -484,8 +506,8 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   if (isAgent(s.kind) && can) items.push({ sep: true }, ...await sessionLaunch(s))
   items.push({ sep: true }, sessionTheme(s))
   // Listening ports are looked up only when the menu opens.
-  // Not for Codex: it listens on a port of its own, which is no page to open.
-  const child = live && s.kind !== 'codex' && !s.host ? lastRun(s)?.child : undefined
+  // Not for Codex or Antigravity: each listens on a port of its own, which is no page to open.
+  const child = live && (!isAgent(s.kind) || s.kind === 'claude') && !s.host ? lastRun(s)?.child : undefined
   const ports = child
     ? (await rpc<Record<string, number[]>>('ports', { pids: { [s.id]: child }, skipRoot: s.kind === 'claude' ? [s.id] : [] }).catch(() => ({} as Record<string, number[]>)))[s.id] ?? []
     : []
@@ -750,13 +772,13 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
   window.addEventListener('pointerup', up, true)
 }
 
-// Whether Codex is installed: its button shows only then.
-let hasCodex = false
-void envInfo().then(e => { if (e.codex) { hasCodex = true; invalidate('sidebar') } }).catch(() => {})
+// Whether Codex and Antigravity are installed: their buttons show only then.
+let hasCodex = false, hasAgy = false
+void envInfo().then(e => { hasCodex = !!e.codex; hasAgy = !!e.agy; if (hasCodex || hasAgy) invalidate('sidebar') }).catch(() => {})
 
-// Next to the project name: one click starts Claude (or Codex, when installed); right-click offers a shell or a process.
+// Next to the project name: one click starts Claude (or Codex or Antigravity, when installed); right-click offers a shell or a process.
 function newClaudeButton(p: Project): HTMLElement {
-  const b = ibtn('agent', 'New Claude · right-click for Codex or a shell', () => newSession('claude', { rootId: p.roots[0]?.id }))
+  const b = ibtn('agent', 'New Claude · right-click for another agent or a shell', () => newSession('claude', { rootId: p.roots[0]?.id }))
   b.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); void menuAt(b, newMenu(p)) })
   return b
 }
@@ -766,6 +788,7 @@ function newMenu(p: Project): MenuItem[] {
   return [
     { label: 'New Claude', key: keyLabel('newClaude'), run: () => newSession('claude', { rootId: root?.id }) },
     { label: 'New Codex', key: keyLabel('newCodex'), run: () => newSession('codex', { rootId: root?.id }) },
+    { label: 'New Antigravity', key: keyLabel('newAgy'), run: () => newSession('agy', { rootId: root?.id }) },
     { label: 'New Shell', key: keyLabel('newShell'), run: () => newSession('shell', { rootId: root?.id }) },
   ]
 }
@@ -864,7 +887,7 @@ export function renderSessions(): void {
 
   const list = visibleProjects()
   if (!list.length) {
-    out.push(h('div', { class: 'empty-side' }, h('b', null, 'No projects yet. '), !boot.web ? 'Open a folder to start Claude, Codex, shells and processes in it.'
+    out.push(h('div', { class: 'empty-side' }, h('b', null, 'No projects yet. '), !boot.web ? 'Open a folder to start agents, shells and processes in it.'
       : mayAdd() ? 'Add a folder on the server to start sessions in it.' : 'A super admin can let you into one. It shows up here as soon as they do.'))
   }
 
@@ -887,6 +910,7 @@ export function renderSessions(): void {
         onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
       h('span', { class: 'glyph', title: p.open ? 'Fold' : 'Unfold', onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
       h('span', { class: 'acts' },
+        hasAgy && shown('btn.agy') ? ibtn('agy', `New Antigravity  ${keyLabel('newAgy')}`, () => newSession('agy', { rootId: p.roots[0]?.id })) : null,
         hasCodex && shown('btn.codex') ? ibtn('codex', `New Codex  ${keyLabel('newCodex')}`, () => newSession('codex', { rootId: p.roots[0]?.id })) : null,
         shown('btn.claude') ? newClaudeButton(p) : null))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))

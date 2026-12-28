@@ -245,7 +245,7 @@ body.fullscreen .sb-modes { margin-top: 9px; }
 .row .acts .ibtn { width: 22px; height: 22px; }
 /* A project's buttons stay in place, all grey. */
 .row.proj .acts { display: flex; }
-.row.proj .ibtn svg.i-agent { fill: currentColor; }
+.row.proj .ibtn svg.i-agent, .row.proj .ibtn svg.i-agy { fill: currentColor; }
 .ibtn:disabled { opacity: .35; background: none; color: var(--text2); }
 
 /* Removing: the row fades and a ring fills over the countdown; the × in it cancels. */
@@ -262,13 +262,16 @@ body.fullscreen .sb-modes { margin-top: 9px; }
 @keyframes spark-breathe { 50% { opacity: .4; } }
 .working > .glyph svg { animation: spark-turn 2.8s linear infinite; }
 .settling > .glyph svg { animation: spark-turn 2.8s linear forwards; }
+/* Antigravity's arch has no center to turn around: it breathes, on the same clock. */
+.working > .glyph svg.i-agy, .settling > .glyph svg.i-agy { animation-name: spark-breathe; animation-timing-function: ease-in-out; }
 @media (prefers-reduced-motion: reduce) {
   .working > .glyph svg { animation: spark-breathe 1.8s ease-in-out infinite; }
-  .settling > .glyph svg { animation: none; }
+  .settling > .glyph svg, .settling > .glyph svg.i-agy { animation: none; }
 }
 svg.i.i-agent { fill: #d97757; stroke: none; }
 /* OpenAI's asset has more padding; match Claude's visible mark in the same icon slot. */
 svg.i.i-codex { fill: currentColor; stroke: none; scale: 1.415; }
+svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.off .name, .row.off .glyph { color: var(--text3); }
 /* Sessions sit flush under their project's heading. */
 .row.sess { padding-left: 8px; }
@@ -697,6 +700,7 @@ body.dragging iframe, body.resizing-x .term, body.resizing-y .term { pointer-eve
 .set-nav button:hover { background: var(--hover); }
 .set-nav button.on { background: var(--sel-key); color: var(--sel-key-text); }
 .set-nav button.on svg.i { color: var(--sel-key-text); }
+.set-nav button.on svg.i-agy { fill: currentColor; }
 .set-nav button:focus-visible { outline: none; }
 .set-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
 .set-main header { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 4px 12px 0 28px; border-bottom: 0; }
@@ -867,7 +871,7 @@ button.talk-ref:hover { background: var(--press); }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 
-/* Windows view: a project's Claude and Codex sessions as soft windows on a dotted board. */
+/* Windows view: a project's agent sessions as soft windows on a dotted board. */
 .board-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column;
   background-color: color-mix(in srgb, var(--bg) 94%, var(--text)); }
 .board { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: grid; gap: 14px; padding: 14px; position: relative;

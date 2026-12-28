@@ -20,7 +20,7 @@ main() {
   curl -fsSL "$releases/SHA256SUMS" -o "$tmp/sums" || fail "no release was found at $releases"
   name=$(awk '$2 ~ /^Still-[0-9.]+\.zip$/ { print $2; exit }' "$tmp/sums")
   [ -n "$name" ] || fail "the latest release has no Mac app."
-  say "Installing Still, a desktop app for Claude Code and Codex."
+  say "Installing Still, a desktop app for Claude Code, Codex and Antigravity."
   say "Downloading $name"
   curl -fSL --progress-bar "$releases/$name" -o "$tmp/$name"
   (cd "$tmp" && grep "  $name\$" sums | shasum -a 256 -c - >/dev/null) || fail "the download doesn't match its checksum."
@@ -34,7 +34,7 @@ main() {
     fail "couldn't write to $dir."
   fi
   say "Installed $dir/Still.app"
-  say "It runs the agents you already have: install Claude Code or Codex for agent sessions."
+  say "It runs the agents you already have: install Claude Code, Codex or Antigravity for agent sessions."
   say "To remove it, delete the app and ~/Library/Application Support/Still."
   if pgrep -x Still >/dev/null 2>&1; then
     say "Still is running. Close and reopen it for the new version; your sessions come back."

@@ -6,9 +6,9 @@ phone. A phone runs no sessions of its own, so this is that and nothing else.
 - Join a server with an invite link: tap a `still://` link, or paste it.
 - The first screen shows who else is on and what each of them is at, what needs you, then each project over
   its sessions, each saying what it is doing.
-- A Claude session reads as a conversation, with its diffs, questions, plans and checklists. Choices Claude
-  asks for are buttons, which press the same keys in the terminal.
-- Start Claude or Codex, whichever the server has, and watch or type into any session. A phone is
+- A Claude or Antigravity session reads as a conversation, with its diffs and questions, and Claude's plans and
+  checklists. Choices the agent asks for are buttons, which press the same keys in the terminal.
+- Start Claude, Codex or Antigravity, whichever the server has, and watch or type into any session. A phone is
   for agents: shells and processes are neither listed nor started there. The terminal keeps the size the
   computer gave it, so looking from a phone reshapes nothing. Under the terminal are
   the keys a phone lacks (esc, arrows, ⇧⇥, ^C and so on) and a message box, which has the phone's dictation

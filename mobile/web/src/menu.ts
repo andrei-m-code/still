@@ -15,10 +15,12 @@ export interface Menu {
   at: number
   /** Several questions in a row: each by name, and whether it is answered. */
   steps: { name: string; done: boolean }[]
+  /** The key that goes on from a question with several answers: → in Claude, Return in Antigravity. */
+  next: string
 }
 
 const RULE = /^\s*[─━]{20,}\s*$/, DASHES = /^\s*[╌┄]{10,}\s*$/
-const OPTION = /^\s{0,4}(❯\s+|›\s+)?(\d{1,2})\.\s+(\[[ xX✔✓]\]\s*)?(\S.*?)\s*$/
+const OPTION = /^\s{0,4}([❯›>]\s+)?(\d{1,2})\.\s+(\[[ xX✔✓]\]\s*)?(\S.*?)\s*$/
 /** The line of keys a dialog ends with: without it, numbered lines are only a list. */
 const KEYS = /esc to (cancel|reject|exit|go back)|enter to (select|confirm|submit)|↑\/↓/i
 
@@ -30,13 +32,13 @@ export function readMenu(term: Terminal): Menu | null {
   while (from >= 0 && !RULE.test(lines[from])) from--
   const block = lines.slice(from + 1)
   const options: Menu['options'] = []
-  let at = 0, first = -1, keys = false
+  let at = 0, first = -1, keys = false, next = '\x1b[C'
   for (let i = 0; i < block.length; i++) {
     const line = block[i], m = line.match(OPTION)
     if (m && Number(m[2]) === options.length + 1) {
       if (first < 0) first = i
-      options.push({ n: Number(m[2]), label: m[4], note: '', checked: m[3] ? /[xX✔✓]/.test(m[3]) : undefined })
-      if (m[1]) at = options.length
+      options.push({ n: Number(m[2]), label: m[4].replace(/^✓ /, ''), note: '', checked: m[3] ? /[xX✔✓]/.test(m[3]) : undefined })
+      if (m[1]) { at = options.length; if (m[1][0] === '>') next = '\r' }
     } else if (options.length) {
       const t = line.trim()
       if (KEYS.test(t)) { keys = true; break }
@@ -53,8 +55,12 @@ export function readMenu(term: Terminal): Menu | null {
   } else if (above.length > 1) {
     head = above.shift()!.replace(/^Ask\s*·\s*/, '').replace(/^[☐☒]\s*/, '')
   }
-  const title = /^Submit answers/.test(options[0].label) ? 'Send these answers?' : above.pop() ?? ''
-  return { head, title, body: above, options, at, steps }
+  let title = /^Submit answers/.test(options[0].label) ? 'Send these answers?' : above.pop() ?? ''
+  // Antigravity counts its questions in the line that asks them, and ends its heading with a colon.
+  const counted = /^(Question \d+\/\d+): (.+)$/.exec(title)
+  if (counted) { title = counted[2]; head ||= counted[1].replace(/ 1\/1$/, '') }
+  head = head.replace(/:$/, '')
+  return { head, title, body: above, options, at, steps, next }
 }
 
 export interface Answer {
@@ -64,7 +70,7 @@ export interface Answer {
   words(): void
 }
 
-const FREE = /^type something|tell claude|^other\b/i
+const FREE = /^type something|tell claude|^other\b|^write-in/i
 
 export const takesWords = (m: Menu): boolean => FREE.test(m.options[m.at - 1]?.label ?? '')
 
@@ -95,5 +101,5 @@ export function menuCard(m: Menu, answer?: Answer): HTMLElement {
     ...m.options.map(option),
     !answer ? null : h('div', { class: 'm-ask-foot' },
       m.options.some(o => /^(no\b|cancel)/i.test(o.label)) ? null : h('button', { onclick: () => answer.press('\x1b') }, 'Cancel'),
-      multi ? h('button', { class: 'm-next', onclick: () => answer.press('\x1b[C') }, 'Continue') : null))
+      multi ? h('button', { class: 'm-next', onclick: () => answer.press(m.next) }, 'Continue') : null))
 }

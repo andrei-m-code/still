@@ -68,7 +68,7 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 			}
 			return web(s)
 		}
-		return map[string]any{"shell": web(h.shell), "claude": orNil(h.env.Which("claude")), "codex": orNil(h.env.Which("codex")),
+		return map[string]any{"shell": web(h.shell), "claude": orNil(h.env.Which("claude")), "codex": orNil(h.env.Which("codex")), "agy": orNil(h.env.Which("agy")),
 			"git": orNil(h.gitExe), "claudeTheme": h.claudeTheme()}, nil
 
 	case "run.spawn":

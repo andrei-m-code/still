@@ -84,7 +84,7 @@ function awakeControl(): HTMLElement {
   const st = ws.settings, on = !!st.awake, always = st.awakeWhen === 'always', held = store.keptAwake()
   // Each note fits on one line, so the two choices come out the same height.
   const when = (label: string, note: string, v: boolean) => ({ label, note, checked: always === v, run: () => actions.setAwake(true, v) })
-  const tip = 'Keep Awake\n' + (held ? `Keeping the ${computer} awake` : on ? `On: keeps the ${computer} awake while Claude or Codex works` : `Keeps the ${computer} from going to sleep by itself`)
+  const tip = 'Keep Awake\n' + (held ? `Keeping the ${computer} awake` : on ? `On: keeps the ${computer} awake while an agent works` : `Keeps the ${computer} from going to sleep by itself`)
   const cup = icon('cup')
   for (const d of ['M5.6 4.4c-.55-.65.55-1.1 0-2', 'M8.3 4.4c-.55-.65.55-1.1 0-2']) {
     const steam = document.createElementNS('http://www.w3.org/2000/svg', 'path')
@@ -95,10 +95,10 @@ function awakeControl(): HTMLElement {
   return h('div', { class: 'awake' + (on ? ' on' : '') + (held ? ' held' : '') },
     h('button', { class: 'awake-sw', 'aria-pressed': String(on), 'aria-label': 'Keep Awake', title: `${tip}  ${keyLabel('toggleAwake')}`.trim(),
       onclick: () => actions.setAwake(!on) }, cup),
-    h('button', { class: 'awake-when', 'aria-label': 'Keep awake when', title: `Keep awake: ${always ? 'always' : 'while Claude or Codex works'}`,
+    h('button', { class: 'awake-when', 'aria-label': 'Keep awake when', title: `Keep awake: ${always ? 'always' : 'while an agent works'}`,
       onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, [
         { label: `Keep the ${computer} Awake`, header: true },
-        when('While Working', 'Only while Claude or Codex is on a turn', false),
+        when('While Working', 'Only while an agent is on a turn', false),
         when('Always', 'The whole time Still is open', true),
         ...(pc ? [] : [{ sep: true }, { label: 'Keep Running with the Lid Closed', note: 'On power; on battery the Mac sleeps', checked: !!st.awakeLid,
           run: () => { st.awakeLid = !st.awakeLid || undefined; store.save(); store.syncBadge(); store.invalidate('toolbar') } }]),
@@ -114,7 +114,7 @@ function viewSwitch(c: store.Canvas, projectId: string): HTMLElement {
   const none = !on && !actions.windowSessions(projectId).length
   const b = (icn: string, label: string, sel: boolean, off = false) => {
     const el = h('button', { class: sel ? 'on' : '', role: 'radio', 'aria-checked': String(sel), 'aria-label': label,
-      title: off ? 'Show sessions as windows (needs a Claude or Codex session)' : sel ? label : `${label}  ${key}`,
+      title: off ? 'Show sessions as windows (needs an agent session)' : sel ? label : `${label}  ${key}`,
       onclick: () => { if (!sel) actions.setWindows(c, !on) } }, icon(icn), label)
     el.disabled = off
     return el

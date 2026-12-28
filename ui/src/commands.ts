@@ -51,6 +51,7 @@ export function runCommand(id: string): void {
     case 'newShell': void newSession('shell'); break
     case 'newClaude': void newSession('claude'); break
     case 'newCodex': void newSession('codex'); break
+    case 'newAgy': void newSession('agy'); break
     case 'addProcess': void newSession('process'); break
     case 'openFolder': void openFolder(); break
     case 'joinShared': openSettings('connect'); break

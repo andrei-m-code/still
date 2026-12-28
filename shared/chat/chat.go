@@ -1,4 +1,4 @@
-// Package chat reads a Claude conversation from its transcript: what a reader needs of it, and no more.
+// Package chat reads an agent's conversation, Claude's or Antigravity's, from its transcript: what a reader needs of it, and no more.
 package chat
 
 import (
@@ -16,35 +16,9 @@ import (
 // short tool results, and the "model" that answered last. "next" is where the following read starts. With tail above 0, a first
 // read takes only that much of the end, and "more" says there is something before it.
 func Read(path string, from, tail int) map[string]any {
-	f, err := os.Open(path)
-	if err != nil {
+	data, start, reset, short, ok := load(path, from, tail)
+	if !ok {
 		return map[string]any{"error": "missing"}
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || st.IsDir() {
-		return map[string]any{"error": "missing"}
-	}
-	size := int(st.Size())
-	reset := from > size
-	start := max(from, 0)
-	if reset {
-		start = 0
-	}
-	short := start == 0 && tail > 0 && size > tail
-	if short {
-		start = size - tail
-	}
-	data := make([]byte, min(size-start, 32<<20))
-	n, err := f.ReadAt(data, int64(start))
-	if err != nil && err != io.EOF {
-		return map[string]any{"error": "missing"}
-	}
-	data = data[:n]
-	if short { // from the middle of a line: that one is left to an earlier read
-		if i := bytes.IndexByte(data, '\n'); i >= 0 {
-			data, start = data[i+1:], start+i+1
-		}
 	}
 	entries := []map[string]any{}
 	model, at := "", int64(0) // the last to answer, and when the record being read was written
@@ -181,6 +155,41 @@ func Read(path string, from, tail int) map[string]any {
 		}
 	}
 	return answer(start + last + 1)
+}
+
+// load reads a transcript from byte offset from, or with tail above 0 a first time its end alone (short). start is
+// where the data begins, and reset says that the file is another than the one read before.
+func load(path string, from, tail int) (data []byte, start int, reset, short, ok bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		return
+	}
+	size := int(st.Size())
+	reset = from > size
+	if !reset {
+		start = max(from, 0)
+	}
+	short = start == 0 && tail > 0 && size > tail
+	if short {
+		start = size - tail
+	}
+	data = make([]byte, min(size-start, 32<<20))
+	n, err := f.ReadAt(data, int64(start))
+	if err != nil && err != io.EOF {
+		return
+	}
+	data = data[:n]
+	if short { // from the middle of a line: that one is left to an earlier read
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			data, start = data[i+1:], start+i+1
+		}
+	}
+	return data, start, reset, short, true
 }
 
 // human says whether a message is a person's own, where the transcript says who sent it.

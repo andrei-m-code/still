@@ -7,10 +7,11 @@
 //   still-worker hook
 //       Claude Code hook: reads the hook JSON on stdin, forwards a compact
 //       event to $STILL_SOCK. Prints nothing, always exits 0.
-//   still-worker statusline [command]
-//       Claude Code status line: forwards the JSON on stdin (it carries the
-//       account's rate limits) to $STILL_SOCK as a StatusLine event, then runs
-//       the user's own status line command, if given, on the same input.
+//   still-worker statusline [command | --env]
+//       An agent's status line (Claude Code's, Antigravity's): forwards the JSON
+//       on stdin (it carries the account's rate limits) to $STILL_SOCK as a
+//       StatusLine event, then runs the user's own status line command, if
+//       given (or named by $STILL_STATUSLINE), on the same input.
 //
 // Records (journal and replay):  type:u8 len:u32le ts_ms:u64le payload[len]
 //   'o' output bytes   'r' resize (cols:u16le rows:u16le)   'x' exit ("code sig")
@@ -214,7 +215,7 @@ static void utf8_cut(char *s, size_t max) {
 #define SLIM_ITEMS 40
 static const char *slim_drop[] = {"cwd", "permission_mode", "session_id",
                                   "hook_event_name", "stdout", "stderr", "prompt", "content", "file_text", "prompt_id",
-                                  "effort", "context_window", "model", NULL};
+                                  "effort", "context_window", "model", "email", NULL};
 // The status line's model and effort are small, and say what the session runs on: they stay.
 static int slim_status;
 static const char *jslim(const char *p, const char *e, buf_t *out, int depth) {
@@ -391,6 +392,7 @@ static int statusline_main(const char *cmd) {
       if (fd >= 0) io_close(fd);
     }
   }
+  if (cmd && !strcmp(cmd, "--env")) cmd = io_getenv("STILL_STATUSLINE");
   if (!cmd || !*cmd) return 0;
   return run_status_cmd(cmd, &in);
 }

@@ -2,10 +2,11 @@
 
 import { boot, rpc, send } from './bridge'
 
-export type Kind = 'claude' | 'codex' | 'shell' | 'process'
-/** Claude and Codex: sessions with a conversation, a working state and a name of their own. */
-export const isAgent = (k: Kind | undefined): boolean => k === 'claude' || k === 'codex'
-export const agentName = (k: Kind): string => (k === 'codex' ? 'Codex' : 'Claude')
+export type Agent = 'claude' | 'codex' | 'agy'
+export type Kind = Agent | 'shell' | 'process'
+/** Claude, Codex and Antigravity (`agy`): sessions with a conversation, a working state and a name of their own. */
+export const isAgent = (k: Kind | undefined): boolean => k === 'claude' || k === 'codex' || k === 'agy'
+export const agentName = (k: Kind): string => (k === 'codex' ? 'Codex' : k === 'agy' ? 'Antigravity' : 'Claude')
 export type Side = 'left' | 'right' | 'top' | 'bottom'
 
 /** `host` names the server a folder is on (Still Connect). Unset, it is on this Mac. */
@@ -34,13 +35,14 @@ export interface RunRec {
   child?: number; userStop?: boolean; error?: string; mode?: string
   /** The agent was in the middle of a turn when last heard of: working, or waiting for your answer. */
   busy?: 'working' | 'asking'
-  /** The agent's terminal title carries the session name: Claude started with --name, or any Codex. */
+  /** The agent's terminal title carries the session name: Claude started with --name, or any Codex or Antigravity. */
   titled?: boolean
   /** Claude started in a dark theme. It keeps drawing in it until it restarts. */
   dark?: boolean
 }
 export interface Session {
-  /** `claudeId` is the agent's conversation: Claude's session id, or Codex's thread id once it reports one. */
+  /** `claudeId` is the agent's conversation: Claude's session id, or Codex's thread or Antigravity's
+   *  conversation once it reports one. */
   id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number
   command?: string; claudeId?: string; claudeIds?: string[]; bg?: string; runs: RunRec[]
   archived?: number; pinned?: boolean; named?: boolean
@@ -72,7 +74,7 @@ export type Node = Group | Split
 export interface Canvas {
   id: string; name: string; project: string | null; tree: Node; focus: string
   lastRoot?: string | null
-  /** The windows view: the project's Claude and Codex sessions tiled as windows, and the one in front. */
+  /** The windows view: the project's agent sessions tiled as windows, and the one in front. */
   grid?: boolean; gridFocus?: string
   /** Files and diffs opened in the windows view: windows on the board beside the sessions'. Layout, order and
    *  selection name them by their view key. */
@@ -90,11 +92,10 @@ export interface Settings {
   phoneTerminal?: boolean
   optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
   showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
-  claudeArgs: string; claudeTheme?: boolean; codexArgs: string
-  /** The model and effort new sessions start with. Empty leaves the choice to Claude or Codex. */
-  claudeModel?: string; codexModel?: string; claudeEffort?: string; codexEffort?: string
-  /** Pieces turned off in Settings: the sidebar's `btn.claude`, `btn.codex`, `usage.claude.session`, `usage.claude.week`,
-   *  `usage.codex.session`, `usage.codex.week`, and the toolbar's `btn.awake`. */
+  claudeArgs: string; claudeTheme?: boolean; codexArgs: string; agyArgs: string
+  /** The model and effort new sessions start with. Empty leaves the choice to the agent. */
+  claudeModel?: string; codexModel?: string; claudeEffort?: string; codexEffort?: string; agyModel?: string; agyEffort?: string
+  /** Pieces turned off in Settings: the sidebar's `btn.<agent>`, `usage.<agent>.session`, `usage.<agent>.week`, and the toolbar's `btn.awake`. */
   hide?: string[]
   /** How the Sessions list shows projects: as headings over their sessions, or (`tree`) as rows with their sessions indented. */
   projects?: 'tree'
@@ -111,6 +112,10 @@ export interface UsageWindow { pct: number; resets: number }
 export interface ExtraUsage { used: number; limit?: number; pct?: number; currency: string }
 /** `fell` is when use was last seen to go back within a window: a limit reset was used. */
 export interface Usage { at: number; session?: UsageWindow; week?: UsageWindow; extra?: ExtraUsage; fell?: number }
+/** Antigravity's limits: one pair for Google's models, one for the other makers' (`agy.ts`). A window nothing was
+ *  used of has no time to reset at: 0. */
+export interface AgyLimits { gemini?: Pick<Usage, 'session' | 'week'>; other?: Pick<Usage, 'session' | 'week'> }
+export interface AgyUsage extends AgyLimits { at: number }
 /** A limit reset the account holds: what it is called, how many uses are left and until when (ms). `whole`: it
  *  clears the week, not one model's own limit; `used` is how much of what it clears was in use when it was listed. */
 export interface LimitReset { name: string; left: number; until?: number; usable?: boolean; whole?: boolean; used?: number }
@@ -133,9 +138,14 @@ export interface Workspace {
   /** Codex's limits, as its latest conversation recorded them, or as Codex last answered. */
   codexUsage?: Usage
   /** The limit resets each agent's account holds, as last seen. Claude Code saves its own only now and then. */
-  resets?: { claude?: Resets; codex?: Resets }
+  resets?: Partial<Record<Agent, Resets>>
   /** Codex's weekly readings, for its burn-up chart. */
   codexUsageLog?: UsageLog
+  /** Antigravity's limits as it last gave them, and the weekly readings of each group for their charts. */
+  agyUsage?: AgyUsage; agyUsageLog?: UsageLog; agyOtherLog?: UsageLog
+  /** The models Antigravity last listed, and what it ran on when it was given none. */
+  agyModels?: { at: number; list: { id: string; name: string; efforts?: string[] }[] }
+  agyOwn?: { model: string; effort?: string }
   projects: Project[]
   sessions: Record<string, Session>
   /** The servers this Mac has joined, by id. */
@@ -152,7 +162,7 @@ export interface Workspace {
 
 export const defaultSettings: Settings = {
   theme: 'system', fontSize: 13, fontFamily: '', lineHeight: 1.45, optionMeta: true, claudeHooks: true, notifications: true,
-  minContrast: 1, showHidden: true, showIgnored: false, editor: '', keys: {}, claudeArgs: '', claudeTheme: true, codexArgs: '',
+  minContrast: 1, showHidden: true, showIgnored: false, editor: '', keys: {}, claudeArgs: '', claudeTheme: true, codexArgs: '', agyArgs: '',
 }
 
 function fresh(): Workspace {
@@ -162,7 +172,7 @@ function fresh(): Workspace {
   }
 }
 
-const USAGE_ROWS = ['usage.claude.session', 'usage.claude.week', 'usage.codex.session', 'usage.codex.week']
+const USAGE_ROWS = ['usage.claude.session', 'usage.claude.week', 'usage.codex.session', 'usage.codex.week', 'usage.agy.session', 'usage.agy.week']
 
 function load(): Workspace {
   try {
@@ -189,7 +199,7 @@ export const ws: Workspace = load()
 
 export const shown = (key: string): boolean => !ws.settings.hide?.includes(key)
 /** Whether any of an agent's limits show in the sidebar. With none, Still doesn't read them. */
-export const usageOn = (who: 'claude' | 'codex'): boolean => !boot.web && (shown(`usage.${who}.session`) || shown(`usage.${who}.week`))
+export const usageOn = (who: Agent): boolean => !boot.web && (shown(`usage.${who}.session`) || shown(`usage.${who}.week`))
 export function setShown(key: string, on: boolean): void {
   const rest = (ws.settings.hide ?? []).filter(k => k !== key)
   ws.settings.hide = on ? rest : [...rest, key]
@@ -280,13 +290,15 @@ export interface Rt {
   pendingName?: string; idle?: boolean
   /** A model or effort chosen in Still for a running agent: it waits for the agent to be idle, then restarts it. */
   pendingModel?: 'wait' | 'restart'
-  /** The effort Claude's status line last reported for this run. */
+  /** The effort the agent's status line last reported for this run. */
   effort?: string
   /** Something started the current work: a prompt, Enter, a tool, a background task ending. */
   turn?: boolean
   /** The limits this run's status line last reported, to tell news from a figure said again. Empty for a run
    *  started here that has reported none yet; not set for one that was already going, whose first may be old. */
   limits?: string
+  /** Antigravity's last word on where it is (OSC 7501), and since when. Unset until it has said something. */
+  said?: { state: string; at: number }
 }
 const rts = new Map<string, Rt>()
 export function rt(sid: string): Rt {
@@ -357,7 +369,7 @@ export function attention(): { sid: string; a: Attn }[] {
   return out.sort((x, y) => rank(x.a) - rank(y.a) || x.a.since - y.a.since)
 }
 
-/** A live Claude or Codex session is busy: on its own turn, or (Claude) with a subagent it started still
+/** A live agent session is busy: on its own turn, or (Claude, Antigravity) with a subagent it started still
  *  running in the background. It isn't while it asks you something, whatever else of it runs on: a question
  *  waits for you, and the Mac is not kept awake for it. */
 export function isWorking(sid: string): boolean {

@@ -14,6 +14,9 @@ export interface Glance {
   model?: string
 }
 
+/** Whether a session's conversation can be read: Claude's and Antigravity's. Codex has its terminal alone. */
+export const told = (s: Session | undefined): boolean => s?.kind === 'claude' || s?.kind === 'agy'
+
 const known = new Map<string, Glance>()
 /** Servers too old to tell. */
 const old = new Set<string>()
@@ -25,7 +28,7 @@ export async function readGlances(list: Session[]): Promise<boolean> {
   let news = false
   await Promise.all(Object.keys(ws.hosts ?? {}).map(async host => {
     if (!isOnline(host)) { old.delete(host); return } // it may come back newer
-    const sessions = list.filter(s => s.host === host && s.kind === 'claude').map(s => s.id)
+    const sessions = list.filter(s => s.host === host && told(s)).map(s => s.id)
     if (old.has(host) || !sessions.length) return
     try {
       const r = await rpc<Record<string, Glance>>('session.glance', { host, sessions })

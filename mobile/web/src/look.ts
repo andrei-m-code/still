@@ -2,7 +2,8 @@
 // line spacing of its terminals.
 
 import { rpc } from '../../../ui/src/bridge'
-import { type Usage, online, save, ws } from '../../../ui/src/store'
+import { nearest } from '../../../ui/src/agy'
+import { type AgyUsage, type Usage, online, save, ws } from '../../../ui/src/store'
 import { refreshTermThemes, terms } from '../../../ui/src/term'
 import { paint } from '../../../ui/src/themes'
 import { h, icon } from '../../../ui/src/ui'
@@ -10,7 +11,7 @@ import { SESSION, WEEK, usageRow } from '../../../ui/src/usage'
 import { redraw } from './nav'
 
 interface Look {
-  usage?: Usage; codexUsage?: Usage
+  usage?: Usage; codexUsage?: Usage; agyUsage?: AgyUsage
   style?: { theme: string; lineHeight: number; minContrast: number }
   dark?: boolean
   themes?: Record<string, string> // sessions with colors of their own
@@ -27,7 +28,7 @@ export async function refreshLook(soon = false): Promise<void> {
   for (const host of hosts) {
     // Only the person whose computer it is gets an answer with anything in it.
     const l = await rpc<Look>('app.look', { host: host.id }).catch(() => null)
-    if (!l || !(l.style || l.usage || l.codexUsage)) continue
+    if (!l || !(l.style || l.usage || l.codexUsage || l.agyUsage)) continue
     const was = JSON.stringify(look)
     look = l
     wear(host.id, l)
@@ -71,6 +72,6 @@ export function usageFoot(): HTMLElement | null {
     const rows = [u?.session && usageRow('Session', u.session, now, SESSION), u?.week && usageRow('Week', u.week, now, WEEK)].filter(Boolean) as HTMLElement[]
     return rows.length ? h('div', { class: 'usage-group' }, h('span', { class: 'usage-who', 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows)) : null
   }
-  const groups = [group('Claude', 'agent', look.usage), group('Codex', 'codex', look.codexUsage)].filter(Boolean) as HTMLElement[]
+  const groups = [group('Claude', 'agent', look.usage), group('Codex', 'codex', look.codexUsage), group('Antigravity', 'agy', nearest(look.agyUsage, now))].filter(Boolean) as HTMLElement[]
   return groups.length ? h('footer', { class: 'usage m-usage' }, groups) : null
 }

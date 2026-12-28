@@ -18,7 +18,7 @@
     $line = Get-Content $sums | Where-Object { $_ -match '^[0-9a-f]{64}  Still-[0-9.]+-windows-x64\.zip$' } | Select-Object -First 1
     if (-not $line) { throw 'The latest release has no Windows app.' }
     $hash, $name = $line -split '  '
-    Write-Host 'Installing Still, a desktop app for Claude Code and Codex.'
+    Write-Host 'Installing Still, a desktop app for Claude Code, Codex and Antigravity.'
     Write-Host "Downloading $name"
     $zip = Join-Path $tmp $name
     Invoke-WebRequest "$releases/$name" -OutFile $zip -UseBasicParsing
@@ -44,7 +44,7 @@
     $link.Save()
 
     Write-Host "Installed $app, and added Still to the Start menu."
-    Write-Host 'It runs the agents you already have: install Claude Code or Codex for agent sessions.'
+    Write-Host 'It runs the agents you already have: install Claude Code, Codex or Antigravity for agent sessions.'
     Write-Host "To remove it, delete $dir, the Start menu entry and $(Join-Path $env:LOCALAPPDATA 'Still')."
     if (Get-Process Still -ErrorAction SilentlyContinue) {
       Write-Host 'Still is running. Close and reopen it for the new version; your sessions come back.'

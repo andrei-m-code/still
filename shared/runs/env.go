@@ -190,7 +190,7 @@ func (e *Env) Which(name string) string {
 	}
 	e.once.Do(e.resolve)
 	dirs := filepath.SplitList(e.full["PATH"])
-	if name == "claude" || name == "codex" {
+	if name == "claude" || name == "codex" || name == "agy" {
 		dirs = append(dirs, filepath.Join(e.Home, ".local/bin"), filepath.Join(e.Home, ".claude/local"), "/opt/homebrew/bin", "/usr/local/bin")
 	}
 	for _, d := range dirs {
@@ -208,6 +208,11 @@ func (e *Env) windowsWhich(name string) string {
 	}
 	if p, err := exec.LookPath(name); err == nil && filepath.IsAbs(p) {
 		return p
+	}
+	if name == "agy" { // where its installer puts it
+		if p := filepath.Join(os.Getenv("LOCALAPPDATA"), "agy", "bin", "agy.exe"); os.Getenv("LOCALAPPDATA") != "" && Executable(p) {
+			return p
+		}
 	}
 	if name == "claude" || name == "codex" {
 		for _, dir := range []string{".local/bin", ".claude/local"} {
