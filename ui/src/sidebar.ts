@@ -26,6 +26,7 @@ import {
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo, toast } from './ui'
 import { openSettings } from './settings'
+import { dropDocs } from './views'
 
 const sb = () => document.getElementById('sidebar')!
 let bodyEl: HTMLElement
@@ -395,7 +396,7 @@ export function toggleSidebar(): void {
   ws.sidebar.hidden = !ws.sidebar.hidden
   document.body.classList.toggle('sb-hidden', ws.sidebar.hidden)
   save()
-  invalidate('toolbar')
+  invalidate('toolbar', 'explorer') // the files weren't read while nobody saw them
 }
 
 export function setMode(m: 'sessions' | 'files' | 'changes'): void {
@@ -416,6 +417,7 @@ function renderBody(): void {
   const m = ws.sidebar.mode
   const want = m === 'sessions' ? sessionsEl : m === 'files' ? explorer.el : changes.el
   if (bodyEl.firstElementChild !== want) {
+    editing?.blur() // a name being typed is kept, as when clicking away: a field taken off the page gets no blur
     bodyEl.replaceChildren(want)
     bodyEl.scrollTop = 0
   }
@@ -855,7 +857,7 @@ async function removeProject(p: Project): Promise<void> {
   dropProject(p)
 }
 
-export function renderSessions(): void {
+function renderSessions(): void {
   if (ws.sidebar.mode !== 'sessions' || !sessionsEl || editing?.isConnected) return
   const sel = selectedSid()
   const out: HTMLElement[] = []
@@ -864,13 +866,13 @@ export function renderSessions(): void {
   if (mixed.length) {
     out.push(h('div', { class: 'sec' }, h('span', { class: 'grow' }, 'Canvases'), ibtn('plus', 'New Canvas', () => promptCanvas())))
     for (const c of mixed) {
-      const row = h('div', { class: 'row' + (ws.active === c.id ? ' sel' : ''), onclick: () => activate(c.id) },
+      const row = h('div', { class: 'row' + (ws.active === c.id ? ' sel' : ''), 'data-canvas': c.id, onclick: () => activate(c.id) },
         h('span', { class: 'glyph' }, icon('canvas')), h('span', { class: 'name' }, c.name))
       row.addEventListener('contextmenu', e => {
         e.preventDefault()
         void popup([
           { label: 'Rename…', run: async () => { const v = await prompt('Rename canvas', '', [{ value: c.name }], 'Rename'); if (v?.[0].trim()) { c.name = v[0].trim(); save(); invalidate('sidebar', 'toolbar') } } },
-          { label: 'Delete Canvas', run: () => { delete ws.canvases[c.id]; if (ws.active === c.id) ws.active = visibleProjects()[0]?.canvas ?? null; save(); invalidate('sidebar', 'canvas', 'toolbar') } },
+          { label: 'Delete Canvas', run: () => { dropDocs(c); delete ws.canvases[c.id]; if (ws.active === c.id) ws.active = visibleProjects()[0]?.canvas ?? null; save(); invalidate('sidebar', 'canvas', 'toolbar') } },
         ], e.clientX, e.clientY)
       })
       out.push(row)

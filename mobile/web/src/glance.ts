@@ -3,7 +3,7 @@
 
 import { rpc } from '../../../ui/src/bridge'
 import { isOnline } from '../../../ui/src/connect'
-import { type Session, ws } from '../../../ui/src/store'
+import { type Session, isWorking, ws } from '../../../ui/src/store'
 
 export interface Glance {
   state?: 'working' | 'asking'
@@ -23,8 +23,25 @@ const old = new Set<string>()
 
 export const glance = (sid: string): Glance | undefined => known.get(sid)
 
+/** Keeps the glances of what a screen lists while it shows: asked every 3 s while an agent among them works, and
+ *  four times less often while all rest, when each would only say what it said before. `news` hears of a change.
+ *  Returns what stops it. */
+export function followGlances(list: () => Session[], news: () => void): () => void {
+  let asked = 0
+  const ask = () => {
+    const all = list()
+    const moving = all.some(s => told(s) && (isWorking(s.id) || known.get(s.id)?.state === 'working'))
+    if (document.hidden || (!moving && Date.now() - asked < 12_000)) return
+    asked = Date.now()
+    void readGlances(all).then(any => { if (any) news() })
+  }
+  ask()
+  const timer = setInterval(ask, 3000)
+  return () => clearInterval(timer)
+}
+
 /** Asks each server about its sessions among these, and says whether anything is new. */
-export async function readGlances(list: Session[]): Promise<boolean> {
+async function readGlances(list: Session[]): Promise<boolean> {
   let news = false
   await Promise.all(Object.keys(ws.hosts ?? {}).map(async host => {
     if (!isOnline(host)) { old.delete(host); return } // it may come back newer

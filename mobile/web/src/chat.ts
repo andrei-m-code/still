@@ -3,6 +3,7 @@
 
 import { rpc } from '../../../ui/src/bridge'
 import { sess } from '../../../ui/src/store'
+import { terms } from '../../../ui/src/term'
 import { h, icon, setKids } from '../../../ui/src/ui'
 import { type ChatEntry } from '../../../ui/src/views'
 import { doing } from './glance'
@@ -23,8 +24,12 @@ interface Reply { entries?: Entry[]; next?: number; reset?: boolean; more?: bool
 /** A pause long enough to say when it went on. */
 const PAUSE = 10 * 60_000
 
-/** How much of a long conversation's end is read at first, and how often what is new is asked for. */
-const FIRST = 384 << 10, EVERY = 1200
+/** How much of a long conversation's end is read at first, and the most a server reads back: asked for more, it
+ *  answers with the end alone. */
+const FIRST = 384 << 10, MOST = 8 << 20
+/** How often what is new is asked for: while the agent's screen has moved in the last few seconds, and now and
+ *  then while it rests. An agent that writes to its conversation draws on its screen too. */
+const EVERY = 1200, MOVED = 3000, RESTING = 6000
 
 export interface Chat {
   el: HTMLElement
@@ -59,14 +64,14 @@ function diff(was = '', is = ''): HTMLElement | null {
 }
 
 export function chat(sid: string, failed: (why: string) => void): Chat {
-  let next = 0, tail = FIRST, conversation = '', timer = 0, busy = false, on = false
+  let next = 0, tail = FIRST, conversation = '', timer = 0, busy = false, on = false, readAt = -Infinity
   let stick = true, keep = 0 // at the bottom; or how far from it to stay while earlier messages come in
   let last = 0, model = '' // when the last entry was written, and who answered
   const calls = new Map<string, (result: Entry) => void>() // what a call's result changes, by the call's id
   const tasks = new Map<string, { subject: string; status: string }>()
   let board: HTMLElement | null = null // the checklist, which stands where it last changed
 
-  const earlier = h('button', { class: 'm-earlier', hidden: true, onclick: () => { keep = el.scrollHeight - el.scrollTop; tail *= 4; clear(); void read() } }, 'Show earlier messages')
+  const earlier = h('button', { class: 'm-earlier', hidden: true, onclick: () => { keep = el.scrollHeight - el.scrollTop; tail = Math.min(tail * 4, MOST); clear(); void read() } }, 'Show earlier messages')
   const list = h('div', { class: 'm-talk' })
   const waiting = h('div', { class: 'm-pending' })
   const now = h('div', { class: 'm-now' })
@@ -94,7 +99,7 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
       if (from !== next || asked !== conversation || size !== tail) return // started over while reading
       if (!r.error) {
         if (r.reset) clear()
-        if (!from) earlier.hidden = !r.more
+        if (!from) earlier.hidden = !r.more || tail >= MOST
         next = r.next ?? 0
         if (r.model) model = r.model
         add(r.entries ?? [])
@@ -113,19 +118,24 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
     if (!entries.length) return
     const follow = stick
     for (const e of entries) {
-      if (e.at && e.r !== 'res') {
-        if (!last || (e.r === 'u' && e.at - last > PAUSE)) list.append(h('div', { class: 'm-mark' }, when(e.at)))
-        last = e.at
-      }
-      if (e.r === 'res') { calls.get(e.id ?? '')?.(e); calls.delete(e.id ?? '') }
-      else if (e.r === 'tool') call(e)
-      else if (e.r === 'mark') list.append(h('div', { class: 'm-mark' }, e.t ?? ''))
-      else if (e.r === 'u') { list.append(h('div', { class: 'm-say' }, e.t ?? '')); heard(e.t ?? '') }
-      else list.append(h('div', { class: 'm-reply' }, ...markdown(e.t ?? '')))
+      // What a tool was given is the agent's own writing: one that isn't as expected is left out, not the rest.
+      try { entry(e) } catch (x) { console.error(x) }
     }
     const what = now.querySelector('.m-what')
     if (what) what.textContent = at() || 'Working'
     if (keep) { el.scrollTop = el.scrollHeight - keep; keep = 0 } else if (follow) bottom()
+  }
+
+  function entry(e: Entry): void {
+    if (e.at && e.r !== 'res') {
+      if (!last || (e.r === 'u' && e.at - last > PAUSE)) list.append(h('div', { class: 'm-mark' }, when(e.at)))
+      last = e.at
+    }
+    if (e.r === 'res') { calls.get(e.id ?? '')?.(e); calls.delete(e.id ?? '') }
+    else if (e.r === 'tool') call(e)
+    else if (e.r === 'mark') list.append(h('div', { class: 'm-mark' }, e.t ?? ''))
+    else if (e.r === 'u') { list.append(h('div', { class: 'm-say' }, e.t ?? '')); heard(e.t ?? '') }
+    else list.append(h('div', { class: 'm-reply' }, ...markdown(e.t ?? '')))
   }
 
   /** A call of a tool: questions, a plan and tasks each have a card; the rest are lines of work. */
@@ -216,13 +226,14 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
   const tick = () => {
     clearTimeout(timer)
     if (!on) return
-    if (!document.hidden) void read()
+    const t = performance.now()
+    if (!document.hidden && (t - readAt >= RESTING || t - (terms.get(sid)?.outAt ?? 0) < MOVED)) { readAt = t; void read() }
     timer = window.setTimeout(tick, EVERY)
   }
 
   return {
     el,
-    start: () => { if (!on) { on = true; tick() } },
+    start: () => { if (!on) { on = true; readAt = -Infinity; tick() } },
     stop: () => { on = false; clearTimeout(timer) },
     sent: text => {
       if (text.length < 3) return // an answer to a menu, not a message

@@ -40,9 +40,10 @@ func (g *Git) Info(path string) Info {
 	if g.Exe == "" {
 		return Info{}
 	}
-	r := g.run(path, 5*time.Second, "rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir")
+	// One call says it all on a branch that has a commit, which is nearly always, and this is asked often.
+	r := g.run(path, 5*time.Second, "rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir", "--abbrev-ref", "HEAD")
 	l := strings.Split(strings.TrimRight(r.Text(), "\n"), "\n")
-	if r.Code != 0 || len(l) < 3 {
+	if len(l) < 3 {
 		return Info{}
 	}
 	// Git writes some of these in full and some from here. Both are made alike, to compare them.
@@ -52,8 +53,12 @@ func (g *Git) Info(path string) Info {
 		}
 		return files.Real(s)
 	}
-	branch := strings.TrimSpace(g.run(path, 5*time.Second, "symbolic-ref", "--short", "-q", "HEAD").Text())
-	if branch == "" {
+	// With no commit yet git fails at HEAD, after the folders; with no branch checked out it says HEAD; and a
+	// name it had to tell apart from a tag's or a remote's comes as "heads/…". Those are asked for one by one.
+	branch := ""
+	if r.Code == 0 && len(l) > 3 && l[3] != "HEAD" && !strings.HasPrefix(l[3], "heads/") {
+		branch = l[3]
+	} else if branch = strings.TrimSpace(g.run(path, 5*time.Second, "symbolic-ref", "--short", "-q", "HEAD").Text()); branch == "" {
 		if h := g.run(path, 5*time.Second, "rev-parse", "--short", "HEAD"); h.Code == 0 {
 			branch = "@" + strings.TrimSpace(h.Text())
 		}
@@ -147,8 +152,9 @@ func (g *Git) Act(root string, a Act) Text {
 		return failed(missing)
 	}
 	env := append(append([]string{}, g.Env...), "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true", "GIT_MERGE_AUTOEDIT=no")
+	// A path is a file's name and never a pattern: "app/[id]/page.tsx" would stage, or discard, "app/i/page.tsx" too.
 	run := func(timeout time.Duration, input []byte, args ...string) proc.Output {
-		return proc.Run(g.Exe, append([]string{"-c", "core.quotepath=off", "-c", "color.ui=false"}, args...),
+		return proc.Run(g.Exe, append([]string{"--literal-pathspecs", "-c", "core.quotepath=off", "-c", "color.ui=false"}, args...),
 			proc.Options{Dir: root, Env: env, Input: input, Timeout: timeout})
 	}
 	quick := func(args ...string) proc.Output { return run(30*time.Second, nil, args...) }

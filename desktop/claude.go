@@ -4,6 +4,7 @@ package main
 import (
 	"encoding/json"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -12,7 +13,14 @@ import (
 // claudeUsage is the plan usage Claude Code last fetched and cached in ~/.claude.json: the two limits the sidebar
 // shows and every limit it lists, with the time it fetched them.
 func (h *host) claudeUsage() any {
-	c := object(readJSON(filepath.Join(h.home, ".claude.json"))["cachedUsageUtilization"])
+	// The file holds a record of every project Claude Code was used in, megabytes for some, and this is read
+	// every minute: only the part that is wanted is made into values.
+	var file struct {
+		Cached map[string]any `json:"cachedUsageUtilization"`
+	}
+	raw, _ := os.ReadFile(filepath.Join(h.home, ".claude.json"))
+	json.Unmarshal(raw, &file)
+	c := file.Cached
 	at, ok := number(c["fetchedAtMs"])
 	u := object(c["utilization"])
 	if !ok || u == nil {

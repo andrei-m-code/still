@@ -1,5 +1,7 @@
-// Package client speaks Still Connect from the app's side. The Mac app has its own, in Swift; this one is the
-// Windows app's, and shows what any other client would have to do.
+// Package client speaks Still Connect from a client's side, plainly: it signs in, asks and waits for the
+// answer, and reads what a session prints. The server's tests are written with it, and the Windows and Linux
+// app signs in with a password through it. The apps' own connections are made for their page
+// (native/Connect.swift, desktop/connect.go, web/src/link.ts).
 package client
 
 import (
@@ -160,6 +162,10 @@ func (c *Client) Call(method string, args, result any) error {
 	}
 	ch := make(chan wire.Rep, 1)
 	c.mu.Lock()
+	if c.err != nil { // the connection has ended, and nobody is left to answer or to say so
+		c.mu.Unlock()
+		return c.err
+	}
 	c.next++
 	id := c.next
 	c.waiting[id] = ch

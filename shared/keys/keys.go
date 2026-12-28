@@ -1,10 +1,12 @@
 // Package keys holds what a server and a device prove themselves with.
 //
 // A server has one key. Its pin, a hash of the public half, travels in every invite link, so a client knows
-// whom it talks to from the first byte, with no domain and no certificate authority. A device (one Mac of one
-// person) has a key too, and signs the server's challenge with it instead of sending a password.
+// whom it talks to from the first byte, with no domain and no certificate authority. A device (a computer, a
+// phone or a browser of one person) has a key too, and signs the server's challenge with it instead of sending
+// a password.
 //
-// Both are P-256: it is what the Mac's Keychain and its TLS do without extra code.
+// Both are P-256: it is what every client has without extra code (CryptoKit on a Mac and an iPhone, Java on
+// Android, a browser's own), and what TLS takes.
 package keys
 
 import (
@@ -55,7 +57,13 @@ func Load(dir string) (*Identity, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		// Under another name until it is whole: half a key under its own would stop every start from then on.
+		tmp := path + ".new"
+		if err := os.WriteFile(tmp, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			os.Remove(tmp)
 			return nil, err
 		}
 	} else {
@@ -169,9 +177,21 @@ func Nonce() []byte {
 	return b
 }
 
-// Device is one device's key, as a client holds it. The Mac app keeps its own in the Keychain; this one is for
-// tools and tests.
+// Device is one device's key, as a client holds it. An app keeps its 32 bytes in device.key in its data
+// folder, the Mac app by its own code.
 type Device struct{ key *ecdsa.PrivateKey }
+
+// DeviceFrom is the key those 32 bytes are.
+func DeviceFrom(raw []byte) (*Device, error) {
+	key, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), raw)
+	if err != nil {
+		return nil, err
+	}
+	return &Device{key}, nil
+}
+
+// Bytes are the 32 bytes to keep.
+func (d *Device) Bytes() ([]byte, error) { return d.key.Bytes() }
 
 // NewDevice makes a key.
 func NewDevice() (*Device, error) {

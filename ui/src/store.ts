@@ -1,6 +1,7 @@
 // Workspace model (persisted) and runtime state (not persisted).
 
-import { boot, rpc, send } from './bridge'
+import { boot, mobile, native, rpc, send } from './bridge'
+import { toast } from './ui'
 
 export type Agent = 'claude' | 'codex' | 'agy'
 export type Kind = Agent | 'shell' | 'process'
@@ -29,6 +30,9 @@ export interface Host {
   read?: Record<string, number>
   /** It runs on this computer and shows this app's sessions. */
   self?: boolean
+  /** A computer of your Still Cloud account, reached through it: `id` is what Still Cloud calls the computer,
+   *  there are no addresses, and `pin` is the key its server showed when last reached. */
+  cloud?: boolean; pin?: string
 }
 export interface RunRec {
   id: string; started: number; ended?: number; code?: number; sig?: number; lost?: boolean
@@ -95,7 +99,8 @@ export interface Settings {
   claudeArgs: string; claudeTheme?: boolean; codexArgs: string; agyArgs: string
   /** The model and effort new sessions start with. Empty leaves the choice to the agent. */
   claudeModel?: string; codexModel?: string; claudeEffort?: string; codexEffort?: string; agyModel?: string; agyEffort?: string
-  /** Pieces turned off in Settings: the sidebar's `btn.<agent>`, `usage.<agent>.session`, `usage.<agent>.week`, and the toolbar's `btn.awake`. */
+  /** Pieces turned off in Settings: the sidebar's `btn.<agent>`, `usage.<agent>.session`, `usage.<agent>.week`
+   *  and `git.changes` (the count of uncommitted files), and the toolbar's `btn.awake`. */
   hide?: string[]
   /** How the Sessions list shows projects: as headings over their sessions, or (`tree`) as rows with their sessions indented. */
   projects?: 'tree'
@@ -174,6 +179,13 @@ function fresh(): Workspace {
 
 const USAGE_ROWS = ['usage.claude.session', 'usage.claude.week', 'usage.codex.session', 'usage.codex.week', 'usage.agy.session', 'usage.agy.week']
 
+/** A workspace was saved and couldn't be taken: it is damaged, or a newer Still wrote it. Still starts empty and
+ *  leaves it as it is: nothing is saved over it until its user says so (`startOver`, asked in main.ts). A phone
+ *  keeps only which servers it has joined, and starts over by itself. */
+let untaken = false
+export const unreadable = (): boolean => untaken
+export function startOver(): void { untaken = false; save() }
+
 function load(): Workspace {
   try {
     if (boot.ws) {
@@ -192,6 +204,7 @@ function load(): Workspace {
   } catch (e) {
     console.error('workspace unreadable', e)
   }
+  untaken = !!boot.ws && !mobile
   return fresh()
 }
 
@@ -220,13 +233,30 @@ export const uuid = (): string => crypto.randomUUID()
 
 /** Called on every save: what changed may be someone else's to hear of. */
 export const onSave: (() => void)[] = []
-let saveTimer = 0
+let saveTimer = 0, unsaved = false
+function write(): Promise<unknown> {
+  clearTimeout(saveTimer)
+  saveTimer = 0
+  return rpc('ws.save', { json: JSON.stringify(ws) }).then(() => { unsaved = false }, e => {
+    // It didn't reach the disk (a full one, say), so what changed is in memory only. That is said once, and the
+    // save is tried again every few seconds until it lands: nothing else may change meanwhile to try it.
+    if (!unsaved) toast(`Still couldn’t save your projects and layout: ${String((e as Error)?.message ?? e)}`, true)
+    unsaved = true
+    if (!saveTimer) saveTimer = window.setTimeout(write, 5000)
+  })
+}
 export function save(now = false): Promise<unknown> | void {
   for (const f of onSave) f()
+  if (untaken) return now ? Promise.resolve() : undefined
+  if (now) return write()
   clearTimeout(saveTimer)
-  if (now) return rpc('ws.save', { json: JSON.stringify(ws) }).catch(() => {})
-  saveTimer = window.setTimeout(() => rpc('ws.save', { json: JSON.stringify(ws) }).catch(() => {}), 250)
+  saveTimer = window.setTimeout(write, 250)
 }
+// A save that still waits is made at once when the page goes out of sight or away, since a phone or a browser may
+// never come back from that, and when the app says it is about to close (`flush`).
+native.flush = () => { if (saveTimer) void write() }
+document.addEventListener('visibilitychange', () => { if (document.hidden) native.flush() })
+window.addEventListener('pagehide', native.flush)
 
 // ------------------------------------------------------------ lookups
 
@@ -330,19 +360,24 @@ export function invalidate(...ts: Topic[]): void {
   for (const t of ts) dirty.add(t)
   if (!raf) raf = requestAnimationFrame(flush)
 }
-const after: (() => void)[] = []
-/** Runs once the pending render has happened. */
+const after = new Set<() => void>()
+/** Runs once the pending render has happened. Asked for again before that, the same function still runs once:
+ *  a window out of sight renders nothing, for hours, while what happens goes on asking. */
 export function afterRender(f: () => void): void {
-  after.push(f)
+  after.add(f)
   if (!raf) raf = requestAnimationFrame(flush)
 }
 function flush(): void {
   raf = 0
   const ts = [...dirty]
   dirty.clear()
-  for (const t of ts) listeners.get(t)?.forEach(f => f())
+  // One that throws doesn't take the rest of the frame with it.
+  const run = (f: () => void) => { try { f() } catch (e) { console.error(e) } }
+  for (const t of ts) listeners.get(t)?.forEach(run)
   syncSpin()
-  for (const f of after.splice(0)) f()
+  const fs = [...after]
+  after.clear()
+  fs.forEach(run)
 }
 
 /**
@@ -378,8 +413,10 @@ export function isWorking(sid: string): boolean {
   return r.agent === 'working' || !!s?.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
 }
 
-// The native side is told only when a value changes: this is called on every change of state.
-let badgeSent = -1, busySent = -1, awakeSent = 0
+// The native side is told only when a value changes: this is called on every change of state. A page that has
+// just loaded has told it nothing, and the app may be older than the page (a reload): it could still be holding
+// the Mac awake for the page before, so the first word always goes out.
+let badgeSent = -1, busySent = -1, awakeSent = -1
 /** Whether the Mac is being kept awake right now: the toolbar's cup steams. */
 export const keptAwake = (): boolean => awakeSent > 0
 export function syncBadge(): void {

@@ -3,7 +3,7 @@
 
 import { rpc } from '../../../ui/src/bridge'
 import { type Item, type Porcelain, parse } from '../../../ui/src/porcelain'
-import { basename, dirname, proj, rootById } from '../../../ui/src/store'
+import { basename, dirname, isWorking, proj, rootById } from '../../../ui/src/store'
 import { type MenuItem, alert, h, icon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
 import { type Pane, docScreen } from './files'
 import { push } from './nav'
@@ -18,13 +18,14 @@ export function changesPane(projectId: string): Pane {
   const box = h('div', { class: 'm-commit' }, message, commitButton)
   let st: Status | null = null
   let busy = ''
-  let timer = 0
+  let timer = 0, read = 0 // when the status was last read
 
   const root = () => rootById(rootId)?.root
 
   async function load(): Promise<void> {
     const r = root()
     if (!r) return
+    read = Date.now()
     const res = await rpc<any>('git.status', { path: r.path, host: r.host }).catch((e: Error) => ({ error: e.message }))
     // Git names files from the top of the repository, and only those of the project's folder show.
     const under = r.git?.top && r.path.startsWith(r.git.top + '/') ? r.path.slice(r.git.top.length + 1) + '/' : ''
@@ -148,7 +149,11 @@ export function changesPane(projectId: string): Pane {
     shown: () => {
       void load()
       clearInterval(timer)
-      timer = window.setInterval(() => { if (!document.hidden && !busy) void load() }, 6000)
+      // Files change while an agent of yours works there: read every 6 s then, and four times less often otherwise.
+      timer = window.setInterval(() => {
+        if (document.hidden || busy) return
+        if (Date.now() - read >= 24_000 || proj(projectId)?.sessions.some(isWorking)) void load()
+      }, 6000)
     },
     covered: () => clearInterval(timer),
   }

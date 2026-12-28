@@ -51,7 +51,7 @@ export function openTalk(at?: string, to?: string, start?: string): void {
   invalidate('toolbar')
 }
 
-export function closeTalk(): void {
+function closeTalk(): void {
   if (!panel) return
   const had = panel.contains(document.activeElement)
   panel.remove()
@@ -218,7 +218,7 @@ function seen(): void {
 }
 
 function line(m: Msg): HTMLElement {
-  return h('div', { class: 'talk-msg', 'data-id': String(m.id), title: time(m.at), oncontextmenu: (e: MouseEvent) => lineMenu(e, m) },
+  return h('div', { class: 'talk-line', 'data-id': String(m.id), title: time(m.at), oncontextmenu: (e: MouseEvent) => lineMenu(e, m) },
     ...rich(m.text), m.ref ? refChip(m.ref) : null)
 }
 

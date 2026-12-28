@@ -76,9 +76,7 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-text b, .m-text small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .m-text b { font-size: 16px; font-weight: 500; line-height: 22px; letter-spacing: -.012em; }
 .m-text small { font-size: 13px; line-height: 18px; letter-spacing: 0; color: var(--text3); }
-.m-row > .st, .m-row > .meta { flex: none; font-size: 13px; letter-spacing: 0; color: var(--text3); font-variant-numeric: tabular-nums; }
-.m-row > .st.input { color: var(--warn); }
-.m-row > .st.failed { color: var(--danger); }
+.m-row > .meta { flex: none; font-size: 13px; letter-spacing: 0; color: var(--text3); font-variant-numeric: tabular-nums; }
 .m-row.danger .m-text b { color: var(--danger); }
 .m-row .m-act { width: 36px; height: 36px; margin: 0 -6px; color: var(--text3); }
 .m-row .m-act svg.i { width: 18px; height: 18px; }
@@ -359,7 +357,7 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-usage { padding: 4px 10px calc(6px + var(--bottom)); }
 .m-scroll:has(+ div > .m-usage) { padding-bottom: 8px; }
 .m-spark:has(.i-agy) { animation: spark-breathe 2.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .m-spark:has(.i-agy), .m-screen.m-in, .m-sheet, .m-scrim, .m-spark, .m-loading i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .m-spark:has(.i-agy), .m-sheet, .m-scrim, .m-spark, .m-loading i { animation: none; } }
 
 /* Who else is here, under the title. */
 .m-with { flex: none; display: flex; align-items: center; gap: 9px; padding: 0 18px 8px; font-size: 13px; line-height: 20px; color: var(--text2); }

@@ -22,6 +22,6 @@ cp build/windows/Still.exe build/windows/still-worker.exe "$work/app/"
 rm -f "$out/Still-$version-windows-x64.zip"
 zipup "$work/app" "$out/Still-$version-windows-x64.zip"
 
-(cd "$out" && ls Still-* | xargs shasum -a 256 | sed 's/ \*/  /' > SHA256SUMS)
+(cd "$out" && ls Still-*.dmg Still-*.zip | xargs shasum -a 256 | sed 's/ \*/  /' > SHA256SUMS)
 rm -rf "$work"
 cat "$out/SHA256SUMS"

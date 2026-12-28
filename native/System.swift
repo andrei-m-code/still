@@ -27,6 +27,9 @@ enum Paths {
 
 struct Output { var code: Int32; var out: Data; var err: String; var text: String { String(decoding: out, as: UTF8.self) } }
 
+/// Runs a program and returns what it wrote. Past `timeout` it is told to end, then killed. Once it is gone, what
+/// it wrote is waited for a moment and no longer: something it started may hold the pipes open for good (a daemon
+/// out of a shell's startup file), and whoever waits here would wait with it.
 func run(_ exe: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil, input: Data? = nil,
          timeout: TimeInterval = 15, maxOut: Int = 32 << 20) -> Output {
   let p = Process()
@@ -39,31 +42,38 @@ func run(_ exe: String, _ args: [String], cwd: String? = nil, env: [String: Stri
   p.standardError = e
   p.standardInput = input == nil ? FileHandle.nullDevice : i
   var out = Data(), err = Data()
-  let g = DispatchGroup()
+  let exited = DispatchSemaphore(value: 0), drained = DispatchSemaphore(value: 0), lock = NSLock()
+  p.terminationHandler = { _ in exited.signal() }
   do { try p.run() } catch { return Output(code: -1, out: Data(), err: "\(error.localizedDescription)") }
-  g.enter()
-  DispatchQueue.global().async {
-    while true {
-      let d = o.fileHandleForReading.availableData
-      if d.isEmpty { break }
-      if out.count < maxOut { out.append(d) }
+  // Read as it comes, with no thread parked on a pipe: the page asks about many folders at once.
+  func gather(_ pipe: Pipe, _ take: @escaping (Data) -> Void) {
+    pipe.fileHandleForReading.readabilityHandler = { h in
+      let d = h.availableData
+      if d.isEmpty { h.readabilityHandler = nil; drained.signal(); return }
+      lock.lock(); take(d); lock.unlock()
     }
-    g.leave()
   }
-  g.enter()
-  DispatchQueue.global().async { err = e.fileHandleForReading.readDataToEndOfFile(); g.leave() }
+  gather(o) { if out.count < maxOut { out.append($0) } }
+  gather(e) { if err.count < maxOut { err.append($0) } }
   if let input {
     DispatchQueue.global().async {
-      i.fileHandleForWriting.write(input)
-      try? i.fileHandleForWriting.close()
+      let w = i.fileHandleForWriting
+      _ = fcntl(w.fileDescriptor, F_SETNOSIGPIPE, 1) // it may end without reading, and that must not end Still
+      try? w.write(contentsOf: input)
+      try? w.close()
     }
   }
-  let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
-  DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
-  p.waitUntilExit()
-  killer.cancel()
-  g.wait()
-  return Output(code: p.terminationStatus, out: out, err: String(decoding: err, as: UTF8.self))
+  if exited.wait(timeout: .now() + timeout) == .timedOut {
+    p.terminate()
+    if exited.wait(timeout: .now() + 2) == .timedOut { kill(p.processIdentifier, SIGKILL); _ = exited.wait(timeout: .now() + 2) }
+  }
+  let limit = DispatchTime.now() + 1
+  if drained.wait(timeout: limit) == .timedOut || drained.wait(timeout: limit) == .timedOut {
+    o.fileHandleForReading.readabilityHandler = nil
+    e.fileHandleForReading.readabilityHandler = nil
+  }
+  lock.lock(); defer { lock.unlock() }
+  return Output(code: p.isRunning ? -1 : p.terminationStatus, out: out, err: String(decoding: err, as: UTF8.self))
 }
 
 // MARK: - Login environment
@@ -189,6 +199,7 @@ enum FS {
     var st = stat()
     guard stat(path, &st) == 0 else { return ["error": String(cString: strerror(errno))] }
     if (st.st_mode & S_IFMT) == S_IFDIR { return ["error": "Is a folder"] }
+    if (st.st_mode & S_IFMT) != S_IFREG { return ["error": "Not a file"] }  // opening a pipe would wait for good
     guard let h = FileHandle(forReadingAtPath: path) else { return ["error": "Permission denied"] }
     defer { try? h.close() }
     let d = (try? h.read(upToCount: max)) ?? Data()
@@ -204,20 +215,30 @@ enum FS {
   }
 
   /// Saves an edited file in place, keeping its mode and links. With `mtime`, only if the file hasn't changed
-  /// on disk since it was read.
+  /// on disk since it was read. Not by writing a file beside it and renaming that: a hard link, a file mounted
+  /// into a container and whoever has it open would be left with the old one.
   static func write(_ path: String, text: String, mtime: Double?) -> [String: Any] {
     var st = stat()
     guard stat(path, &st) == 0 else { return ["error": "This file no longer exists."] }
     if (st.st_mode & S_IFMT) == S_IFDIR { return ["error": "Is a folder"] }
+    if (st.st_mode & S_IFMT) != S_IFREG { return ["error": "Not a file"] }
     let now = Double(st.st_mtimespec.tv_sec) * 1000 + Double(st.st_mtimespec.tv_nsec) / 1e6
     if let m = mtime, abs(m - now) > 1 { return ["conflict": true] }
-    guard let h = FileHandle(forWritingAtPath: path) else { return ["error": "Still can’t write this file. Check its permissions."] }
+    guard let h = FileHandle(forUpdatingAtPath: path) else { return ["error": "Still can’t write this file. Check its permissions."] }
     defer { try? h.close() }
-    do {
-      try h.truncate(atOffset: 0)
-      try h.write(contentsOf: Data(text.utf8))
+    // Written over what is there and cut to length after, so the file is never empty on the way. When the new
+    // text doesn't go in (a full disk), what was there is put back.
+    let old = (try? h.readToEnd()) ?? Data()
+    func put(_ d: Data) throws {
+      try h.seek(toOffset: 0)
+      try h.write(contentsOf: d)
+      try h.truncate(atOffset: UInt64(d.count))
       try h.synchronize()
-    } catch { return ["error": error.localizedDescription] }
+    }
+    do { try put(Data(text.utf8)) } catch {
+      let back = (try? put(old)) != nil
+      return ["error": error.localizedDescription + (back ? "" : " The file may be incomplete now.")]
+    }
     return ["mtime": statInfo(path)["mtime"] ?? now]
   }
 
@@ -260,7 +281,8 @@ enum FS {
 
 enum Git {
   static var exe: String? { Env.shared.which("git") }
-  static let safe = ["--no-optional-locks", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "color.ui=false"]
+  /// A file's name is that file, never a pattern: `app/[id]/page.tsx` would match `app/i/page.tsx` too.
+  static let safe = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "color.ui=false"]
 
   static func info(_ path: String) -> [String: Any] {
     guard let git = exe else { return ["git": false] }
@@ -311,7 +333,7 @@ enum Git {
     env["GIT_EDITOR"] = "true"
     env["GIT_MERGE_AUTOEDIT"] = "no"
     func g(_ args: [String], timeout: TimeInterval = 30, input: Data? = nil) -> Output {
-      run(git, ["-c", "core.quotepath=off", "-c", "color.ui=false"] + args, cwd: root, env: env, input: input, timeout: timeout)
+      run(git, ["--literal-pathspecs", "-c", "core.quotepath=off", "-c", "color.ui=false"] + args, cwd: root, env: env, input: input, timeout: timeout)
     }
     func done(_ r: Output) -> [String: Any] {
       let err = r.err.trimmingCharacters(in: .whitespacesAndNewlines), out = r.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -486,7 +508,7 @@ final class ImageScheme: NSObject, WKURLSchemeHandler {
     let path = url.path
     DispatchQueue.global(qos: .userInitiated).async {
       var st = stat()
-      let data: Data? = stat(path, &st) == 0 && st.st_size <= 256 << 20 ? FileManager.default.contents(atPath: path) : nil
+      let data: Data? = stat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG && st.st_size <= 256 << 20 ? FileManager.default.contents(atPath: path) : nil
       DispatchQueue.main.async {
         guard self.stopped.remove(id) == nil else { return }
         guard let data = data else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
@@ -506,8 +528,23 @@ final class ImageScheme: NSObject, WKURLSchemeHandler {
 /// Returns the two limits the sidebar shows and every limit Claude lists (all models, per model),
 /// with the time Claude fetched them.
 enum ClaudeUsage {
+  private static let lock = NSLock()
+  private static var seen = "", answer: Any = NSNull()
+
+  /// Asked every minute and whenever Still comes to the front, and the file holds much besides: it is read again
+  /// only when it has changed.
   static func cached() -> Any {
-    guard let data = try? Data(contentsOf: URL(fileURLWithPath: Paths.home + "/.claude.json")),
+    let path = Paths.home + "/.claude.json"
+    var st = stat()
+    guard stat(path, &st) == 0 else { return NSNull() }
+    let stamp = "\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec) \(st.st_size)"
+    lock.lock(); defer { lock.unlock() }
+    if stamp != seen { answer = read(path); seen = stamp }
+    return answer
+  }
+
+  private static func read(_ path: String) -> Any {
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let c = root["cachedUsageUtilization"] as? [String: Any],
           let at = c["fetchedAtMs"] as? Double,
@@ -699,6 +736,10 @@ enum Codex {
     return out
   }
 
+  /// What marks a rollout's line as one that records limits. A week's rollouts are many megabytes of which a few
+  /// lines matter, so they are searched as bytes.
+  private static let limits = Data("\"rate_limits\"".utf8)
+
   /// The weekly limit over the last week, as `[time, percent, resets]` (ms): every reading the week's
   /// conversations recorded, oldest first.
   static func history() -> Any {
@@ -708,9 +749,9 @@ enum Codex {
     var out: [[Double]] = []
     for f in rollouts(["sessions"]) where f.hasSuffix(".jsonl") {
       guard let m = (try? fm.attributesOfItem(atPath: f))?[.modificationDate] as? Date, m > since,
-            let text = try? String(contentsOfFile: f, encoding: .utf8) else { continue }
-      for line in text.split(separator: "\n") where line.contains("\"rate_limits\"") && line.count < 20_000 {
-        guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+            let data = try? Data(contentsOf: URL(fileURLWithPath: f), options: .mappedIfSafe) else { continue }
+      for line in data.split(separator: 0x0A) where line.count < 20_000 && line.range(of: limits) != nil {
+        guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
               let at = (o["timestamp"] as? String).flatMap({ frac.date(from: $0) }),
               let rl = (o["payload"] as? [String: Any])?["rate_limits"] as? [String: Any] else { continue }
         for k in ["primary", "secondary"] {
@@ -733,9 +774,10 @@ enum Codex {
     defer { try? h.close() }
     let size = (try? h.seekToEnd()) ?? 0
     try? h.seek(toOffset: size > (1 << 20) ? size - (1 << 20) : 0)
-    guard let tail = String(data: h.readDataToEndOfFile(), encoding: .utf8) else { return NSNull() }
-    for line in tail.split(separator: "\n").reversed() where line.contains("\"rate_limits\"") {
-      guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+    // The cut may land inside a character, or a line: either way that line isn't JSON, and is passed over.
+    let tail = (try? h.readToEnd()) ?? Data()
+    for line in tail.split(separator: 0x0A).reversed() where line.range(of: limits) != nil {
+      guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
             let rl = (o["payload"] as? [String: Any])?["rate_limits"] as? [String: Any] else { continue }
       let frac = ISO8601DateFormatter()
       frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

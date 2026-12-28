@@ -1,6 +1,6 @@
 // One xterm.js view per session. Lives as long as the session, mounts wherever the canvas puts it.
 
-import { type ITheme, Terminal } from '@xterm/xterm'
+import { type IDisposable, type ITheme, Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
@@ -113,6 +113,7 @@ export class TermView {
   private endbar?: HTMLElement
   private jump?: HTMLElement
   private findbar?: HTMLElement
+  private findCount?: IDisposable
   private ro?: ResizeObserver
   private fitTimer = 0
   private sent = ''
@@ -266,12 +267,12 @@ export class TermView {
 
   focus(): void { if (this.opened) this.term.focus() }
 
-  private wheelRest = 0
-  /** Scrolls by a wheel event over this terminal, focused or not: a mouse-reporting app (Claude's full
-   *  screen) gets wheel reports at the pointer, and anything else scrolls its scrollback. */
   /** The program has asked for mouse reports, so the wheel goes to it rather than to the scrollback. */
   readsMouse(): boolean { return this.opened && this.term.modes.mouseTrackingMode !== 'none' }
 
+  private wheelRest = 0
+  /** Scrolls by a wheel event over this terminal, focused or not: a mouse-reporting app (Claude's full
+   *  screen) gets wheel reports at the pointer, and anything else scrolls its scrollback. */
   wheel(e: WheelEvent): boolean {
     if (!this.opened) return false
     const screen = this.el.querySelector('.xterm-screen')
@@ -387,7 +388,7 @@ export class TermView {
       const d = this.fit.proposeDimensions()
       if (d && isFinite(d.cols) && isFinite(d.rows)) return { cols: Math.max(20, d.cols), rows: Math.max(4, d.rows) }
     }
-    return { cols: this.term.cols || 100, rows: this.term.rows || 30 }
+    return { cols: this.term.cols, rows: this.term.rows }
   }
 
   applySettings(): void {
@@ -420,6 +421,7 @@ export class TermView {
 
   /** Binds this view to a run. `fresh` keeps what is on screen (a new run in the same session). */
   attach(runId: string, fresh: boolean): void {
+    if (this.run !== runId) this.title = '' // the last run's title says nothing of this one
     this.run = runId
     this.live = true
     this.status = ''
@@ -548,7 +550,8 @@ export class TermView {
     this.cover(true)
     try {
       const hist = await rpc<any>('run.history', { id: runId, max: 4 << 20, host: sess(this.sid)?.host }).catch(() => null)
-      if (!hist || hist.none) return false
+      // A run attached while this was read (a teammate started the session again): its screen stays.
+      if (!hist || hist.none || this.live) return false
       this.replaying = true
       this.term.reset()
       await this.play(hist.cols, hist.rows, b64(hist.b64))
@@ -640,7 +643,7 @@ export class TermView {
       if (!q) { this.search.clearDecorations(); cnt.textContent = ''; return }
       back ? this.search.findPrevious(q, { decorations: deco }) : this.search.findNext(q, { decorations: deco, incremental: !back })
     }
-    this.search.onDidChangeResults(r => { cnt.textContent = r.resultCount ? `${r.resultIndex + 1} of ${r.resultCount}` : input.value ? 'No results' : '' })
+    this.findCount = this.search.onDidChangeResults(r => { cnt.textContent = r.resultCount ? `${r.resultIndex + 1} of ${r.resultCount}` : input.value ? 'No results' : '' })
     input.addEventListener('input', () => go())
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey) }
@@ -659,6 +662,7 @@ export class TermView {
 
   closeFind(): void {
     this.search.clearDecorations()
+    this.findCount?.dispose()
     this.findbar?.remove()
     this.findbar = undefined
     this.focus()

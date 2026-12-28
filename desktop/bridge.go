@@ -105,6 +105,7 @@ func literals(args []any) string {
 // page at once; a stream is gathered for a few milliseconds at a time.
 func (o *outbox) pump() {
 	var last time.Time
+	var js []byte // the script, built in place: output is most of it, and megabytes a second when a program prints
 	for first := range o.items {
 		batch := []outItem{first}
 		size := len(first.data)
@@ -138,15 +139,19 @@ func (o *outbox) pump() {
 				break gather
 			}
 		}
-		scripts := make([]string, len(batch))
+		js = js[:0]
 		for i, it := range batch {
-			if it.data != nil {
-				scripts[i] = "__still.d(" + literals([]any{it.run, base64.StdEncoding.EncodeToString(it.data)}) + ")"
-			} else {
-				scripts[i] = it.js
+			if i > 0 {
+				js = append(js, ';')
 			}
+			if it.data == nil {
+				js = append(js, it.js...)
+				continue
+			}
+			js = append(append(append(js, "__still.d("...), literals([]any{it.run})...), `,"`...)
+			js = append(base64.StdEncoding.AppendEncode(js, it.data), `")`...) // base64 needs no escaping
 		}
-		o.eval(strings.Join(scripts, ";"))
+		o.eval(string(js))
 		last = time.Now()
 	}
 }

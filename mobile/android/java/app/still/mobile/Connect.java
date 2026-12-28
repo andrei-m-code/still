@@ -1,14 +1,26 @@
 package app.still.mobile;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -53,21 +65,40 @@ final class Connect {
 
   private interface Done { void run(Object result, String error); }
 
+  /** What Still Cloud answered: the status, or none (0) when it can't be reached, and the answer's fields. */
+  private interface Answered { void run(int code, JSONObject said); }
+
+  /** A sign-in to a Still Cloud account: where it is, and the token it gave this phone. */
+  private static final class Cloud {
+    final String url, token;
+
+    Cloud(String url, String token) {
+      this.url = url;
+      this.token = token;
+    }
+  }
+
   private final Output out;
   private final Signer signer;
   private final String deviceName;
+  private final File cloudFile;
+  /** The sign-in, once `cloudFile` has been read. It is never handed to the page. */
+  private Cloud cloud;
+  private boolean cloudRead;
   private final ScheduledExecutorService loop = Executors.newSingleThreadScheduledExecutor(r -> {
     Thread t = new Thread(r, "still-connect");
     t.setDaemon(true);
     return t;
   });
-  private final Map<String, Link> links = new HashMap<>(); // by the server's pin, which is also how the page names it
+  private final Map<String, Link> links = new HashMap<>(); // by what the page calls the server: its pin, or a computer's id at Still Cloud
   private final Map<String, Link> byRun = new HashMap<>();
   private boolean paused;
 
-  Connect(Signer signer, String deviceName, Output out) {
+  /** `cloudFile` is where the sign-in to Still Cloud is kept: a file of the app's own, which no backup takes. */
+  Connect(Signer signer, String deviceName, File cloudFile, Output out) {
     this.signer = signer;
     this.deviceName = deviceName;
+    this.cloudFile = cloudFile;
     this.out = out;
   }
 
@@ -83,21 +114,25 @@ final class Connect {
       Link known = links.get(inv.pin);
       Link l = known != null ? known : new Link(inv.pin, inv.addrs);
       links.put(inv.pin, l);
-      List<String> addrs = new ArrayList<>(inv.addrs);
-      for (String a : l.addrs) if (!addrs.contains(a)) addrs.add(a);
-      l.addrs = addrs;
+      // The link's addresses are tried for this, and kept once the server has taken its secret. Whoever knows a
+      // server's key can write a link to it with addresses of their own: kept, those would be asked first on every
+      // connection after.
+      l.offer(inv.addrs);
       // A phone that is on this server already joins one more project there, over the connection it has.
       l.whenGreeted((ignored, err) -> {
-        if (err != null) { if (l.device == null) links.remove(inv.pin); reply.fail(err); return; }
+        if (err != null) { l.offered = null; if (l.device == null) links.remove(inv.pin); reply.fail(err); return; }
         JSONObject args = new JSONObject();
         try {
           args.put("secret", inv.secret).put("name", name).put("email", email).put("device", deviceName)
               .put("key", signer.publicKey()).put("sig", sign("join", l.nonce, l.pin));
         } catch (Exception e) {
+          l.offered = null;
           reply.fail("This phone couldn’t make its key: " + e.getMessage());
           return;
         }
         l.call("join", args, false, (r, e) -> {
+          List<String> all = l.route();
+          l.offered = null;
           String device = r instanceof JSONObject ? ((JSONObject) r).optString("device", "") : "";
           if (device.isEmpty()) {
             if (l.device == null) { l.close(); links.remove(inv.pin); }
@@ -105,6 +140,7 @@ final class Connect {
             return;
           }
           JSONObject res = (JSONObject) r;
+          l.addrs = all;
           l.signedIn(device, res.optString("person", ""));
           try {
             reply.ok(new JSONObject().put("host", l.describe()).put("project", res.optString("project", "")));
@@ -132,11 +168,13 @@ final class Connect {
 
   /** Leaves a server alone: its connection closes and isn't made again. */
   void forget(String pin) {
-    loop.execute(() -> {
-      Link l = links.remove(pin);
-      if (l != null) l.close();
-      byRun.values().removeIf(x -> x.pin.equals(pin));
-    });
+    loop.execute(() -> leave(pin));
+  }
+
+  private void leave(String pin) {
+    Link l = links.remove(pin);
+    if (l != null) l.close();
+    byRun.values().removeIf(x -> x.pin.equals(pin));
   }
 
   /** A request of the page that names a server. */
@@ -204,6 +242,193 @@ final class Connect {
     return WebSocket.base64url(signer.sign(("still-connect/1 " + purpose + " " + nonce + " " + pin).getBytes(StandardCharsets.UTF_8)));
   }
 
+  // ------------------------------------------------------------ Still Cloud
+
+  /** Signs this phone in to a Still Cloud account. The password goes there once; the token it gives is what stays. */
+  void cloudSignIn(String url, String email, String password, Reply reply) {
+    loop.execute(() -> {
+      String at = cloudUrl(url);
+      if (at == null) { reply.fail("Still Cloud’s address starts with https://"); return; }
+      JSONObject post = new JSONObject();
+      try {
+        post.put("email", email).put("password", password).put("device", deviceName);
+      } catch (JSONException e) {
+        reply.fail("Bad request");
+        return;
+      }
+      ask(at, null, "/app/signin", post, (code, said) -> {
+        if (code == 0) { reply.fail("Still Cloud can’t be reached at " + URI.create(at).getHost().replaceAll("[\\[\\]]", "") + "."); return; }
+        String token = text(said, "token"), error = text(said, "error");
+        if (code != 200 || token.isEmpty()) { reply.fail(error.isEmpty() ? "Still Cloud didn’t take the sign-in." : error); return; }
+        leaveCloud(); // the computers of whoever was signed in before
+        keep(new Cloud(at, token));
+        try {
+          reply.ok(new JSONObject().put("url", at).put("account", orNull(said.opt("account"))));
+        } catch (JSONException e) {
+          reply.fail(e.getMessage());
+        }
+      });
+    });
+  }
+
+  /** The account's computers, as Still Cloud lists them now. Nothing (null) when nobody is signed in, or when
+   *  Still Cloud no longer takes the sign-in. */
+  void cloudComputers(Reply reply) {
+    loop.execute(() -> {
+      Cloud at = signedIn();
+      if (at == null) { reply.ok(null); return; }
+      ask(at.url, at.token, "/app/computers", null, (code, said) -> {
+        if (code == 0) { reply.fail("Still Cloud can’t be reached."); return; }
+        if (cloud != at) { reply.ok(null); return; } // signed out meanwhile
+        if (code == 401) { leaveCloud(); keep(null); reply.ok(null); return; }
+        if (code != 200) { reply.fail("Still Cloud can’t be reached."); return; }
+        try {
+          reply.ok(new JSONObject().put("url", at.url).put("account", orNull(said.opt("account"))).put("computers", orNull(said.opt("computers"))));
+        } catch (JSONException e) {
+          reply.fail(e.getMessage());
+        }
+      });
+    });
+  }
+
+  void cloudSignOut(Reply reply) {
+    loop.execute(() -> {
+      Cloud at = signedIn();
+      if (at != null) ask(at.url, at.token, "/app/signout", new JSONObject(), (code, said) -> { });
+      leaveCloud();
+      keep(null);
+      reply.ok(true);
+    });
+  }
+
+  /** Connects to a computer of the Still Cloud account, through Still Cloud, and stays connected. */
+  void openComputer(String id, Reply reply) {
+    loop.execute(() -> {
+      Cloud at = signedIn();
+      if (at == null) { reply.fail("Sign in to Still Cloud first."); return; }
+      if (!id.matches("[A-Za-z0-9_-]{1,64}")) { reply.fail("Bad request"); return; }
+      Link old = links.get(id);
+      if (old != null && (old.through == null || !old.through.token.equals(at.token))) leave(id); // another sign-in since
+      Link known = links.get(id);
+      Link l = known != null ? known : new Link(id, new ArrayList<>(), at);
+      links.put(id, l);
+      l.wanted = true;
+      if (l.up) { // a page that started over hasn't heard it
+        out.event(id, "up", l.describe().toString());
+        reply.ok(l.describe());
+        return;
+      }
+      l.whenUp((ignored, err) -> { if (err != null) reply.fail(err); else reply.ok(l.describe()); });
+    });
+  }
+
+  /** Lets go of every computer that is reached through Still Cloud. */
+  private void leaveCloud() {
+    for (Link l : new ArrayList<>(links.values())) if (l.through != null) leave(l.pin);
+  }
+
+  /** The sign-in that is kept, or null. */
+  private Cloud signedIn() {
+    if (cloudRead) return cloud;
+    cloudRead = true;
+    try {
+      JSONObject o = new JSONObject(new String(Files.readAllBytes(cloudFile.toPath()), StandardCharsets.UTF_8));
+      String url = cloudUrl(text(o, "url")), token = text(o, "token");
+      if (url != null && !token.isEmpty()) cloud = new Cloud(url, token);
+    } catch (IOException | JSONException e) {
+      // nobody has signed in
+    }
+    return cloud;
+  }
+
+  /** Saves a sign-in, or with null forgets the one there is. One that can't be saved holds until the app closes. */
+  private void keep(Cloud at) {
+    cloud = at;
+    cloudRead = true;
+    if (at == null) { cloudFile.delete(); return; }
+    File next = new File(cloudFile.getPath() + ".new");
+    try (FileOutputStream file = new FileOutputStream(next)) {
+      file.write(new JSONObject().put("url", at.url).put("token", at.token).toString().getBytes(StandardCharsets.UTF_8));
+    } catch (IOException | JSONException e) {
+      next.delete();
+      return;
+    }
+    if (!next.renameTo(cloudFile)) next.delete();
+  }
+
+  /** Still Cloud's address as it is kept, with nothing after the host: https, or plain http to this phone alone
+   *  (a try-out). Null for any other. */
+  private static String cloudUrl(String text) {
+    try {
+      URI u = new URI(text.trim());
+      String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT), host = u.getHost();
+      if (host == null || host.isEmpty() || u.getRawUserInfo() != null) return null;
+      boolean here = host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]");
+      if (!scheme.equals("https") && !(scheme.equals("http") && here)) return null;
+      return scheme + "://" + host + (u.getPort() < 0 ? "" : ":" + u.getPort());
+    } catch (URISyntaxException e) {
+      return null;
+    }
+  }
+
+  /** Asks Still Cloud one thing, on a thread of its own: the answer may take a while, and every server would wait
+   *  for it here. `done` hears of it on this thread. */
+  private void ask(String url, String token, String path, JSONObject post, Answered done) {
+    Thread t = new Thread(() -> {
+      int code = 0;
+      JSONObject said = new JSONObject();
+      HttpURLConnection c = null;
+      try {
+        c = (HttpURLConnection) new URL(url + path).openConnection();
+        c.setConnectTimeout(15_000);
+        c.setReadTimeout(15_000);
+        c.setRequestProperty("Accept", "application/json");
+        if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
+        if (post != null) {
+          c.setRequestMethod("POST");
+          c.setRequestProperty("Content-Type", "application/json");
+          c.setDoOutput(true);
+          try (OutputStream body = c.getOutputStream()) {
+            body.write(post.toString().getBytes(StandardCharsets.UTF_8));
+          }
+        }
+        code = c.getResponseCode();
+        try (InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream()) {
+          if (in != null) said = new JSONObject(new String(read(in, 4 << 20), StandardCharsets.UTF_8));
+        }
+      } catch (Exception e) {
+        // not reached, which leaves no status, or an answer that says nothing
+      } finally {
+        if (c != null) c.disconnect();
+      }
+      int status = code;
+      JSONObject fields = said;
+      try {
+        loop.execute(() -> done.run(status, fields));
+      } catch (RejectedExecutionException e) {
+        // the app is going, and nobody waits for the answer
+      }
+    }, "still-cloud");
+    t.setDaemon(true);
+    t.start();
+  }
+
+  /** What a stream holds, or the first `most` bytes of it and a little more. */
+  private static byte[] read(InputStream in, int most) throws IOException {
+    ByteArrayOutputStream all = new ByteArrayOutputStream();
+    byte[] buffer = new byte[1 << 14];
+    for (int n = in.read(buffer); n > 0 && all.size() < most; n = in.read(buffer)) all.write(buffer, 0, n);
+    return all.toByteArray();
+  }
+
+  /** A field that is text, or nothing: a number or a yes is no token, and no name. */
+  private static String text(JSONObject o, String name) {
+    Object v = o.opt(name);
+    return v instanceof String ? (String) v : "";
+  }
+
+  private static Object orNull(Object v) { return v == null ? JSONObject.NULL : v; }
+
   /** An invite link, `still://join/<host:port>[,…]/<pin>#<secret>`. */
   static final class Invite {
     private static final Pattern LINK = Pattern.compile("still://join/([^/#]+)/([A-Za-z0-9_-]{43})#([A-Za-z0-9_-]{16,128})");
@@ -236,8 +461,16 @@ final class Connect {
 
   /** The connection to one server. */
   private final class Link implements WebSocket.Listener {
+    /** What the page calls the server, and what its events are named by: its pin, or a computer's id at Still Cloud. */
     final String pin;
+    /** Still Cloud and this phone's token there, when the server is a computer reached through it:
+     *  `wss://<cloud>/app/c/<computer>/`, with Still Cloud's own certificate, and let in on the account's word. */
+    final Cloud through;
+    /** The server's own pin: the one an invite named, or the one a computer's server showed in its greeting. */
+    private String key;
     List<String> addrs;
+    /** The addresses of the link being joined by, tried before the server's own until the join has ended. */
+    List<String> offered;
     String device;
     /** Keep it connected: once this phone has signed in, a connection that drops is made again. */
     boolean wanted, up, greeted;
@@ -245,6 +478,7 @@ final class Connect {
     private JSONObject hello = new JSONObject();
     private WebSocket conn;
     private int trying, failures; // which address
+    private String at; // the address `conn` is to
     private ScheduledFuture<?> retry, pings;
     private long nextId;
     private int nextChannel;
@@ -253,16 +487,20 @@ final class Connect {
     private final Map<Integer, String> channels = new HashMap<>();
     final Map<String, Integer> byRun = new HashMap<>();
 
-    Link(String pin, List<String> addrs) {
+    Link(String pin, List<String> addrs) { this(pin, addrs, null); }
+
+    Link(String pin, List<String> addrs, Cloud through) {
       this.pin = pin;
       this.addrs = addrs;
+      this.through = through;
+      key = through == null ? pin : "";
     }
 
     JSONObject describe() {
       try {
         return new JSONObject().put("id", pin).put("name", hello.optString("name", "")).put("os", hello.optString("os", ""))
             .put("version", hello.optString("version", "")).put("addrs", new JSONArray(addrs))
-            .put("device", device == null ? "" : device).put("person", person);
+            .put("device", device == null ? "" : device).put("person", person).put("pin", key);
       } catch (JSONException e) {
         throw new IllegalStateException(e);
       }
@@ -289,9 +527,34 @@ final class Connect {
       retry = null;
     }
 
+    /** Takes the addresses of a link to join by. An address that is being tried is left to answer, and the first
+     *  of these comes after it: a server that has moved answers at none of the old ones. */
+    void offer(List<String> addrs) {
+      offered = addrs;
+      if (conn != null && !greeted) trying = -1;
+    }
+
+    /** Where the server is looked for, in turn. */
+    List<String> route() {
+      if (offered == null) return addrs;
+      List<String> all = new ArrayList<>(offered);
+      for (String a : addrs) if (!all.contains(a)) all.add(a);
+      return all;
+    }
+
     private void dial() {
-      if (conn != null || trying >= addrs.size()) return;
-      conn = new WebSocket(addrs.get(trying), pin, this);
+      List<String> to = route();
+      if (conn != null || trying >= (through != null ? 1 : to.size())) return;
+      if (through != null) {
+        // A computer has the one address, at Still Cloud, which lets this connection through on the token's word.
+        String url = through.url;
+        at = "";
+        conn = new WebSocket(url.substring(url.indexOf("//") + 2), url.startsWith("https:"), "/app/c/" + pin + "/", this,
+            "Authorization: Bearer " + through.token);
+      } else {
+        at = to.get(trying);
+        conn = new WebSocket(at, pin, this);
+      }
       conn.start();
     }
 
@@ -300,7 +563,11 @@ final class Connect {
     }
 
     @Override public void closed(WebSocket from, String why) {
-      if (!loop.isShutdown()) loop.execute(() -> lost(from, why));
+      try {
+        loop.execute(() -> lost(from, why));
+      } catch (RejectedExecutionException e) {
+        // the app is going, and nobody waits to hear of it
+      }
     }
 
     /** The connection is gone: the next address is tried, or, signed in before, it is made again in a while. */
@@ -308,7 +575,7 @@ final class Connect {
       if (conn != c || c == null) return;
       boolean wasUp = up, wasGreeted = greeted;
       teardown(why);
-      if (!wasGreeted && trying + 1 < addrs.size() && !paused) { trying++; dial(); return; } // the next address may be the one that works from here
+      if (!wasGreeted && trying + 1 < route().size() && !paused) { trying++; dial(); return; } // the next address may be the one that works from here
       List<Done> greetings = onGreeted, ups = onUp;
       onGreeted = new ArrayList<>();
       onUp = new ArrayList<>();
@@ -392,19 +659,25 @@ final class Connect {
     }
 
     private void signIn() {
-      if (device == null) return;
-      String d = device;
+      if (device == null && through == null) return;
+      String d = device == null ? "" : device;
       JSONObject args = new JSONObject();
       try {
-        args.put("device", d).put("sig", sign("auth", nonce, pin));
+        // Through Still Cloud the server takes this phone's key on the account's word, and says which device it is.
+        if (through != null) args.put("device", deviceName).put("key", signer.publicKey()).put("sig", sign("signin", nonce, key));
+        else args.put("device", d).put("sig", sign("auth", nonce, pin));
       } catch (Exception e) {
         lastWord = "This phone couldn’t sign in: " + e.getMessage();
         lost(conn, lastWord);
         return;
       }
       WebSocket c = conn;
-      call("auth", args, false, (r, e) -> {
-        if (r instanceof JSONObject) { signedIn(d, ((JSONObject) r).optString("person", "")); return; }
+      call(through != null ? "cloud" : "auth", args, false, (r, e) -> {
+        if (r instanceof JSONObject) {
+          JSONObject in = (JSONObject) r;
+          signedIn(through != null ? in.optString("device", d) : d, in.optString("person", ""));
+          return;
+        }
         if (conn != c) return; // the connection went first
         // Turned away, and not for want of a network: the server no longer knows this phone. Asking again won't help.
         wanted = false;
@@ -424,6 +697,13 @@ final class Connect {
       wanted = true;
       up = true;
       failures = 0;
+      // The address that answered is asked first from now on, here and in what the page keeps: on another network
+      // the ones before it may never answer, and each is waited on for 8 seconds at every connection.
+      if (addrs.indexOf(at) > 0) {
+        addrs = new ArrayList<>(addrs);
+        addrs.remove(at);
+        addrs.add(0, at);
+      }
       List<Done> ups = onUp;
       onUp = new ArrayList<>();
       for (Done d : ups) d.run(null, null);
@@ -485,8 +765,17 @@ final class Connect {
       JSONObject d = data instanceof JSONObject ? (JSONObject) data : new JSONObject();
       switch (name) {
         case "hello": {
-          String n = d.optString("nonce", "");
-          if (n.isEmpty() || !d.optString("pin", "").equals(pin)) return;
+          String n = d.optString("nonce", ""), p = d.optString("pin", "");
+          if (n.isEmpty() || (through == null && !p.equals(pin))) return;
+          if (through != null) {
+            // Still Cloud passed the connection on to the computer's own server, which says so and shows its key.
+            if (text(d, "cloud").isEmpty()) {
+              lastWord = "The server on that computer is older than Still Cloud. Update it.";
+              lost(conn, lastWord);
+              return;
+            }
+            key = p;
+          }
           if (d.optInt("v", 0) > VERSION) {
             lastWord = "This server is newer than your Still. Update Still to connect to it.";
             wanted = false;
@@ -499,7 +788,7 @@ final class Connect {
           List<Done> greetings = onGreeted;
           onGreeted = new ArrayList<>();
           for (Done done : greetings) done.run(null, null);
-          if (device != null && (wanted || !onUp.isEmpty())) signIn();
+          if ((device != null || through != null) && (wanted || !onUp.isEmpty())) signIn();
           return;
         }
         case "bye":

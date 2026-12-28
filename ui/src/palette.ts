@@ -47,7 +47,8 @@ function marked(s: string, idx: number[]): (string | HTMLElement)[] {
   return out
 }
 
-const fileCache = new Map<string, { at: number; files: string[] }>()
+// The files of the folder last searched, for half a minute: one list, not one for every folder ever searched.
+let fileCache: { root: string; at: number; files: string[] } | undefined
 
 export function openPalette(mode: Mode = 'sessions'): void {
   const overlay = document.getElementById('overlay')!
@@ -191,9 +192,8 @@ export function openPalette(mode: Mode = 'sessions'): void {
 
   if (root && mode !== 'commands') {
     const path = root === '~' ? null : rootById(root)?.root.path
-    const cached = fileCache.get(root)
-    if (cached && Date.now() - cached.at < 30000) { files = cached.files; render() }
-    else if (path) rpc<string[]>('fs.walk', { path, host: hostOf(root) }).then(f => { files = f; fileCache.set(root, { at: Date.now(), files: f }); if (input.isConnected) render() }).catch(() => { files = []; render() })
+    if (fileCache?.root === root && Date.now() - fileCache.at < 30000) { files = fileCache.files; render() }
+    else if (path) rpc<string[]>('fs.walk', { path, host: hostOf(root) }).then(f => { files = f; fileCache = { root, at: Date.now(), files: f }; if (input.isConnected) render() }).catch(() => { files = []; render() })
     else { files = []; render() }
   }
 }

@@ -74,5 +74,6 @@ build/still-dbg snap "$W/shot.png"
 ```
 
 `eval` runs its script as the body of an async function and prints what it returns. `window.__s` has `actions`,
-`store`, `terms`, `runCommand` and `setTheme`. When you're done, stop the copy with `kill -9 <pid>` and delete
+`store`, `terms`, `runCommand` and `setTheme`. When you're done, stop the demo sessions (`return await shots.cleanup()` after the
+script, as above: `kill -9` alone leaves them running), stop the copy with `kill -9 <pid>` and delete
 the demo transcripts in `~/.claude/projects/-private-tmp-still-demo-demo-*`.

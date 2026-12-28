@@ -2,7 +2,7 @@
 
 import { activate, reconcile, refreshRootInfo } from './actions'
 import * as actions from './actions'
-import { boot as bootInfo, native, rpc, send, windows, pc, computer } from './bridge'
+import { boot as bootInfo, native, rpc, send, windows, pc, computer, fileManager } from './bridge'
 import { boardControls, renderCanvas } from './canvas'
 import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
@@ -17,7 +17,7 @@ import { cv, invalidate, on, proj, rootById, tildify, ws } from './store'
 import { messageItem, startTalk, talkButton } from './talkpanel'
 import { terms } from './term'
 import * as transfer from './transfer'
-import { h, ibtn, icon, menuAt } from './ui'
+import { alert, h, ibtn, icon, menuAt } from './ui'
 
 // ------------------------------------------------------------ toolbar
 
@@ -197,12 +197,28 @@ native.drop = (items, x, y) => {
   const folder = items.find(i => i.dir)
   if (folder) void actions.openFolder(folder.path)
 }
+// Branches change from terminals inside Still, and from outside it: the project in front is asked about when Still
+// comes to the front, and every ten seconds while it stays there. The others are read when Still opens, and their
+// branch follows the status that is read for their count of uncommitted files.
+const readFront = (): void => proj(cv()?.project ?? '')?.roots.forEach(r => void refreshRootInfo(r.id))
 const prevFocus = native.focus
 native.focus = on => {
   prevFocus(on)
   if (on) {
     explorer.refresh()
-    for (const p of store.visibleProjects()) for (const r of p.roots) void refreshRootInfo(r.id)
+    readFront()
+  }
+}
+
+/** A saved workspace that couldn't be read is left as it is, and nothing is saved over it until this is answered. */
+async function askStartOver(): Promise<void> {
+  for (;;) {
+    const r = await alert('Still couldn’t read what it had saved',
+      'What it kept of your projects, sessions and layout is damaged, or a newer Still wrote it. It is left as it is, and nothing is saved until you start over, which replaces it.',
+      bootInfo.web ? ['Start Over', 'Cancel'] : ['Start Over', `Show in ${fileManager}`, 'Cancel'], 0)
+    if (r === 0) store.startOver()
+    if (r !== 1 || bootInfo.web) return
+    void rpc('reveal', { path: bootInfo.runs }) // the data folder: workspace.json is beside it
   }
 }
 
@@ -231,14 +247,17 @@ function boot(): void {
   renderCanvas()
   syncDrag()
   rpc<{ fullscreen: boolean }>('ready').then(s => { document.body.classList.toggle('fullscreen', !!s?.fullscreen); syncDrag() }).catch(() => {})
-  void reconcile().then(() => connect.startConnect())
+  if (store.unreadable()) void askStartOver()
+  // Servers are asked for at once: what ran on this computer is brought back one session after another, and a
+  // team's sessions don't wait for that.
+  void reconcile()
+  connect.startConnect()
   // An invite link opened from a message or a browser: the Connect page takes it from here.
   native.join = link => { connect.offer(link); openSettings('connect') }
   for (const t of ['canvas', 'headers', 'toolbar'] as const) on(t, connect.tell)
   for (const p of store.visibleProjects()) for (const r of p.roots) if (rootById(r.id)) void refreshRootInfo(r.id)
   invalidate('explorer', 'changes')
-  // Branches change from terminals inside Still too: re-check the current project while Still is active.
-  setInterval(() => { if (document.hasFocus()) proj(cv()?.project ?? '')?.roots.forEach(r => void refreshRootInfo(r.id)) }, 10000)
+  setInterval(() => { if (document.hasFocus()) readFront() }, 10000)
 }
 
 boot()

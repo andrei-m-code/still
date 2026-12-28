@@ -1,13 +1,17 @@
 package ws
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/binary"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -141,5 +145,85 @@ func TestPlainRequestIsTurnedAway(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUpgradeRequired {
 		t.Fatalf("status %d, want 426", resp.StatusCode)
+	}
+}
+
+// pipe is a client's connection and the other end of it, with no server.
+func pipe(t *testing.T) (*Conn, net.Conn) {
+	t.Helper()
+	a, b := net.Pipe()
+	t.Cleanup(func() { a.Close(); b.Close() })
+	return &Conn{conn: a, br: bufio.NewReader(a), client: true}, b
+}
+
+// long is the header of one binary frame of n bytes, as a server sends it.
+func long(n int) []byte {
+	return binary.BigEndian.AppendUint64([]byte{0x80 | opBinary, 127}, uint64(n))
+}
+
+func TestALongBodyMayArriveSlowly(t *testing.T) {
+	c, far := pipe(t)
+	c.SetIdle(time.Second)
+	msg := make([]byte, 240<<10)
+	rand.Read(msg)
+	go func() {
+		far.Write(long(len(msg)))
+		for at := 0; at < len(msg); at += 60 << 10 { // longer in all than the idle time, never still for that long
+			far.Write(msg[at : at+60<<10])
+			time.Sleep(400 * time.Millisecond)
+		}
+	}()
+	got, err := c.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, msg) {
+		t.Fatal("the message came changed")
+	}
+}
+
+func TestALengthAloneTakesNoMemory(t *testing.T) {
+	c, far := pipe(t)
+	c.SetIdle(100 * time.Millisecond)
+	go far.Write(long(16 << 20))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := c.Read()
+	runtime.ReadMemStats(&after)
+	if err == nil {
+		t.Fatal("a frame with no body was read")
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 1<<20 {
+		t.Fatalf("%d bytes were set aside for a body that never came", used)
+	}
+}
+
+func TestALongWriteHasTimeForEveryStep(t *testing.T) {
+	a, far := net.Pipe()
+	defer a.Close()
+	defer far.Close()
+	c := &Conn{conn: a, br: bufio.NewReader(a)}
+	msg := make([]byte, 300<<10)
+	rand.Read(msg)
+	got := make(chan []byte, 1)
+	go func() { // a slow line: longer in all than the write was given, never still for that long
+		var all []byte
+		buf := make([]byte, step)
+		for len(all) < len(long(0))+len(msg) {
+			n, err := io.ReadFull(far, buf[:min(step, len(long(0))+len(msg)-len(all))])
+			if err != nil {
+				break
+			}
+			all = append(all, buf[:n]...)
+			time.Sleep(400 * time.Millisecond)
+		}
+		got <- all
+	}()
+	c.SetWriteDeadline(time.Now().Add(time.Second))
+	if err := c.Write(msg); err != nil {
+		t.Fatal(err)
+	}
+	if all := <-got; !bytes.Equal(all, append(long(len(msg)), msg...)) {
+		t.Fatal("the message came changed")
 	}
 }

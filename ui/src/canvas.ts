@@ -38,7 +38,7 @@ export function viewLabel(v: View): { label: string; glyph: string; title: strin
   return { label: basename(rel), glyph: 'diff', title: `${title} · ${/^[0-9a-f]{12,}$/.test(v.kind) ? v.kind.slice(0, 7) : v.kind}` }
 }
 
-export function statusMark(sid: string): HTMLElement | null {
+function statusMark(sid: string): HTMLElement | null {
   const r = rt(sid)
   const s = sess(sid)
   if (!s) return null
@@ -82,7 +82,8 @@ function whereLabel(v: View | undefined): string {
 // ------------------------------------------------------------ rendering
 
 export function renderCanvas(): void {
-  if (moving) return // a window is being moved or resized: it redraws when it lands
+  if (moving) { missed = true; return } // a window or a divider is being dragged: it redraws when it lands
+  missed = false
   const root = document.getElementById('canvas')!
   const c = cv()
   const visible = new Set<string>()
@@ -90,12 +91,26 @@ export function renderCanvas(): void {
   const had = document.activeElement
   const held = had instanceof HTMLElement && root.contains(had) ? had : undefined
   let content: HTMLElement
+  boardSize?.disconnect() // the board it watched goes with this redraw
+  boardSize = undefined
   if (!c) content = startScreen()
   else if (c.grid && c.project) content = renderWindows(c, visible, root)
   else content = renderNode(c, c.tree, visible)
   root.replaceChildren(content)
   for (const [k, inst] of mounted) if (!visible.has(k)) { inst.unmount(); mounted.delete(k) }
   if (held?.isConnected && document.activeElement !== held) held.focus({ preventScroll: true })
+  afterRender(showTabs)
+}
+
+/** A strip with more tabs than fit is drawn from its start: the tab in front is brought back into sight. Once
+ *  everything is drawn, so that measuring it lays the page out no more than the frame would have. */
+function showTabs(): void {
+  for (const on of document.querySelectorAll<HTMLElement>('#canvas .tab.on')) {
+    const strip = on.parentElement!
+    if (strip.scrollWidth <= strip.clientWidth) continue
+    const left = on.offsetLeft - strip.offsetLeft
+    if (left < strip.scrollLeft || left + on.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left - 24
+  }
 }
 
 // ------------------------------------------------------------ windows view
@@ -118,10 +133,11 @@ function readSnap(): void {
 const SIZE_NAMES = { s: 'Small', m: 'Medium', l: 'Large' } as const
 type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
-let moving = false
+// A drag is on, and whether a redraw was asked for meanwhile.
+let moving = false, missed = false
 
 /** `quiet` leaves the toolbar as it is: its slider is being dragged, and already shows the size. */
-export function setGridSize(c: Canvas, size: Size, quiet = false): void {
+function setGridSize(c: Canvas, size: Size, quiet = false): void {
   c.gridSize = size === 'm' ? undefined : size
   c.gridCustom = undefined // choosing a size leaves the custom layout
   save()
@@ -189,7 +205,6 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     if (c.gridCustom) custom(board, c, hgt)
   }
   lay(root.clientWidth, root.clientHeight)
-  boardSize?.disconnect()
   // The board keeps room for its scrollbar (scrollbar-gutter), so one coming and going can't retile it back and forth.
   boardSize = new ResizeObserver(() => lay(board.clientWidth, board.clientHeight))
   boardSize.observe(board)
@@ -291,7 +306,7 @@ function fillDocBar(bar: HTMLElement, c: Canvas, v: Exclude<View, { t: 's' }>): 
   }))
   acts.addEventListener('pointerdown', e => e.stopPropagation())
   acts.addEventListener('dblclick', e => e.stopPropagation())
-  bar.replaceChildren(h('span', { class: 'glyph' }, icon(l.glyph)), h('span', { class: 'name' + (v.pre ? ' pre' : ''), title: l.title }, l.label), ...docReaders(v), acts)
+  setKids(bar, [h('span', { class: 'glyph' }, icon(l.glyph)), h('span', { class: 'name' + (v.pre ? ' pre' : ''), title: l.title }, l.label), ...docReaders(v), acts])
 }
 /** Whether a window with this id is still on the board: a session, or a file opened there. */
 const onBoard = (c: Canvas, id: string) => !!sess(id) || !!c.gridViews?.some(v => vkey(v) === id)
@@ -565,7 +580,8 @@ function groupMeta(c: Canvas, g: Group, v: View | undefined): HTMLElement {
   acts.append(
     ibtn('more', 'More', async e => { const el = e.currentTarget as Element; if (v) void menuAt(el, await tabMenu(c, g, v)) }),
   )
-  return h('div', { class: 'gmeta' }, where ? h('span', { class: 'where', title: where }, midTrunc(where, 48)) : null, acts)
+  // Its buttons are about the view in front, which is written on it: it stays in place only for the same one.
+  return h('div', { class: 'gmeta', 'data-k': v ? vkey(v) : null }, where ? h('span', { class: 'where', title: where }, midTrunc(where, 48)) : null, acts)
 }
 
 /** In a browser a project is a folder on the server: what there is to do is to start something in one, or add one. */
@@ -599,7 +615,7 @@ function startScreen(): HTMLElement {
 
 // ------------------------------------------------------------ focus, closing
 
-export function setFocus(gid: string): void {
+function setFocus(gid: string): void {
   const c = cv()
   if (!c || c.focus === gid) return
   c.focus = gid
@@ -613,7 +629,7 @@ export function setFocus(gid: string): void {
   invalidate('toolbar', 'explorer', 'headers', 'sidebar')
 }
 
-export async function closeTab(c: Canvas, key: string): Promise<void> {
+async function closeTab(c: Canvas, key: string): Promise<void> {
   if (key.startsWith('f:') || key.startsWith('d:')) {
     if (!await mayClose(key)) return
     dropDoc(key)
@@ -658,6 +674,9 @@ async function tabMenu(c: Canvas, g: Group, v: View): Promise<MenuItem[]> {
 
 // ------------------------------------------------------------ dividers
 
+// However a drag of a divider ends: let go of, called off, or taken from it (another app came to the front).
+const ENDS = ['pointerup', 'pointercancel', 'lostpointercapture'] as const
+
 function divider(c: Canvas, n: Split, i: number, kids: HTMLElement[]): HTMLElement {
   const d = h('div', { class: 'divider', role: 'separator', 'aria-orientation': n.dir === 'row' ? 'vertical' : 'horizontal' })
   d.addEventListener('dblclick', () => {
@@ -670,6 +689,7 @@ function divider(c: Canvas, n: Split, i: number, kids: HTMLElement[]): HTMLEleme
     if (e.button !== 0) return
     e.preventDefault()
     d.setPointerCapture(e.pointerId)
+    moving = true // a redraw would take the divider away from under the pointer, and the drag with it
     d.classList.add('on')
     const parent = d.parentElement!
     const horiz = n.dir === 'row'
@@ -688,8 +708,7 @@ function divider(c: Canvas, n: Split, i: number, kids: HTMLElement[]): HTMLEleme
     }
     const up = () => {
       d.removeEventListener('pointermove', move)
-      d.removeEventListener('pointerup', up)
-      d.removeEventListener('pointercancel', up)
+      for (const ev of ENDS) d.removeEventListener(ev, up)
       d.classList.remove('on')
       document.body.classList.remove('resizing-x', 'resizing-y')
       if (a !== a0) {
@@ -698,11 +717,12 @@ function divider(c: Canvas, n: Split, i: number, kids: HTMLElement[]): HTMLEleme
         n.sizes[i] = b
         save()
       }
+      moving = false
+      if (missed) invalidate('canvas')
       for (const t of terms.values()) if (t.mounted) t.scheduleFit(0)
     }
     d.addEventListener('pointermove', move)
-    d.addEventListener('pointerup', up)
-    d.addEventListener('pointercancel', up)
+    for (const ev of ENDS) d.addEventListener(ev, up)
   })
   return d
 }
@@ -734,7 +754,6 @@ export function dragFrom(e: PointerEvent, get: () => Drag, click?: () => void, s
     drop.style.display = 'none'
     caret.style.display = 'none'
     document.body.classList.remove('dragging')
-    document.querySelectorAll('.drop-target').forEach(x => x.classList.remove('drop-target'))
   }
   const move = (ev: PointerEvent) => {
     if (!dragging) {
@@ -874,20 +893,23 @@ function groupRects(): Map<string, DOMRect> {
 
 // ------------------------------------------------------------ header refresh without relayout
 
+// Names, sparks, status marks and the faces of whoever is looking: whatever shows them is filled in again, and
+// what says the same stays where it is. A strip of tabs keeps its place when it is scrolled, a tab its hover.
 function refreshHeaders(): void {
   const c = cv()
   if (!c) return
+  // The strip, and the box around it, are kept and get their own children the same way.
+  const kept = (n: Element) => n.classList.contains('tabs') || !!n.firstElementChild?.classList.contains('tabs')
   for (const gEl of document.querySelectorAll<HTMLElement>('.group')) {
     const g = findGroup(c, gEl.dataset.g!)
-    if (!g) continue
     const head = gEl.querySelector('.ghead')
-    const next = h('div', { class: 'ghead' }, tabStrip(c, g), groupMeta(c, g, activeView(g)))
-    if (head && !head.isEqualNode(next)) head.replaceWith(next)
+    if (g && head) setKids(head, [tabStrip(c, g), groupMeta(c, g, activeView(g))], kept)
   }
   for (const g of groups(c.tree)) { const v = activeView(g); if (v?.t === 's') renderEnd(v.sid) }
   if (c.grid) for (const bar of document.querySelectorAll<HTMLElement>('.win[data-sid] > .win-bar')) {
-    const s = sess(bar.parentElement!.dataset.sid!)
+    const id = bar.parentElement!.dataset.sid!, s = sess(id), v = s ? undefined : c.gridViews?.find(x => vkey(x) === id)
     if (s) fillBar(bar, s)
+    else if (v) fillDocBar(bar, c, v)
   }
 }
 

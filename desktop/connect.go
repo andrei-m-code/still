@@ -5,9 +5,6 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
@@ -53,17 +50,23 @@ type connector struct {
 	closed bool             // Still is quitting: the page hears nothing more
 
 	keyMu sync.Mutex
-	key   *ecdsa.PrivateKey
+	key   *keys.Device
+
+	cloudMu   sync.Mutex
+	cloud     *cloudAt // the sign-in to Still Cloud, once cloud.json has been read
+	cloudRead bool
 }
 
-// link is one server this computer has joined, connected or not.
+// link is one server this computer has joined, connected or not, or one computer of its Still Cloud account.
 type link struct {
-	c      *connector
-	pin    string
-	addrs  []string
-	next   int    // the address being tried
-	device string // this computer as the server knows it. Empty until it has joined
-	person string
+	c       *connector
+	pin     string   // what the page calls it: the server's pin, or the computer's id at Still Cloud
+	through *cloudAt // Still Cloud, for a computer that is reached through it. Set when the link is made
+	key     string   // the server's own pin: the one an invite named, or the one a computer's server showed
+	addrs   []string
+	next    int    // the address being tried
+	device  string // this computer as the server knows it. Empty until it has joined
+	person  string
 
 	hello    client.Hello
 	lastWord string  // why the server ended things
@@ -99,7 +102,8 @@ func newConnector(data string, out *outbox) *connector {
 	return &connector{data: data, out: out, links: map[string]*link{}, byRun: map[string]*link{}}
 }
 
-// call answers connect.join, connect.probe, connect.signin, connect.open and connect.forget, and any request
+// call answers connect.join, connect.probe, connect.signin, connect.open, connect.forget and Still Cloud's
+// cloud.signin, cloud.computers and cloud.signout, and any request
 // that names a server (hostID), with the shape the same request has on this computer. It may take as long as
 // the server does.
 func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
@@ -111,7 +115,16 @@ func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 	case "connect.signin":
 		return c.signin(raw)
 	case "connect.open":
+		if arg[struct{ Cloud bool }](raw).Cloud {
+			return c.openComputer(hostID)
+		}
 		return c.open(hostID, raw)
+	case "cloud.signin":
+		return c.cloudSignIn(raw)
+	case "cloud.computers":
+		return c.cloudComputers()
+	case "cloud.signout":
+		return c.cloudSignOut()
 	case "connect.forget":
 		c.forget(hostID)
 		return true, nil
@@ -146,10 +159,6 @@ func (c *connector) join(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("This computer’s key couldn’t be saved: %w", err)
 	}
-	public, err := key.PublicKey.ECDH()
-	if err != nil {
-		return nil, err
-	}
 
 	c.mu.Lock()
 	var stale *link
@@ -179,7 +188,7 @@ func (c *connector) join(raw json.RawMessage) (any, error) {
 		var sig string
 		if sig, err = sign(key, "join", nonce, inv.Pin); err == nil {
 			args := map[string]string{"secret": inv.Secret, "name": a.Name, "email": a.Email, "device": computerName(),
-				"key": base64.RawURLEncoding.EncodeToString(public.Bytes()), "sig": sig}
+				"key": key.Public(), "sig": sig}
 			_, err = l.ask("join", args, true, func(r json.RawMessage) {
 				_ = json.Unmarshal(r, &got)
 				l.signedIn(got.Device, got.Person)
@@ -294,10 +303,6 @@ func (c *connector) signin(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("This computer’s key couldn’t be saved: %w", err)
 	}
-	public, err := key.PublicKey.ECDH()
-	if err != nil {
-		return nil, err
-	}
 
 	// On a connection of its own, so that a server this computer is on already stays as it is until the
 	// password has been taken.
@@ -315,7 +320,7 @@ func (c *connector) signin(raw json.RawMessage) (any, error) {
 	}
 	var got client.SignedIn
 	if err := asking.Call("signin", map[string]string{"login": a.Login, "password": a.Password, "device": computerName(),
-		"key": base64.RawURLEncoding.EncodeToString(public.Bytes()), "sig": sig}, &got); err != nil {
+		"key": key.Public(), "sig": sig}, &got); err != nil {
 		return nil, err
 	}
 
@@ -489,7 +494,7 @@ func (c *connector) tell(fn string, args ...any) {
 func (c *connector) link(pin string, addrs []string) *link {
 	l := c.links[pin]
 	if l == nil {
-		l = &link{c: c, pin: pin, addrs: addrs, pending: map[uint64]func(json.RawMessage, error){},
+		l = &link{c: c, pin: pin, key: pin, addrs: addrs, pending: map[uint64]func(json.RawMessage, error){},
 			channels: map[uint32]string{}, runs: map[string]uint32{}}
 		c.links[pin] = l
 	}
@@ -499,7 +504,7 @@ func (c *connector) link(pin string, addrs []string) *link {
 // describe is the server as the page keeps it. The lock is held.
 func (l *link) describe() map[string]any {
 	return map[string]any{"id": l.pin, "name": l.hello.Name, "os": l.hello.OS, "version": l.hello.Version,
-		"addrs": l.addrs, "device": l.device, "person": l.person}
+		"addrs": l.addrs, "device": l.device, "person": l.person, "pin": l.key}
 }
 
 // wait connects if need be and waits until the server has said hello or, with signedIn, let this computer in.
@@ -538,12 +543,19 @@ func (l *link) again(i int) {
 	ctx, cancel := context.WithTimeout(context.Background(), dialWithin)
 	s := &socket{stop: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	l.sock, l.next, l.lastWord = s, i, ""
-	go l.read(ctx, s, l.addrs[i])
+	addr := ""
+	if l.through == nil {
+		addr = l.addrs[i]
+	}
+	go l.read(ctx, s, addr)
 }
 
-// read dials an address and then takes what the server sends, in order, until the connection ends.
-func (l *link) read(ctx context.Context, s *socket, addr string) {
-	defer s.stop()
+// dial connects to the server at an address, whose key has to be the one the invite named, or to a computer
+// through Still Cloud.
+func (l *link) dial(ctx context.Context, addr string) (*ws.Conn, error) {
+	if l.through != nil {
+		return l.through.dial(ctx, l.pin)
+	}
 	wrongKey := false
 	trust := keys.Trust(l.pin)
 	check := trust.VerifyConnection
@@ -553,12 +565,21 @@ func (l *link) read(ctx context.Context, s *socket, addr string) {
 		return err
 	}
 	conn, err := ws.Dial(ctx, addr, "/", trust)
+	if wrongKey {
+		return nil, errors.New("The server at that address has a different key than the invite named.")
+	}
 	if err != nil {
-		why := "The server can’t be reached."
-		if wrongKey {
-			why = "The server at that address has a different key than the invite named."
-		}
-		l.lost(s, why)
+		return nil, errors.New("The server can’t be reached.")
+	}
+	return conn, nil
+}
+
+// read dials an address and then takes what the server sends, in order, until the connection ends.
+func (l *link) read(ctx context.Context, s *socket, addr string) {
+	defer s.stop()
+	conn, err := l.dial(ctx, addr)
+	if err != nil {
+		l.lost(s, err.Error())
 		return
 	}
 	conn.SetIdle(deadAfter)
@@ -616,6 +637,7 @@ func (l *link) lost(s *socket, why string) {
 		if l.lastWord != "" && !l.dropped {
 			reason = errors.New(l.lastWord)
 		}
+		// A computer that was never reached is tried again when the page asks: Still Cloud says when it is on.
 		if l.wanted && !l.dropped && l.device != "" {
 			wait := time.Second
 			if wasUp {
@@ -678,23 +700,27 @@ func (l *link) signIn() {
 	key, keyErr := l.c.deviceKey()
 	l.c.mu.Lock()
 	s := l.sock
-	if s == nil || l.signing || l.up || !l.greeted || l.device == "" || !(l.wanted || len(l.onUp) > 0) {
+	if s == nil || l.signing || l.up || !l.greeted || l.device == "" && l.through == nil || !(l.wanted || len(l.onUp) > 0) {
 		l.c.mu.Unlock()
 		return
 	}
 	l.signing = true
-	device, nonce := l.device, l.hello.Nonce
+	device, nonce, pin := l.device, l.hello.Nonce, l.key
 	l.c.mu.Unlock()
 
-	var sig string
+	// Through Still Cloud the server takes this computer's key on the account's word, and says which device it is.
+	how, args := "auth", map[string]string{"device": device}
+	if l.through != nil && keyErr == nil {
+		how, args = "cloud", map[string]string{"device": computerName(), "key": key.Public()}
+	}
 	err := keyErr
 	if err == nil {
-		sig, err = sign(key, "auth", nonce, l.pin)
+		args["sig"], err = sign(key, map[bool]string{true: "signin", false: "auth"}[l.through != nil], nonce, pin)
 	}
 	if err == nil {
 		l.c.mu.Lock()
 		if l.sock == s {
-			err = l.request("auth", map[string]string{"device": device, "sig": sig}, true, func(r json.RawMessage, err error) {
+			err = l.request(how, args, true, func(r json.RawMessage, err error) {
 				l.c.mu.Lock()
 				gone := l.sock != s
 				l.c.mu.Unlock()
@@ -827,7 +853,7 @@ func (l *link) frame(s *socket, f wire.Frame) {
 	// The same calls a run on this computer makes (runs.go).
 	switch p := f.Payload; f.Type {
 	case wire.Output:
-		c.out.data(run, slices.Clone(p)) // the outbox appends to it, and p is a part of a larger message
+		c.out.data(run, p[:len(p):len(p)]) // no room behind it: the outbox appends, and p is a part of a larger message
 	case wire.Info:
 		c.tell("info", run, string(p))
 	case wire.Replay, wire.ReplayTail:
@@ -887,13 +913,23 @@ func (l *link) control(s *socket, f wire.Frame) {
 
 func (l *link) greet(s *socket, data json.RawMessage) {
 	var h client.Hello
-	if json.Unmarshal(data, &h) != nil || h.Nonce == "" || h.Pin != l.pin {
+	if json.Unmarshal(data, &h) != nil || h.Nonce == "" || l.through == nil && h.Pin != l.pin {
 		return
 	}
 	l.c.mu.Lock()
 	if l.sock != s {
 		l.c.mu.Unlock()
 		return
+	}
+	if l.through != nil {
+		// Still Cloud passed the connection on to the computer's own server, which says so and shows its key.
+		if h.Cloud == "" {
+			l.lastWord = tooOld
+			l.c.mu.Unlock()
+			l.lost(s, tooOld)
+			return
+		}
+		l.key = h.Pin
 	}
 	if h.Protocol > speaks {
 		l.wanted, l.lastWord, l.next = false, tooNew, len(l.addrs)
@@ -960,7 +996,7 @@ func (s *socket) write() {
 
 // deviceKey is the key this computer is known by, made the first time it is needed and kept as the Mac keeps
 // its own: the 32 bytes of it in device.key, for its user only.
-func (c *connector) deviceKey() (*ecdsa.PrivateKey, error) {
+func (c *connector) deviceKey() (*keys.Device, error) {
 	c.keyMu.Lock()
 	defer c.keyMu.Unlock()
 	if c.key != nil {
@@ -969,14 +1005,14 @@ func (c *connector) deviceKey() (*ecdsa.PrivateKey, error) {
 	path := filepath.Join(c.data, "device.key")
 	raw, err := os.ReadFile(path)
 	if err == nil {
-		if key, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), raw); err == nil {
+		if key, err := keys.DeviceFrom(raw); err == nil {
 			c.key = key
 			return key, nil
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := keys.NewDevice()
 	if err != nil {
 		return nil, err
 	}
@@ -986,12 +1022,21 @@ func (c *connector) deviceKey() (*ecdsa.PrivateKey, error) {
 	if err := os.MkdirAll(c.data, 0o700); err != nil {
 		return nil, err
 	}
-	// The file is closed to others while it is still empty, and takes its name once it is whole.
+	if err := writeMine(path, raw); err != nil {
+		return nil, err
+	}
+	c.key = key
+	return key, nil
+}
+
+// writeMine writes a file that nobody but this user may read. It is closed to others while it is still empty,
+// and takes its name once it is whole.
+func writeMine(path string, raw []byte) error {
 	tmp := path + ".new"
 	os.Remove(tmp)
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if err = onlyMine(tmp); err == nil {
 		_, err = f.Write(raw)
@@ -1004,19 +1049,15 @@ func (c *connector) deviceKey() (*ecdsa.PrivateKey, error) {
 	}
 	if err != nil {
 		os.Remove(tmp)
-		return nil, err
 	}
-	c.key = key
-	return key, nil
+	return err
 }
 
-// sign answers the server's challenge, as keys.Verify checks it.
-func sign(key *ecdsa.PrivateKey, purpose, nonce, pin string) (string, error) {
+// sign answers the server's challenge.
+func sign(key *keys.Device, purpose, nonce, pin string) (string, error) {
 	n, err := base64.RawURLEncoding.DecodeString(nonce)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(keys.Challenge(purpose, n, pin))
-	sig, err := ecdsa.SignASN1(rand.Reader, key, sum[:])
-	return base64.RawURLEncoding.EncodeToString(sig), err
+	return key.Sign(keys.Challenge(purpose, n, pin)), nil
 }

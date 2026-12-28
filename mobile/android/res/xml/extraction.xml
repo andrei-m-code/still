@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What goes to a new phone when the old one hands its apps over: nothing. From Android 12 that happens whatever
+     allowBackup says, and the servers the old phone was on would arrive without the key it signed in with. -->
+<data-extraction-rules>
+  <device-transfer>
+    <exclude domain="root" />
+    <exclude domain="file" />
+    <exclude domain="database" />
+    <exclude domain="sharedpref" />
+    <exclude domain="external" />
+  </device-transfer>
+</data-extraction-rules>

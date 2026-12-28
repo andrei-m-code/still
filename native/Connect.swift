@@ -30,7 +30,7 @@ final class Connect {
   /// A frame of a run's terminal: run, type, payload.
   var frame: ((String, UInt8, Data) -> Void)?
 
-  private var links: [String: Link] = [:]  // by the server's pin, which is also how the page names it
+  private var links: [String: Link] = [:]  // by what the page calls the server: its pin, or a computer's id at Still Cloud
   private var byRun: [String: Link] = [:]
 
   // MARK: this Mac's key
@@ -67,20 +67,26 @@ final class Connect {
     if let old = links[inv.pin], old.device == nil { old.close(); links[inv.pin] = nil }
     let l = links[inv.pin] ?? Link(self, pin: inv.pin, addrs: inv.addrs)
     links[inv.pin] = l
-    l.addrs = inv.addrs + l.addrs.filter { !inv.addrs.contains($0) }
+    // The link's addresses are tried for this, and kept once the server has taken its secret. Whoever knows a
+    // server's key can write a link to it with addresses of their own: kept, those would be asked first on every
+    // connection after.
+    l.offer(inv.addrs)
     // A Mac that is on this server already joins one more project there, over the connection it has.
     l.whenGreeted { err in
-      if let err { if l.device == nil { self.links[inv.pin] = nil }; fail(err); return }
+      if let err { l.offered = nil; if l.device == nil { self.links[inv.pin] = nil }; fail(err); return }
       let args: [String: Any] = [
         "secret": inv.secret, "name": name, "email": email, "device": Connect.deviceName,
         "key": self.publicKey, "sig": self.sign("join", l.nonce, l.pin),
       ]
       l.call("join", args, signedIn: false) { r, e in
+        let all = l.route()
+        l.offered = nil
         guard let r = r as? [String: Any], let device = r["device"] as? String else {
           if l.device == nil { l.close(); self.links[inv.pin] = nil }
           fail(e ?? "The server didn’t let this \(Connect.here) in.")
           return
         }
+        l.addrs = all
         l.signedIn(device: device, person: r["person"] as? String ?? "")
         reply(["host": l.describe(), "project": r["project"] as? String ?? ""])
       }
@@ -96,6 +102,112 @@ final class Connect {
     l.wanted = true
     if l.up { reply(l.describe()); return }
     l.whenUp { err in if let err { fail(err) } else { reply(l.describe()) } }
+  }
+
+  // MARK: Still Cloud
+
+  /// The sign-in to a Still Cloud account: where it is and the token it gave this device. Kept in Still's data
+  /// folder, readable by its user only, and never handed to the page.
+  private lazy var cloud: (url: URL, token: String)? = {
+    guard let d = try? Data(contentsOf: Connect.cloudFile), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+          let u = Connect.cloudURL(o["url"] as? String ?? ""), let t = o["token"] as? String, !t.isEmpty else { return nil }
+    return (u, t)
+  }()
+  private static var cloudFile: URL { Paths.support.appendingPathComponent("cloud.json") }
+  private static let web = URLSession(configuration: .ephemeral)
+
+  /// Still Cloud's address as a URL, with nothing after the host: https, or plain http to this computer alone
+  /// (a try-out).
+  private static func cloudURL(_ text: String) -> URL? {
+    guard var u = URLComponents(string: text), let host = u.host, !host.isEmpty, u.user == nil else { return nil }
+    let here = host == "localhost" || host == "127.0.0.1" || host == "::1"
+    guard u.scheme == "https" || (u.scheme == "http" && here) else { return nil }
+    u.path = ""
+    u.query = nil
+    u.fragment = nil
+    return u.url
+  }
+
+  private func keep(_ c: (url: URL, token: String)?) {
+    cloud = c
+    guard let c else { try? FileManager.default.removeItem(at: Connect.cloudFile); return }
+    var file = Connect.cloudFile
+    guard let d = try? JSONSerialization.data(withJSONObject: ["url": c.url.absoluteString, "token": c.token]) else { return }
+    try? d.write(to: file, options: .atomic)
+    chmod(file.path, 0o600)
+    var v = URLResourceValues()
+    v.isExcludedFromBackup = true  // a backup put back elsewhere signs in for itself
+    try? file.setResourceValues(v)
+  }
+
+  /// Asks Still Cloud. `done` gets the status and the answer's JSON on the main thread, or nil when it can't be reached.
+  private func ask(_ c: (url: URL, token: String?), _ path: String, post: [String: Any]? = nil, _ done: @escaping ((Int, [String: Any])?) -> Void) {
+    var r = URLRequest(url: c.url.appendingPathComponent(path), timeoutInterval: 15)
+    r.setValue("application/json", forHTTPHeaderField: "Accept")
+    if let t = c.token { r.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
+    if let post {
+      r.httpMethod = "POST"
+      r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      r.httpBody = try? JSONSerialization.data(withJSONObject: post)
+    }
+    Connect.web.dataTask(with: r) { data, res, _ in
+      let code = (res as? HTTPURLResponse)?.statusCode
+      let o = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+      DispatchQueue.main.async { done(code.map { ($0, o) }) }
+    }.resume()
+  }
+
+  /// Signs this device in to a Still Cloud account. The password goes there once; the token it gives is what stays.
+  func cloudSignIn(url: String, email: String, password: String, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    guard let u = Connect.cloudURL(url) else { fail("Still Cloud’s address starts with https://"); return }
+    ask((u, nil), "app/signin", post: ["email": email, "password": password, "device": Connect.deviceName]) { [weak self] res in
+      guard let self, let (code, o) = res else { fail("Still Cloud can’t be reached at \(u.host ?? "that address")."); return }
+      guard code == 200, let token = o["token"] as? String, !token.isEmpty else {
+        fail(o["error"] as? String ?? "Still Cloud didn’t take the sign-in.")
+        return
+      }
+      self.leaveCloud()  // the computers of whoever was signed in before
+      self.keep((u, token))
+      reply(["url": u.absoluteString, "account": o["account"] ?? NSNull()])
+    }
+  }
+
+  /// The account's computers, as Still Cloud lists them now. Nothing (null) when nobody is signed in, or when
+  /// Still Cloud no longer takes the sign-in.
+  func cloudComputers(reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    guard let c = cloud else { reply(NSNull()); return }
+    ask((c.url, c.token), "app/computers") { [weak self] res in
+      guard let self, let (code, o) = res else { fail("Still Cloud can’t be reached."); return }
+      guard self.cloud?.token == c.token else { reply(NSNull()); return }  // signed out meanwhile
+      if code == 401 { self.leaveCloud(); self.keep(nil); reply(NSNull()); return }
+      guard code == 200 else { fail("Still Cloud can’t be reached."); return }
+      var out = o
+      out["url"] = c.url.absoluteString
+      reply(out)
+    }
+  }
+
+  func cloudSignOut(reply: @escaping (Any) -> Void) {
+    if let c = cloud { ask((c.url, c.token), "app/signout", post: [:]) { _ in } }
+    leaveCloud()
+    keep(nil)
+    reply(true)
+  }
+
+  private func leaveCloud() { for (id, l) in links where l.through != nil { forget(host: id) } }
+
+  /// Connects to a computer of the Still Cloud account, through Still Cloud, and stays connected.
+  func open(computer id: String, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    guard let c = cloud else { fail("Sign in to Still Cloud first."); return }
+    let ok = !id.isEmpty && id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    guard ok else { fail("Bad request"); return }
+    var l = links[id]
+    if let old = l, old.through?.token != c.token { forget(host: id); l = nil }  // another sign-in since
+    let link = l ?? Link(self, pin: id, addrs: [], through: c)
+    links[id] = link
+    link.wanted = true
+    if link.up { reply(link.describe()); return }
+    link.whenUp { err in if let err { fail(err) } else { reply(link.describe()) } }
   }
 
   /// Leaves a server alone: its connection closes and isn't made again.
@@ -167,8 +279,16 @@ private struct Invite {
 /// The connection to one server.
 private final class Link {
   unowned let owner: Connect
+  /// What the page calls the server, and what its events are named by: its pin, or a computer's id at Still Cloud.
   let pin: String
   var addrs: [String]
+  /// Still Cloud and this device's token there, when the server is a computer reached through it:
+  /// `wss://<cloud>/app/c/<computer>/`, with Still Cloud's own certificate, and let in on the account's word.
+  let through: (url: URL, token: String)?
+  /// The server's own pin: the one an invite named, or the one a computer's server showed in its greeting.
+  private var key: String
+  /// The addresses of the link being joined by, tried before the server's own until the join has ended.
+  var offered: [String]?
   var device: String?
   /// Keep it connected: once this Mac has signed in, a connection that drops is made again.
   var wanted = false
@@ -180,6 +300,7 @@ private final class Link {
   private var conn: NWConnection?
   private var greeted = false
   private var trying = 0  // which address
+  private var at = ""     // the address `conn` is to
   private var failures = 0
   private var retry: DispatchWorkItem?
   private var pings: DispatchSourceTimer?
@@ -194,15 +315,17 @@ private final class Link {
   private var channels: [UInt32: String] = [:]
   private var byRun: [String: UInt32] = [:]
 
-  init(_ owner: Connect, pin: String, addrs: [String]) {
+  init(_ owner: Connect, pin: String, addrs: [String], through: (url: URL, token: String)? = nil) {
     self.owner = owner
     self.pin = pin
     self.addrs = addrs
+    self.through = through
+    key = through == nil ? pin : ""
   }
 
   func describe() -> [String: Any] {
     ["id": pin, "name": hello["name"] as? String ?? "", "os": hello["os"] as? String ?? "", "version": hello["version"] as? String ?? "",
-     "addrs": addrs, "device": device ?? "", "person": person]
+     "addrs": addrs, "device": device ?? "", "person": person, "pin": key]
   }
 
   // MARK: connecting
@@ -221,24 +344,52 @@ private final class Link {
     if conn == nil { retry?.cancel(); trying = 0; dial() }
   }
 
+  /// Takes the addresses of a link to join by. An address that is being tried is left to answer, and the first
+  /// of these comes after it: a server that has moved answers at none of the old ones.
+  func offer(_ addrs: [String]) { offered = addrs; if conn != nil, !greeted { trying = -1 } }
+
+  /// Where the server is looked for, in turn.
+  func route() -> [String] {
+    guard let offered else { return addrs }
+    return offered + addrs.filter { !offered.contains($0) }
+  }
+
+  /// Where a computer is reached through Still Cloud: its address there, over TLS unless Still Cloud is a
+  /// try-out on this computer.
+  private var throughURL: URL? {
+    guard let t = through, var parts = URLComponents(url: t.url, resolvingAgainstBaseURL: false) else { return nil }
+    parts.scheme = t.url.scheme == "http" ? "ws" : "wss"
+    parts.path = "/app/c/\(pin)/"
+    return parts.url
+  }
+
   private func dial() {
-    guard conn == nil, trying < addrs.count, let url = URL(string: "wss://\(addrs[trying])/") else { return }
+    let to = route()
+    let found = through != nil ? (trying == 0 ? throughURL : nil) : trying < to.count ? URL(string: "wss://\(to[trying])/") : nil
+    guard conn == nil, let url = found else { return }
+    at = through == nil ? to[trying] : ""
     let tls = NWProtocolTLS.Options()
-    sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
-    // The server shows a certificate it made itself. What is checked is its key: the one the invite link named.
-    let pin = self.pin
-    sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, done in
-      let t = sec_trust_copy_ref(trust).takeRetainedValue()
-      guard let k = SecTrustCopyKey(t), let raw = SecKeyCopyExternalRepresentation(k, nil) as Data? else { done(false); return }
-      done(Data(SHA256.hash(data: raw)).base64url == pin)
-    }, .main)
+    let ws = NWProtocolWebSocket.Options()
+    if let through {
+      // Still Cloud shows a certificate like any website's, which the system checks. It lets this connection
+      // through to the computer on the token's word.
+      ws.setAdditionalHeaders([("Authorization", "Bearer \(through.token)")])
+    } else {
+      sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
+      // The server shows a certificate it made itself. What is checked is its key: the one the invite link named.
+      let pin = self.pin
+      sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, done in
+        let t = sec_trust_copy_ref(trust).takeRetainedValue()
+        guard let k = SecTrustCopyKey(t), let raw = SecKeyCopyExternalRepresentation(k, nil) as Data? else { done(false); return }
+        done(Data(SHA256.hash(data: raw)).base64url == pin)
+      }, .main)
+    }
     let tcp = NWProtocolTCP.Options()
     tcp.noDelay = true
     tcp.connectionTimeout = 8
-    let ws = NWProtocolWebSocket.Options()
     ws.autoReplyPing = true
     ws.maximumMessageSize = 17 << 20
-    let params = NWParameters(tls: tls, tcp: tcp)
+    let params = NWParameters(tls: url.scheme == "ws" ? nil : tls, tcp: tcp)
     params.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
     let c = NWConnection(to: .url(url), using: params)
     conn = c
@@ -248,16 +399,17 @@ private final class Link {
       case .ready:
         self.receive(c)
       case .failed(let e):
-        self.lost(c, Link.words(e))
+        self.lost(c, self.words(e))
       case .waiting(let e):  // no route, refused, or not the server the link named
-        self.lost(c, Link.words(e))
+        self.lost(c, self.words(e))
       default: break
       }
     }
     c.start(queue: .main)
   }
 
-  private static func words(_ e: NWError) -> String {
+  private func words(_ e: NWError) -> String {
+    if through != nil { return "The computer can’t be reached through Still Cloud." }
     if case .tls = e { return "The server at that address has a different key than the invite named." }
     return "The server can’t be reached."
   }
@@ -276,7 +428,8 @@ private final class Link {
   }
 
   /// The connection is gone: the next address is tried, or, signed in before, it is made again in a while.
-  private func lost(_ c: NWConnection, _ why: String) {
+  /// One that was closed here (`closing`) is left closed.
+  private func lost(_ c: NWConnection, _ why: String, closing: Bool = false) {
     guard conn === c else { return }
     c.stateUpdateHandler = nil
     c.cancel()
@@ -293,13 +446,14 @@ private final class Link {
     channels = [:]
     byRun = [:]
     if wasUp { owner.event?(pin, "down", Link.json(["reason": why])) }
-    if !wasGreeted, trying + 1 < addrs.count { trying += 1; dial(); return }  // the next address may be the one that works from here
+    if !closing, !wasGreeted, trying + 1 < route().count { trying += 1; dial(); return }  // the next address may be the one that works from here
     let gs = onGreeted, us = onUp
     onGreeted = []
     onUp = []
     for done in gs { done(lastWord ?? why) }
     for done in us { done(lastWord ?? why) }
     lastWord = nil
+    // A computer that was never reached is tried again when the page asks: Still Cloud says when it is on.
     guard wanted, device != nil else { return }
     failures = wasUp ? 0 : failures + 1
     let wait = min(15.0, wasUp ? 1.0 : pow(2.0, Double(min(failures, 4))))
@@ -318,19 +472,29 @@ private final class Link {
   func close() {
     wanted = false
     retry?.cancel()
-    if let c = conn { lost(c, "Disconnected.") }
+    if let c = conn { lost(c, "Disconnected.", closing: true) }
   }
 
   private func signIn() {
-    guard let device else { return }
-    call("auth", ["device": device, "sig": owner.sign("auth", nonce, pin)], signedIn: false) { [weak self] r, e in
+    guard let c = conn else { return }
+    // Through Still Cloud the server takes this device's key on the account's word, and says which device it is.
+    let how = through != nil ? "cloud" : "auth"
+    let args: [String: Any] = through != nil
+      ? ["device": Connect.deviceName, "key": owner.publicKey, "sig": owner.sign("signin", nonce, key)]
+      : ["device": device ?? "", "sig": owner.sign("auth", nonce, key)]
+    guard through != nil || device != nil else { return }
+    call(how, args, signedIn: false) { [weak self] r, e in
       guard let self else { return }
-      if let r = r as? [String: Any] { self.signedIn(device: device, person: r["person"] as? String ?? ""); return }
+      if let r = r as? [String: Any] {
+        self.signedIn(device: r["device"] as? String ?? self.device ?? "", person: r["person"] as? String ?? "")
+        return
+      }
+      guard self.conn === c else { return }  // the connection went first: no answer, and it is made again
       // Turned away, and not for want of a network: the server no longer knows this Mac. Asking again won't help.
       self.wanted = false
       self.lastWord = e
       self.owner.event?(self.pin, "denied", Link.json(["reason": e ?? ""]))
-      if let c = self.conn { self.lost(c, e ?? "The server didn’t let this \(Connect.here) in.") }
+      self.lost(c, e ?? "The server didn’t let this \(Connect.here) in.")
     }
   }
 
@@ -340,10 +504,14 @@ private final class Link {
     wanted = true
     up = true
     failures = 0
+    // The address that answered is asked first from now on, here and in what the page keeps: on another network
+    // the ones before it may never answer, and each is waited on for 8 seconds at every connection.
+    if let i = addrs.firstIndex(of: at), i > 0 { addrs.remove(at: i); addrs.insert(at, at: 0) }
     let us = onUp
     onUp = []
     for done in us { done(nil) }
     owner.event?(pin, "up", Link.json(describe()))
+    pings?.cancel()  // a Mac that joins one more project signs in over the connection it has
     let t = DispatchSource.makeTimerSource(queue: .main)
     t.schedule(deadline: .now() + 20, repeating: 20)
     t.setEventHandler { [weak self] in self?.ping() }
@@ -420,7 +588,16 @@ private final class Link {
       let name = o["e"] as? String ?? "", data = o["d"] ?? NSNull()
       switch name {
       case "hello":
-        guard let h = data as? [String: Any], let n = h["nonce"] as? String, h["pin"] as? String == pin else { return }
+        guard let h = data as? [String: Any], let n = h["nonce"] as? String, let p = h["pin"] as? String else { return }
+        if through != nil {
+          // Still Cloud passed the connection on to the computer's own server, which says so and shows its key.
+          guard let who = h["cloud"] as? String, !who.isEmpty else {
+            lastWord = "The server on that computer is older than Still Cloud. Update it."
+            if let c = conn { lost(c, lastWord!) }
+            return
+          }
+          key = p
+        } else if p != pin { return }
         if (h["v"] as? Int ?? 0) > Connect.version {
           lastWord = "This server is newer than your Still. Update Still to connect to it."
           wanted = false
@@ -433,7 +610,7 @@ private final class Link {
         let gs = onGreeted
         onGreeted = []
         for done in gs { done(nil) }
-        if device != nil, wanted || !onUp.isEmpty { signIn() }
+        if device != nil || through != nil, wanted || !onUp.isEmpty { signIn() }
       case "bye":
         lastWord = (data as? [String: Any])?["reason"] as? String
       default:

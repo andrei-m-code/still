@@ -12,7 +12,7 @@ Size is how much of the app a change touches: **S** is one or two files, **M** c
 
 | | Others | Still |
 | --- | --- | --- |
-| Sessions outlive the app | Often a resume from the saved conversation. cmux says it doesn't checkpoint live processes | The process itself keeps running |
+| Sessions come back | Often a resume from the saved conversation. cmux says it doesn't checkpoint live processes | Ended when Still closes, brought back when it opens: agents resume their conversations, shells and processes start again |
 | Who needs you | Common: rings, badges, notifications | Has it. Notifications can't be answered yet |
 | All agents at once | Mostly lists, tabs and splits | Windows view with free layout |
 | Usage limits | Conductor added spending and usage views in November | Has it, with a burn-up chart |
@@ -21,9 +21,9 @@ Size is how much of the app a change touches: **S** is one or two files, **M** c
 | Pull requests and checks | Conductor and Paradev; cmux shows PR status | Missing |
 | Search in conversations | cmux, Conductor | Names only |
 | Scripting | cmux (CLI and socket), Paradev (CLI, SDK, MCP) | Missing |
-| Phone | Conductor, Paradev, cmux (beta), and the agents' own apps | Missing, on purpose |
+| Phone | Conductor, Paradev, cmux (beta), and the agents' own apps | iOS and Android apps, built from source, in no store |
 
-Still's edge is being small, native and truly persistent. The biggest gap is what happens after an agent finishes:
+Still's edge is being small and native. The biggest gap is what happens after an agent finishes:
 isolating its work, reviewing it and sending it back.
 
 ## Next
@@ -118,15 +118,17 @@ folder the changes mix, so this is best after worktrees.
 
 ### 11. `still` command and URL scheme (M)
 
-`still open .`, `still new claude --prompt "…"`, `still list --json`, `still send <session> "…"`, and `still://` links.
+`still open .`, `still new claude --prompt "…"`, `still list --json`, `still send <session> "…"`, and `still://` links beyond today's invite links.
 This opens Still to Raycast, Shortcuts and scripts, and lets one agent start another. Use a socket checked by user id,
 as the workers do. `send` is powerful: keep it behind a setting.
 
 ### 12. Still Cloud (L)
 
-Share the sessions that run on your computer: with your phone, a browser, and your team, who see the same agents,
-terminals, files and changes, and can step in. A hosted relay, so there is no server to run: while your computer is
-off, it shows as offline on the other devices. The apps stay free and open here; the service is a product of its own.
+The sessions that run on your computer, from anywhere, through a hosted relay, so there is no server to run: while
+your computer is off, it shows as offline on the other devices. The apps stay free and open here; the service is a
+product of its own. Built and not open yet: the relay, accounts, the browser client (`web/` here), and the Mac,
+Windows, Linux and phone apps signing in to an account (Settings › Connect). Still to come: an address of its
+own, so the apps need not ask for one, and teammates on one account.
 
 ## Small things
 
@@ -153,10 +155,9 @@ off, it shows as offline on the other devices. The apps stay free and open here;
 
 ## Not planned
 
-- **Our own chat interface.** The agents' terminals gain features weekly. Wrapping them means always being behind.
-- **Phone app.** Claude and Codex have their own remote access.
+- **Our own chat interface on the desktop.** The agents' terminals gain features weekly. Wrapping them means always being behind.
 - **A full code editor.** Quick edits in place, and Open in Editor for the rest.
-- **Boards, issue trackers and chat.** They belong to other tools.
+- **Boards and issue trackers.** They belong to other tools.
 - **Automatic merging of several agents' work.** A clean merge can still be broken code. A person should look.
 
 ## Suggested order

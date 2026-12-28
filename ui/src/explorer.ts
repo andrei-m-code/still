@@ -9,7 +9,7 @@ import { gitMarks } from './changes'
 import { currentView, focusedGroup, locate, vkey } from './layout'
 import { type ExplorerState, type Project, type View,cv, hostOf, invalidate, local, person, proj, visibleProjects, rootById, save, sess, tildify, ws } from './store'
 import { terms } from './term'
-import { type MenuItem, alert, h, ibtn, icon, menuAt, popup } from './ui'
+import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, setKids } from './ui'
 import { absPath, copyPath, dropDoc } from './views'
 
 interface Entry { n: string; d: boolean; l?: boolean; ig?: boolean; out?: boolean }
@@ -71,6 +71,8 @@ class Explorer {
   private timer = 0
   private gen = 0
   private cache = new Map<string, Entry[]>()
+  /** The folder may have changed while Files wasn't showing: it is read when Files next shows. */
+  private late = false
 
   constructor() {
     this.el = h('div', { class: 'explorer' }, this.head, this.crumb, this.tree)
@@ -89,13 +91,16 @@ class Explorer {
       clearTimeout(this.timer)
       this.tree.classList.add('stale')
       this.timer = window.setTimeout(() => this.swap(rootId), this.shown ? 120 : 0)
-    } else this.renderTree()
+    } else if (this.late) void this.load()
+    else this.renderTree()
   }
 
+  /** The folder may have changed (Still came to the front, or Refresh was asked for). */
   refresh(): void {
     if (!this.shown) return
     this.cache.clear()
-    void this.load()
+    if (this.el.isConnected && !ws.sidebar.hidden) void this.load()
+    else this.late = true
   }
 
   private swap(rootId: string | null): void {
@@ -137,8 +142,16 @@ class Explorer {
     return entries
   }
 
+  /** The folders that show: the root's own, and each open one whose parents are open too. */
+  private showing(base: string): string[] {
+    const open = new Set(this.state().open)
+    const shows = (o: string): boolean => { for (let i = o.lastIndexOf('/'); i > 0; i = o.lastIndexOf('/', i - 1)) if (!open.has(o.slice(0, i))) return false; return true }
+    return [base, ...[...open].filter(shows).map(o => `${base}/${o}`)]
+  }
+
   private async load(): Promise<void> {
     const g = ++this.gen
+    this.late = false
     if (!this.shown) { this.tree.replaceChildren(h('div', { class: 'empty-side' }, 'Open a folder to browse its files.')); return }
     const base = rootPath(this.shown)
     if (!base) return
@@ -149,8 +162,7 @@ class Explorer {
         h('div', { style: { marginTop: '10px', display: 'flex', gap: '6px' } }, h('button', { class: 'btn', onclick: () => this.shown && void changeFolder(this.shown) }, 'Change Folder…'), h('button', { class: 'btn', onclick: () => this.refresh() }, 'Retry'))))
       return
     }
-    const open = this.state().open
-    await Promise.all([base, ...open.map(o => `${base}/${o}`)].map(d => this.list(d)))
+    await Promise.all(this.showing(base).map(d => this.list(d)))
     if (g !== this.gen) return
     this.renderTree()
   }
@@ -163,6 +175,7 @@ class Explorer {
     if (!this.shown) return
     const base = rootPath(this.shown)
     if (!base) return
+    if (!this.cache.size) return // not read yet, or missing, which the tree says: what shows stays until it is read
     const st = this.state()
     const open = new Set(st.open)
     const marks = gitMarks(this.shown)
@@ -178,7 +191,7 @@ class Explorer {
         const mark = !e.d ? marks.get(path) : undefined
         const row = h('div', {
           class: 'tr' + (e.d ? ' dir' : '') + (isOpen ? ' open' : '') + (e.ig ? ' ig' : '') + (e.n.startsWith('.') ? ' hid' : '') + (st.sel === path ? ' sel' : ''),
-          style: { paddingLeft: 6 + depth * 12 + 'px' }, role: 'treeitem', title: e.out ? 'Link to a location outside this folder' : path,
+          style: { paddingLeft: 6 + depth * 12 + 'px' }, role: 'treeitem', title: e.out ? 'Link to a location outside this folder' : path, 'data-path': path,
         },
           e.d ? icon('chev', 'tw') : h('span', { style: { width: '12px', flex: 'none' } }),
           icon(e.d ? 'folder' : 'file', 'ic'),
@@ -199,8 +212,10 @@ class Explorer {
       }
     }
     walk('', 0)
-    if (!rows.length && this.cache.size) rows.push(h('div', { class: 'empty-side' }, 'This folder is empty.'))
-    this.tree.replaceChildren(...rows)
+    if (!rows.length) rows.push(h('div', { class: 'empty-side' }, 'This folder is empty.'))
+    // Drawn again whenever the focus moves or someone else does: a row that says the same stays. What its handlers
+    // hold is on it (its path, and what kind of thing it is), and the folder is asked for when they run.
+    setKids(this.tree, rows)
   }
 
   private async select(path: string, e: Entry): Promise<void> {
@@ -216,7 +231,8 @@ class Explorer {
       if (i >= 0) st.open.splice(i, 1)
       else {
         st.open.push(path)
-        await this.list(`${rootPath(this.shown!)}/${path}`)
+        // With it, the folders in it that were left open show again.
+        await Promise.all(this.showing(rootPath(this.shown!)!).map(d => this.list(d)))
       }
       save()
       this.renderTree()
@@ -262,7 +278,7 @@ class Explorer {
 }
 
 /** Types a quoted path into the focused terminal without pressing Enter. Asks first across projects. */
-export async function insertPath(rootId: string, abs: string): Promise<void> {
+async function insertPath(rootId: string, abs: string): Promise<void> {
   const c = cv()
   const v = c && currentView(c)
   const target = v?.t === 's' ? v.sid : [...terms.keys()].find(id => terms.get(id)?.live && terms.get(id)?.mounted)

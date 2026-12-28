@@ -1,9 +1,10 @@
 # Still for phones
 
-Still Connect on iOS and Android: the projects your team shares on a server, from your
-phone. A phone runs no sessions of its own, so this is that and nothing else.
+Still Connect on iOS and Android: the projects and sessions on your computers, and the ones your team
+shares on a server, from your phone. A phone runs no sessions of its own, so this is that and nothing else.
 
-- Join a server with an invite link: tap a `still://` link, or paste it.
+- Sign in to Still Cloud, and the computers linked to your account come as servers, each while it is on.
+  Or join a server with an invite link: tap a `still://` link, or paste it.
 - The first screen shows who else is on and what each of them is at, what needs you, then each project over
   its sessions, each saying what it is doing.
 - A Claude or Antigravity session reads as a conversation, with its diffs and questions, and Claude's plans and

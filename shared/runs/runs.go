@@ -6,12 +6,14 @@
 package runs
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -216,42 +218,91 @@ type History struct {
 }
 
 // History reads up to max bytes from the end of a run's journal, cut on a record boundary, with the terminal's
-// size at the cut.
+// size at the cut. A journal may hold 64 MB and the end that is wanted a few: it is walked record by record,
+// since nothing else says where one begins, and only that end is kept. The worker starts its journal over once
+// it is large and keeps the one before (.log.1), which goes in front while the new one is short.
 func (m *Manager) History(id string, max int) History {
 	if !ValidID(id) {
 		return History{None: true}
 	}
-	d, err := os.ReadFile(m.path(id, "log"))
-	if err != nil {
+	type part struct {
+		f    *os.File
+		size int64 // a run that is live writes on, past what is looked at here
+	}
+	open := func(ext string) (part, bool) {
+		f, err := os.Open(m.path(id, ext))
+		if err != nil {
+			return part{}, false
+		}
+		st, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return part{}, false
+		}
+		return part{f, st.Size()}, true
+	}
+	now, ok := open("log")
+	if !ok {
 		return History{None: true}
 	}
-	off, cols, rows, cut, cutCols, cutRows := 0, 80, 24, -1, 80, 24
+	defer now.f.Close()
+	parts, after := []part{now}, now.size // after: the bytes of the parts still ahead
+	if now.size < int64(max) {
+		if old, ok := open("log.1"); ok {
+			defer old.f.Close()
+			parts, after = []part{old, now}, old.size+now.size
+		}
+	}
+	cols, rows, cutCols, cutRows := 80, 24, 80, 24
+	cut, trunc := false, false
+	var before int64 // the records walked in the parts before
 	var last uint64
 	var exit string
-	for off+recordHeader <= len(d) {
-		if cut < 0 && len(d)-off <= max {
-			cut, cutCols, cutRows = off, cols, rows
-		}
-		n := int(binary.LittleEndian.Uint32(d[off+1:]))
-		if n < 0 || off+recordHeader+n > len(d) {
-			break // a torn tail
-		}
-		body := d[off+recordHeader : off+recordHeader+n]
-		switch d[off] {
-		case 'r':
-			if c, r, ok := ParseSize(body); ok {
-				cols, rows = c, r
+	var end []byte
+	var h [recordHeader]byte
+	for _, p := range parts {
+		after -= p.size
+		br := bufio.NewReaderSize(p.f, 64<<10)
+		off, from := int64(0), int64(0)
+		for off+recordHeader <= p.size {
+			if !cut && p.size-off+after <= int64(max) {
+				cut, from, cutCols, cutRows, trunc = true, off, cols, rows, before+off > 0
 			}
-		case 'x':
-			exit = string(body)
+			if _, err := io.ReadFull(br, h[:]); err != nil {
+				break
+			}
+			n := int64(binary.LittleEndian.Uint32(h[1:]))
+			if off+recordHeader+n > p.size {
+				break // a torn tail
+			}
+			if h[0] == 'r' || h[0] == 'x' { // a few bytes each
+				if body, err := br.Peek(int(min(n, 256))); err != nil {
+					break
+				} else if h[0] == 'x' {
+					exit = string(body)
+				} else if c, r, ok := ParseSize(body); ok {
+					cols, rows = c, r
+				}
+			}
+			if _, err := br.Discard(int(n)); err != nil {
+				break
+			}
+			last = binary.LittleEndian.Uint64(h[5:])
+			off += recordHeader + n
 		}
-		last = binary.LittleEndian.Uint64(d[off+5:])
-		off += recordHeader + n
+		if cut {
+			piece := make([]byte, off-from)
+			if _, err := p.f.ReadAt(piece, from); err != nil {
+				return History{None: true}
+			}
+			end = append(end, piece...)
+		}
+		before += off
 	}
-	if cut < 0 {
-		cut, cutCols, cutRows = off, cols, rows
+	if !cut {
+		cutCols, cutRows, trunc = cols, rows, before > 0
 	}
-	return History{Cols: cutCols, Rows: cutRows, B64: base64.StdEncoding.EncodeToString(d[cut:off]), Trunc: cut > 0, Exit: exit, Last: float64(last)}
+	return History{Cols: cutCols, Rows: cutRows, B64: base64.StdEncoding.EncodeToString(end), Trunc: trunc, Exit: exit, Last: float64(last)}
 }
 
 // Delete removes what a run left behind. A run that is still live keeps running, and keeps its socket.
@@ -261,6 +312,15 @@ func (m *Manager) Delete(id string) {
 	}
 	for _, ext := range []string{"log", "log.1", "exit", "err"} {
 		os.Remove(filepath.Join(m.dir, id+"."+ext))
+	}
+	// A worker that was killed leaves its socket. One that answers still runs, and stays within reach; so does
+	// one that is only slow to answer.
+	sock := filepath.Join(m.dir, id+".sock")
+	c, err := net.DialTimeout("unix", sock, time.Second)
+	if err == nil {
+		c.Close()
+	} else if t, ok := err.(net.Error); !ok || !t.Timeout() {
+		os.Remove(sock)
 	}
 }
 

@@ -52,12 +52,14 @@ export interface NativeEvents {
   menu(cmd: string): void
   open(sid: string): void
   focus(on: boolean): void
+  /** The app is about to close: what waits to be saved is saved now. */
+  flush(): void
   fullscreen(on: boolean): void
   drop(items: { path: string; dir: boolean }[], x: number, y: number): void
 }
 const noop = () => {}
 export const native: NativeEvents = {
-  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, fullscreen: noop, drop: noop,
+  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, flush: noop, fullscreen: noop, drop: noop,
 }
 w.__still = native
 

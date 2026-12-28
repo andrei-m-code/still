@@ -91,6 +91,14 @@ const load = (src: string): Promise<void> => new Promise((resolve, reject) => {
   document.body.append(s)
 })
 
+let leaving = false
+/** Starts the page over, or goes to another. The page does this by itself, so nothing asks first. */
+export function leave(to?: string): void {
+  leaving = true
+  if (to) location.href = to
+  else location.reload()
+}
+
 /** The workspace a browser starts from when it has kept none. */
 export function workspace(key: string): any {
   let saved: any
@@ -115,5 +123,5 @@ export async function boot(saved: unknown, env: Env, version: string, rpc: (m: s
   addEventListener('focus', () => w.__still.focus(true))
   addEventListener('blur', () => w.__still.focus(false))
   // Ctrl+W deletes a word in a terminal, and closes a browser's tab. It asks first then.
-  addEventListener('beforeunload', e => { if (document.activeElement?.closest('.xterm')) e.preventDefault() })
+  addEventListener('beforeunload', e => { if (!leaving && document.activeElement?.closest('.xterm')) e.preventDefault() })
 }

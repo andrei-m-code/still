@@ -38,14 +38,14 @@ type pathArg struct {
 }
 
 // inOrder are requests whose effect depends on their place among the other messages.
-var inOrder = map[string]bool{"ws.save": true, "run.attach": true, "run.signal": true}
+var inOrder = map[string]bool{"run.attach": true, "run.signal": true}
 
 var errNotYet = errors.New("Not available on Windows yet.")
 
 func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 	p := arg[pathArg](raw)
 	// A request that names a server is that server's to answer.
-	if p.Host != "" || strings.HasPrefix(m, "connect.") {
+	if p.Host != "" || strings.HasPrefix(m, "connect.") || strings.HasPrefix(m, "cloud.") {
 		return h.remote.call(p.Host, m, raw)
 	}
 	if r, ok, err := h.agentCall(m, raw); ok {
@@ -54,13 +54,6 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 	switch m {
 	case "ready":
 		return map[string]any{"fullscreen": false, "focused": true}, nil
-	case "ws.save":
-		if err := h.save(arg[struct {
-			JSON string `json:"json"`
-		}](raw).JSON); err != nil {
-			return nil, err
-		}
-		return true, nil
 	case "env":
 		orNil := func(s string) any {
 			if s == "" {
@@ -223,7 +216,7 @@ func (h *host) openInEditor(path, chosen string) error {
 		if editor == "" {
 			return errors.New("No editor was found. Name one in Settings.")
 		}
-		return exec.Command(editor, path).Start()
+		return launch(exec.Command(editor, path))
 	}
 	for _, name := range []string{"code", "cursor", "sublime text"} {
 		if editor != "" {
@@ -234,7 +227,17 @@ func (h *host) openInEditor(path, chosen string) error {
 	if editor == "" {
 		editor = "notepad.exe"
 	}
-	return exec.Command(editor, path).Start()
+	return launch(exec.Command(editor, path))
+}
+
+// launch starts a program that is the user's from then on. It is waited for all the same: on Linux one that
+// ends with nobody waiting stays in the system's list of processes for as long as Still runs.
+func launch(cmd *exec.Cmd) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
 }
 
 // editor is the program a name or a path from Settings means. On Windows only an .exe: a batch file is run by
@@ -280,9 +283,9 @@ func installed(name string) string {
 
 func reveal(path string) error {
 	if runtime.GOOS != "windows" {
-		return exec.Command("xdg-open", filepath.Dir(path)).Start()
+		return launch(exec.Command("xdg-open", filepath.Dir(path)))
 	}
 	cmd := exec.Command("explorer.exe")
 	cmd.SysProcAttr = explorerSelect(path)
-	return cmd.Start()
+	return launch(cmd)
 }

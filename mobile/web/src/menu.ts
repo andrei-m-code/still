@@ -45,7 +45,8 @@ export function readMenu(term: Terminal): Menu | null {
       if (/^\s{5,}/.test(line) && t && t !== 'Next' && t !== 'Submit') { const o = options[options.length - 1]; o.note = o.note ? `${o.note} ${t}` : t }
     }
   }
-  if (options.length < 2 || !at || !keys) return null
+  // A tenth choice has no key of its own: such a dialog is answered in the terminal.
+  if (options.length < 2 || options.length > 9 || !at || !keys) return null
 
   const above = block.slice(0, first).filter(l => !DASHES.test(l)).map(l => l.trim()).filter(Boolean)
   let head = '', steps: Menu['steps'] = []
@@ -64,8 +65,8 @@ export function readMenu(term: Terminal): Menu | null {
 }
 
 export interface Answer {
-  /** Presses keys in the terminal. */
-  press(keys: string): void
+  /** Presses keys in the terminal. `closes` when the dialog goes with them. */
+  press(keys: string, closes: boolean): void
   /** The choice wants words with it: the field below takes them. */
   words(): void
 }
@@ -74,32 +75,37 @@ const FREE = /^type something|tell claude|^other\b|^write-in/i
 
 export const takesWords = (m: Menu): boolean => FREE.test(m.options[m.at - 1]?.label ?? '')
 
-/** The dialog as a card with a button a choice. With no \`answer\`, it is somebody else's to give. */
-export function menuCard(m: Menu, answer?: Answer): HTMLElement {
+/** Whether two readings are of one dialog: what it asks and offers, whatever is ticked or under the cursor. */
+export function sameMenu(a: Menu | null, b: Menu | null): boolean {
+  const said = (m: Menu) => JSON.stringify([m.head, m.title, m.body, m.options.map(o => [o.n, o.label])])
+  return !!a && !!b && said(a) === said(b)
+}
+
+/** The dialog as a card with a button a choice. With no \`answer\`, it is somebody else's to give; \`sent\`,
+ *  it was answered and waits for the terminal to move on. */
+export function menuCard(m: Menu, answer?: Answer, sent = false): HTMLElement {
   const multi = m.options.some(o => o.checked !== undefined)
   const option = (o: Menu['options'][number]) => {
     const free = FREE.test(o.label)
     return h('button', {
       class: ['m-option', o.checked ? 'on' : '', /^no\b|^cancel/i.test(o.label) ? 'no' : ''].filter(Boolean).join(' '),
       disabled: !answer,
-      // One tap only: the card is drawn again once the terminal has moved on.
-      onclick: (e: Event) => {
-        const b = e.currentTarget as HTMLButtonElement
-        if (!multi) b.closest('.m-ask')!.classList.add('sent')
-        answer!.press(String(o.n))
+      onclick: () => {
+        // A tick leaves the dialog open, and so does a choice that wants words with it.
+        answer!.press(String(o.n), !multi && !free)
         if (free) answer!.words()
       },
     },
       h('i', { class: multi && !free ? 'box' : 'num' }, multi && !free ? (o.checked ? icon('check') : null) : String(o.n)),
       h('span', null, h('b', null, o.label), o.note ? h('small', null, o.note) : null))
   }
-  return h('div', { class: 'm-ask' },
+  return h('div', { class: sent ? 'm-ask sent' : 'm-ask' },
     m.steps.length > 1 ? h('div', { class: 'm-steps-bar' }, ...m.steps.map(s => h('span', { class: s.done ? 'done' : '' }, s.done ? icon('check') : null, s.name))) : null,
     m.head ? h('small', { class: 'm-ask-head' }, m.head) : null,
     ...m.body.map(line => h('p', null, line)),
     m.title ? h('b', null, m.title) : null,
     ...m.options.map(option),
     !answer ? null : h('div', { class: 'm-ask-foot' },
-      m.options.some(o => /^(no\b|cancel)/i.test(o.label)) ? null : h('button', { onclick: () => answer.press('\x1b') }, 'Cancel'),
-      multi ? h('button', { class: 'm-next', onclick: () => answer.press(m.next) }, 'Continue') : null))
+      m.options.some(o => /^(no\b|cancel)/i.test(o.label)) ? null : h('button', { onclick: () => answer.press('\x1b', true) }, 'Cancel'),
+      multi ? h('button', { class: 'm-next', onclick: () => answer.press(m.next, true) }, 'Continue') : null))
 }

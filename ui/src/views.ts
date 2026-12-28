@@ -3,8 +3,8 @@
 import { goBack, focusActive } from './actions'
 import { boot, mod, rpc, pc } from './bridge'
 import { esc, highlight } from './highlight'
-import { vkey } from './layout'
-import { type View, basename, hostOf, rootById } from './store'
+import { groups, vkey } from './layout'
+import { type Canvas, type View, basename, hostOf, rootById } from './store'
 import { alert, h, icon, toast } from './ui'
 
 export interface DocView {
@@ -35,6 +35,11 @@ export function docFor(v: Exclude<View, { t: 's' }>): DocView {
 export function dropDoc(key: string): void {
   docs.get(key)?.dispose()
   docs.delete(key)
+}
+
+/** A canvas is going: the files and diffs it held are let go of with it. */
+export function dropDocs(c: Canvas): void {
+  for (const v of [...groups(c.tree).flatMap(g => g.tabs), ...(c.gridViews ?? [])]) if (v.t !== 's') dropDoc(vkey(v))
 }
 
 /** Asks before a document with unsaved edits is closed. Resolves to whether to go on. */
@@ -89,6 +94,8 @@ abstract class Base implements DocView {
   protected mtime = 0
   private poll = 0
   private find?: HTMLElement
+  /** Looks for what Find holds again, where it is: the lines it marked are gone when the view is drawn anew. */
+  protected refind?: () => void
   constructor(readonly key: string, readonly root: string, readonly path: string) {
     this.body = h('div', { class: 'code' })
     this.el = h('div', { class: 'doc', tabindex: '-1' }, this.body)
@@ -105,12 +112,14 @@ abstract class Base implements DocView {
     if (this.find && this.find.parentElement !== parent) parent.append(this.find) // the find bar sits beside the view
     if (!this.loaded) { this.loaded = true; void this.load() }
     clearInterval(this.poll)
-    this.poll = window.setInterval(() => { if (document.hasFocus()) this.refresh() }, 3000)
+    this.poll = window.setInterval(() => { if (document.hasFocus()) this.tick() }, 3000)
   }
   unmount(): void { clearInterval(this.poll); this.el.remove(); this.find?.remove() }
   focus(): void { this.el.focus({ preventScroll: true }) }
   dispose(): void { this.unmount() }
   refresh(): void { void this.load() }
+  /** Every 3 s while it shows and Still is in front. */
+  protected tick(): void { this.refresh() }
   protected setBanner(text: string | null, warn = false, actions: HTMLElement[] = []): void {
     this.banner?.remove()
     this.banner = undefined
@@ -122,6 +131,7 @@ abstract class Base implements DocView {
   protected note(text: string): void {
     this.body.innerHTML = ''
     this.body.append(h('div', { class: 'note' }, text))
+    this.refind?.()
   }
   openFind(): void {
     if (this.find) { this.find.querySelector('input')!.select(); return }
@@ -129,26 +139,32 @@ abstract class Base implements DocView {
     const cnt = h('span', { class: 'cnt' })
     let hits: HTMLElement[] = []
     let i = -1
-    const run = () => {
+    const say = () => { cnt.textContent = !hits.length ? (input.value ? 'No results' : '') : i < 0 ? `${hits.length} found` : `${i + 1} of ${hits.length}` }
+    // A line of code is searched without its number, a conversation message by message. `stay`: the view was
+    // drawn again under the same search, which keeps its place and doesn't scroll.
+    const run = (stay = false) => {
       hits.forEach(x => x.classList.remove('hit'))
       hits = []
-      const q = input.value.toLowerCase()
-      if (q) for (const ln of this.body.querySelectorAll<HTMLElement>('.ln')) if ((ln.lastElementChild?.textContent ?? '').toLowerCase().includes(q)) hits.push(ln)
+      const q = input.value.toLowerCase(), talk = this.body.classList.contains('talk')
+      if (q) for (const el of talk ? this.body.children : this.body.querySelectorAll('.ln')) {
+        if (((talk ? el : el.lastElementChild)?.textContent ?? '').toLowerCase().includes(q)) hits.push(el as HTMLElement)
+      }
       hits.forEach(x => x.classList.add('hit'))
-      i = -1
-      step(1)
+      if (stay) { i = Math.min(i, hits.length - 1); say() } else { i = -1; step(1) }
     }
     const step = (d: number) => {
-      if (!hits.length) { cnt.textContent = input.value ? 'No results' : ''; return }
-      i = (i + d + hits.length) % hits.length
-      hits[i].scrollIntoView({ block: 'center' })
-      cnt.textContent = `${i + 1} of ${hits.length}`
+      if (hits.length) {
+        i = i < 0 && d < 0 ? hits.length - 1 : (i + d + hits.length) % hits.length
+        hits[i].scrollIntoView({ block: 'center' })
+      }
+      say()
     }
-    input.addEventListener('input', run)
+    this.refind = () => run(true)
+    input.addEventListener('input', () => run())
     input.addEventListener('keydown', e => {
       e.stopPropagation()
       if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1) }
-      if (e.key === 'Escape') { e.preventDefault(); hits.forEach(x => x.classList.remove('hit')); this.find?.remove(); this.find = undefined; this.focus() }
+      if (e.key === 'Escape') { e.preventDefault(); hits.forEach(x => x.classList.remove('hit')); this.refind = undefined; this.find?.remove(); this.find = undefined; this.focus() }
     })
     this.find = h('div', { class: 'findbar' }, input, cnt)
     this.el.parentElement?.append(this.find)
@@ -160,6 +176,8 @@ const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|ico|tiff?|heic|heif|avif)$/i
 
 class FileView extends Base {
   private text = ''
+  /** The text the lines on screen were drawn from. */
+  private drawn = ''
   private reveal = false
   private source = false
   // Editing in place: a plain text area over the same text. ⌘S saves, Esc leaves.
@@ -191,7 +209,8 @@ class FileView extends Base {
     if (image && hostOf(this.root)) { this.note(`Image · ${fmtSize(st.size)}. Pictures on a server don’t show here yet.`); return }
     if (image) { this.showImage(abs, st.size, st.mtime); return }
     const r = await rpc<any>('fs.read', { path: abs, max: 2 << 20, host: hostOf(this.root) }).catch((e: Error) => ({ error: e.message }))
-    if (r.error) { this.note(r.error === 'Permission denied' ? 'Still can’t read this file. Check its permissions.' : r.error); return }
+    // What couldn't be read is read at the next look: a server that was away for a moment is back by then.
+    if (r.error) { this.mtime = 0; this.note(r.error === 'Permission denied' ? 'Still can’t read this file. Check its permissions.' : r.error); return }
     if (r.bin) { this.note(`Binary file · ${fmtSize(r.size)}. Open it in another app to view it.`); return }
     // Output logs (root '/') follow their end while the view is scrolled to the bottom.
     const tail = this.root === '/' && (!this.text || this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 4)
@@ -199,10 +218,21 @@ class FileView extends Base {
     this.text = r.text
     const hidden = this.reveal ? null : redact(this.path, r.text)
     const shown: string = hidden ?? r.text
-    const lines = highlight(shown.endsWith('\n') ? shown.slice(0, -1) : shown, this.path)
-    let html = ''
-    for (let i = 0; i < lines.length; i++) html += `<div class="ln"><span class="n">${i + 1}</span><span>${lines[i] || ' '}</span></div>`
-    this.body.innerHTML = html
+    const old = this.body.firstElementChild?.classList.contains('ln') ? this.drawn : ''
+    if (shown !== old) { // the same text again (a file touched, a log past what is read of it) leaves what shows alone
+      // An output log only grows: its new lines go under the ones that show, from the last line that was whole.
+      const from = this.root === '/' && old && shown.startsWith(old) ? old.lastIndexOf('\n') + 1 : 0
+      if (from && from < old.length) this.body.lastElementChild!.remove()
+      const first = from ? this.body.childElementCount : 0
+      const rest = shown.slice(from)
+      const lines = highlight(rest.endsWith('\n') ? rest.slice(0, -1) : rest, this.path)
+      let html = ''
+      for (let i = 0; i < lines.length; i++) html += `<div class="ln"><span class="n">${first + i + 1}</span><span>${lines[i] || ' '}</span></div>`
+      if (from) this.body.insertAdjacentHTML('beforeend', html)
+      else this.body.innerHTML = html
+      this.drawn = shown
+      this.refind?.()
+    }
     this.el.scrollTop = tail ? this.el.scrollHeight : scroll
     const rt = rootById(this.root)?.root
     const wt = rt?.git?.worktree ? `Worktree ${rt.name}${rt.git.branch ? ' · ' + rt.git.branch : ''}` : null
@@ -316,6 +346,7 @@ class ChatView extends Base {
     for (const e of r.entries) frag.append(this.entry(e))
     this.body.append(frag)
     this.count += r.entries.length
+    this.refind?.()
     if (follow) this.el.scrollTop = this.el.scrollHeight
   }
   private entry(e: ChatEntry): HTMLElement {
@@ -340,9 +371,14 @@ function prose(text: string): Node[] {
   return out
 }
 
+const LIVE = ['staged', 'unstaged', 'untracked']
+
 class DiffView extends Base {
   private split = false
   private raw = ''
+  /** The file's time on disk when its diff was last read, and when that was. */
+  private stamp = ''
+  private readAt = 0
   constructor(root: string, path: string, readonly kind: string) {
     super(vkey({ t: 'd', root, path, kind }), root, path)
     this.el.classList.add('diff')
@@ -353,11 +389,27 @@ class DiffView extends Base {
   }
   label(): string { return basename(this.path) }
   toggleSplit(): void { this.split = !this.split; this.render() }
-  isSplit(): boolean { return this.split }
+  private async onDisk(): Promise<string> {
+    const st = await rpc<any>('fs.stat', { path: absPath(this.root, this.path), host: hostOf(this.root) }).catch(() => null)
+    return st?.exists ? String(st.mtime) : ''
+  }
+  /** A diff is read again when the status changed (`refreshDocs`). Between those, one of the working tree can
+   *  only have changed with the file, so its time on disk is asked, which is small, and the diff when that
+   *  moved. The index may move with nobody reading the status, so the diff is read anyway now and then: less
+   *  often from a server, where it is a download each time. */
+  protected async tick(): Promise<void> {
+    const late = !LIVE.includes(this.kind) || Date.now() - this.readAt > (hostOf(this.root) ? 30_000 : 10_000) // a commit is read once
+    if (late || (this.kind !== 'staged' && await this.onDisk() !== this.stamp)) void this.load()
+  }
   async load(): Promise<void> {
     const rt = rootById(this.root)?.root
     if (!rt) { this.note('This root is no longer part of the workspace.'); return }
-    if (this.raw && this.body.childElementCount && !['staged', 'unstaged', 'untracked'].includes(this.kind)) return // a commit doesn't change
+    const live = LIVE.includes(this.kind)
+    if (this.raw && this.body.childElementCount && !live) return // a commit doesn't change
+    // The time is asked for first, beside the diff: a change that lands while the diff is read shows as a newer
+    // time at the next look.
+    if (live && this.kind !== 'staged') void this.onDisk().then(t => { this.stamp = t })
+    this.readAt = Date.now()
     const r = await rpc<any>('git.diff', { root: rt.path, path: this.path, kind: this.kind, host: rt.host }).catch((e: Error) => ({ error: e.message }))
     if (r.error) { this.note(r.error); return }
     if (r.text === this.raw && this.body.childElementCount) return
@@ -417,6 +469,7 @@ class DiffView extends Base {
       this.body.innerHTML = `<div class="side">${left}</div><div class="side">${right}</div>`
     }
     this.el.scrollTop = scroll
+    this.refind?.()
   }
   private cur = -1
   private jump(d: number): void {

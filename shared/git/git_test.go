@@ -19,18 +19,22 @@ func repo(t *testing.T) (string, *Git) {
 	env := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_AUTHOR_NAME=Ann", "GIT_AUTHOR_EMAIL=ann@example.com", "GIT_COMMITTER_NAME=Ann", "GIT_COMMITTER_EMAIL=ann@example.com")
 	g := &Git{Exe: exe, Env: env}
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}} {
-		cmd := exec.Command(exe, args...)
-		cmd.Dir, cmd.Env = dir, env
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
+	git(t, g, dir, "init", "-q", "-b", "main")
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o644)
 	if r := g.Act(dir, Act{Op: "commit", All: true, Message: "First"}); r.Error != "" {
 		t.Fatalf("first commit: %s", r.Error)
 	}
 	return dir, g
+}
+
+// git runs what the package has no action for.
+func git(t *testing.T, g *Git, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command(g.Exe, args...)
+	cmd.Dir, cmd.Env = dir, g.Env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
 }
 
 func TestInfoStatusAndDiff(t *testing.T) {
@@ -68,6 +72,60 @@ func TestInfoStatusAndDiff(t *testing.T) {
 	}
 	if d := g.Diff(dir, "a.txt", "HEAD:a.txt"); d.Error != "Not a revision." {
 		t.Errorf("a file named as a revision: %+v", d)
+	}
+}
+
+func TestInfoWithNoBranchAndWithNoCommit(t *testing.T) {
+	dir, g := repo(t)
+	short := strings.Split(*g.Act(dir, Act{Op: "log"}).Text, "\t")[1]
+	git(t, g, dir, "checkout", "-q", "--detach")
+	if i := g.Info(dir); !i.Git || i.Top != filepath.ToSlash(dir) || i.Branch != "@"+short {
+		t.Errorf("no branch checked out: %+v, want @%s", i, short)
+	}
+	git(t, g, dir, "checkout", "-q", "main")
+	git(t, g, dir, "tag", "main") // now git says "heads/main", to tell the two apart
+	if i := g.Info(dir); i.Branch != "heads/main" {
+		t.Errorf("a tag named as the branch: %+v", i)
+	}
+	fresh, _ := filepath.EvalSymlinks(t.TempDir())
+	git(t, g, fresh, "init", "-q", "-b", "trunk")
+	if i := g.Info(fresh); !i.Git || i.Top != filepath.ToSlash(fresh) || i.Branch != "trunk" || i.Worktree {
+		t.Errorf("no commit yet: %+v", i)
+	}
+}
+
+// A file's name may read as a pattern, and is never taken for one.
+func TestNamesAreNotPatterns(t *testing.T) {
+	dir, g := repo(t)
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\ntwo\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("kept\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "[ab].txt"), []byte("odd\n"), 0o644)
+	if r := g.Act(dir, Act{Op: "stage", Paths: []string{"[ab].txt"}}); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	if d := g.Diff(dir, "[ab].txt", "staged"); d.Text == nil || !strings.Contains(*d.Text, "+odd") {
+		t.Errorf("the file wasn't staged: %+v", d)
+	}
+	if d := g.Diff(dir, "a.txt", "staged"); d.Text == nil || *d.Text != "" {
+		t.Errorf("staging [ab].txt staged a.txt: %+v", d)
+	}
+	if r := g.Act(dir, Act{Op: "unstage", Paths: []string{"[ab].txt"}}); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	if r := g.Act(dir, Act{Op: "discard", Untracked: []string{"[ab].txt"}}); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "[ab].txt")); err == nil {
+		t.Error("the untracked file survived a discard")
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "b.txt")); string(raw) != "kept\n" {
+		t.Error("discarding [ab].txt took b.txt")
+	}
+	if r := g.Act(dir, Act{Op: "discard", Paths: []string{"[ab].txt"}}); r.Error == "" {
+		t.Error("discarding a file that isn't there said nothing")
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(raw) != "one\ntwo\n" {
+		t.Errorf("discarding [ab].txt restored a.txt, which holds %q", raw)
 	}
 }
 

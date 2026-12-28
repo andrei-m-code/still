@@ -16,7 +16,9 @@ const KW_SQL = new Set(('select from where and or not insert into values update 
   'begin commit rollback transaction with returning default unique constraint').split(' '))
 
 type Fam = { re: RegExp; kw: Set<string>; ci?: boolean }
-const C: Fam = { re: /(^[ \t]*#[ \t]*(?:include|import|define|undef|if|ifdef|ifndef|elif|else|endif|pragma|error|warning)\b[^\n]*)|(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\])*`?)|(\b(?:0x[\da-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)\b)|([A-Za-z_$][\w$]*)/gm, kw: KW_C }
+// `m` is for the directives, which start a line. With it `$` would end a comment at the end of its first line: one
+// that is never closed runs to the end of the text, `(?![\s\S])`.
+const C: Fam = { re: /(^[ \t]*#[ \t]*(?:include|import|define|undef|if|ifdef|ifndef|elif|else|endif|pragma|error|warning)\b[^\n]*)|(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|(?![\s\S])))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\])*`?)|(\b(?:0x[\da-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)\b)|([A-Za-z_$][\w$]*)/gm, kw: KW_C }
 const HASH: Fam = { re: /((?!))|(#[^\n]*)|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(\b\d[\d_]*(?:\.\d+)?\b)|([A-Za-z_][\w-]*)/g, kw: KW_HASH }
 const SQL: Fam = { re: /((?!))|(--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|('(?:''|[^'])*'?|"[^"\n]*"?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][\w]*)/g, kw: KW_SQL, ci: true }
 const MARKUP: Fam = { re: /((?!))|(<!--[\s\S]*?(?:-->|$))|("[^"\n]*"|'[^'\n]*')|(\b\d+\b)|(<\/?[A-Za-z][\w:-]*)/g, kw: new Set() }
@@ -27,7 +29,7 @@ for (const e of 'py rb sh bash zsh fish yaml yml toml conf ini cfg mk r pl ps1 e
 for (const e of 'sql psql'.split(' ')) byExt[e] = SQL
 for (const e of 'html htm xml svg vue svelte plist xib storyboard'.split(' ')) byExt[e] = MARKUP
 
-export function family(path: string): Fam | undefined {
+function family(path: string): Fam | undefined {
   const name = path.slice(path.lastIndexOf('/') + 1)
   if (/^(Makefile|Dockerfile|Gemfile|Rakefile|Procfile|\.env.*|\.zshrc|\.bashrc|\.profile)$/.test(name)) return HASH
   const dot = name.lastIndexOf('.')

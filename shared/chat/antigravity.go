@@ -72,6 +72,9 @@ func ReadAntigravity(path string, from, tail int) map[string]any {
 		}
 	}
 	a := map[string]any{"entries": entries, "next": start + last + 1, "reset": reset}
+	if last < 0 && len(data) == window { // one line, longer than is read at once: passed over
+		a["next"] = start + len(data)
+	}
 	if short {
 		a["more"] = true
 	}

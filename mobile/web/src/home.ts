@@ -1,15 +1,15 @@
 // The first screen, which is the desktop's sidebar at a phone's size (what needs you, then each project over its
-// sessions), joining a server, and settings.
+// sessions), signing in to Still Cloud, joining a server by link, and settings.
 
 import { settle } from '../../../ui/src/actions'
-import { boot, computer } from '../../../ui/src/bridge'
-import { forgetServer, isOnline, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
+import { boot, computer, rpc } from '../../../ui/src/bridge'
+import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, isOnline, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
 import { type Host, type Project, attention, invalidate, isAgent, proj, save, sess, ws } from '../../../ui/src/store'
 import { terms } from '../../../ui/src/term'
 import { h, icon, setKids } from '../../../ui/src/ui'
 import { refreshLook, usageFoot } from './look'
-import { readGlances } from './glance'
-import { type Screen, bar, barButton, face, glyph, home, push, redraw, screen, sessionRow, state } from './nav'
+import { followGlances } from './glance'
+import { type Screen, bar, barButton, face, glyph, home, push, redraw, screen, sessionRow, setRows, state } from './nav'
 import { addSession, listed, projectScreen, sessionRows } from './project'
 import { openSession, sessionMenu } from './session'
 import { talkButton } from './talk'
@@ -22,18 +22,19 @@ export function homeScreen(): Screen {
   const usage = h('div')
   const el = screen(head, list, usage)
   el.classList.add('m-grouped')
-  let timer = 0, glancing = 0
-  /** Where each listed session is, asked while this screen is in front. */
-  const glances = () => {
-    if (!document.hidden) void readGlances(ws.projects.flatMap(p => p.shared ? listed(p) : [])).then(news => { if (news) redraw() })
-  }
+  let timer = 0
+  /** Stops asking where each listed session is, which goes on while this screen is in front. */
+  let unfollow = () => {}
 
   /** The line under the name: which server, and how much is going on there. */
   const summary = (hosts: Host[], calls: number): string => {
     const on = hosts.filter(h => !h.off)
     const busy = ws.projects.flatMap(p => p.shared ? listed(p) : []).filter(s => state(s).mood === 'working').length
-    const where = hosts.length === 1 ? hosts[0].name || 'Server' : `${hosts.length} servers`
-    if (on.some(h => !isOnline(h.id))) return `${where} · Connecting…`
+    const where = hosts.length === 1 ? hosts[0].name || 'Server' : `${hosts.length} ${hosts.every(h => h.cloud) ? 'computers' : 'servers'}`
+    // A computer of the account that is off isn't being connected to: Still Cloud says when it is back.
+    const out = on.filter(h => !isOnline(h.id))
+    if (out.some(h => !h.cloud || cloudState(h).wait)) return `${where} · Connecting…`
+    if (out.length && out.length === on.length) return `${where} · Offline`
     return [where, busy ? `${busy} working` : '', calls ? `${calls} ${calls === 1 ? 'needs' : 'need'} you` : '', !busy && !calls && on.length ? 'All quiet' : ''].filter(Boolean).join(' · ')
   }
 
@@ -43,7 +44,7 @@ export function homeScreen(): Screen {
     if (!there.length) return null
     return h('div', { class: 'm-people' }, ...there.map(({ p, w }) => {
       const sid = isAgent(sess(w.sid ?? '')?.kind) ? w.sid! : ''
-      return h('button', { class: 'm-person', 'data-id': p.id + w.id, onclick: () => sid ? openSession(sid) : push(projectScreen(p.id)) },
+      return h('button', { class: 'm-person', 'data-id': p.id + w.id, 'data-at': sid, onclick: () => sid ? openSession(sid) : push(projectScreen(p.id)) },
         face(p.shared!.host, w.id, 'big'), h('span', null, h('b', null, w.name), h('small', null, w.what)))
     }))
   }
@@ -69,10 +70,13 @@ export function homeScreen(): Screen {
   const server = (host: Host, only: boolean): HTMLElement[] => {
     const up = isOnline(host.id)
     const projects = ws.projects.filter(p => p.shared?.host === host.id)
-    const title = h('h3', { class: 'm-head' }, h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : ' wait') }), host.name || 'Server',
-      h('small', null, host.off ? 'Off' : up ? '' : 'Connecting…'))
+    const through = host.cloud && !up ? cloudState(host) : null
+    // Over projects the heading says in a word why they are out of reach; with none, the line under it says it whole.
+    const word = host.off ? 'Off' : up ? '' : through ? (projects.length ? (through.wait ? 'Connecting…' : 'Offline') : '') : 'Connecting…'
+    const title = h('h3', { class: 'm-head' }, h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : through && !through.wait ? '' : ' wait') }), host.name || 'Server',
+      h('small', null, word))
     if (host.off) return [title, h('button', { class: 'm-row', 'data-id': 'off:' + host.id, onclick: () => setServer(host.id, true) }, h('span', { class: 'm-text' }, h('small', null, 'Switched off. Tap to connect again.')))]
-    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? 'No projects yet. A super admin adds them, from a computer.' : 'Still keeps trying.')]
+    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? 'No projects yet. A super admin adds them, from a computer.' : through ? through.text : 'Still keeps trying.')]
     // The one server that answers needs no heading of its own over its projects.
     return [...(only && up ? [] : [title]), ...projects.map(project)]
   }
@@ -82,22 +86,30 @@ export function homeScreen(): Screen {
     if (ws.active) { ws.active = null; invalidate('canvas') }
     const hosts = Object.values(ws.hosts ?? {}).sort((a, b) => a.name.localeCompare(b.name))
     const calls = attention().filter(x => isAgent(sess(x.sid)!.kind))
+    const account = cloudNow().account
     // The welcome says the name itself.
-    setKids(head, hosts.length ? [bar('Still', summary(hosts, calls.length), [talkButton(), barButton('people', 'Join a server', () => push(joinScreen())), barButton('gear', 'Settings', () => push(settingsScreen()))], false)] : [])
+    setKids(head, hosts.length || account ? [bar('Still', hosts.length ? summary(hosts, calls.length) : account!.email, [talkButton(), barButton('people', 'Join a server', () => push(joinScreen())), barButton('gear', 'Settings', () => push(settingsScreen()))], false)] : [])
     if (!hosts.length) {
-      setKids(list, [h('div', { class: 'm-welcome' },
+      setKids(usage, [])
+      setKids(list, [h('div', { class: 'm-welcome' + (account ? ' in' : '') },
         h('img', { src: 'icon.png', alt: '', width: '76', height: '76' }),
-        h('h1', null, 'Still Connect'),
-        h('p', null, 'Your team’s projects and sessions, from your phone.'),
-        h('button', { class: 'm-choice', onclick: () => push(joinScreen()) }, 'Join a Server'))])
+        ...(account ? [
+          h('h1', null, 'No computers yet'),
+          h('p', null, 'Link a computer to your Still Cloud account, and its projects and sessions come here. Your account page says how.'),
+          h('button', { class: 'm-choice', onclick: () => void rpc('open.url', { url: `${cloudNow().url}/account` }) }, 'Open Your Account'),
+        ] : [
+          h('h1', null, 'Still'),
+          h('p', null, 'The projects and sessions on your computers, from your phone.'),
+          h('button', { class: 'm-choice', onclick: () => push(cloudScreen()) }, 'Sign In to Still Cloud'),
+          h('button', { class: 'm-choice quiet', onclick: () => push(joinScreen()) }, 'Join with an Invite Link'),
+        ]))])
       return
     }
     void refreshLook()
     const limits = usageFoot()
     setKids(usage, limits ? [limits] : [])
     const people = company()
-    setKids(list, [...(people ? [people] : []), ...(calls.length ? [needs(calls)] : []), ...hosts.flatMap(host => server(host, hosts.length === 1))],
-      n => ['m-group', 'm-card', 'm-session'].some(c => n.classList.contains(c))) // only its like: a container that is kept keeps its class
+    setRows(list, [...(people ? [people] : []), ...(calls.length ? [needs(calls)] : []), ...hosts.flatMap(host => server(host, hosts.length === 1))])
   }
 
   /** What isn't streamed is asked about: a run that ended says so to nobody who doesn't listen. */
@@ -110,11 +122,11 @@ export function homeScreen(): Screen {
   return {
     el, draw,
     shown: () => {
-      check(); glances()
+      check()
       clearInterval(timer); timer = window.setInterval(check, 15_000)
-      clearInterval(glancing); glancing = window.setInterval(glances, 3000)
+      unfollow(); unfollow = followGlances(() => ws.projects.flatMap(p => p.shared ? listed(p) : []), redraw)
     },
-    covered: () => { clearInterval(timer); clearInterval(glancing) },
+    covered: () => { clearInterval(timer); unfollow() },
   }
 }
 
@@ -149,6 +161,33 @@ export function joinScreen(offered = ''): Screen {
   return { el, draw: () => {} }
 }
 
+/** Signing in to Still Cloud: the account's computers come as servers, each while it is on. */
+export function cloudScreen(): Screen {
+  const input = (placeholder: string, extra: Record<string, string> = {}) => h('input', { class: 'm-input', placeholder, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', ...extra }) as HTMLInputElement
+  const addr = input('cloud.example.com', { inputmode: 'url' })
+  const email = input('you@example.com', { type: 'email', autocomplete: 'username' })
+  const password = input('Password', { type: 'password', autocomplete: 'current-password' })
+  const go = h('button', { class: 'm-choice' }, 'Sign In') as HTMLButtonElement
+  go.addEventListener('click', async () => {
+    go.disabled = true
+    go.textContent = 'Signing In…'
+    const ok = await cloudSignIn(addr.value, email.value, password.value)
+    go.disabled = false
+    go.textContent = 'Sign In'
+    if (!ok) return
+    password.value = ''
+    home()
+  })
+  password.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
+  const el = screen(bar('Still Cloud', ''), h('div', { class: 'm-scroll m-form' },
+    ...(CLOUD ? [] : [h('label', null, 'Address', addr)]),
+    h('label', null, 'Email', email),
+    h('label', null, 'Password', password),
+    h('p', { class: 'm-note' }, 'The computers linked to your account come here, each with its projects and sessions, while it is on.'),
+    go))
+  return { el, draw: () => {} }
+}
+
 export function settingsScreen(): Screen {
   const list = h('div', { class: 'm-scroll' })
   const el = screen(bar('Settings', ''), list)
@@ -161,14 +200,24 @@ export function settingsScreen(): Screen {
   } }, icon(name))
   const draw = () => {
     const hosts = Object.values(ws.hosts ?? {}).sort((a, b) => a.name.localeCompare(b.name))
+    const now = cloudNow(), a = now.account
     setKids(list, [
-      h('h3', { class: 'm-head' }, 'Servers'),
+      h('h3', { class: 'm-head' }, 'Still Cloud'),
+      a ? h('div', { class: 'm-card m-set', 'data-id': 'cloud:' + a.id },
+        h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, a.email), h('small', null, [a.name, cloudPlan(a)].filter(Boolean).join(' · ')))),
+        h('button', { class: 'm-row', onclick: () => void rpc('open.url', { url: `${now.url}/account` }) }, h('span', { class: 'm-text' }, h('b', null, 'Account')), icon('chev')),
+        h('button', { class: 'm-row danger', onclick: () => void cloudSignOut() }, h('span', { class: 'm-text' }, h('b', null, 'Sign Out…'))))
+      : h('div', { class: 'm-card m-set', 'data-id': 'cloud' },
+        h('button', { class: 'm-row', onclick: () => push(cloudScreen()) }, h('span', { class: 'm-text' }, h('b', null, 'Sign In'), h('small', null, 'Your computers, wherever you are.')), icon('chev'))),
+      ...(hosts.length ? [h('h3', { class: 'm-head' }, hosts.every(h => h.cloud) ? 'Computers' : 'Servers')] : []),
       ...hosts.map(host => {
         const me = host.people?.[host.person]?.name
         const sw = h('button', { class: 'm-switch' + (host.off ? '' : ' on'), role: 'switch', 'aria-checked': String(!host.off), 'aria-label': `Use ${host.name}`, onclick: () => setServer(host.id, !!host.off) })
+        const what = host.cloud ? cloudState(host).text : [host.addrs[0], me ? `as ${me}` : ''].filter(Boolean).join(' · ')
         return h('div', { class: 'm-card m-set', 'data-id': host.id },
-          h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, host.name || 'Server'), h('small', null, [host.addrs[0], me ? `as ${me}` : ''].filter(Boolean).join(' · '))), sw),
-          h('button', { class: 'm-row danger', onclick: () => void forgetServer(host.id) }, h('span', { class: 'm-text' }, h('b', null, 'Forget This Server…'))))
+          h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, host.name || 'Server'), h('small', null, what)), sw),
+          // A computer of the account is unlinked on the account's page, not forgotten here.
+          host.cloud ? null : h('button', { class: 'm-row danger', onclick: () => void forgetServer(host.id) }, h('span', { class: 'm-text' }, h('b', null, 'Forget This Server…'))))
       }),
       h('h3', { class: 'm-head' }, 'Terminal'),
       h('div', { class: 'm-card m-set', 'data-id': 'text' }, h('div', { class: 'm-row plain' },

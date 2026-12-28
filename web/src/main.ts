@@ -2,7 +2,7 @@
 // (app.js) and stands where an app's native side does: requests that name the server go to it, and the few that
 // are about "this computer" are answered by the browser.
 
-import { boot, deviceName, type Env, frame, kept, local, outgoing, workspace } from './browser'
+import { boot, deviceName, type Env, frame, kept, leave, local, outgoing, workspace } from './browser'
 import { deviceKey, forgetKey } from './device'
 import { closeGate, gate } from './gate'
 import { type Hello, Link, type Listener, turnedAway } from './link'
@@ -27,7 +27,7 @@ function said(): string {
 }
 function over(why: string): void {
   try { sessionStorage.setItem('still.why', why) } catch { /* it starts over all the same */ }
-  location.reload()
+  leave()
 }
 
 async function start(): Promise<void> {
@@ -148,30 +148,36 @@ const listener: Listener = {
 }
 
 let retry = 0
+// An attempt is on its way. Waking up doesn't start another beside it: both would get in, and the page would
+// hear everything twice from then on.
+let trying = false
 function reconnect(failures: number): void {
   clearTimeout(retry)
   retry = window.setTimeout(async () => {
     const next = new Link()
+    trying = true
     try {
       const hello = await next.open()
       if (hello.pin !== pin) return over('A different server answers here now.')
-    } catch {
-      return reconnect(failures + 1)
-    }
-    try {
       next.listener = listener
       await next.enter('auth', {}, await deviceKey(), me.device)
     } catch (e) {
+      next.close('')
       if (!turnedAway(e)) return reconnect(failures + 1)
       // Signed out, or the password was changed.
       kept.drop('still.device.' + pin)
       return over(link.lastWord || String((e as Error).message))
+    } finally {
+      trying = false
     }
     link = next
     tell(() => w.__still.remote(pin, 'up', describe()))
   }, failures ? Math.min(15_000, 1000 * 2 ** Math.min(failures, 4)) : 500)
 }
-const wake = (): void => { if (started && !link.up) reconnect(0); else link.check() }
+const wake = (): void => {
+  if (!started || link.up) link.check()
+  else if (!trying) reconnect(0)
+}
 
 const describe = () => ({ id: pin, name: link.hello.name, os: link.hello.os, version: link.hello.version, addrs: [location.host], device: me.device, person: me.person })
 
@@ -186,7 +192,7 @@ async function signOut(): Promise<void> {
   kept.drop(workspaceKey())
   await forgetKey()
   started = false
-  location.reload()
+  leave()
 }
 
 async function answer(m: string, a: any): Promise<unknown> {

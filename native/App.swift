@@ -25,8 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
        let other = NSRunningApplication.runningApplications(withBundleIdentifier: bid)
          .first(where: { $0 != .current && $0.activationPolicy == .regular }) { // a hidden test copy doesn't count
       other.activate()
-      NSApp.terminate(nil)
-      return
+      exit(0) // not terminate: quitting ends every session on this Mac, and those are the other copy's
     }
     Env.shared.resolve()
     buildMenu()
@@ -36,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     connect.event = { [weak self] host, name, json in self?.js("__still.remote(\(lit(host)),\(lit(name)),\(json))") }
     connect.frame = { [weak self] run, type, payload in self?.runs.remote(run, type, payload) }
 
-    if ProcessInfo.processInfo.environment["STILL_DEBUG"] == "1" { installDebugHooks() }
+    if debug { installDebugHooks() }
 
     NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] e in
       guard let self, e.window === self.window, let v = self.window.contentView else { return e }
@@ -75,8 +74,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       if a.runModal() != .alertFirstButtonReturn { return .terminateCancel }
       if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: "quitUnasked") }
     }
-    endSessions()
-    return .terminateNow
+    // The page saves a moment after a change, so the last one may still wait there. It is told to write it now, and
+    // the sessions end once that is on disk, or half a second from now whatever became of it: quitting never waits
+    // on the page.
+    let until = DispatchTime.now() + 0.5
+    var left = false
+    let leave = { [self] in
+      if left { return }
+      left = true
+      let landed = DispatchSemaphore(value: 0)
+      saves.async { landed.signal() }  // behind the save the page sent, if it sent one
+      _ = landed.wait(timeout: until)
+      endSessions()
+      NSApp.reply(toApplicationShouldTerminate: true)
+    }
+    web.evaluateJavaScript("window.__still.flush()") { _, _ in leave() }
+    DispatchQueue.main.asyncAfter(deadline: until, execute: leave)
+    return .terminateLater
   }
 
   func applicationWillTerminate(_ n: Notification) { runs.detachAll(); connect.closeAll() }
@@ -137,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     cfg.userContentController = ucc
     cfg.setURLSchemeHandler(ImageScheme(), forURLScheme: "still-img")
     cfg.suppressesIncrementalRendering = true
-    cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
+    if debug { cfg.preferences.setValue(true, forKey: "developerExtrasEnabled") }
     let w = DropWebView(frame: vibrancy.bounds, configuration: cfg)
     // Files and folders dropped from Finder go to the page, which decides by what is under the pointer.
     w.onDrop = { [weak self] items, pt in
@@ -147,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     web = w
     web.autoresizingMask = [.width, .height]
     web.setValue(false, forKey: "drawsBackground")
-    if #available(macOS 13.3, *) { web.isInspectable = true }
+    if debug, #available(macOS 13.3, *) { web.isInspectable = true }
     web.navigationDelegate = self
     web.uiDelegate = self
     web.allowsMagnification = false
@@ -168,11 +182,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   }
 
   func bootScript() -> String {
-    let ws = (try? String(contentsOf: Paths.workspace, encoding: .utf8)) ?? ""
+    // A file that isn't UTF-8 still goes to the page, as far as it reads: empty would say there is none, and the
+    // page would save over it.
+    let ws = (try? Data(contentsOf: Paths.workspace)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     let boot: [String: Any] = [
       "ws": ws, "home": Paths.home, "worker": Paths.worker, "runs": Paths.runs.path, "shell": Env.shared.shell,
       "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
-      "debug": ProcessInfo.processInfo.environment["STILL_DEBUG"] == "1",
+      "debug": debug,
     ]
     let d = try! JSONSerialization.data(withJSONObject: boot)
     return "window.__STILL_BOOT__=\(String(decoding: d, as: UTF8.self));"
@@ -292,6 +308,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     pageReady = false
     runs.detachAll()
     connect.detachAll()
+    // The new page takes Keep Awake for off until it says otherwise, so a hold of the old one's would never end.
+    keepAwake(false, display: false, lid: false, linger: false)
     // The page starts from the workspace as it is saved now, not as it was when the app launched.
     let ucc = w.configuration.userContentController
     ucc.removeAllUserScripts()
@@ -355,6 +373,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   private var letGo: DispatchWorkItem?
 
   private let saves = DispatchQueue(label: "app.still.saves", qos: .utility)
+  private var saved = false  // whether this launch has saved the workspace: the saves queue's alone
+  /// Requests that read the disk or run a program, a few at a time: the page asks about every open folder at once
+  /// when Still comes to the front, and each program waited for holds threads of its own (`run`).
+  private let work: OperationQueue = {
+    let q = OperationQueue()
+    q.maxConcurrentOperationCount = 8
+    q.qualityOfService = .userInitiated
+    return q
+  }()
 
   /// Holds off the Mac's idle sleep, and with `display` keeps the screen on too (so it doesn't lock by itself).
   /// With `lid` it also holds off system sleep itself, as `caffeinate -s` does: closing the lid then turns the
@@ -391,14 +418,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     guard let b = m.body as? [String: Any], let k = b["m"] as? String else { replyHandler(nil, "Bad request"); return }
     let a = b["a"] as? [String: Any] ?? [:]
     let reply: (Any) -> Void = { v in
-      DispatchQueue.main.async {
-        let d = (try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed])) ?? Data("null".utf8)
-        replyHandler(String(decoding: d, as: UTF8.self), nil)
-      }
+      // Encoded where the answer was made: a file or a diff is megabytes, and the main thread has keys to pass on.
+      let d = (try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed])) ?? Data("null".utf8)
+      let json = String(decoding: d, as: UTF8.self)
+      DispatchQueue.main.async { replyHandler(json, nil) }
     }
     let fail: (String) -> Void = { e in DispatchQueue.main.async { replyHandler(nil, e) } }
     let bg: (@escaping () throws -> Any) -> Void = { f in
-      DispatchQueue.global(qos: .userInitiated).async {
+      self.work.addOperation {
         do { reply(try f()) } catch { fail("\(error)") }
       }
     }
@@ -412,14 +439,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     switch k {
     case "connect.join": connect.join(link: s("link"), name: s("name"), email: s("email"), reply: reply, fail: fail)
-    case "connect.open": connect.open(host: s("host"), addrs: a["addrs"] as? [String] ?? [], device: s("device"), reply: reply, fail: fail)
+    case "connect.open":
+      if a["cloud"] as? Bool == true { connect.open(computer: s("host"), reply: reply, fail: fail) }
+      else { connect.open(host: s("host"), addrs: a["addrs"] as? [String] ?? [], device: s("device"), reply: reply, fail: fail) }
+    case "cloud.signin": connect.cloudSignIn(url: s("url"), email: s("email"), password: s("password"), reply: reply, fail: fail)
+    case "cloud.computers": connect.cloudComputers(reply: reply, fail: fail)
+    case "cloud.signout": connect.cloudSignOut(reply: reply)
     case "connect.forget": connect.forget(host: s("host")); reply(true)
     case "ws.save":
       let json = s("json")
       saves.async { // one at a time, so an older save never lands on a newer one
-        try? Data(json.utf8).write(to: Paths.workspace, options: .atomic)
-        chmod(Paths.workspace.path, 0o600)
-        reply(true)
+        // A launch's first save lands on what the last one left. A file this Still can't read (damaged, or a newer
+        // Still's) is written over only when its user says to start over, and is kept beside it even then.
+        if !self.saved, let d = try? Data(contentsOf: Paths.workspace), !d.isEmpty,
+           ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any])?["v"] as? Int != 1 {
+          let kept = Paths.support.appendingPathComponent("workspace.unreadable.json")
+          try? FileManager.default.removeItem(at: kept)
+          try? FileManager.default.copyItem(at: Paths.workspace, to: kept)
+        }
+        self.saved = true
+        do {
+          try Data(json.utf8).write(to: Paths.workspace, options: .atomic)
+          chmod(Paths.workspace.path, 0o600)
+          reply(true)
+        } catch { fail(error.localizedDescription) } // a full disk, say: the old file is still whole
       }
     case "env":
       Env.shared.whenReady {

@@ -19,13 +19,15 @@ import java.util.Base64;
 import java.util.concurrent.LinkedBlockingQueue;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
 /**
  * As much of a WebSocket client (RFC 6455) as Still Connect needs: binary messages over TLS 1.3, to a server
- * whose key is the one the invite link named. Android has no such client of its own without a library.
+ * whose key is the one the invite link named, or through Still Cloud, which shows a certificate like any
+ * website's. Android has no such client of its own without a library.
  */
 final class WebSocket {
   /** Told from the reading thread. `closed` comes once, however the connection ended. */
@@ -38,17 +40,34 @@ final class WebSocket {
   private static final int CONTINUATION = 0, BINARY = 2, CLOSE = 8, PING = 9, PONG = 10;
   private static final SecureRandom random = new SecureRandom();
 
-  private final String address, pin;
+  private final String address, pin, path;
+  private final boolean tls;
+  private final String[] headers;
   private final Listener listener;
   private final LinkedBlockingQueue<byte[]> outgoing = new LinkedBlockingQueue<>();
   private volatile Socket socket;
   private volatile boolean closed;
   /** When anything last came from the server, to tell a connection that died without a word. */
   volatile long heard;
+  /** What Still Cloud said as it refused the request: why a computer can't be reached, in a line. */
+  private String refused = "";
 
   WebSocket(String address, String pin, Listener listener) {
+    this(address, pin, true, "/", listener);
+  }
+
+  /** To an address the system vouches for as it does for a website's, or with no `tls` in the clear: no key is
+   *  asked for. `headers` go with the request, a line each. */
+  WebSocket(String address, boolean tls, String path, Listener listener, String... headers) {
+    this(address, null, tls, path, listener, headers);
+  }
+
+  private WebSocket(String address, String pin, boolean tls, String path, Listener listener, String... headers) {
     this.address = address;
     this.pin = pin;
+    this.tls = tls;
+    this.path = path;
+    this.headers = headers;
     this.listener = listener;
   }
 
@@ -105,51 +124,76 @@ final class WebSocket {
   }
 
   private void run() {
-    String why = "The server can’t be reached.";
+    String why = pin != null ? "The server can’t be reached." : "The computer can’t be reached through Still Cloud.";
     boolean open = false;
     try {
       URI u = new URI("wss://" + address + "/");
-      if (u.getHost() == null || u.getPort() < 0) throw new IOException("bad address");
+      // Still Cloud's address names a port only when it isn't the usual one.
+      int port = u.getPort() < 0 && pin == null ? (tls ? 443 : 80) : u.getPort();
+      if (u.getHost() == null || port < 0) throw new IOException("bad address");
       Socket plain = new Socket();
       socket = plain;
-      plain.connect(new InetSocketAddress(u.getHost(), u.getPort()), 8000);
+      plain.connect(new InetSocketAddress(u.getHost(), port), 8000);
       plain.setTcpNoDelay(true);
       plain.setSoTimeout(45_000); // the server pings every 20 seconds: longer silence is a dead connection
-      SSLContext tls = SSLContext.getInstance("TLSv1.3");
-      tls.init(null, new TrustManager[] { pinned() }, null);
-      SSLSocket s = (SSLSocket) tls.getSocketFactory().createSocket(plain, u.getHost(), u.getPort(), true);
-      socket = s;
-      if (closed) { s.close(); throw new IOException("closed"); }
-      s.setEnabledProtocols(new String[] { "TLSv1.3" });
-      s.startHandshake();
+      Socket s = plain;
+      if (tls) {
+        SSLContext context = pin != null ? SSLContext.getInstance("TLSv1.3") : SSLContext.getDefault();
+        if (pin != null) context.init(null, new TrustManager[] { pinned() }, null);
+        SSLSocket secure = (SSLSocket) context.getSocketFactory().createSocket(plain, u.getHost(), port, true);
+        socket = s = secure;
+        if (closed) { s.close(); throw new IOException("closed"); }
+        if (pin != null) {
+          secure.setEnabledProtocols(new String[] { "TLSv1.3" });
+        } else {
+          // The system's own trust says whose certificate it is. A socket asks whether it is this name's only
+          // when told to.
+          SSLParameters check = secure.getSSLParameters();
+          check.setEndpointIdentificationAlgorithm("HTTPS");
+          secure.setSSLParameters(check);
+        }
+        secure.startHandshake();
+      } else if (closed) {
+        throw new IOException("closed");
+      }
 
       DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream(), 1 << 16));
       OutputStream out = s.getOutputStream();
-      upgrade(in, out, address);
+      upgrade(in, out);
       open = true;
       heard = System.nanoTime();
       writer(out);
       read(in);
       why = "The server closed the connection.";
     } catch (SSLException e) {
-      why = open ? "The connection to the server was lost." : "The server at that address has a different key than the invite named.";
+      if (open) why = "The connection to the server was lost.";
+      else if (pin != null) why = "The server at that address has a different key than the invite named.";
     } catch (Exception e) {
       if (open) why = "The connection to the server was lost.";
+      else if (!refused.isEmpty()) why = refused;
     } finally {
       close();
       listener.closed(this, why);
     }
   }
 
-  private static void upgrade(DataInputStream in, OutputStream out, String host) throws Exception {
+  private void upgrade(DataInputStream in, OutputStream out) throws Exception {
     byte[] nonce = new byte[16];
     random.nextBytes(nonce);
     String key = Base64.getEncoder().encodeToString(nonce);
-    out.write(("GET / HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-        + "Sec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+    StringBuilder more = new StringBuilder();
+    for (String h : headers) {
+      if (h.contains("\r") || h.contains("\n")) throw new IOException("a header can’t hold a line break");
+      more.append(h).append("\r\n");
+    }
+    out.write(("GET " + path + " HTTP/1.1\r\nHost: " + address + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        + "Sec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\n" + more + "\r\n").getBytes(StandardCharsets.US_ASCII));
     out.flush();
     String status = line(in);
-    if (!status.startsWith("HTTP/1.1 101")) throw new IOException("refused: " + status);
+    if (!status.startsWith("HTTP/1.1 101")) {
+      if (pin == null) refused = said(in);
+      throw new IOException("refused: " + status);
+    }
     String accept = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1")
         .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII)));
     boolean accepted = false;
@@ -158,6 +202,19 @@ final class WebSocket {
       if (colon > 0 && h.substring(0, colon).equalsIgnoreCase("Sec-WebSocket-Accept")) accepted = h.substring(colon + 1).trim().equals(accept);
     }
     if (!accepted) throw new IOException("not a WebSocket");
+  }
+
+  /** What a server said instead of becoming a WebSocket, cut short: "This computer is offline." Only an answer
+   *  that gives its length is read. */
+  private static String said(DataInputStream in) throws IOException {
+    int length = 0;
+    for (String h = line(in); !h.isEmpty(); h = line(in)) {
+      int colon = h.indexOf(':');
+      if (colon > 0 && h.substring(0, colon).equalsIgnoreCase("Content-Length")) length = Integer.parseInt(h.substring(colon + 1).trim());
+    }
+    byte[] text = new byte[Math.max(0, Math.min(length, 512))];
+    in.readFully(text);
+    return new String(text, StandardCharsets.UTF_8).trim();
   }
 
   private static String line(DataInputStream in) throws IOException {

@@ -10,9 +10,10 @@ const block = (lang: string, code: string) => h('div', { class: 'm-code' },
   h('div', null, h('span', null, lang || 'code'), h('button', { onclick: () => void navigator.clipboard.writeText(code).then(() => toast('Copied')) }, 'Copy')),
   h('pre', null, code))
 
-/** A line of a checklist: to do, under way, or done. */
+/** A line of a checklist: to do, under way, or done. The status is a conversation's own word, and only one of
+ *  those three becomes a class. */
 export const task = (status: string, words: (Node | string)[], attrs: Record<string, string> = {}): HTMLElement =>
-  h('div', { class: `m-task ${status}`, ...attrs }, h('i', null, status === 'completed' ? icon('check') : null), h('p', null, ...words))
+  h('div', { class: /^(pending|in_progress|completed)$/.test(status) ? `m-task ${status}` : 'm-task', ...attrs }, h('i', null, status === 'completed' ? icon('check') : null), h('p', null, ...words))
 
 const link = (url: string, label: string) => h('a', { onclick: () => void rpc('open.url', { url }) }, label)
 

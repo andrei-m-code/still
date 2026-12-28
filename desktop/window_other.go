@@ -1,7 +1,7 @@
 //go:build !windows
 
 // Linux remembers the window's size and notifies. It has no badge, menu bar or notice on closing: closing just
-// quits, and the sessions keep running.
+// quits, without asking, and ends the sessions as on Windows.
 package main
 
 import "github.com/wailsapp/wails/v3/pkg/application"
@@ -25,6 +25,6 @@ func titlePoint(*application.WebviewWindow) (int, int) { return 0, 0 }
 
 func setTitleTheme(*application.WebviewWindow, string) {}
 
-func setBadge(*application.WebviewWindow, int) {}
+func setBadge(*application.WebviewWindow) {}
 
 func closeNotice(*application.WebviewWindow, int) (closing, bool) { return closeQuit, false }

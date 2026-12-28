@@ -81,7 +81,7 @@ build/still-dbg: scripts/dbg.swift
 screenshots: $(APP) build/still-dbg
 	sh scripts/screenshots.sh
 
-# Quits only the interface. Sessions keep running in their workers.
+# Quits Still, which ends its sessions: they come back when it opens.
 run: $(APP)
 	-@osascript -e 'tell application id "app.still.desktop" to quit' 2>/dev/null; sleep 0.5
 	open $(APP)
@@ -93,7 +93,7 @@ install: $(APP)
 	@echo "installed /Applications/Still.app"
 
 # A universal (Apple silicon and Intel) app for a GitHub release: zipped, in a disk image, with checksums.
-# Signed ad hoc, not with a personal certificate: not notarized.
+# Signed ad hoc, not with a personal certificate: not notarized. What it leaves in build/release is what is uploaded.
 VERSION = $(shell plutil -extract CFBundleShortVersionString raw native/Info.plist)
 REL := build/release
 
@@ -110,6 +110,7 @@ release: $(APP)
 	cp -R $(REL)/Still.app $(REL)/dmg/ && ln -s /Applications $(REL)/dmg/Applications
 	hdiutil create -quiet -volname Still -srcfolder $(REL)/dmg -format UDZO -ov $(REL)/Still-$(VERSION).dmg
 	cd $(REL) && shasum -a 256 Still-$(VERSION).dmg Still-$(VERSION).zip > SHA256SUMS
+	rm -rf $(REL)/Still-x86_64 $(REL)/still-worker $(REL)/Still.app $(REL)/dmg
 	@cd $(REL) && ls -lh Still-$(VERSION).* | awk '{print "release " $$NF " (" $$5 ")"}'
 
 # The Go the Windows app is built from (shared/, desktop/). Needs Go. The tests start real sessions, so they

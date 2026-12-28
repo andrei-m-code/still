@@ -4,14 +4,13 @@ import {
   acknowledge, archive, ensureHistory, follow, hideView, muteItem, openView, removeSession, rename, renderEnd, resume, stop, stopAndRemove,
 } from '../../../ui/src/actions'
 import { deviceOf, present, typist } from '../../../ui/src/connect'
-import { face } from '../../../ui/src/faces'
 import { type Session, agentName, canRun, isLive, mine, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
 import { type TermView, termFor, terms } from '../../../ui/src/term'
 import { alert, h, icon, kindIcon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
 import { chat } from './chat'
 import { told } from './glance'
-import { type Menu, menuCard, readMenu, takesWords } from './menu'
-import { type Screen, bar, barButton, glyph, pop, push, redraw, say, screen, serverUp, top } from './nav'
+import { type Menu, menuCard, readMenu, sameMenu, takesWords } from './menu'
+import { type Screen, bar, barButton, face, glyph, pop, push, redraw, say, screen, serverUp, top } from './nav'
 
 // The keys' arrows, drawn: a phone's monospace fonts draw each its own way, if at all.
 const UP = 'M8 13V3.5M4.25 7 8 3.25 11.75 7'
@@ -140,16 +139,25 @@ export function sessionScreen(sid: string): Screen {
     const t = view()
     return t && isLive(sid) && t.live && !t.replaying ? readMenu(t.term) : null
   }
+  /** Whether the agent says it waits for an answer, which it may do in a dialog that can't be read off the screen. */
+  const asks = (s: Session): boolean => {
+    const r = rt(sid)
+    return !!(r.attn && !r.attn.acked && r.attn.kind !== 'failed' && mine(s)) || r.agent === 'needs'
+  }
+  /** The dialog that was answered from its card, and when: the card waits, so that it is answered once, until the
+   *  terminal has moved on, or for a few seconds with the dialog still there, when the key didn't take. */
+  let pressed: { menu: Menu; at: number } | null = null
+  const waits = (): boolean => !!pressed && sameMenu(menu, pressed.menu) && Date.now() - pressed.at < 3000
 
   /** What stands under the conversation: whether the agent works or waits, as the terminal would show it. */
   const standing = (s: Session): Node[] => {
     const r = rt(sid), line = (...kids: (Node | string)[]) => h('div', { class: 'm-state' }, ...kids)
     if (!serverUp(s.host)) return [line('The server can’t be reached.')]
     if (menu && isLive(sid)) {
-      return [menuCard(menu, { press: type, words: () => compose.focus() }),
+      return [menuCard(menu, { press: answer, words: () => compose.focus() }, waits()),
         h('p', { class: 'm-ask-note' }, 'These press the same keys in the terminal, which everyone watching sees.')]
     }
-    if ((r.attn && !r.attn.acked && r.attn.kind !== 'failed' && mine(s)) || r.agent === 'needs') {
+    if (asks(s)) {
       return [h('div', { class: 'm-ask' }, h('b', null, r.attn?.msg || 'Waiting for your answer'), h('button', { class: 'm-choice', onclick: () => read(false) }, 'Answer in Terminal'))]
     }
     if (!isLive(sid)) {
@@ -167,15 +175,37 @@ export function sessionScreen(sid: string): Screen {
     if (other) { toast(`${person(sess(sid)?.host, other)} is typing. Try again in a moment.`); return false }
     return !!t && isLive(sid) && t.live && !t.replaying
   }
-  const type = (d: string) => { if (ready()) view()!.term.input(d, true) }
+  const type = (d: string): boolean => {
+    if (!ready()) return false
+    view()!.term.input(d, true)
+    return true
+  }
+  /** A choice of the card: its keys go to the dialog the card shows, and to no other. The card says what the
+   *  screen held a moment ago; answered since, from a computer, the same keys would answer what the agent asks
+   *  next, unseen. `closes` when the dialog goes with them. */
+  const answer = (keys: string, closes: boolean) => {
+    const shown = menu
+    watch()
+    if (!sameMenu(menu, shown)) { toast('The terminal has moved on. Look again.'); return }
+    if (waits() || !type(keys) || !closes) return
+    pressed = { menu: shown!, at: Date.now() }
+    watch()
+  }
   const arrow = (c: string) => () => type((view()?.term.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[') + c)
 
   const grow = () => { compose.style.height = 'auto'; compose.style.height = Math.min(compose.scrollHeight, 130) + 'px'; send.classList.toggle('idle', !compose.value) }
   const submit = () => {
     if (!ready()) return
-    const text = compose.value
-    // Words sent at a list of choices would press whatever keys they happen to hold.
-    if (reading && menu && text && !takesWords(menu)) { toast('Choose one of the answers above first.'); return }
+    const text = compose.value, s = sess(sid)
+    // Under the conversation nobody sees the terminal. Return at a dialog takes the choice its cursor is on, and
+    // words press whatever keys they happen to hold: so only words for a choice that asks for them go to one.
+    if (reading && s) {
+      watch()
+      if ((menu || asks(s)) && !(text && menu && takesWords(menu))) {
+        toast(menu ? 'Choose one of the answers above first.' : 'Answer in the terminal first.')
+        return
+      }
+    }
     compose.value = ''
     grow()
     if (!text) { type('\r'); return }
@@ -212,7 +242,9 @@ export function sessionScreen(sid: string): Screen {
   const stage = h('div', { class: 'm-stage' }, box, talk.el)
   const company = h('div', { class: 'm-with', hidden: true })
   const el = screen(head, company, stage, foot)
-  touchScroll(box, view)
+  // A flick glides on after the finger has gone: once the terminal is out of sight it scrolls nothing, and the
+  // arrow keys that stand for it would go to the agent.
+  touchScroll(box, () => { const t = view(); return t?.mounted && !reading ? t : undefined })
 
   /** Who else has the session open, or types in it, as faces and in words. */
   const drawCompany = (s: Session) => {
@@ -226,16 +258,16 @@ export function sessionScreen(sid: string): Screen {
     const words = typing ? `${person(host, typing)} is typing…`
       : [who ? `${who} ${names.length === 1 ? 'is' : 'are'} here` : '', ids.includes(me!) ? `${who ? 'also ' : 'Also '}open on your ${deviceOf(host!, me!) === 'phone' ? 'other phone' : 'computer'}` : ''].filter(Boolean).join(' · ')
     company.classList.toggle('typing', !!typing)
-    setKids(company, [h('span', { class: 'm-faces' }, ...[...new Set([...(typing ? [typing] : []), ...ids])].slice(0, 4).map(id => face(host!, id, person(host, id)))), h('span', null, words)])
+    setKids(company, [h('span', { class: 'm-faces' }, ...[...new Set([...(typing ? [typing] : []), ...ids])].slice(0, 4).map(id => face(host!, id))), h('span', null, words)])
   }
 
   /** The screen is looked at while the conversation shows, for a dialog that opens or closes. */
   let watching = 0, seen = ''
   const watch = () => {
-    const next = reading ? dialog() : null, key = JSON.stringify([next, typist(sid)])
+    menu = reading ? dialog() : null
+    const key = JSON.stringify([menu, typist(sid), waits()])
     if (key === seen) return
     seen = key
-    menu = next
     draw()
   }
 
@@ -254,7 +286,8 @@ export function sessionScreen(sid: string): Screen {
     talk.foot(...(reading ? standing(s) : []))
     foot.hidden = !live
     compose.placeholder = reading && menu && !takesWords(menu) ? 'Choose an answer above' : `Message ${agentName(s.kind)}`
-    ensureHistory(sid)
+    // What an ended run printed is megabytes to fetch and play: not while the conversation covers the terminal.
+    if (!reading || isLive(sid)) ensureHistory(sid)
     renderEnd(sid)
   }
 

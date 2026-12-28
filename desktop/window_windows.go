@@ -57,8 +57,7 @@ func (h *host) intercept(hwnd uintptr, msg uint32, wparam, lparam uintptr) (uint
 		return 0, false
 	}
 	if msg == win.buttonCreated && msg != 0 && !h.hidden {
-		n := int(desk.badge.Load())
-		go setBadge(desk.ui.win, n)
+		go setBadge(desk.ui.win)
 	}
 	return h.menuMessage(hwnd, msg, wparam, lparam)
 }
@@ -116,9 +115,11 @@ func setTitleTheme(w *application.WebviewWindow, theme string) {
 
 var taskbar *w32.ITaskbarList3 // made on the main thread and kept
 
-// setBadge lays the number over Still's taskbar button, or takes it away.
-func setBadge(w *application.WebviewWindow, n int) {
+// setBadge lays the number of sessions that want the user over Still's taskbar button, or takes it away. The
+// number is read where it is drawn, so of two calls the later one never draws the older number.
+func setBadge(w *application.WebviewWindow) {
 	application.InvokeSync(func() {
+		n := int(desk.badge.Load())
 		h := w.NativeWindow()
 		if h == nil {
 			return

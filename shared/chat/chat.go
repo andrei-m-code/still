@@ -8,8 +8,10 @@ import (
 	"os"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
+
+// window is the most of a transcript one read takes.
+const window = 32 << 20
 
 // Read returns the conversation in the transcript (JSONL) at path from byte offset from: prompts, replies,
 // tool calls (with what an edit took out and put in, the questions asked and the plans and tasks made) and
@@ -40,6 +42,9 @@ func Read(path string, from, tail int) map[string]any {
 	}
 	last := bytes.LastIndexByte(data, '\n')
 	if last < 0 {
+		if len(data) == window { // one line, longer than is read at once: passed over, or every read would stop at it
+			return answer(start + len(data))
+		}
 		return answer(start)
 	}
 	handbacks := map[string]bool{}
@@ -178,7 +183,7 @@ func load(path string, from, tail int) (data []byte, start int, reset, short, ok
 	if short {
 		start = size - tail
 	}
-	data = make([]byte, min(size-start, 32<<20))
+	data = make([]byte, min(size-start, window))
 	n, err := f.ReadAt(data, int64(start))
 	if err != nil && err != io.EOF {
 		return
@@ -219,11 +224,18 @@ func between(s, open, shut string) string {
 	return strings.TrimSpace(in)
 }
 
+// cut is s, or its first n characters and a mark that there were more.
 func cut(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
+	if len(s) <= n {
 		return s
 	}
-	return string([]rune(s)[:n]) + "…"
+	for i := range s {
+		if n == 0 {
+			return s[:i] + "…"
+		}
+		n--
+	}
+	return s
 }
 
 // clean drops the bookkeeping Claude Code adds to messages, such as system reminders.

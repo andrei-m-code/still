@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/andrei-m-code/still/shared/files"
 	"github.com/andrei-m-code/still/shared/git"
@@ -29,18 +30,19 @@ type host struct {
 	env    *runs.Env // what sessions start in, and where programs are found
 	gitExe string
 
-	runs  *runs.Manager
-	att   *attachments
-	wake  chan wake // what the page asks of Keep Awake
-	files files.Files
-	git   git.Git
-	saves sync.Mutex
+	runs    *runs.Manager
+	att     *attachments
+	wake    chan wake // what the page asks of Keep Awake
+	files   files.Files
+	git     git.Git
+	saves   chan saving   // workspaces for keepSaving to write
+	flushed chan struct{} // the page's last save is on disk: see leave
 
 	remote *connector // servers this computer has joined
 }
 
 func newHost(out *outbox) (*host, error) {
-	h := &host{hidden: os.Getenv("STILL_HIDDEN") == "1", wake: make(chan wake, 8)}
+	h := &host{hidden: os.Getenv("STILL_HIDDEN") == "1", wake: make(chan wake, 8), saves: make(chan saving, 16), flushed: make(chan struct{}, 1)}
 	h.home, _ = os.UserHomeDir()
 	h.data = os.Getenv("STILL_DATA_DIR")
 	h.custom = h.data != ""
@@ -132,10 +134,76 @@ func (h *host) spawn(a spawnArgs) (runs.Started, error) {
 
 func (h *host) workspace() string { return filepath.Join(h.data, "workspace.json") }
 
+// saved is the workspace as it was last saved, for the page to read. One that is there and can't be read goes
+// as the reason why, which is no workspace: the page then leaves the file alone until its user says to start
+// over, where "" would be no file at all, and saved over at the first change.
+func (h *host) saved() string {
+	raw, err := os.ReadFile(h.workspace())
+	for i := 0; err != nil && !errors.Is(err, fs.ErrNotExist) && i < 20; i++ { // held for a moment, as while it is saved
+		time.Sleep(10 * time.Millisecond)
+		raw, err = os.ReadFile(h.workspace())
+	}
+	switch {
+	case err == nil:
+		return string(raw)
+	case errors.Is(err, fs.ErrNotExist):
+		return ""
+	}
+	return err.Error()
+}
+
+// saving is a workspace to write, and how its request hears that it is written. With no text there is nothing
+// to write: it only hears when everything before it has been.
+type saving struct {
+	text string
+	done func(error)
+}
+
+// keepSaving writes the workspaces the page sends, one at a time and in a goroutine of its own, so a slow disk
+// holds up nothing that is typed. Of those that came in while it wrote, only the newest is written: it holds
+// what the others did, and each of them is answered once that one is on disk.
+func (h *host) keepSaving() {
+	first := true
+	for s := range h.saves {
+		waiting := []func(error){s.done}
+		for more := true; more; {
+			select {
+			case next := <-h.saves:
+				waiting = append(waiting, next.done)
+				if next.text != "" {
+					s = next
+				}
+			default:
+				more = false
+			}
+		}
+		var err error
+		if s.text != "" {
+			if first {
+				first = false
+				h.keepUnreadable()
+			}
+			err = h.save(s.text)
+		}
+		for _, done := range waiting {
+			done(err)
+		}
+	}
+}
+
+// keepUnreadable sets aside a saved workspace that isn't one, before the first save of a launch replaces it.
+// The page saves over such a file only when its user said to start over, and it may still be mended by hand.
+func (h *host) keepUnreadable() {
+	raw, err := os.ReadFile(h.workspace())
+	var w struct{ V int }
+	if err != nil || len(raw) == 0 || utf8.Valid(raw) && json.Unmarshal(raw, &w) == nil && w.V == 1 {
+		return
+	}
+	os.WriteFile(filepath.Join(h.data, "workspace.unreadable.json"), raw, 0o600)
+}
+
 // save replaces the saved workspace in one step, so a crash leaves the old one or the new.
 func (h *host) save(text string) error {
-	h.saves.Lock()
-	defer h.saves.Unlock()
 	tmp := h.workspace() + ".tmp"
 	if err := os.WriteFile(tmp, []byte(text), 0o600); err != nil {
 		return err

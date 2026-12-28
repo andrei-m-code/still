@@ -11,17 +11,27 @@ function store<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBReque
     open.onupgradeneeded = () => open.result.createObjectStore('keys')
     open.onerror = () => reject(open.error)
     open.onsuccess = () => {
-      const db = open.result, tx = db.transaction('keys', mode), req = run(tx.objectStore('keys'))
-      tx.oncomplete = () => { db.close(); resolve(req.result) }
-      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error) }
+      const db = open.result
+      try {
+        const tx = db.transaction('keys', mode), req = run(tx.objectStore('keys'))
+        tx.oncomplete = () => { db.close(); resolve(req.result) }
+        tx.onerror = tx.onabort = () => { db.close(); reject(tx.error) }
+      } catch (e) { // a browser that won't keep a key says so here: nobody is left waiting for it
+        db.close()
+        reject(e)
+      }
     }
   })
 }
 
-let held: Device | undefined
+let held: Promise<Device> | undefined
 
-export async function deviceKey(): Promise<Device> {
-  if (held) return held
+/** One key, however many ask at once: on Still Cloud the page signs in to every computer at the same moment. */
+export function deviceKey(): Promise<Device> {
+  return (held ??= make().catch(e => { held = undefined; throw e }))
+}
+
+async function make(): Promise<Device> {
   if (!crypto.subtle) throw new Error('This browser only makes keys for a secure address: open this page with https.')
   let keys: CryptoKeyPair | undefined
   try { keys = await store<CryptoKeyPair | undefined>('readonly', s => s.get('device')) } catch { /* a private window may keep nothing */ }
@@ -29,7 +39,7 @@ export async function deviceKey(): Promise<Device> {
     keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify'])
     try { await store('readwrite', s => s.put(keys, 'device')) } catch { /* then it lasts as long as the page */ }
   }
-  return (held = { keys, publicKey: b64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey))) })
+  return { keys, publicKey: b64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey))) }
 }
 
 export async function forgetKey(): Promise<void> {

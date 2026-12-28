@@ -257,15 +257,22 @@ final class Runs {
     flushScheduled = false
     lastFlush = DispatchTime.now().uptimeNanoseconds
     guard !queue.isEmpty else { return }
-    var parts: [String] = []
+    // One script for the batch, each call in a try of its own: one that throws would take the rest with it,
+    // another session's output and all.
+    var js = ""
     for item in queue {
+      js += "try{"
       switch item {
-      case let .js(s): parts.append(s)
-      case let .data(id, d): parts.append("__still.d(\(lit(id)),\"\(d.base64EncodedString())\")")
+      case let .js(s): js += s
+      case let .data(id, d):
+        js += "__still.d(\(lit(id)),\""
+        js += d.base64EncodedString()
+        js += "\")"
       }
+      js += "}catch(e){console.error(e)}"
     }
     queue.removeAll(keepingCapacity: true)
-    eval?(parts.joined(separator: ";"))
+    eval?(js)
   }
 
   // MARK: status and history
@@ -287,35 +294,48 @@ final class Runs {
 
   /// The tail of a run's journal, cut on a record boundary, with the dimensions in effect at the cut.
   func history(_ id: String, max: Int) -> [String: Any] {
-    guard Runs.valid(id), let d = FileManager.default.contents(atPath: path(id, "log")) else { return ["none": true] }
-    var off = 0, cols = 80, rows = 24, cut = -1, cutCols = 80, cutRows = 24
+    // Mapped, not read: a journal is walked from its start, up to 64 MB of it, for the little that is returned.
+    func journal(_ ext: String) -> Data? { try? Data(contentsOf: URL(fileURLWithPath: path(id, ext)), options: .mappedIfSafe) }
+    guard Runs.valid(id), let now = journal("log") else { return ["none": true] }
+    // The worker starts its journal over once it is large and keeps the one before, which goes in front while
+    // the new one is short.
+    let parts = [now.count < max ? journal("log.1") : nil, now].compactMap { $0 }
+    var cols = 80, rows = 24, cutCols = 80, cutRows = 24, cut = false, trunc = false
     var last: UInt64 = 0
-    var exit = ""
-    d.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
-      while off + 13 <= d.count {
-        if cut < 0 && d.count - off <= max { cut = off; cutCols = cols; cutRows = rows }
-        let t = p[off]
-        let len = Int(p[off + 1]) | Int(p[off + 2]) << 8 | Int(p[off + 3]) << 16 | Int(p[off + 4]) << 24
-        var ts: UInt64 = 0
-        for i in 0..<8 { ts |= UInt64(p[off + 5 + i]) << (8 * UInt64(i)) }
-        if off + 13 + len > d.count { break }  // torn tail
-        if t == UInt8(ascii: "r") && len >= 4 {
-          cols = Int(p[off + 13]) | Int(p[off + 14]) << 8
-          rows = Int(p[off + 15]) | Int(p[off + 16]) << 8
+    var exit = "", out = Data()
+    var before = 0, after = parts.reduce(0) { $0 + $1.count }  // the records walked, and the bytes still ahead
+    for d in parts {
+      after -= d.count
+      var off = 0, from = 0
+      d.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
+        while off + 13 <= d.count {
+          if !cut && d.count - off + after <= max { cut = true; from = off; cutCols = cols; cutRows = rows; trunc = before + off > 0 }
+          let t = p[off]
+          let len = Int(p[off + 1]) | Int(p[off + 2]) << 8 | Int(p[off + 3]) << 16 | Int(p[off + 4]) << 24
+          var ts: UInt64 = 0
+          for i in 0..<8 { ts |= UInt64(p[off + 5 + i]) << (8 * UInt64(i)) }
+          if off + 13 + len > d.count { break }  // torn tail
+          if t == UInt8(ascii: "r") && len >= 4 {
+            cols = Int(p[off + 13]) | Int(p[off + 14]) << 8
+            rows = Int(p[off + 15]) | Int(p[off + 16]) << 8
+          }
+          if t == UInt8(ascii: "x") { exit = String(decoding: d[(off + 13)..<(off + 13 + len)], as: UTF8.self) }
+          last = ts
+          off += 13 + len
         }
-        if t == UInt8(ascii: "x") { exit = String(decoding: d[(off + 13)..<(off + 13 + len)], as: UTF8.self) }
-        last = ts
-        off += 13 + len
       }
+      if cut { out.append(d[from..<off]) }
+      before += off
     }
-    if cut < 0 { cut = off; cutCols = cols; cutRows = rows }
-    let slice = d[cut..<off]
-    return ["cols": cutCols, "rows": cutRows, "b64": slice.base64EncodedString(), "trunc": cut > 0, "exit": exit, "last": Double(last)]
+    if !cut { cutCols = cols; cutRows = rows; trunc = before > 0 }
+    return ["cols": cutCols, "rows": cutRows, "b64": out.base64EncodedString(), "trunc": trunc, "exit": exit, "last": Double(last)]
   }
 
   func deleteHistory(_ ids: [String]) {
     for id in ids where Runs.valid(id) {
       for ext in ["log", "log.1", "exit", "err"] { try? FileManager.default.removeItem(atPath: path(id, ext)) }
+      // A worker that was killed leaves its socket. One that answers still runs, and stays within reach.
+      if let fd = connectSocket(path(id, "sock")) { close(fd) } else { unlink(path(id, "sock")) }
     }
   }
 

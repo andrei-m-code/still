@@ -21,7 +21,7 @@ type Options struct {
 
 // Output is what a program left.
 type Output struct {
-	Code int // -1 when it never ran, or was stopped
+	Code int // -1 when it never ran, or was stopped: for taking too long, Err says "Timed out."
 	Out  []byte
 	Err  string
 }
@@ -73,6 +73,8 @@ func Run(exe string, args []string, o Options) Output {
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
+	case ctx.Err() != nil: // stopped, which Windows reports as an exit with code 1 and nothing said
+		res.Code, res.Err = -1, "Timed out."
 	case errors.As(err, &exit):
 		res.Code = exit.ExitCode()
 	default:

@@ -463,7 +463,7 @@ func TestConnect(t *testing.T) {
 	}
 	attach(c)
 	await(t, "the program", func() bool { return showed(shown, "ready") })
-	c.send(run, 'r', size(100, 30))
+	c.send(run, 'r', runs.Size(100, 30))
 	c.send(run, 'i', []byte("hello\r"))
 	await(t, "the echo", func() bool { return showed(shown, "got[hello]") })
 	await(t, "the size", func() bool { return shown.count(fmt.Sprintf(`__still.size("%s",100,30)`, run)) > 0 })

@@ -66,6 +66,7 @@
 #define RING_KEEP (3u << 20)  // trim target when the ring is full
 #define LOG_MAX (64u << 20)   // journal segment size before rotation
 #define OUT_MAX (16u << 20)   // a client further behind than this is dropped
+#define EVENT_MAX (64u << 10) // an event, with the details `hook` and `statusline` add: both stop short of it
 #define MAX_CLIENTS 32
 #define HDR 13
 
@@ -299,9 +300,9 @@ static int hook_main(void) {
   enum { NK = 9 };
   const char *keys[NK] = {"hook_event_name", "session_id", "notification_type", "message", "source", "reason", "tool_name", "tool_use_id", "agent_id"};
   const char *outk[NK] = {"event", "session", "type", "message", "source", "reason", "tool", "use", "agent"};
-  char store[NK][512];
+  char store[NK][512] = {{0}};  // all of it: a string that ends badly is left without its end
   char *vals[NK];
-  for (int i = 0; i < NK; i++) { store[i][0] = 0; vals[i] = store[i]; }
+  for (int i = 0; i < NK; i++) vals[i] = store[i];
   jfields((char *)in.p, (char *)in.p + in.len, keys, vals, sizeof store[0], NK);
   if (!store[0][0]) return 0;
   utf8_cut(store[3], 300);
@@ -354,6 +355,7 @@ static int run_status_cmd(const char *cmd, const buf_t *in) {
     dup2(p[0], 0);
     close(p[0]);
     close(p[1]);
+    signal(SIGPIPE, SIG_DFL);  // ignoring it is for the write below, and would be inherited
     execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
     _exit(127);
   }
@@ -409,8 +411,7 @@ static int g_cols, g_rows, g_rcols, g_rrows;  // current dims, dims at ring star
 static buf_t g_ring, g_pending_in, g_last_event, g_last_status;
 static int g_trunc;
 static size_t g_log_size;
-static int g_dirty;
-static uint64_t g_last_sync, g_nudge_at;
+static uint64_t g_nudge_at;
 static int g_exited, g_exit_code = -1, g_exit_sig = 0, g_master_eof;
 static char g_claude[64];
 static client_t g_clients[MAX_CLIENTS];
@@ -474,13 +475,21 @@ static void log_open(void) {
   struct stat st;
   g_log_size = (g_logfd >= 0 && fstat(g_logfd, &st) == 0) ? st.st_size : 0;
 }
-static void record(char type, const void *d, uint32_t len);
 static void log_rotate(void) {
   char old[1200];
   snprintf(old, sizeof old, "%s.1", g_log);
   if (g_logfd >= 0) { fsync(g_logfd); close(g_logfd); }
   replace_file(g_log, old);
   log_open();
+}
+// Adds a record to the journal. It is flushed when the run ends and not before: what is written outlives the
+// worker, and a flush every second held up the terminal for it. A record that doesn't go in whole (a full disk)
+// would make all that follows unreadable, so the journal ends there; the replay in memory goes on.
+static void log_put(const uint8_t *h, const void *d, uint32_t len) {
+  struct iovec iov[2] = {{(void *)h, HDR}, {(void *)d, len}};
+  if (log_writev(g_logfd, iov, 2) == (int)(HDR + len)) { g_log_size += HDR + len; return; }
+  close(g_logfd);
+  g_logfd = -1;
 }
 static void ring_trim(size_t incoming) {
   if (g_ring.len + incoming <= RING_CAP) return;
@@ -506,20 +515,14 @@ static void record(char type, const void *d, uint32_t len) {
   ring_trim(HDR + len);
   buf_put(&g_ring, h, HDR);
   buf_put(&g_ring, d, len);
-  if (g_logfd >= 0) {
-    struct iovec iov[2] = {{h, HDR}, {(void *)d, len}};
-    if (log_writev(g_logfd, iov, 2) > 0) g_log_size += HDR + len;
-    g_dirty = 1;
-    if (g_log_size > LOG_MAX) {
-      log_rotate();
-      uint8_t dims[4] = {g_cols, g_cols >> 8, g_rows, g_rows >> 8};
-      uint8_t h2[HDR];
-      h2[0] = 'r';
-      put32(h2 + 1, 4);
-      put64(h2 + 5, now_ms());
-      struct iovec v2[2] = {{h2, HDR}, {dims, 4}};
-      if (g_logfd >= 0 && log_writev(g_logfd, v2, 2) > 0) g_log_size += HDR + 4;
-    }
+  if (g_logfd < 0) return;
+  log_put(h, d, len);
+  if (g_log_size > LOG_MAX) {
+    log_rotate();
+    uint8_t dims[4] = {g_cols, g_cols >> 8, g_rows, g_rows >> 8};
+    h[0] = 'r';
+    put32(h + 1, 4);
+    if (g_logfd >= 0) log_put(h, dims, 4);
   }
 }
 
@@ -614,7 +617,7 @@ static void master_write(const uint8_t *d, size_t n) {
 }
 
 static void on_event(const uint8_t *d, uint32_t len) {
-  if (len > 8192) return;
+  if (len > EVENT_MAX) return;
   const char *keys[2] = {"event", "session"};
   char ev[64] = "", sid[64] = "";
   char *vals[2] = {ev, sid};
@@ -717,6 +720,9 @@ static void accept_client(void) {
     if (!peer_is_me(fd)) { io_close(fd); continue; }
     cloexec(fd);
     nonblock(fd);
+    // Room for what a read of the terminal gives: the default (8 KB on a Mac) wakes both ends for every piece.
+    int room = 256 << 10;
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (const char *)&room, sizeof room);
     int slot = -1;
     for (int i = 0; i < g_nclients; i++) if (g_clients[i].fd < 0) { slot = i; break; }
     if (slot < 0 && g_nclients < MAX_CLIENTS) slot = g_nclients++;
@@ -726,9 +732,11 @@ static void accept_client(void) {
   }
 }
 
+// Reads what the program printed, a few megabytes at most: one that prints without end (`yes`) must not keep the
+// loop from whoever types Ctrl-C at it.
 static void drain_master(void) {
   uint8_t tmp[65536];
-  for (;;) {
+  for (int i = 0; i < 64; i++) {
     ssize_t n = io_read(g_master, tmp, sizeof tmp);
     if (n > 0) {
       scan(tmp, n);
@@ -804,7 +812,6 @@ static void loop(void) {
     }
     uint64_t t = now_ms();
     int timeout = -1;
-    if (g_dirty) timeout = 1000;
     if (g_nudge_at) timeout = g_nudge_at > t ? (int)(g_nudge_at - t) : 0;
     if (g_exited) timeout = 0;
     else if (g_master_eof && (timeout < 0 || timeout > 2000)) timeout = 2000;  // fallback if a SIGCHLD is ever missed
@@ -835,7 +842,6 @@ static void loop(void) {
 
     t = now_ms();
     if (g_nudge_at && t >= g_nudge_at) { g_nudge_at = 0; set_size(g_cols, g_rows); }
-    if (g_dirty && t - g_last_sync >= 1000) { if (g_logfd >= 0) fsync(g_logfd); g_dirty = 0; g_last_sync = t; }
     if (!g_exited && g_master_eof) reap();
     if (g_exited) {
       if (!g_master_eof) drain_master();
@@ -895,7 +901,7 @@ static int spawn_main(int argc, char **argv) {
   if (b < 0) _exit(1);
   if (b > 0) _exit(0);
 
-  umask(077);
+  mode_t um = umask(077);  // for the worker's own files; the program gets the caller's back
   // Callers may spawn us from threads that block signals; we need SIGCHLD.
   sigset_t none;
   sigemptyset(&none);
@@ -905,7 +911,8 @@ static int spawn_main(int argc, char **argv) {
   signal(SIGINT, SIG_IGN);
   signal(SIGQUIT, SIG_IGN);
   int dn = open("/dev/null", O_RDWR);
-  if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); if (dn > 2) close(dn); }
+  // 2 as well, in case the file for it below can't be made: it is the caller's pipe, which is read to its end.
+  if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); if (dn > 2) close(dn); }
   char errp[1200];
   snprintf(errp, sizeof errp, "%s/%s.err", g_dir, g_id);
   int ef = open(errp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -954,6 +961,7 @@ static int spawn_main(int argc, char **argv) {
     sigset_t none;
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, NULL);
+    umask(um);
     if (chdir(cwd) != 0) {
       dprintf(1, "\r\nstill: cannot enter %s: %s\r\n", cwd, strerror(errno));
       _exit(126);

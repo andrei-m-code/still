@@ -3,7 +3,7 @@
 import { boot, rpc, fileManager, windows, pc, computer } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
 import { type Host, type Kind, type Settings, invalidate, isAdmin, save, setShown, shown, syncBadge, ws } from './store'
-import { forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
+import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
 import { accountHost, accountHosts, accountPage, chooseHost } from './account'
 import { addProject, projectsPage, usersPage } from './admin'
 import { activityPage } from './activity'
@@ -60,7 +60,9 @@ export function settingSections(): typeof SECTIONS {
   const host = accountHost()
   const account = boot.web || pc ? host : undefined
   const admin = isAdmin(account)
-  const has = (id: Section): boolean => id === 'account' ? !!account : id === 'users' || id === 'projects' ? admin
+  // A computer reached through Still Cloud is let in on the account's word: no login to keep there, nobody to add.
+  const own = !!account && !ws.hosts?.[account]?.cloud
+  const has = (id: Section): boolean => id === 'account' ? own : id === 'users' ? admin && own : id === 'projects' ? admin
     : id === 'activity' ? !!host : id !== 'connect' || !boot.web
   const list = SECTIONS.filter(x => has(x.id))
   return boot.web ? list.sort((a, b) => Number(OF_A_SERVER.includes(b.id)) - Number(OF_A_SERVER.includes(a.id))) : list
@@ -195,7 +197,9 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     const on = !host.off, up = isOnline(host.id), me = host.people?.[host.person]?.name
     const where = host.addrs[0] ?? ''
     const state = !on ? 'Off. Still holds no connection to it, and its projects don’t show.'
+      : host.cloud ? cloudState(host).text
       : up ? `Connected to ${where}${me ? ` as ${me}` : ''}.` : `Can’t reach ${where}. Still keeps trying.`
+    const own = !host.cloud // joined by link or login: an account of its own there, and this app's to forget
     const projects = ws.projects.filter(p => p.shared?.host === host.id)
     const there = new Set(projects.flatMap(p => present(p)))
     const admin = isAdmin(host.id)
@@ -205,16 +209,47 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       sub(row(who.name + (id === host.person ? ' (you)' : ''), [who.admin ? 'Super admin' : '', who.email, there.has(id) ? 'here now' : ''].filter(Boolean).join(' · ') || null,
         null, bubble(who.name, id, who.avatar, ''))))
     return card(host.name || 'Server',
-      row('Use this server', state, toggle(() => !host.off, v => setServer(host.id, v))),
-      pc && up ? row('Your account', 'Your picture, name, password and other devices.', button('Open…', to('account'))) : null,
-      pc && up && admin ? row('Manage server', 'Who has an account, and which folders are shared.', h('span', { class: 'set-acts' }, button('Users…', to('users')), button('Projects…', to('projects')))) : null,
-      up ? row('Activity', 'What has been done on this server, and by whom.', button('Open…', to('activity'))) : null,
-      up && admin ? row('Invite link', 'Adds one person to the server, with all its projects. It works once, within a week.', button('Copy Link', () => void invite(host.id))) : null,
+      row(own ? 'Use this server' : 'Use this computer', state, toggle(() => !host.off, v => setServer(host.id, v))),
+      pc && up && own ? row('Your account', 'Your picture, name, password and other devices.', button('Open…', to('account'))) : null,
+      pc && up && admin ? row(own ? 'Manage server' : 'Shared folders', own ? 'Who has an account, and which folders are shared.' : 'The folders of this computer that show as projects.',
+        h('span', { class: 'set-acts' }, own ? button('Users…', to('users')) : null, button('Projects…', to('projects')))) : null,
+      up ? row('Activity', `What has been done on this ${own ? 'server' : 'computer'}, and by whom.`, button('Open…', to('activity'))) : null,
+      up && admin && own ? row('Invite link', 'Adds one person to the server, with all its projects. It works once, within a week.', button('Copy Link', () => void invite(host.id))) : null,
       ...(on ? projects.map(p => row(p.name, p.roots[0]?.path ?? '', null, 'folder')) : []),
-      on && up && !projects.length ? row('No projects yet', admin ? 'A project is a folder on the server.' : 'A super admin adds them.',
+      on && up && !projects.length ? row('No projects yet', admin ? `A project is a folder on the ${own ? 'server' : 'computer'}.` : 'A super admin adds them.',
         admin ? button('Add Project…', () => void addProject(host.id)) : null) : null,
-      ...(on && people.length ? [row('People', null, null, 'people'), ...people] : []),
-      row('Forget this server', 'Takes it and its projects out of this Still. Nothing changes on the server.', h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, 'Forget…')))
+      ...(on && own && people.length ? [row('People', null, null, 'people'), ...people] : []),
+      own ? row('Forget this server', 'Takes it and its projects out of this Still. Nothing changes on the server.', h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, 'Forget…')) : null)
+  }
+  // Still Cloud: the account this app is signed in to. Its computers are servers like the others, listed above.
+  const stillCloud = (): { el: HTMLElement; paint: () => void } => {
+    const el = h('div')
+    // The form is built once: what is typed in it stays while the page is redrawn.
+    const addr = field('cloud.example.com', '', true), email = field('you@example.com'), password = field('Password', '', false, 'password')
+    const go = button('Sign In', async () => {
+      go.disabled = true
+      if (await cloudSignIn(addr.value, email.value, password.value)) password.value = ''
+      go.disabled = false
+    }, true)
+    password.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
+    const form = card('Still Cloud',
+      CLOUD ? null : row('Address', 'Where your Still Cloud account is.', addr),
+      row('Email', null, email),
+      row('Password', null, password),
+      row('Sign in', `The computers linked to your account come here as servers, each with its projects and sessions, while it is on.`, go))
+    let drawn = ''
+    const paint = () => {
+      const now = cloudNow(), a = now.account
+      const key = JSON.stringify([a, now.url])
+      if (key === drawn) return
+      drawn = key
+      if (!a) { el.replaceChildren(form); return }
+      el.replaceChildren(card('Still Cloud',
+        row(a.email, [a.name, cloudPlan(a)].filter(Boolean).join(' · ') || null, h('span', { class: 'set-acts' },
+          button('Account…', () => void rpc('open.url', { url: `${now.url}/account` })), button('Sign Out', () => void cloudSignOut())), 'person')))
+    }
+    paint()
+    return { el, paint }
   }
   // Windows and Linux can also sign in with a login, where there is no invite link to paste.
   const login = () => {
@@ -249,9 +284,9 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     return row('Browser permission', blocked ? 'Notifications are blocked for this page. Allow them in the browser’s settings to get them.' : 'The browser asks before a page may notify you.', blocked ? null : allow)
   }
   const connect = () => {
-    const list = h('div')
+    const list = h('div'), account = stillCloud()
     const paint = () => list.replaceChildren(...Object.values(ws.hosts ?? {}).sort((a, b) => a.name.localeCompare(b.name)).map(server))
-    watch(() => { if (list.isConnected) paint() })
+    watch(() => { if (list.isConnected) { paint(); account.paint() } })
     paint()
     // The form is built once: what is typed in it stays while the servers above are redrawn.
     const me = known()
@@ -264,7 +299,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       if (ok) link.value = ''
     })
     link.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
-    return h('div', null, list,
+    return h('div', null, list, account.el,
       card('Join a server',
         row('Invite link', 'From whoever shares their projects with you. It works once.', link),
         row('Your name', null, name),

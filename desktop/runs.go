@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -111,17 +112,21 @@ func (a *attachments) detach(id string) {
 
 // endSessions ends what runs on this computer, as Still closes: hung up first, and killed if it stays. The page
 // is told nothing, so it still takes those runs for running, and brings them back at the next launch.
+//
+// Only the runs there are now: Still may be opened again while this copy closes (nothing holds it to one copy
+// by then), and what that one starts is in the same folder.
 func (h *host) endSessions() {
 	h.att.detachAll()
-	live := h.runs.Live()
-	for _, id := range live {
-		h.runs.Signal(id, 1)
+	ids := h.runs.Live()
+	for _, sig := range []int{1, 9} {
+		for _, id := range ids {
+			h.runs.Signal(id, sig)
+		}
+		for i := 0; i < 100 && len(ids) > 0; i++ {
+			time.Sleep(20 * time.Millisecond)
+			ids = slices.DeleteFunc(ids, func(id string) bool { return h.runs.Status(id).S != "live" })
+		}
 	}
-	for i := 0; i < 100 && len(live) > 0; i++ {
-		time.Sleep(20 * time.Millisecond)
-		live = h.runs.Live()
-	}
-	h.runs.KillAll()
 }
 
 func (a *attachments) detachAll() {

@@ -1,5 +1,5 @@
 // Still for Windows: the Mac app's web UI in a Wails window, with this program where the Swift code is there.
-// Sessions run in still-worker processes, so they outlive this window.
+// Sessions run in still-worker processes, which are ended when the window closes and brought back at the next launch.
 package main
 
 import (
@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andrei-m-code/still/shared/runs"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -31,9 +32,8 @@ var images = map[string]string{
 }
 
 func (h *host) bootScript() []byte {
-	ws, _ := os.ReadFile(h.workspace())
 	boot, _ := json.Marshal(map[string]any{
-		"ws": string(ws), "home": web(h.home), "worker": web(h.worker), "runs": web(filepath.Join(h.data, "runs")),
+		"ws": h.saved(), "home": web(h.home), "worker": web(h.worker), "runs": web(filepath.Join(h.data, "runs")),
 		"shell": web(h.shell), "version": version, "debug": os.Getenv("STILL_DEBUG") == "1",
 		"os": runtime.GOOS, "build": windowsBuild(), "img": "/img/",
 	})
@@ -152,6 +152,7 @@ func main() {
 		runtime.LockOSThread() // a hold belongs to its thread
 		keepAwake(h.wake, 30*time.Second, holdAwake)
 	}()
+	go h.keepSaving()
 	go h.serve(ui, in, out)
 
 	if err := ui.app.Run(); err != nil {
@@ -176,22 +177,30 @@ func (h *host) serve(ui shell, in *inbox, out *outbox) {
 			h.tell(ui, m)
 			continue
 		}
-		answer := func(m message) {
-			result, err := h.call(ui, m.M, m.A)
+		reply := func(result any, err error) {
 			text := ""
 			if err != nil {
 				text = err.Error()
 			}
 			out.reply(m.Epoch, m.ID, result, text)
 		}
+		// The workspace is long and comes after every change: it is read once, here, and written by the saver,
+		// so neither holds up what is typed behind it.
+		if m.M == "ws.save" {
+			h.saves <- saving{arg[struct {
+				JSON string `json:"json"`
+			}](m.A).JSON, func(err error) { reply(err == nil, err) }}
+			continue
+		}
+		answer := func() { reply(h.call(ui, m.M, m.A)) }
 		// What goes to a server must not hold up the messages behind it.
 		switch a := arg[struct{ ID, Host string }](m.A); {
 		case m.M == "run.attach" && a.Host != "":
 			h.remote.attach(a.Host, a.ID, func(ok bool) { out.reply(m.Epoch, m.ID, ok, "") })
 		case inOrder[m.M] && a.Host == "":
-			answer(m)
+			answer()
 		default:
-			go answer(m)
+			go answer()
 		}
 	}
 }
@@ -212,7 +221,7 @@ func (h *host) tell(ui shell, m message) {
 		case "wb":
 			h.remote.send(a.ID, 'i', latin1(a.D))
 		case "resize":
-			h.remote.send(a.ID, 'r', size(a.Cols, a.Rows))
+			h.remote.send(a.ID, 'r', runs.Size(a.Cols, a.Rows))
 		case "nudge":
 			h.remote.send(a.ID, 'n', nil)
 		case "detach":
@@ -227,7 +236,7 @@ func (h *host) tell(ui shell, m message) {
 		h.att.send(a.ID, 'i', latin1(a.D))
 	case "resize":
 		if a.Cols > 0 && a.Rows > 0 {
-			h.att.send(a.ID, 'r', size(a.Cols, a.Rows))
+			h.att.send(a.ID, 'r', runs.Size(a.Cols, a.Rows))
 		}
 	case "nudge":
 		h.att.send(a.ID, 'n', nil)
@@ -237,13 +246,15 @@ func (h *host) tell(ui shell, m message) {
 		h.wake <- arg[wake](m.A)
 	case "badge", "busy":
 		h.attention(ui, m.M, m.A)
+	case "flushed": // what leave waits for: the page has sent what it had yet to save, and here it is behind that
+		h.saves <- saving{done: func(error) {
+			select {
+			case h.flushed <- struct{}{}:
+			default:
+			}
+		}}
 	}
 	// "drag" is for the Mac window, which has no title bar of the system's to drag it by.
-}
-
-// size is a terminal's size as a resize frame carries it.
-func size(cols, rows int) []byte {
-	return []byte{byte(cols), byte(cols >> 8), byte(rows), byte(rows >> 8)}
 }
 
 // ownPage reports whether an origin is the page this program serves, and not one that only starts the same way.

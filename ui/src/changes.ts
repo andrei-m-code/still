@@ -9,7 +9,8 @@ import { basename, dirname,hostOf, invalidate, rootById, shown, tildify, touched
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, prompt, setKids, toast } from './ui'
 import { absPath, copyPath, refreshDocs } from './views'
 
-interface Status extends Porcelain { error?: string; at: number }
+/** `raw`: what Git said, as it said it. */
+interface Status extends Porcelain { error?: string; at: number; raw?: string }
 interface Commit { hash: string; short: string; author: string; at: number; subject: string; local: boolean }
 interface Log { key: string; commits: Commit[]; files: Map<string, { path: string; st: string }[]> }
 
@@ -28,10 +29,11 @@ async function readStatus(rootId: string): Promise<Status | null> {
   const before = byRoot.get(rootId)
   const none = { branch: '', oid: '', upstream: false, ahead: 0, behind: 0, items: [], n: 0 }
   const under = r.git?.top && r.path.startsWith(r.git.top + '/') ? r.path.slice(r.git.top.length + 1) + '/' : ''
-  const st: Status = res.error ? { ...none, error: res.error, at: Date.now() } : { ...parse(res.raw, under), at: Date.now() }
+  const st: Status = res.error ? { ...none, error: res.error, at: Date.now() } : { ...parse(res.raw, under), raw: res.raw, at: Date.now() }
   byRoot.set(rootId, st)
   if (st.branch && r.git && r.git.branch !== st.branch && st.branch !== '(detached)') { r.git.branch = st.branch; invalidate('sidebar', 'toolbar', 'headers') }
-  if (JSON.stringify(st.items) !== JSON.stringify(before?.items ?? [])) { invalidate('explorer'); refreshDocs() }
+  // The same words are the same files in the same states, on the same commit: nothing that shows them reads again.
+  if (st.raw !== before?.raw) { invalidate('explorer'); refreshDocs() }
   if (st.n !== (before?.n ?? 0)) invalidate('sidebar')
   return st
 }
@@ -62,9 +64,8 @@ export function gitMarks(rootId: string): Map<string, string> {
   if (!st) return m
   for (const it of st.items) {
     const letter = it.kind === 'untracked' ? 'U?' : it.kind === 'conflict' ? 'C' : (it.y !== '.' ? it.y : it.x)
-    if (!m.has(it.path) || it.kind === 'unstaged') m.set(it.path, letter === 'U?' ? 'U?' : letter)
+    if (!m.has(it.path) || it.kind === 'unstaged') m.set(it.path, letter)
   }
-  for (const [k, v] of m) if (v === 'U?') m.set(k, 'U?')
   return m
 }
 
@@ -255,7 +256,9 @@ class Changes {
     if (!rootId || !r) { this.boxEl.hidden = true; this.headEl.replaceChildren(); this.listEl.replaceChildren(h('div', { class: 'empty-side' }, 'Open a folder to see its changes.')); return }
     const st = byRoot.get(rootId)
     const branch = st?.branch ? h('button', { class: 'branch pick', title: 'Switch branch, fetch, pull or push' }, icon('branch'), h('span', null, st.branch === '(detached)' ? 'detached' : st.branch), icon('chev')) : null
-    branch?.addEventListener('click', () => void this.branchMenu(branch, st!))
+    // The head stays in place while it says the same, so its buttons ask for the status when they are pressed.
+    const now = (f: (st: Status) => void) => { const cur = byRoot.get(this.shown ?? ''); if (cur) f(cur) }
+    branch?.addEventListener('click', () => now(cur => void this.branchMenu(branch, cur)))
     const publish = st && !st.error && !st.upstream && st.branch && st.branch !== '(detached)' && !!st.oid && st.oid !== '(initial)'
     const syncLabel = st && (st.ahead || st.behind) ? `${st.ahead ? '↑' + st.ahead : ''}${st.ahead && st.behind ? ' ' : ''}${st.behind ? '↓' + st.behind : ''}` : publish ? 'Publish' : ''
     const syncTitle = st?.behind && st.ahead ? `Pull ${st.behind}, then push ${st.ahead}` : st?.behind ? `Pull ${st.behind} commit${st.behind > 1 ? 's' : ''}` : st?.ahead ? `Push ${st.ahead} commit${st.ahead > 1 ? 's' : ''}` : 'Push this branch to the remote'
@@ -266,7 +269,7 @@ class Changes {
       branch,
       h('span', { class: 'grow' }),
       busyNote ? h('span', { class: 'dim ch-busy' }, busyNote)
-        : syncLabel ? h('button', { class: 'badge num ch-sync', title: syncTitle, onclick: () => void this.sync(st!) }, syncLabel) : null,
+        : syncLabel ? h('button', { class: 'badge num ch-sync', title: syncTitle, onclick: () => now(cur => void this.sync(cur)) }, syncLabel) : null,
       ibtn('refresh', 'Refresh', () => this.update(true))),
       h('div', { class: 'ex-crumb' }, h('span', { class: 'ell' }, r.git?.worktree ? 'Worktree checkout' : tildify(r.path)))])
     this.paintBox()
@@ -278,21 +281,23 @@ class Changes {
     }
     const groups: [Item['kind'], string][] = [['conflict', 'Conflicts'], ['staged', 'Staged'], ['unstaged', 'Changes'], ['untracked', 'Untracked']]
     const out: HTMLElement[] = []
+    // A heading that says the same stays in place with the handlers it was made with (`setKids`): they ask what
+    // is folded, and what is in the section, when they are pressed.
     const fold = (key: string, label: string, count: number | string, ...btns: (HTMLElement | null)[]) => {
-      const closed = this.collapsed.has(key)
-      out.push(h('div', { class: 'sec ch-sec', onclick: () => { closed ? this.collapsed.delete(key) : this.collapsed.add(key); this.render() } },
+      out.push(h('div', { class: 'sec ch-sec', onclick: () => { if (!this.collapsed.delete(key)) this.collapsed.add(key); this.render() } },
         h('span', { class: 'grow' }, label), ...btns, h('span', { class: 'badge' }, count)))
-      return !closed
+      return !this.collapsed.has(key)
     }
     const stop = (f: () => void) => (e?: Event) => { e?.stopPropagation(); f() }
     if (!st.items.length) out.push(h('div', { class: 'empty-side' }, 'No changes.'))
     for (const [kind, label] of groups) {
       const items = st.items.filter(i => i.kind === kind)
       if (!items.length) continue
-      const paths = items.map(i => i.path)
-      const btns = kind === 'staged' ? [ibtn('minus', 'Unstage All', stop(() => void this.act('unstage', { paths })))]
+      const inIt = () => (byRoot.get(this.shown ?? '')?.items ?? []).filter(i => i.kind === kind)
+      const all = (op: string) => { const paths = inIt().map(i => i.path); if (paths.length) void this.act(op, { paths }) }
+      const btns = kind === 'staged' ? [ibtn('minus', 'Unstage All', stop(() => all('unstage')))]
         : kind === 'conflict' ? []
-        : [ibtn('undo', kind === 'untracked' ? 'Delete All' : 'Discard All', stop(() => void this.discard(items))), ibtn('plus', 'Stage All', stop(() => void this.act('stage', { paths })))]
+        : [ibtn('undo', kind === 'untracked' ? 'Delete All' : 'Discard All', stop(() => void this.discard(inIt()))), ibtn('plus', 'Stage All', stop(() => all('stage')))]
       if (!fold(kind, label, items.length, ...btns)) continue
       for (const it of items) out.push(this.row(rootId, it))
     }
@@ -306,7 +311,9 @@ class Changes {
   private commitRows(rootId: string, rootPath: string, log: Log, c: Commit): HTMLElement[] {
     const open = this.open.has(c.hash)
     const when = new Date(c.at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-    const row = h('div', { class: 'ch-row ch-commit-item' + (open ? ' open' : ''), title: `${c.subject}\n${c.short} · ${c.author} · ${when}${c.local ? '\nNot pushed yet' : ''}` },
+    // The checkout and the commit a row is of are written on it: one that looks the same in another checkout, or
+    // under another commit, is not the same row, and doesn't stay in its place.
+    const row = h('div', { class: 'ch-row ch-commit-item' + (open ? ' open' : ''), 'data-root': rootId, 'data-commit': c.hash, title: `${c.subject}\n${c.short} · ${c.author} · ${when}${c.local ? '\nNot pushed yet' : ''}` },
       icon('chev', 'tw'),
       h('span', { class: 'p' }, c.subject),
       c.local ? h('span', { class: 'ch-local', title: 'Not pushed yet' }, '↑') : null,
@@ -332,7 +339,7 @@ class Changes {
     return [row, ...files.map(f => {
       const view = { t: 'd' as const, root: rootId, path: f.path, kind: c.hash }
       const dir = dirname(f.path)
-      const fr = h('div', { class: 'ch-row ch-file', title: f.path },
+      const fr = h('div', { class: 'ch-row ch-file', 'data-root': rootId, 'data-commit': c.hash, title: f.path },
         h('span', { class: 'gs ' + f.st }, f.st),
         h('span', { class: 'p' }, basename(f.path), dir ? h('span', { class: 'd' }, '  ' + dir) : null))
       fr.addEventListener('pointerdown', e => { if (e.button === 0) dragFrom(e, () => ({ view, label: basename(f.path), icon: 'diff' }), () => openPreview(view)) })
@@ -353,7 +360,8 @@ class Changes {
     const acts = it.kind === 'staged' ? [ibtn('minus', 'Unstage', stop(unstage))]
       : it.kind === 'conflict' ? [ibtn('plus', 'Mark as Resolved', stop(stage))]
       : [ibtn('undo', it.kind === 'untracked' ? 'Delete' : 'Discard Changes', stop(() => void this.discard([it]))), ibtn('plus', 'Stage', stop(stage))]
-    const row = h('div', { class: 'ch-row', title: it.orig ? `${it.orig} → ${it.path}` : it.path },
+    // Its checkout and both of its states are written on it, as on a commit's rows: the menu reads them.
+    const row = h('div', { class: 'ch-row', 'data-root': rootId, 'data-xy': it.x + it.y, title: it.orig ? `${it.orig} → ${it.path}` : it.path },
       h('span', { class: 'gs ' + cls }, letter),
       h('span', { class: 'p' }, basename(it.path), dir ? h('span', { class: 'd' }, '  ' + dir) : null),
       ...readerFaces(rootById(rootId)?.project, it.path, true),

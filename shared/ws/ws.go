@@ -15,6 +15,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,9 @@ const (
 // MaxMessage is the largest message accepted: one full frame of the wire format, and room for a few small ones.
 const MaxMessage = 17 << 20
 
+// step is how much of a long body is read or written at a time.
+const step = 64 << 10
+
 // Close codes sent with a closing frame.
 const (
 	CloseNormal   = 1000
@@ -51,14 +55,23 @@ type Conn struct {
 	client bool // a client masks what it sends, and expects the server not to
 
 	idle time.Duration
+	max  uint64 // the largest message taken, when less than MaxMessage
 
 	wmu    sync.Mutex
 	closed bool
+
+	dmu     sync.Mutex    // guards the write deadline, and what is known of it
+	within  time.Duration // how long SetWriteDeadline last gave a write
+	closing bool          // Close has set its own deadline, and no other replaces it
 }
 
 // SetIdle makes Read give up when nothing at all arrives for d, not even the answer to a ping: that is a
 // connection that is dead but open. Call it before the first Read.
 func (c *Conn) SetIdle(d time.Duration) { c.idle = d }
+
+// SetLimit makes Read refuse a message longer than n: for a connection that has no use for long ones. Call it
+// before the first Read.
+func (c *Conn) SetLimit(n int) { c.max = uint64(n) }
 
 // Accept answers a WebSocket request and takes over its connection.
 func Accept(w http.ResponseWriter, r *http.Request) (*Conn, error) {
@@ -200,7 +213,11 @@ func (c *Conn) Read() ([]byte, error) {
 		if control && (!fin || n > 125) {
 			return nil, c.fail(CloseProtocol, "ws: a control frame broke the protocol")
 		}
-		if n > MaxMessage || uint64(len(msg))+n > MaxMessage {
+		limit := uint64(MaxMessage)
+		if c.max > 0 && c.max < limit {
+			limit = c.max
+		}
+		if n > limit || uint64(len(msg))+n > limit {
 			return nil, c.fail(CloseTooBig, "ws: message too large")
 		}
 		var mask [4]byte
@@ -211,13 +228,13 @@ func (c *Conn) Read() ([]byte, error) {
 		}
 		at := len(msg)
 		var body []byte
+		var err error
 		if control {
-			body = make([]byte, n)
-		} else {
-			msg = append(msg, make([]byte, n)...)
+			body, err = c.take(nil, n)
+		} else if msg, err = c.take(msg, n); err == nil {
 			body = msg[at:]
 		}
-		if _, err := io.ReadFull(c.br, body); err != nil {
+		if err != nil {
 			return nil, err
 		}
 		if masked {
@@ -251,6 +268,28 @@ func (c *Conn) Read() ([]byte, error) {
 			return msg, nil
 		}
 	}
+}
+
+// take reads the n bytes of a frame's body onto the end of dst, a step at a time. Room is made as the bytes
+// arrive, so what a frame says of its length costs nothing before they do; and each step has the idle time to
+// itself, so a long body on a slow line isn't taken for a dead connection.
+func (c *Conn) take(dst []byte, n uint64) ([]byte, error) {
+	for first := true; n > 0; first = false {
+		k := int(min(n, step))
+		if c.idle > 0 && !first { // the first step is within the frame's own deadline
+			c.conn.SetReadDeadline(time.Now().Add(c.idle))
+		}
+		at := len(dst)
+		if at+k > cap(dst) {
+			dst = slices.Grow(dst, int(min(n, uint64(max(k, at))))) // twice what has come, at most what is to come
+		}
+		dst = dst[:at+k]
+		if _, err := io.ReadFull(c.br, dst[at:]); err != nil {
+			return nil, err
+		}
+		n -= uint64(k)
+	}
+	return dst, nil
 }
 
 // Write sends one binary message.
@@ -298,8 +337,22 @@ func (c *Conn) write(op byte, body []byte) error {
 	if _, err := c.conn.Write(h[:n]); err != nil {
 		return err
 	}
-	_, err := c.conn.Write(body)
-	return err
+	// A long body goes a step at a time, and each step has as long as the caller gave the write: the limit is
+	// on standing still, which a slow line doesn't.
+	for len(body) > 0 {
+		k := min(len(body), step)
+		if _, err := c.conn.Write(body[:k]); err != nil {
+			return err
+		}
+		if body = body[k:]; len(body) > 0 {
+			c.dmu.Lock()
+			if c.within > 0 && !c.closing {
+				c.conn.SetWriteDeadline(time.Now().Add(c.within))
+			}
+			c.dmu.Unlock()
+		}
+	}
+	return nil
 }
 
 // fail tells the other side why the connection ends, and ends it.
@@ -312,7 +365,10 @@ func (c *Conn) fail(code uint16, text string) error {
 func (c *Conn) Close(code uint16) {
 	var b [2]byte
 	binary.BigEndian.PutUint16(b[:], code)
+	c.dmu.Lock()
+	c.closing = true // a long write under way gets no more time than this
 	c.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+	c.dmu.Unlock()
 	c.write(opClose, b[:])
 	c.shut()
 }
@@ -324,16 +380,20 @@ func (c *Conn) shut() {
 	c.conn.Close()
 }
 
-// SetWriteDeadline bounds a write, so one stuck client can't hold a writer forever.
-func (c *Conn) SetWriteDeadline(t time.Time) error { return c.conn.SetWriteDeadline(t) }
+// SetWriteDeadline bounds a write, so one stuck client can't hold a writer forever. A long message is written
+// in steps, and each further step has as long again from when it begins.
+func (c *Conn) SetWriteDeadline(t time.Time) error {
+	c.dmu.Lock()
+	defer c.dmu.Unlock()
+	if c.closing {
+		return nil
+	}
+	c.within = 0
+	if !t.IsZero() {
+		c.within = time.Until(t)
+	}
+	return c.conn.SetWriteDeadline(t)
+}
 
 // RemoteAddr is the other side's address.
 func (c *Conn) RemoteAddr() net.Addr { return c.conn.RemoteAddr() }
-
-// TLS is the connection's TLS state, when it has one.
-func (c *Conn) TLS() (tls.ConnectionState, bool) {
-	if t, ok := c.conn.(*tls.Conn); ok {
-		return t.ConnectionState(), true
-	}
-	return tls.ConnectionState{}, false
-}

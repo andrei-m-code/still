@@ -60,13 +60,10 @@ func (f *Files) List(dir, top string) []Entry {
 		if n == ".git" || n == ".DS_Store" {
 			continue
 		}
-		p := filepath.Join(dir, n)
-		st, err := os.Lstat(p)
-		if err != nil {
-			continue
-		}
-		e := Entry{Name: n, Dir: st.IsDir(), Link: st.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0} // irregular: a junction on Windows
+		// The listing itself says what each name is: asking again would be a call for every one of them.
+		e := Entry{Name: n, Dir: d.IsDir(), Link: d.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0} // irregular: a junction on Windows
 		if e.Link {
+			p := filepath.Join(dir, n)
 			if t, err := os.Stat(p); err == nil {
 				e.Dir = t.IsDir()
 			}
@@ -154,6 +151,12 @@ type Content struct {
 	Lossy bool    `json:"lossy"` // it isn't UTF-8, so what shows is not what the file holds, and saving would change it
 }
 
+// special reports whether a path leads to a pipe, a socket or a device: opening one may wait for its other end
+// for ever, and reading one may never end. (Not "isn't regular": Windows says that of files of several kinds.)
+func special(st fs.FileInfo) bool {
+	return st.Mode()&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice|fs.ModeCharDevice) != 0
+}
+
 // Read reads up to max bytes of a file as text.
 func (f *Files) Read(path string, max int) Content {
 	st, err := os.Stat(path)
@@ -162,6 +165,9 @@ func (f *Files) Read(path string, max int) Content {
 	}
 	if st.IsDir() {
 		return Content{Error: "Is a folder"}
+	}
+	if special(st) {
+		return Content{Error: "Not a file"}
 	}
 	h, err := os.Open(path)
 	if err != nil {
@@ -204,22 +210,35 @@ func (f *Files) Write(path, text string, mtime *float64) Saved {
 	if st.IsDir() {
 		return Saved{Error: "Is a folder"}
 	}
+	if special(st) {
+		return Saved{Error: "Not a file"}
+	}
 	if mtime != nil && math.Abs(*mtime-millis(st)) > 1 {
 		return Saved{Conflict: true}
 	}
-	h, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	h, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return Saved{Error: "Still can’t write this file. Check its permissions."}
 	}
-	_, err = h.WriteString(text)
-	if err == nil {
-		err = h.Sync()
+	defer h.Close()
+	// Written over what is there and cut to length after, so the file is never empty on the way. When the new
+	// text doesn't go in (a full disk), what was there is put back.
+	old, _ := io.ReadAll(h)
+	put := func(d []byte) error {
+		if _, err := h.WriteAt(d, 0); err != nil {
+			return err
+		}
+		if err := h.Truncate(int64(len(d))); err != nil {
+			return err
+		}
+		return h.Sync()
 	}
-	if cerr := h.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return Saved{Error: reason(err)}
+	if err := put([]byte(text)); err != nil {
+		why := reason(err)
+		if put(old) != nil {
+			why += " The file may be incomplete now."
+		}
+		return Saved{Error: why}
 	}
 	if now, err := os.Stat(path); err == nil {
 		return Saved{Mtime: millis(now)}

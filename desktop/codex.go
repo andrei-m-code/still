@@ -30,8 +30,9 @@ func (h *host) codexHome() string {
 
 func (h *host) rollouts(dirs ...string) []string {
 	var out []string
+	home := h.codexHome()
 	for _, d := range dirs {
-		filepath.WalkDir(filepath.Join(h.codexHome(), d), func(path string, e fs.DirEntry, err error) error {
+		filepath.WalkDir(filepath.Join(home, d), func(path string, e fs.DirEntry, err error) error {
 			if err == nil && !e.IsDir() && strings.Contains(e.Name(), "rollout-") {
 				out = append(out, path)
 			}
@@ -103,6 +104,32 @@ func (h *host) codexDefaults() any {
 	return out
 }
 
+// shortLines calls f with each line of a file that is shorter than 20,000 bytes. What a rollout says of the
+// account's limits is on short lines; the long ones (what a tool printed, megabytes at times) are passed over
+// without being kept, and so is the file.
+func shortLines(path string, f func(line []byte)) {
+	file, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	r := bufio.NewReaderSize(file, 20_000)
+	for {
+		line, err := r.ReadSlice('\n')
+		long := false
+		for err == bufio.ErrBufferFull { // to the end of a line that doesn't fit
+			long = true
+			_, err = r.ReadSlice('\n')
+		}
+		if !long {
+			f(bytes.TrimSuffix(line, []byte("\n")))
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
 // rateLimits is what a rollout line recorded of the account's limits, and when. nil for any other line.
 func rateLimits(line []byte) (limits map[string]any, at float64, dated bool) {
 	if !bytes.Contains(line, []byte(`"rate_limits"`)) {
@@ -119,20 +146,16 @@ func (h *host) codexHistory() any {
 	since := time.Now().Add(-8 * 24 * time.Hour)
 	out := [][]float64{}
 	for _, f := range h.rollouts("sessions") {
-		if st, err := os.Stat(f); err != nil || !strings.HasSuffix(f, ".jsonl") || !st.ModTime().After(since) {
+		if !strings.HasSuffix(f, ".jsonl") { // before asking the system about it: most old ones are compressed
 			continue
 		}
-		raw, err := os.ReadFile(f)
-		if err != nil {
+		if st, err := os.Stat(f); err != nil || !st.ModTime().After(since) {
 			continue
 		}
-		for _, line := range bytes.Split(raw, []byte("\n")) {
-			if len(line) >= 20_000 {
-				continue
-			}
+		shortLines(f, func(line []byte) {
 			rl, at, dated := rateLimits(line)
 			if rl == nil || !dated {
-				continue
+				return
 			}
 			for _, k := range []string{"primary", "secondary"} {
 				w := object(rl[k])
@@ -143,7 +166,7 @@ func (h *host) codexHistory() any {
 					out = append(out, []float64{at, pct, resets * 1000})
 				}
 			}
-		}
+		})
 	}
 	slices.SortStableFunc(out, func(a, b []float64) int { return cmp.Compare(a[0], b[0]) })
 	return out
@@ -154,7 +177,10 @@ func (h *host) codexUsage() any {
 	var path string
 	var mtime time.Time
 	for _, f := range h.rollouts("sessions") {
-		if st, err := os.Stat(f); err == nil && strings.HasSuffix(f, ".jsonl") && st.ModTime().After(mtime) {
+		if !strings.HasSuffix(f, ".jsonl") {
+			continue
+		}
+		if st, err := os.Stat(f); err == nil && st.ModTime().After(mtime) {
 			path, mtime = f, st.ModTime()
 		}
 	}

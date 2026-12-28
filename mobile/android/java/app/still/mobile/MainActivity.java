@@ -21,6 +21,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -46,7 +47,7 @@ import org.json.JSONObject;
  */
 public class MainActivity extends Activity {
   private static final String ORIGIN = "https://still.invalid";
-  /** How long the connections stay up after the app has left the screen. */
+  /** How long the connections stay up, and the page's timers run, after the app has left the screen. */
   private static final long LINGER = 60_000;
 
   private final Handler main = new Handler(Looper.getMainLooper());
@@ -55,7 +56,7 @@ public class MainActivity extends Activity {
     @Override public void later(Runnable r, int ms) { main.postDelayed(r, ms); }
     @Override public void run(String code) { if (!isDestroyed()) js(code); }
   });
-  private boolean loaded;
+  private boolean loaded, started;
   private String invite;
   /** Tells the page how much of it the system's bars lie over. */
   private String edges;
@@ -68,9 +69,12 @@ public class MainActivity extends Activity {
   @Override protected void onCreate(Bundle saved) {
     super.onCreate(saved);
     String device = Settings.Global.getString(getContentResolver(), Settings.Global.DEVICE_NAME);
-    connect = new Connect(new DeviceKey(), device != null && !device.isEmpty() ? device : Build.MODEL, bridge);
+    connect = new Connect(new DeviceKey(), device != null && !device.isEmpty() ? device : Build.MODEL, new File(getFilesDir(), "cloud.json"), bridge);
     bridge.connect = connect;
-    pause = connect::pause;
+    pause = () -> {
+      connect.pause();
+      web.pauseTimers(); // the page's own clocks tick for nothing by then
+    };
 
     web = new WebView(this);
     web.setBackgroundColor(getColor(R.color.ground));
@@ -118,13 +122,16 @@ public class MainActivity extends Activity {
 
   @Override protected void onStart() {
     super.onStart();
+    started = true;
     main.removeCallbacks(pause);
+    web.resumeTimers();
     connect.wake();
     if (loaded) js("__still.focus(true)");
   }
 
   @Override protected void onStop() {
     super.onStop();
+    started = false;
     if (loaded) js("__still.focus(false)");
     main.postDelayed(pause, LINGER);
   }
@@ -221,6 +228,18 @@ public class MainActivity extends Activity {
       if (invite != null) js("__still.join(" + JSONObject.quote(invite) + ")");
       invite = null;
     }
+
+    /** The system took the page's process, and the app would go with it. In front, that is under the finger: it
+     *  starts over with a new page instead, as on an iPhone. Out of sight it goes, as before, and starts afresh
+     *  when it is opened, with nothing connecting until then. A page that crashed would crash again. */
+    @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+      if (detail.didCrash() || !started) return false;
+      loaded = false;
+      root.removeView(web);
+      web.destroy(); // what is still said to it falls on nothing
+      recreate();
+      return true;
+    }
   }
 
   private void js(String code) { web.evaluateJavascript(code, null); }
@@ -282,8 +301,13 @@ public class MainActivity extends Activity {
         String m = o.getString("m");
         JSONObject a = o.optJSONObject("a");
         if (a == null) a = new JSONObject();
-        if (o.has("id")) request(o.getInt("id"), m, a);
-        else bridge.tell(m, a);
+        if (!o.has("id")) { bridge.tell(m, a); return; }
+        int id = o.getInt("id");
+        try {
+          request(id, m, a);
+        } catch (JSONException e) {
+          bridge.replyTo(id).fail("Bad request"); // or the page would wait for its answer for good
+        }
       } catch (JSONException e) {
         // a message of the page that says nothing
       }

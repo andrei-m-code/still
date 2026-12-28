@@ -1,0 +1,256 @@
+// Still Cloud: the account this computer is signed in to, whose computers come to the page as servers. The
+// sign-in is kept here (cloud.json in the data folder, for its user only) and is never handed to the page, as
+// native/Connect.swift keeps it. A computer is reached at wss://<cloud>/app/c/<computer>/, with Still Cloud's own
+// certificate, and its server lets this computer in on the account's word.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/andrei-m-code/still/shared/ws"
+)
+
+// cloudAt is a sign-in to Still Cloud: where it is, and the token it gave this computer.
+type cloudAt struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
+}
+
+var (
+	errCloudAway  = errors.New("Still Cloud can’t be reached.")
+	errNoComputer = errors.New("The computer can’t be reached through Still Cloud.")
+	cloudWeb      = &http.Client{Timeout: 15 * time.Second}
+)
+
+const tooOld = "The server on that computer is older than Still Cloud. Update it."
+
+// cloudURL is Still Cloud's address: https, or plain http to this computer alone (a try-out).
+func cloudURL(text string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimRight(text, "/"))
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return nil, errors.New("Still Cloud’s address starts with https://")
+	}
+	here := u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()
+	if u.Scheme != "https" && !(u.Scheme == "http" && here) {
+		return nil, errors.New("Still Cloud’s address starts with https://")
+	}
+	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
+}
+
+// signedIn is the sign-in that is kept, or nil.
+func (c *connector) signedIn() *cloudAt {
+	c.cloudMu.Lock()
+	defer c.cloudMu.Unlock()
+	if !c.cloudRead {
+		c.cloudRead = true
+		var at cloudAt
+		if raw, err := os.ReadFile(filepath.Join(c.data, "cloud.json")); err == nil && json.Unmarshal(raw, &at) == nil && at.Token != "" {
+			if _, err := cloudURL(at.URL); err == nil {
+				c.cloud = &at
+			}
+		}
+	}
+	return c.cloud
+}
+
+// keep saves a sign-in, or with nil forgets the one there is.
+func (c *connector) keep(at *cloudAt) error {
+	c.cloudMu.Lock()
+	defer c.cloudMu.Unlock()
+	c.cloud, c.cloudRead = at, true
+	path := filepath.Join(c.data, "cloud.json")
+	if at == nil {
+		os.Remove(path)
+		return nil
+	}
+	raw, _ := json.Marshal(at)
+	if err := os.MkdirAll(c.data, 0o700); err != nil {
+		return err
+	}
+	return writeMine(path, raw)
+}
+
+// askCloud asks Still Cloud one thing and returns the status with the answer's fields.
+func askCloud(base, token, path string, post any) (int, map[string]json.RawMessage, error) {
+	method, body := http.MethodGet, io.Reader(nil)
+	if post != nil {
+		raw, _ := json.Marshal(post)
+		method, body = http.MethodPost, bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, base+path, body)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	if post != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := cloudWeb.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer res.Body.Close()
+	var out map[string]json.RawMessage
+	_ = json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&out)
+	return res.StatusCode, out, nil
+}
+
+// cloudSignIn signs this computer in to an account. The password goes there once; the token is what stays.
+func (c *connector) cloudSignIn(raw json.RawMessage) (any, error) {
+	var a struct{ URL, Email, Password string }
+	_ = json.Unmarshal(raw, &a)
+	u, err := cloudURL(a.URL)
+	if err != nil {
+		return nil, err
+	}
+	code, out, err := askCloud(u.String(), "", "/app/signin", map[string]string{"email": a.Email, "password": a.Password, "device": computerName()})
+	if err != nil {
+		return nil, errors.New("Still Cloud can’t be reached at " + u.Hostname() + ".")
+	}
+	var token, said string
+	_ = json.Unmarshal(out["token"], &token)
+	_ = json.Unmarshal(out["error"], &said)
+	if code != http.StatusOK || token == "" {
+		if said == "" {
+			said = "Still Cloud didn’t take the sign-in."
+		}
+		return nil, errors.New(said)
+	}
+	c.leaveCloud() // the computers of whoever was signed in before
+	if err := c.keep(&cloudAt{URL: u.String(), Token: token}); err != nil {
+		return nil, err
+	}
+	return map[string]any{"url": u.String(), "account": out["account"]}, nil
+}
+
+// cloudComputers lists the account's computers as Still Cloud has them now: nothing (null) when nobody is
+// signed in, or when Still Cloud no longer takes the sign-in.
+func (c *connector) cloudComputers() (any, error) {
+	at := c.signedIn()
+	if at == nil {
+		return nil, nil
+	}
+	code, out, err := askCloud(at.URL, at.Token, "/app/computers", nil)
+	switch {
+	case err != nil:
+		return nil, errCloudAway
+	case c.signedIn() != at: // signed out meanwhile
+		return nil, nil
+	case code == http.StatusUnauthorized:
+		c.leaveCloud()
+		return nil, c.keep(nil)
+	case code != http.StatusOK:
+		return nil, errCloudAway
+	}
+	return map[string]any{"url": at.URL, "account": out["account"], "computers": out["computers"]}, nil
+}
+
+func (c *connector) cloudSignOut() (any, error) {
+	if at := c.signedIn(); at != nil {
+		go askCloud(at.URL, at.Token, "/app/signout", struct{}{})
+	}
+	c.leaveCloud()
+	return true, c.keep(nil)
+}
+
+// leaveCloud lets go of every computer that is reached through Still Cloud.
+func (c *connector) leaveCloud() {
+	c.mu.Lock()
+	var ids []string
+	for id, l := range c.links {
+		if l.through != nil {
+			ids = append(ids, id)
+		}
+	}
+	c.mu.Unlock()
+	for _, id := range ids {
+		c.forget(id)
+	}
+}
+
+// openComputer connects to a computer of the account, through Still Cloud, and stays connected.
+func (c *connector) openComputer(id string) (any, error) {
+	at := c.signedIn()
+	if at == nil {
+		return nil, errors.New("Sign in to Still Cloud first.")
+	}
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+	}
+	if id == "" || len(id) > 64 || strings.IndexFunc(id, func(r rune) bool { return !plain(r) }) >= 0 {
+		return nil, errors.New("Bad request")
+	}
+	c.mu.Lock()
+	if old := c.links[id]; old != nil && old.through != at { // another sign-in since
+		c.mu.Unlock()
+		c.forget(id)
+		c.mu.Lock()
+	}
+	l := c.links[id]
+	if l == nil {
+		l = c.link(id, []string{})
+		l.through, l.key = at, ""
+	}
+	l.wanted = true
+	was, d := l.up, l.describe()
+	c.mu.Unlock()
+	if was { // a page that started over hasn't heard it
+		c.tell("remote", id, "up", d)
+		return d, nil
+	}
+	if err := l.wait(true); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return l.describe(), nil
+}
+
+// dial asks Still Cloud for a connection to one of the account's computers.
+func (at *cloudAt) dial(ctx context.Context, computer string) (*ws.Conn, error) {
+	u, err := cloudURL(at.URL)
+	if err != nil {
+		return nil, err
+	}
+	addr := u.Host
+	if u.Port() == "" {
+		addr = net.JoinHostPort(u.Hostname(), map[bool]string{true: "443", false: "80"}[u.Scheme == "https"])
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, errNoComputer
+	}
+	if u.Scheme == "https" {
+		// Still Cloud shows a certificate like any website's, which the system's roots vouch for.
+		secure := tls.Client(conn, &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12})
+		if err := secure.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return nil, errNoComputer
+		}
+		conn = secure
+	}
+	w, err := ws.Client(ctx, conn, u.Host, "/app/c/"+computer+"/", http.Header{"Authorization": {"Bearer " + at.Token}})
+	var no *ws.Refused
+	if errors.As(err, &no) && strings.TrimSpace(no.Text) != "" {
+		return nil, errors.New(strings.TrimSpace(no.Text)) // "This computer is offline.", say
+	}
+	if err != nil {
+		return nil, errNoComputer
+	}
+	return w, nil
+}

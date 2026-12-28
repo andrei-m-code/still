@@ -10,7 +10,7 @@ import { afterRender, isAgent, mine, on, setShown, ws } from '../../../ui/src/st
 import { h } from '../../../ui/src/ui'
 import { homeScreen, joinScreen } from './home'
 import { dress, refreshLook } from './look'
-import { home, pop, push, redraw } from './nav'
+import { type Screen, pop, push, redraw, top } from './nav'
 import { current, openSession } from './session'
 
 // A phone's own defaults, the first time.
@@ -38,7 +38,14 @@ onTalk(draw)
 // The system's back button (Android): closes what is on top, and says whether there was something to close.
 const back = () => closeSheet() || pop()
 Object.assign(native, { back })
-native.join = link => { home(); push(joinScreen(link)) }
+// A link to join by comes when it will: what asks something is backed out of, and where you were stays under it.
+// A second link takes the place of the first.
+let offer: Screen | undefined
+native.join = link => {
+  while (closeSheet());
+  if (offer && top() === offer) pop()
+  push(offer = joinScreen(link))
+}
 native.open = sid => openSession(sid)
 
 // iOS has no back button: a drag in from the left edge does it.

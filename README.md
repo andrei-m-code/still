@@ -30,8 +30,8 @@ It is not an AI model, an editor plugin or a subscription: Claude Code, Codex an
 work, on your own account.
 There is no Still account and no telemetry.
 
-Native and fast: a Swift shell around a web view, xterm.js, and a tiny C worker per session. No Electron, no
-framework, about 2 MB, and it opens instantly.
+Native and fast: a Swift shell around a web view, xterm.js, and a tiny C worker per session. No Electron, and on
+the Mac no framework: a 2 MB download that opens instantly.
 
 ## What you get
 
@@ -133,7 +133,9 @@ With full Xcode, `make ACTOOL=$(xcrun --find actool)` builds the layered Icon Co
 | `native/*.swift` | The AppKit shell: window, web view, menus, native dialogs, process spawning, files and Git. |
 | `ui/src/*.ts` | The interface: plain TypeScript with xterm.js, bundled by esbuild. |
 | `desktop/`, `shared/` | The Windows app: the same interface in a [Wails](https://wails.io) window, with Go doing what the Swift code does. See [desktop/README.md](desktop/README.md). |
-| `scripts/` | The app icon, the README screenshots, and a small debug client. |
+| `web/` | The same interface for a browser, as Still Cloud serves it. |
+| `mobile/` | The phone apps, for iOS and Android, built from source for now. See [mobile/README.md](mobile/README.md). |
+| `scripts/` | The app icon, the README screenshots, the installers, and a small debug client. |
 
 Claude sessions start with their own session id and a `--settings` file for Still's hooks and status line. Still
 writes nothing to your Claude configuration, and your own status line keeps running.

@@ -60,6 +60,7 @@ var desk struct {
 	busy   atomic.Int32 // agents in the middle of a turn
 	badge  atomic.Int32 // sessions that want the user
 	asking atomic.Bool  // the notice on closing is up
+	left   atomic.Bool  // Still is on its way out: see leave
 }
 
 func (h *host) frameFile() string { return filepath.Join(h.data, "window.json") }
@@ -116,11 +117,10 @@ func (h *host) windowReady(ui shell, out *outbox) {
 		events.Common.WindowMaximise, events.Common.WindowUnMaximise} {
 		ui.win.OnWindowEvent(e, moved)
 	}
+	// Closing the window quits, and quitting first hears the page out (leave): so the window stays for that.
 	ui.win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !h.closesQuietly() {
-			e.Cancel()
-			go h.askToClose()
-		}
+		e.Cancel()
+		go h.quit()
 	})
 	h.platformReady(ui, out)
 }
@@ -161,7 +161,7 @@ func (h *host) attention(ui shell, m string, raw json.RawMessage) {
 	case "badge":
 		desk.badge.Store(n)
 		if !h.hidden {
-			setBadge(ui.win, int(n))
+			go setBadge(ui.win) // the main thread's to draw, and what is typed doesn't wait for it
 		}
 	}
 }
@@ -180,10 +180,10 @@ func (h *host) closesQuietly() bool {
 	return h.hidden || !canAskToClose || desk.busy.Load() == 0 || desk.saved.QuitUnasked
 }
 
-// quit is Quit Still from the menu: the same as closing the window.
+// quit is Quit Still from the menu, and closing the window.
 func (h *host) quit() {
 	if h.closesQuietly() {
-		desk.ui.app.Quit()
+		h.leave()
 		return
 	}
 	h.askToClose()
@@ -200,6 +200,24 @@ func (h *host) askToClose() {
 	}
 	if dontAsk {
 		h.keep(func(f *frame) { f.QuitUnasked = true })
+	}
+	h.leave()
+}
+
+// leave quits. The page saves a moment after a change, so it is first told to write what it still holds, and
+// says "flushed" behind that: the save is on disk when that has come through (tell). Half a second at most,
+// and none at all for a page that takes nothing in: nothing may hold up closing.
+func (h *host) leave() {
+	if !desk.left.CompareAndSwap(false, true) {
+		return
+	}
+	select {
+	case desk.out.items <- outItem{js: `try{__still.flush()}finally{__STILL_HOST__.still.postMessage({m:"flushed"})}`}:
+		select {
+		case <-h.flushed:
+		case <-time.After(500 * time.Millisecond):
+		}
+	default:
 	}
 	desk.ui.app.Quit()
 }

@@ -20,6 +20,7 @@ export interface Screen {
 
 const stack: Screen[] = []
 export const top = (): Screen | undefined => stack[stack.length - 1]
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
 export function push(s: Screen): void {
   const under = top()
@@ -27,8 +28,13 @@ export function push(s: Screen): void {
   stack.push(s)
   document.body.append(s.el)
   if (under) {
-    s.el.classList.add('m-in')
-    s.el.addEventListener('animationend', () => { s.el.classList.remove('m-in'); if (top() !== under) under.el.hidden = true }, { once: true })
+    const settled = () => { s.el.classList.remove('m-in'); if (top() !== under) under.el.hidden = true }
+    // With Reduce Motion on nothing slides in, so nothing ends either: the screen underneath goes at once.
+    if (calm.matches) settled()
+    else {
+      s.el.classList.add('m-in')
+      s.el.addEventListener('animationend', settled, { once: true })
+    }
   }
   s.draw()
   s.shown?.()
@@ -96,8 +102,9 @@ export function glyph(d: string): SVGSVGElement {
   return svg
 }
 
-/** Someone on a server, as the desktop draws them (faces.ts): their picture, or their initials on their color;
- *  you, on another of your devices, as that device, unless `initials` are wanted. */
+/** Someone on a server, for every screen of the phone: their picture, or their initials on their color
+ *  (faces.ts); you, on another of your devices, as that device, in a phone's words for it, unless `initials`
+ *  are wanted. */
 export function face(host: string, id: string, cls = '', initials = false): HTMLElement {
   const on = !initials && id === ws.hosts?.[host]?.person ? deviceOf(host, id) : undefined
   if (on) return h('span', { class: 'face me ' + cls, title: on === 'phone' ? 'You, on your other phone' : 'You, on your computer' }, icon(on))
@@ -105,28 +112,18 @@ export function face(host: string, id: string, cls = '', initials = false): HTML
   return bubble(name, id, ws.hosts?.[host]?.people?.[id]?.avatar, name, cls)
 }
 
-/** What a session's row says about it, as the desktop's does: nothing for an agent that rests or works, whose
- *  mark turns while it works and wears a dot when it finished unseen. */
-function status(s: Session): { text: string; tone: '' | 'input' | 'failed' } | null {
-  if (!serverUp(s.host)) return { text: 'Offline', tone: '' }
+/** Where a session stands, in a word or two, for its title bar. Its row says more (`state`). */
+export function say(s: Session): string {
+  if (!serverUp(s.host)) return 'Offline'
   const r = rt(s.id), rec = lastRun(s)
   if (r.attn && !r.attn.acked && mine(s)) {
-    if (r.attn.kind === 'failed') return { text: r.attn.msg.replace('Exited with code', 'Exit') || 'Failed', tone: 'failed' }
-    return { text: r.attn.kind === 'question' ? 'Question' : 'Needs input', tone: 'input' }
+    if (r.attn.kind === 'failed') return r.attn.msg.replace('Exited with code', 'Exit') || 'Failed'
+    return r.attn.kind === 'question' ? 'Question' : 'Needs input'
   }
-  if (r.state === 'starting') return { text: 'Starting…', tone: '' }
-  if (r.state === 'unreachable') return { text: 'Unknown', tone: '' }
-  if (isLive(s.id)) return r.agent === 'needs' ? { text: 'Needs input', tone: 'input' } : null
-  if (!rec) return null
-  if (rec.error) return { text: 'Failed', tone: 'failed' }
-  return { text: rec.ended ? timeAgo(rec.ended) : 'Ended', tone: '' }
-}
-
-/** The same for the title bar of a session, where there is room to say it of one that rests or works too. */
-export function say(s: Session): string {
-  const r = rt(s.id), st = status(s), rec = lastRun(s)
-  if (st) return !isLive(s.id) && st.text !== 'Ended' && !st.tone && serverUp(s.host) && rec?.ended ? `Ended ${st.text}` : st.text
-  if (!isLive(s.id)) return 'Not started'
+  if (r.state === 'starting') return 'Starting…'
+  if (r.state === 'unreachable') return 'Unknown'
+  if (!isLive(s.id)) return !rec ? 'Not started' : rec.error ? 'Failed' : rec.ended ? `Ended ${timeAgo(rec.ended)}` : 'Ended'
+  if (r.agent === 'needs') return 'Needs input'
   // What a teammate's agent does isn't followed here, unless it is open.
   if (r.agent === 'working' || s.tasks?.some(t => t.kind === 'agent' && t.state === 'running')) return 'Working'
   // After a reconnect nothing has happened yet, but the replayed title still says whether it rests.
@@ -185,7 +182,8 @@ export const avatar = (s: Session, mood: Mood = ''): HTMLElement => h('span', { 
 export function sessionRow(s: Session, tap: () => void, more: () => void, detail = '', aside = ''): HTMLElement {
   const { mood, line } = state(s), rec = lastRun(s)
   const when = glance(s.id)?.at ?? rec?.ended ?? rec?.started
-  // Everything that changes is on a child, so a row stays itself while the list is redrawn, and its mark turns on.
+  // Everything that changes is on a child, so a row stays itself while the list is redrawn (`setRows`), and its
+  // mark turns on.
   const row = h('button', { class: 'm-row m-session', 'data-id': s.id, onclick: tap },
     avatar(s, detail ? 'input' : mood),
     h('span', { class: 'm-text' },
@@ -194,6 +192,22 @@ export function sessionRow(s: Session, tap: () => void, more: () => void, detail
         ...lookers(s), ownerFace(s))))
   hold(row, more)
   return row
+}
+
+/** `setKids` (ui.ts) for the lists of sessions: a group, a card or a session's row that stays gets its children
+ *  the same way. Only one that is the same but for its children stays: a row keeps its handlers, which open the
+ *  session it was made for, so it is never kept for another. */
+export function setRows(el: Element, kids: Node[]): void {
+  const old = [...el.childNodes]
+  const kept = (n: Node): n is Element => n instanceof Element && ['m-group', 'm-card', 'm-session'].some(c => n.classList.contains(c))
+  kids.forEach((k, i) => {
+    const o = old[i]
+    if (!o) el.append(k)
+    else if (o.isEqualNode(k)) return
+    else if (kept(o) && o.cloneNode(false).isEqualNode(k.cloneNode(false))) setRows(o, [...k.childNodes])
+    else o.replaceWith(k)
+  })
+  for (const o of old.slice(kids.length)) o.remove()
 }
 
 export const hostName = (id: string | undefined): string => (id && ws.hosts?.[id]?.name) || 'Server'

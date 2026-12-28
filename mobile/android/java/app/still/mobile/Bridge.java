@@ -62,12 +62,22 @@ final class Bridge implements Connect.Output {
         connect.join(a.getString("link"), a.getString("name"), a.optString("email", ""), reply);
         return;
       case "connect.open": {
+        if (a.optBoolean("cloud")) { connect.openComputer(a.optString("host", ""), reply); return; }
         JSONArray list = a.getJSONArray("addrs");
         List<String> addrs = new ArrayList<>();
         for (int i = 0; i < list.length(); i++) addrs.add(list.getString(i));
         connect.open(a.getString("host"), addrs, a.getString("device"), reply);
         return;
       }
+      case "cloud.signin":
+        connect.cloudSignIn(a.optString("url", ""), a.optString("email", ""), a.optString("password", ""), reply);
+        return;
+      case "cloud.computers":
+        connect.cloudComputers(reply);
+        return;
+      case "cloud.signout":
+        connect.cloudSignOut(reply);
+        return;
       case "connect.forget":
         connect.forget(a.getString("host"));
         reply.ok(true);

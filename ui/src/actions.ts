@@ -13,6 +13,8 @@ import { speakFor } from './connect'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onStatus, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
+import { WEEK } from './usage'
+import { dropDocs } from './views'
 
 const runToSid = new Map<string, string>()
 let windowFocused = true
@@ -43,7 +45,7 @@ function claudeTheme(userTheme: string | null | undefined, s: Session): string {
 function claudeSettings(s: Session, userTheme: string | null | undefined, own: StatusLine | null, worker = boot.worker): string[] {
   const cfg: Record<string, unknown> = {}
   if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme, s)
-  if (ws.settings.claudeHooks) cfg.hooks = JSON.parse(hooksJson(worker)).hooks
+  if (ws.settings.claudeHooks) cfg.hooks = claudeHooks(worker)
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
   // Not on a server: the account there is the server's, and its limits aren't this sidebar's to show.
   if (usageOn('claude') && !s.host) {
@@ -74,7 +76,7 @@ function agyLaunch(s: Session, own: StatusLine | null, env: EnvInfo | null): { a
 
 // Aliases: Claude resolves each to its latest version. Nothing on disk says which that is, so the name
 // carries the newest version a session has reported (`ws.versions`), or the one known when this was written.
-const CLAUDE_MODELS: (Model & { v: string })[] = [{ id: 'fable', name: 'Fable', v: '5.2' }, { id: 'opus', name: 'Opus', v: '5.6' }, { id: 'sonnet', name: 'Sonnet', v: '5.5' }, { id: 'haiku', name: 'Haiku', v: '5.5' }]
+const CLAUDE_MODELS: (Model & { v: string })[] = [{ id: 'fable', name: 'Fable', v: '5.2' }, { id: 'opus', name: 'Opus', v: '5.6' }, { id: 'sonnet', name: 'Sonnet', v: '5.6' }, { id: 'haiku', name: 'Haiku', v: '5.5' }]
 const newer = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true }) > 0
 const claudeModels = (): Model[] => CLAUDE_MODELS.map(m => {
   const seen = ws.versions?.[m.id]
@@ -384,8 +386,6 @@ function spendReset(at: number): void {
   invalidate('usage')
 }
 
-const WEEK = 7 * 86400_000
-
 /** Keeps the readings of the current weekly window for the usage chart. A new point when the whole
  *  percent changes; while it holds, the last point moves forward, so a jump shows when it happened.
  *  Readings only climb within a window: a lower one is an old figure that arrived late, unless use `fell`
@@ -417,13 +417,12 @@ function logUsage(at: number, resets: number, all?: number, model?: { name: stri
 }
 
 /** Claude Code keeps the plan usage it last fetched in its own state file, so the limits show
- *  before any session started by Still has reported them. */
-export async function refreshUsage(fetch = false): Promise<any> {
-  void refreshCodexUsage()
-  void refreshAgyUsage()
+ *  before any session started by Still has reported them. The others' are read along with them, unless `others` says not. */
+export async function refreshUsage(fetch = false, others = true): Promise<any> {
+  if (others) { void refreshCodexUsage(); void refreshAgyUsage() }
   if (!usageOn('claude')) return null
   // What Claude Code holds now is read before a fetch replaces it: its own views save the limit resets, a fetch doesn't.
-  if (fetch) await refreshUsage()
+  if (fetch) await refreshUsage(false, false)
   const c = await rpc<{ at: number; session: UsageWindow | null; week: UsageWindow | null; limits?: any[]; extra?: ExtraUsage; resets?: LimitReset[] } | null>(fetch ? 'claude.usage.refresh' : 'claude.usage').catch(() => null)
   if (!c) return c
   setUsage(c.at, c.session ?? undefined, c.week ?? undefined)
@@ -440,12 +439,14 @@ function setResets(who: 'claude' | 'codex', at: number, list: LimitReset[]): voi
   const prev = ws.resets?.[who]
   if (prev && prev.at > at) return
   const same = prev && JSON.stringify(prev.list) === JSON.stringify(list)
+  if (same && prev?.at === at) return // the reading Still has, read again: nothing to save
   ;(ws.resets ??= {})[who] = { at, list }
   save()
   if (!same) invalidate('usage')
 }
 
-/** Codex records its limits in a conversation after each turn. Read when one finishes, and with Claude's.
+/** Codex records its limits in a conversation after each turn. Read when one finishes, at launch and when Still
+ *  comes to the front.
  *  `ask` has Codex itself answer, for its usage details: the limits as they stand, and its limit resets. */
 let codexAsked = 0
 export async function refreshCodexUsage(ask = false): Promise<void> {
@@ -534,16 +535,14 @@ export async function backfillCodexUsage(): Promise<boolean> {
   return true
 }
 
-function hooksJson(worker = boot.worker): string {
+function claudeHooks(worker: string): Record<string, unknown> {
   const cmd = `${shq(worker)} hook`
   const h = (matcher?: string) => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd, timeout: 5 }] }]
-  return JSON.stringify({
-    hooks: {
-      SessionStart: h(), UserPromptSubmit: h(), Notification: h(), Stop: h(), SessionEnd: h(),
-      SubagentStart: h(), SubagentStop: h(),
-      PostToolUse: h(), PreToolUse: h('AskUserQuestion|ExitPlanMode|Agent|Task'),
-    },
-  })
+  return {
+    SessionStart: h(), UserPromptSubmit: h(), Notification: h(), Stop: h(), SessionEnd: h(),
+    SubagentStart: h(), SubagentStop: h(),
+    PostToolUse: h(), PreToolUse: h('AskUserQuestion|ExitPlanMode|Agent|Task'),
+  }
 }
 
 function splitArgs(s: string): string[] {
@@ -804,6 +803,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   const ctheme = s.kind !== 'claude' || mode === 'bg' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme, s) : env?.claudeTheme ?? undefined
   const rec: RunRec = { id: uid(), started: Date.now(), mode, titled: titled || undefined, dark: ctheme ? ctheme.startsWith('dark') : undefined, busy: say ? 'working' : undefined }
   s.runs.push(rec)
+  prune([s])
   t.colors()
   s.tasks = undefined
   runToSid.set(rec.id, sid)
@@ -831,7 +831,16 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
     t.attach(rec.id, true)
     t.onSynced = undefined
     const ok = await rpc<boolean>('run.attach', { id: rec.id, ...at(s) })
-    if (!ok) throw new Error('The session started but could not be reached.')
+    if (!ok) {
+      // A program that is over at once (`ls`, a command that isn't found) has ended before anyone could attach.
+      // That is no failure to reach it: how it ended is on record, and what it printed is in its journal.
+      const st = (await rpc<Record<string, any>>('run.status', { ids: [rec.id], ...at(s) }).catch(() => null))?.[rec.id]
+      if (st?.s !== 'exited') throw new Error('The session started but could not be reached.')
+      finishRun(sid, rec.id, { code: st.code, sig: st.sig, ended: st.ended })
+      historyShown.delete(sid)
+      ensureHistory(sid)
+      return true
+    }
     save()
     syncBadge()
     return true
@@ -848,11 +857,29 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   }
 }
 
+/** A session keeps its last few runs. Only the last is read back (its saved output, how it ended), and the two
+ *  before it stay for looking into by hand when a start went wrong. Older ones go with their journals, which
+ *  would otherwise pile up for as long as a session is used. On this computer only: a server prunes its own. */
+const RUNS_KEPT = 3
+function prune(list: Session[]): void {
+  const ids: string[] = []
+  for (const s of list) {
+    const old = s.host ? [] : s.runs.slice(0, -RUNS_KEPT).filter(x => x.ended)
+    if (!old.length) continue
+    s.runs = s.runs.filter(x => !old.includes(x))
+    for (const x of old) { runToSid.delete(x.id); ids.push(x.id) }
+  }
+  if (!ids.length) return
+  save()
+  void rpc('run.delete', { ids }).catch(() => {})
+}
+
 const resuming = new Set<string>()
-export async function resume(sid: string, quiet = false): Promise<void> {
+/** `found`: the caller has just seen that the conversation is there to resume. */
+export async function resume(sid: string, quiet = false, found = false): Promise<void> {
   if (resuming.has(sid)) return
   resuming.add(sid)
-  try { await resumeOnce(sid, quiet) } finally {
+  try { await resumeOnce(sid, quiet, found) } finally {
     resuming.delete(sid)
     if (!isLive(sid)) renderEnd(sid) // nothing started: its card is back
   }
@@ -886,7 +913,7 @@ export function unwake(sid: string): void {
   ensureHistory(sid)
 }
 
-async function resumeOnce(sid: string, quiet: boolean): Promise<void> {
+async function resumeOnce(sid: string, quiet: boolean, found: boolean): Promise<void> {
   const s = sess(sid)
   if (!s || isLive(sid)) return
   if (!isAgent(s.kind)) { await start(sid); return }
@@ -897,7 +924,7 @@ async function resumeOnce(sid: string, quiet: boolean): Promise<void> {
     toast(`The folder ${tildify(s.cwd)} no longer exists. Change Folder in the project’s menu points it to the new place.`, true)
     return
   }
-  if (!await hasTranscript(s)) {
+  if (!found && !await hasTranscript(s)) {
     if (quiet) return
     const r = await alert(
       'This conversation can’t be found',
@@ -1012,6 +1039,8 @@ export function dropProject(p: Project): void {
   for (const sid of p.sessions) { hideEverywhere(sid); terms.get(sid)?.dispose(); terms.delete(sid) } // other canvases show them too
   for (const sid of p.sessions) delete ws.sessions[sid]
   ws.hiddenRecent = ws.hiddenRecent.filter(sid => !p.sessions.includes(sid))
+  const c = ws.canvases[p.canvas]
+  if (c) dropDocs(c)
   delete ws.canvases[p.canvas]
   ws.projects = ws.projects.filter(x => x !== p)
   if (ws.active === p.canvas) ws.active = fallbackCanvas()
@@ -1983,7 +2012,9 @@ native.focus = on => {
     void refreshUsage()
   }
 }
-setInterval(() => { if (!document.hidden) void refreshUsage() }, 60_000)
+// Claude Code's reading may change at any minute. Codex's changes when one of its turns ends, which is read then,
+// and finding it means going through every conversation Codex has kept: not once a minute.
+setInterval(() => { if (!document.hidden) void refreshUsage(false, false) }, 60_000)
 native.open = sid => { if (sess(sid)) openView({ t: 's', sid }) }
 
 // ------------------------------------------------------------ startup reconciliation
@@ -2000,6 +2031,7 @@ export async function reconcile(): Promise<void> {
   // was on then, or when the computer went down.
   const on = local.filter(s => { const rec = lastRun(s); return !!rec && !rec.ended && !rec.userStop && !s.archived })
   await settle(local)
+  prune(local) // what sessions that are never started again have gathered
   for (const s of on) {
     const rec = lastRun(s)
     // A command that had finished by itself is not run again: closing Still cuts one off, which it ends by a signal.
@@ -2020,7 +2052,7 @@ async function bringBack(s: Session): Promise<void> {
     else if (s.bg && rec?.mode === 'bg') await start(s.id, 'bg')
     // One that never had a prompt has nothing to resume.
     else if (s.claudeId && !await hasTranscript(s)) await (s.kind !== 'claude' ? newConversation(s.id) : start(s.id, 'new'))
-    else await resume(s.id, true)
+    else await resume(s.id, true, true)
   } catch (e) { console.error(e) } // one that can't start doesn't hold up the rest
   rt(s.id).say = undefined // not for a later start by hand
   if (lastRun(s) === rec) { historyShown.delete(s.id); ensureHistory(s.id) } // nothing started: what it printed, and its card
@@ -2097,6 +2129,8 @@ export function ensureHistory(sid: string): void {
   const shown = t.showHistory(rec.id).then(found => {
     histories.delete(sid)
     if (isLive(sid)) return // started again meanwhile
+    // Its server went away before it answered: the output is read when it is back.
+    if (!found && s.host && !online.has(s.host)) { historyShown.delete(sid); return }
     if (!found && !rec.error) t.writeNote('No saved output')
     renderEnd(sid)
   })

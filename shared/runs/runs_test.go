@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -67,6 +68,84 @@ func TestTailCutsOnARecordAndKeepsTheSize(t *testing.T) {
 	}
 	if out, cut := Tail(replay[:len(replay)-3], 100); !cut || len(out) == 0 {
 		t.Fatal("a torn last record broke the cut")
+	}
+}
+
+func TestHistoryIsTheEndOfTheJournal(t *testing.T) {
+	m := &Manager{dir: t.TempDir()}
+	early := append(record('r', Size(80, 24)), record('o', bytes.Repeat([]byte("a"), 100<<10))...)
+	late := append(record('r', Size(120, 40)), record('o', bytes.Repeat([]byte("b"), 1000))...)
+	late = append(append(late, record('o', []byte("the end"))...), record('x', []byte("3 0 1700000000001"))...)
+	torn := record('o', []byte("cut off while it was written"))[:20]
+	os.WriteFile(filepath.Join(m.dir, "run1.log"), append(append(append([]byte{}, early...), late...), torn...), 0o600)
+
+	whole := m.History("run1", 1<<20)
+	if raw, _ := base64.StdEncoding.DecodeString(whole.B64); whole.Trunc || whole.Cols != 80 || whole.Rows != 24 || !bytes.Equal(raw, append(append([]byte{}, early...), late...)) {
+		t.Errorf("the whole journal: cut %v, at %d by %d, %d bytes", whole.Trunc, whole.Cols, whole.Rows, len(raw))
+	}
+	if whole.Exit != "3 0 1700000000001" || whole.Last != 1700000000000 {
+		t.Errorf("the whole journal ends with %q at %v", whole.Exit, whole.Last)
+	}
+	// The cut is where a record begins, and the size is the one in effect there.
+	end := m.History("run1", len(late)+len(torn)-recordHeader-4)
+	if raw, _ := base64.StdEncoding.DecodeString(end.B64); !end.Trunc || end.Cols != 120 || end.Rows != 40 || !bytes.Equal(raw, late[recordHeader+4:]) {
+		t.Errorf("the end of it: cut %v, at %d by %d, %d bytes", end.Trunc, end.Cols, end.Rows, len(raw))
+	}
+	if end.Exit != whole.Exit || end.Last != whole.Last {
+		t.Errorf("the end of it ends with %q at %v", end.Exit, end.Last)
+	}
+	if none := m.History("run1", 0); !none.Trunc || none.B64 != "" || none.Exit != whole.Exit {
+		t.Errorf("nothing of it: %+v", none)
+	}
+	if h := m.History("run2", 1<<20); !h.None {
+		t.Errorf("a run with no journal: %+v", h)
+	}
+
+	// The worker has started its journal over: the one before goes in front of the new one while that is short.
+	os.WriteFile(filepath.Join(m.dir, "run3.log.1"), early, 0o600)
+	os.WriteFile(filepath.Join(m.dir, "run3.log"), late, 0o600)
+	both := m.History("run3", 1<<20)
+	if raw, _ := base64.StdEncoding.DecodeString(both.B64); both.Trunc || both.Cols != 80 || !bytes.Equal(raw, append(append([]byte{}, early...), late...)) {
+		t.Errorf("both journals: cut %v, at %d by %d, %d bytes", both.Trunc, both.Cols, both.Rows, len(raw))
+	}
+	inOld := m.History("run3", len(early)-recordHeader-4+len(late))
+	if raw, _ := base64.StdEncoding.DecodeString(inOld.B64); !inOld.Trunc || inOld.Cols != 80 || !bytes.Equal(raw, append(append([]byte{}, early[recordHeader+4:]...), late...)) {
+		t.Errorf("cut in the one before: cut %v, at %d by %d, %d bytes", inOld.Trunc, inOld.Cols, inOld.Rows, len(raw))
+	}
+	inNew := m.History("run3", len(late)-recordHeader-4)
+	if raw, _ := base64.StdEncoding.DecodeString(inNew.B64); !inNew.Trunc || inNew.Cols != 120 || !bytes.Equal(raw, late[recordHeader+4:]) {
+		t.Errorf("cut in the new one: cut %v, at %d by %d, %d bytes", inNew.Trunc, inNew.Cols, inNew.Rows, len(raw))
+	}
+	if inNew.Exit != whole.Exit {
+		t.Errorf("it ends with %q", inNew.Exit)
+	}
+}
+
+func TestDeleteTakesADeadSocketAndLeavesALiveOne(t *testing.T) {
+	m := &Manager{dir: short(t)}
+	dead, live := filepath.Join(m.dir, "dead.sock"), filepath.Join(m.dir, "live.sock")
+	gone, err := net.Listen("unix", dead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone.(*net.UnixListener).SetUnlinkOnClose(false) // as a worker that was killed leaves it
+	gone.Close()
+	l, err := net.Listen("unix", live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	os.WriteFile(filepath.Join(m.dir, "dead.log"), nil, 0o600)
+	m.Delete("dead")
+	m.Delete("live")
+	if _, err := os.Lstat(dead); err == nil {
+		t.Error("a socket nobody answers on is still there")
+	}
+	if _, err := os.Lstat(filepath.Join(m.dir, "dead.log")); err == nil {
+		t.Error("its journal is still there")
+	}
+	if _, err := os.Lstat(live); err != nil {
+		t.Error("the socket of a worker that answers is gone")
 	}
 }
 
@@ -216,6 +295,41 @@ func unixOnly(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has tests of its own")
+	}
+}
+
+// A shell that gave no answer is asked again, and the sessions started meanwhile get the usual places.
+func TestAShellThatWasSlowIsAskedAgain(t *testing.T) {
+	unixOnly(t)
+	home := t.TempDir()
+	shell := filepath.Join(home, "shell")
+	os.WriteFile(shell, []byte("#!/bin/sh\n[ -f \"$HOME/ready\" ] || exit 1\nprintf '%s' "+marker+"\nFROM_SHELL=1 PATH=/from/shell exec /usr/bin/env -0\n"), 0o755)
+	e := &Env{Shell: shell, Home: home, base: map[string]string{"HOME": home, "PATH": "/usr/bin:/bin"}}
+	has := func(want string) bool {
+		for _, kv := range e.For(false, nil) {
+			if kv == want {
+				return true
+			}
+		}
+		return false
+	}
+	if has("FROM_SHELL=1") || !has("HOME="+home) || !strings.Contains(e.shellEnv()["PATH"], "/usr/local/bin") {
+		t.Fatalf("with no answer from the shell: %v", e.For(false, nil))
+	}
+	os.WriteFile(filepath.Join(home, "ready"), nil, 0o600)
+	if has("FROM_SHELL=1") {
+		t.Fatal("the shell was asked again at once")
+	}
+	e.mu.Lock()
+	e.asked = time.Now().Add(-2 * time.Minute)
+	e.mu.Unlock()
+	for deadline := time.Now().Add(10 * time.Second); !has("FROM_SHELL=1"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the shell was never asked again")
+		}
+	}
+	if !has("PATH=/from/shell") {
+		t.Errorf("after its answer: %v", e.For(false, nil))
 	}
 }
 

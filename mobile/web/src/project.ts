@@ -7,8 +7,8 @@ import { type Kind, type Project, type Session, invalidate, isAdmin, isAgent, is
 import { h, icon, kindIcon, popup, setKids, toast } from '../../../ui/src/ui'
 import { type Pane, filesPane } from './files'
 import { changesPane } from './git'
-import { readGlances } from './glance'
-import { type Screen, bar, barButton, face, hostName, pop, push, redraw, screen, sessionRow } from './nav'
+import { followGlances } from './glance'
+import { type Screen, bar, barButton, face, hostName, pop, push, redraw, screen, sessionRow, setRows } from './nav'
 import { openSession, sessionMenu } from './session'
 import { sheet } from './shim'
 import { talkButton } from './talk'
@@ -101,11 +101,8 @@ export function projectScreen(pid: string): Screen {
   el.classList.add('m-grouped')
   const list = h('div', { class: 'm-scroll' })
   const panes = new Map<Tab, Pane>()
-  let timer = 0, glancing = 0
-  const glances = () => {
-    const p = proj(pid)
-    if (p && !document.hidden && tab === 'sessions') void readGlances(listed(p)).then(news => { if (news) redraw() })
-  }
+  let timer = 0
+  let unfollow = () => {}
 
   const more = () => {
     const p = proj(pid)
@@ -155,7 +152,7 @@ export function projectScreen(pid: string): Screen {
     ])])
     setKids(seg, ([['sessions', 'Sessions'], ['files', 'Files'], ['changes', 'Changes']] as const).map(([id, label]) =>
       h('button', { class: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), 'data-id': id, onclick: () => show(id) }, label)))
-    if (tab === 'sessions') setKids(list, sessions(p), n => n.classList.contains('m-card') || n.classList.contains('m-session'))
+    if (tab === 'sessions') setRows(list, sessions(p))
     else panes.get(tab)?.draw()
   }
 
@@ -180,11 +177,11 @@ export function projectScreen(pid: string): Screen {
       if (ws.active !== p.canvas) { ws.active = p.canvas; invalidate('canvas') }
       if (!body.firstChild) show(tab)
       else panes.get(tab)?.shown()
-      check(); glances()
+      check()
       clearInterval(timer); timer = window.setInterval(check, 15_000)
-      clearInterval(glancing); glancing = window.setInterval(glances, 3000)
+      unfollow(); unfollow = followGlances(() => { const p = proj(pid); return p && tab === 'sessions' ? listed(p) : [] }, redraw)
     },
-    covered: () => { clearInterval(timer); clearInterval(glancing); panes.get(tab)?.covered() },
+    covered: () => { clearInterval(timer); unfollow(); panes.get(tab)?.covered() },
   }
 }
 

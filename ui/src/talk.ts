@@ -81,6 +81,7 @@ export function talkEvent(host: string, data: { message?: Msg; deleted?: number 
 }
 
 export function forgetTalk(host: string): void {
+  called.delete(host)
   if (held.delete(host)) fire(host)
 }
 
@@ -120,22 +121,40 @@ export function markRead(host: string, room: string): void {
   fire(host)
 }
 
+/** What a server's people are called after an @, each name to its person: the whole name, and the first where
+ *  only one has it; and how a message is taken apart with them. Made once for a server, since every message drawn
+ *  asks for it, and again when its people change (`peopleChanged`, from connect.ts). */
+interface Called { names: Map<string, string>; find: RegExp }
+const called = new Map<string, Called>()
+export const peopleChanged = (host: string): void => { called.delete(host) }
+
+function calledOn(host: string): Called {
+  let c = called.get(host)
+  if (c) return c
+  const people = Object.entries(ws.hosts?.[host]?.people ?? {})
+  const first = (n: string) => n.split(/\s+/)[0].toLowerCase()
+  const firsts = new Map<string, number>()
+  for (const [, p] of people) firsts.set(first(p.name), (firsts.get(first(p.name)) ?? 0) + 1)
+  const names = new Map<string, string>()
+  for (const [id, p] of people) {
+    names.set(p.name.toLowerCase(), id)
+    if (firsts.get(first(p.name)) === 1) names.set(first(p.name), id)
+  }
+  const at = [...names.keys()].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+  const find = new RegExp('`([^`\\n]+)`|https?://[^\\s<>"`]+' + (at ? `|@(?:${at})(?![\\p{L}\\p{N}_])` : ''), 'giu')
+  called.set(host, (c = { names, find }))
+  return c
+}
+
 /** A message's text in its parts: what is written, `code`, addresses, and the people it names, by their whole
  *  name or by their first where only one has it. Each app draws them its own way. */
 export type Part = string | { code: string } | { at: string; person: string } | { url: string }
 export function parts(host: string, text: string): Part[] {
-  const people = Object.entries(ws.hosts?.[host]?.people ?? {})
-  const names = new Map<string, string>()
-  const first = (n: string) => n.split(/\s+/)[0].toLowerCase()
-  for (const [id, p] of people) {
-    names.set(p.name.toLowerCase(), id)
-    if (people.filter(([, q]) => first(q.name) === first(p.name)).length === 1) names.set(first(p.name), id)
-  }
-  const at = [...names.keys()].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
-  const find = new RegExp('`([^`\\n]+)`|https?://[^\\s<>"`]+' + (at ? `|@(?:${at})(?![\\p{L}\\p{N}_])` : ''), 'giu')
+  const { names, find } = calledOn(host)
   const out: Part[] = []
   let done = 0
-  for (const x of text.matchAll(find)) {
+  find.lastIndex = 0
+  for (let x: RegExpExecArray | null; (x = find.exec(text));) {
     let found = x[0], part: Part
     if (x[1] !== undefined) part = { code: x[1] }
     else if (found[0] === '@') {
@@ -154,11 +173,8 @@ export function parts(host: string, text: string): Part[] {
   return out
 }
 
-/** Who a message names with an @: by their whole name, or by their first where only one has it. */
+/** Who a message names with an @: the people its parts name. */
 export function mentions(host: string, text: string): string[] {
   if (!text.includes('@')) return []
-  const people = Object.entries(ws.hosts?.[host]?.people ?? {})
-  const first = (name: string) => name.split(/\s+/)[0].toLowerCase()
-  const named = (name: string) => new RegExp(`(^|[^\\p{L}\\p{N}_])@${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu').test(text)
-  return people.filter(([, p]) => named(p.name) || (people.filter(([, q]) => first(q.name) === first(p.name)).length === 1 && named(first(p.name)))).map(([id]) => id)
+  return [...new Set(parts(host, text).flatMap(p => (typeof p === 'object' && 'at' in p ? [p.person] : [])))]
 }

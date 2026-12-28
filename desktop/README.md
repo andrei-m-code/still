@@ -15,14 +15,16 @@ build\windows\Still.exe
 
 The app's icon is `still.ico`, a copy of `docs/icon.png` without its margin: remake it if the logo changes.
 
-Data lives in `%LOCALAPPDATA%\Still`. Closing the window leaves sessions running.
+Data lives in `%LOCALAPPDATA%\Still`. Closing the window ends the sessions that run on this computer, and opening Still
+brings them back. It asks first while an agent is in the middle of a turn.
 
 ## Test
 
 - `go test ./...` here. The worker's tests are in `shared/`: with `STILL_WORKER` naming the built worker,
   `go test ./runs` there.
 - The tests of Still Connect (`connect_test.go`) talk to a real server, which is a program of its own: they run
-  where `STILL_SERVER` names a `still-server`, and are skipped elsewhere.
+  where `STILL_SERVER` names a `still-server`, and are skipped elsewhere. Signing in to Still Cloud and reaching
+  a computer through it (`cloud.go`) is tested against a stand-in in `cloud_test.go`, which runs everywhere.
 - A test copy: set `STILL_HIDDEN=1`, `STILL_DEBUG=1` and `STILL_DATA_DIR=<scratch dir>`, start `Still.exe`, then
   `node desktop/debug.mjs eval '<js>'` or `node desktop/debug.mjs snap <file.png>`.
 

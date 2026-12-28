@@ -17,7 +17,6 @@
 #include <sys/time.h>
 #include <wchar.h>
 
-typedef int ssize_w;
 struct iovec { void *iov_base; size_t iov_len; };
 #define fsync _commit
 

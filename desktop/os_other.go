@@ -24,5 +24,5 @@ func explorerSelect(string) *syscall.SysProcAttr { return nil }
 func openTerminal(dir, _ string) error {
 	cmd := exec.Command("x-terminal-emulator")
 	cmd.Dir = dir
-	return cmd.Start()
+	return launch(cmd)
 }

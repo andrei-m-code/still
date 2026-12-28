@@ -174,7 +174,12 @@ final class Main: UIViewController, WKScriptMessageHandlerWithReply, WKScriptMes
         DispatchQueue.main.async { if saved { reply(true) } else { fail("The phone couldn’t save.") } }
       }
     case "connect.join": connect.join(link: text("link"), name: text("name"), email: text("email"), reply: reply, fail: fail)
-    case "connect.open": connect.open(host: text("host"), addrs: a["addrs"] as? [String] ?? [], device: text("device"), reply: reply, fail: fail)
+    case "connect.open":
+      if a["cloud"] as? Bool == true { connect.open(computer: text("host"), reply: reply, fail: fail) }
+      else { connect.open(host: text("host"), addrs: a["addrs"] as? [String] ?? [], device: text("device"), reply: reply, fail: fail) }
+    case "cloud.signin": connect.cloudSignIn(url: text("url"), email: text("email"), password: text("password"), reply: reply, fail: fail)
+    case "cloud.computers": connect.cloudComputers(reply: reply, fail: fail)
+    case "cloud.signout": connect.cloudSignOut(reply: reply)
     case "connect.forget": connect.forget(host: text("host")); reply(true)
     case "clip.write": UIPasteboard.general.string = text("text"); reply(true)
     case "clip.read": reply(UIPasteboard.general.string ?? "")

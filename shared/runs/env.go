@@ -20,8 +20,11 @@ type Env struct {
 	Shell string
 	Home  string
 	base  map[string]string // the little a login shell is started from
-	once  sync.Once
-	full  map[string]string
+
+	mu    sync.Mutex
+	full  map[string]string // what the login shell has, once it was asked
+	guess bool              // the shell gave no answer, and full is the usual places
+	asked time.Time
 }
 
 // NewEnv prepares the environment of the user the server runs as.
@@ -98,7 +101,9 @@ func loginShell(name string) string {
 		return ""
 	}
 	if runtime.GOOS == "darwin" {
-		out, err := exec.Command("dscl", ".", "-read", "/Users/"+name, "UserShell").Output()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second) // nothing starts before this answers
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "dscl", ".", "-read", "/Users/"+name, "UserShell").Output()
 		if f := strings.Fields(string(out)); err == nil && len(f) == 2 {
 			return f[1]
 		}
@@ -121,10 +126,33 @@ var drop = []string{"_", "SHLVL", "PWD", "OLDPWD", "TERM", "TERM_PROGRAM", "TERM
 	"CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "STILL_SOCK", "STILL_RUN_ID", "STILL_DATA_DIR", "STILL_HIDDEN", "STILL_DEBUG",
 	"STILL_DEBUG_PORT"}
 
-func (e *Env) resolve() {
+// shellEnv is the login shell's environment. The first to need it waits for the shell. A shell that gave no
+// answer (too slow, as on a computer that has just started) leaves the usual places to look in, and is asked
+// again now and then with nobody waiting: or a server would start sessions without the user's PATH for weeks.
+func (e *Env) shellEnv() map[string]string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	switch {
+	case e.full == nil:
+		e.full, e.guess = e.resolve()
+		e.asked = time.Now()
+	case e.guess && time.Since(e.asked) > time.Minute:
+		e.asked = time.Now() // one at a time: the shell is given up on long before the next
+		go func() {
+			if full, guess := e.resolve(); !guess {
+				e.mu.Lock()
+				e.full, e.guess = full, false
+				e.mu.Unlock()
+			}
+		}()
+	}
+	return e.full
+}
+
+// resolve asks the login shell, and says whether it had to guess.
+func (e *Env) resolve() (full map[string]string, guess bool) {
 	if runtime.GOOS == "windows" {
-		e.full = e.base
-		return
+		return e.base, false
 	}
 	env := map[string]string{}
 	for k, v := range e.base {
@@ -135,6 +163,7 @@ func (e *Env) resolve() {
 	cmd := exec.CommandContext(ctx, e.Shell, "-ilc", "printf '%s' "+marker+"; command env -0")
 	cmd.Dir = e.Home
 	cmd.Env = list(e.base)
+	cmd.WaitDelay = time.Second // a start file may leave something running that holds the output open
 	out, _ := cmd.Output()
 	if i := bytes.LastIndex(out, []byte(marker)); i >= 0 {
 		for _, kv := range bytes.Split(out[i+len(marker):], []byte{0}) {
@@ -143,21 +172,21 @@ func (e *Env) resolve() {
 			}
 		}
 	} else {
+		guess = true
 		env["PATH"] = strings.Join([]string{"/opt/homebrew/bin", "/usr/local/bin", filepath.Join(e.Home, ".local/bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"}, ":")
 	}
 	for _, k := range drop {
 		delete(env, k)
 	}
-	e.full = env
+	return env, guess
 }
 
 // For makes the environment of a new session: the login shell's (or, with login set, only the little such a
 // shell is started from, when the session is one itself), the terminal's own variables, and extra on top.
 func (e *Env) For(login bool, extra map[string]string) []string {
-	e.once.Do(e.resolve)
-	src := e.full
-	if login {
-		src = e.base
+	src := e.base
+	if !login {
+		src = e.shellEnv()
 	}
 	env := make(map[string]string, len(src)+len(extra)+4)
 	for k, v := range src {
@@ -188,8 +217,7 @@ func (e *Env) Which(name string) string {
 	if name == "" || strings.Contains(name, "/") {
 		return ""
 	}
-	e.once.Do(e.resolve)
-	dirs := filepath.SplitList(e.full["PATH"])
+	dirs := filepath.SplitList(e.shellEnv()["PATH"])
 	if name == "claude" || name == "codex" || name == "agy" {
 		dirs = append(dirs, filepath.Join(e.Home, ".local/bin"), filepath.Join(e.Home, ".claude/local"), "/opt/homebrew/bin", "/usr/local/bin")
 	}

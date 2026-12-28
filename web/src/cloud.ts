@@ -2,7 +2,7 @@
 // Cloud passes a connection through to each. This opens one to every computer that is on, is let in on the
 // account's word, then loads the desktop's own page (app.js) with each computer as one of its servers.
 
-import { boot, deviceName, type Env, frame, kept, local, outgoing, workspace } from './browser'
+import { boot, deviceName, type Env, frame, kept, leave, local, outgoing, workspace } from './browser'
 import { deviceKey, forgetKey } from './device'
 import { gate } from './gate'
 import { Link, type Listener } from './link'
@@ -11,15 +11,14 @@ interface Computer { id: string; name: string; os?: string; online: boolean; sum
 interface Account { id: string; name: string; email: string; standing: string; may: boolean; left: string }
 interface Listing { account: Account; computers: Computer[] }
 
-/** A computer of the account, and the connection to it while there is one. */
-interface Peer { c: Computer; link?: Link; trying: boolean; person: string; device: string; os: string; version: string }
+/** A computer of the account, and the connection to it while there is one. `why`: what kept the last try out,
+ *  after `fails` of them in a row; it isn't tried again before `after`. */
+interface Peer { c: Computer; link?: Link; trying: boolean; why: string; fails: number; after: number; person: string; device: string; os: string; version: string }
 
 const w = window as any
 const peers = new Map<string, Peer>()
 let account: Account
 let started = false
-
-const leave = (to: string): void => { location.href = to }
 
 /** Asks Still Cloud which computers the account has, and which of them are on. */
 async function listing(): Promise<Listing | null> {
@@ -29,14 +28,14 @@ async function listing(): Promise<Listing | null> {
   return res.json()
 }
 
-const describe = (p: Peer) => ({ id: p.c.id, name: p.c.name, os: p.os, version: p.version, addrs: [location.host], device: p.device, person: p.person })
+const describe = (p: Peer) => ({ id: p.c.id, name: p.c.name, os: p.os, version: p.version, addrs: [location.host], device: p.device, person: p.person, cloud: true })
 
 /** What arrives before the page listens waits for it. */
 let queue: (() => void)[] | null = []
 const tell = (f: () => void): void => { if (queue) queue.push(f); else f() }
 
 async function connect(p: Peer): Promise<void> {
-  if (p.link || p.trying) return
+  if (p.link || p.trying || Date.now() < p.after) return
   p.trying = true
   const link = new Link()
   const listener: Listener = {
@@ -60,15 +59,23 @@ async function connect(p: Peer): Promise<void> {
     p.device = r.device
     p.os = hello.os
     p.version = hello.version
+    p.why = ''
+    p.fails = 0
     // Once the page listens it is told here; before that, it hears of every computer at once.
     if (started && !queue) w.__still.remote(p.c.id, 'up', describe(p))
-  } catch {
-    link.close('The computer can’t be reached.') // it is tried again when Still Cloud next says it is on
+  } catch (e) {
+    link.close('The computer can’t be reached.')
+    // Still Cloud goes on saying it is on, every five seconds: it is tried again after 5 s, then 10, up to a
+    // minute, and the row says what is in the way (a server too old for Still Cloud never gets in).
+    p.why = String((e as Error).message)
+    p.after = Date.now() + Math.min(60_000, 2500 * 2 ** ++p.fails)
   } finally {
     p.trying = false
     foot()
   }
 }
+
+const again = (p: Peer): void => { p.why = ''; p.fails = 0; p.after = 0 }
 
 /** Follows the account: a computer that came on is connected to, and a change of what there is starts over. */
 async function look(): Promise<void> {
@@ -76,10 +83,11 @@ async function look(): Promise<void> {
   try { now = await listing() } catch { return }
   if (!now) return
   if (!now.account.may || !now.computers.length) return leave('/account')
-  if (now.computers.length !== peers.size || now.computers.some(c => !peers.has(c.id))) return location.reload()
+  if (now.computers.length !== peers.size || now.computers.some(c => !peers.has(c.id))) return leave()
   account = now.account
   for (const c of now.computers) {
     const p = peers.get(c.id)!
+    if (c.online !== p.c.online) again(p) // it went off, or came back: a new start
     p.c = c
     if (c.online) void connect(p)
   }
@@ -161,15 +169,15 @@ function foot(): void {
   const side = document.getElementById('sidebar'), under = side?.querySelector('.sb-foot')
   if (!started || !side || !under) return
   let box = side.querySelector<HTMLElement>('.cloud-foot')
-  const state = [...peers.values()].map(p => [p.c.id, p.c.name, p.link ? 'on' : p.c.online ? 'wait' : 'off', p.c.summary])
+  const state = [...peers.values()].map(p => [p.c.id, p.c.name, p.link ? 'on' : p.c.online ? 'wait' : 'off', p.c.summary, p.link ? '' : p.why])
   const plan = account.standing === 'trial' ? `Trial · ${account.left}` : STANDING[account.standing] ?? ''
   const now = JSON.stringify([state, plan])
   if (box && now === drawn) return
   drawn = now
   if (!box) side.insertBefore(box = el('div', 'cloud-foot'), under)
-  const rows = state.map(([, name, how, summary]) => {
-    const row = el('div', `cloud-comp ${how}`, el('i', 'cloud-dot'), el('span', 'cloud-name', name), el('small', '', how === 'on' ? 'Online' : how === 'wait' ? 'Connecting…' : 'Offline'))
-    row.title = how === 'wait' ? `${name} is on. Connecting to it…` : summary
+  const rows = state.map(([, name, how, summary, why]) => {
+    const row = el('div', `cloud-comp ${how}`, el('i', 'cloud-dot'), el('span', 'cloud-name', name), el('small', '', how === 'on' ? 'Online' : how !== 'wait' ? 'Offline' : why ? 'Can’t connect' : 'Connecting…'))
+    row.title = how !== 'wait' ? summary : why ? `${name} is on, but Still couldn’t connect to it: ${why}` : `${name} is on. Connecting to it…`
     return row
   })
   const acct = el('a', 'cloud-acct', el('span', '', 'Still Cloud'), el('small', '', plan))
@@ -194,7 +202,7 @@ async function start(): Promise<void> {
   const saved = workspace(workspaceKey())
   for (const c of first.computers) {
     const was = saved.hosts?.[c.id]
-    peers.set(c.id, { c, trying: false, person: was?.person ?? '', device: was?.device ?? '', os: was?.os ?? c.os ?? '', version: was?.version ?? '' })
+    peers.set(c.id, { c, trying: false, why: '', fails: 0, after: 0, person: was?.person ?? '', device: was?.device ?? '', os: was?.os ?? c.os ?? '', version: was?.version ?? '' })
   }
   // Those that are on are connected to first, so the page opens with them there. One that is slow comes later.
   const on = [...peers.values()].filter(p => p.c.online).map(connect)
@@ -207,7 +215,8 @@ async function start(): Promise<void> {
   started = true
   await boot(saved, env, up?.version ?? '', answer, send)
 
-  const wake = (): void => { for (const l of links()) l.check(); void look() }
+  // Back at the page: whatever couldn't be reached is tried now.
+  const wake = (): void => { for (const l of links()) l.check(); for (const p of peers.values()) p.after = 0; void look() }
   addEventListener('focus', wake)
   addEventListener('online', wake)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })

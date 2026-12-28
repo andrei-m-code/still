@@ -3,7 +3,7 @@
 
 import { rpc } from '../../../ui/src/bridge'
 import { clock, h, icon, kindIcon, popup, setKids, toast } from '../../../ui/src/ui'
-import { type Kind, basename, isAgent, person, proj, sess, ws } from '../../../ui/src/store'
+import { type Kind, basename, invalidate, isAgent, person, proj, sess, ws } from '../../../ui/src/store'
 import {
   type Msg, type Ref, type Room, canUnsay, hasOlder, loadOlder, markRead, mentioned, messages, parts, rooms, say, talkHosts, unread, unsay,
 } from '../../../ui/src/talk'
@@ -158,7 +158,7 @@ export function roomScreen(host: string, room: string): Screen {
     shown: () => {
       // Said of the project too, so that the others see you in it.
       const x = p()
-      if (x && ws.active !== x.canvas) ws.active = x.canvas
+      if (x && ws.active !== x.canvas) { ws.active = x.canvas; invalidate('canvas') }
       draw()
     },
   }
