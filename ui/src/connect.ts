@@ -39,6 +39,7 @@ const hosts = (): Record<string, Host> => ws.hosts ?? {}
 
 const synced = new Set<string>()
 const here = new Map<string, There[]>()
+const conns = new Map<string, number>() // which of a server's connections is this one
 const typing = new Map<string, { person: string; until: number }>()
 let told = ''
 
@@ -229,6 +230,7 @@ export async function forgetServer(host: string, ask = true): Promise<void> {
 function gone(host: string): void {
   online.delete(host)
   here.delete(host)
+  conns.delete(host)
   told = ''
   // What it hadn't answered may never have reached it: it is said again when the server is back.
   for (const [sid, u] of unanswered) if (u.host === host) { if (agreed.get(sid) === u.now) agreed.set(sid, u.was); unanswered.delete(sid) }
@@ -590,7 +592,7 @@ native.remote = (host, name, data) => {
     case 'state': apply(host, data); break
     case 'talk': talkEvent(host, data); break
     case 'presence':
-      here.set(host, data?.here ?? [])
+      here.set(host, moved(host, data))
       changed(false)
       break
     case 'typing': {
@@ -604,6 +606,17 @@ native.remote = (host, name, data) => {
       break
     }
   }
+}
+
+/** Who is where, after what a server said: everyone, or what changed since (asked for with `deltas`). */
+function moved(host: string, data: { you?: number; here?: There[]; set?: There[]; gone?: number[] } | undefined): There[] {
+  if (!data?.you && !data?.set && !data?.gone) return data?.here ?? []
+  if (data.you) conns.set(host, data.you)
+  const news = data.here ?? data.set ?? [], over = new Set([...data.gone ?? [], ...news.map(t => t.conn)])
+  const kept = data.here ? [] : (here.get(host) ?? []).filter(t => !over.has(t.conn))
+  // What everyone is told alike can't say which of them are yours.
+  const me = hosts()[host]?.person
+  return [...kept, ...news.map(t => ({ ...t, other: t.person === me && t.conn !== conns.get(host) }))].sort((a, b) => a.conn - b.conn)
 }
 
 // ------------------------------------------------------------ saying where you are
@@ -626,7 +639,7 @@ export function tell(): void {
   told = now
   for (const host of online) {
     const mineHere = p?.shared?.host === host
-    void rpc('presence.set', { host, project: mineHere ? p!.shared!.id : '', session: mineHere ? sid : '', file: mineHere ? file?.path ?? '' : '', diff: mineHere && !!file?.diff, active: Date.now(), on: mobile ? 'phone' : 'computer' }).catch(() => {})
+    void rpc('presence.set', { host, project: mineHere ? p!.shared!.id : '', session: mineHere ? sid : '', file: mineHere ? file?.path ?? '' : '', diff: mineHere && !!file?.diff, active: Date.now(), on: mobile ? 'phone' : 'computer', deltas: true }).catch(() => {})
   }
 }
 
