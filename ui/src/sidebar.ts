@@ -706,7 +706,7 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
     t.label, t.detail && t.detail !== t.label ? t.detail : '',
     `${chat ? tr('Subagent') : tr('Background shell')} · ${tr('started {when}', { when })}`,
   ].filter(Boolean).join('\n')
-  const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat }) }
+  const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat: chat || undefined }) }
   const row = h('div', { class: 'row task', title },
     icon('elbow'), h('span', { class: 'name' }, t.label), chat ? h('span', { class: 'meta' }, h('span', { class: 'spinner', title: tr('Working') })) : null)
   row.addEventListener('click', () => { if (t.out) showOutput(); else openFromList(s.id) })

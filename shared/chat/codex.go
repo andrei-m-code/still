@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // ReadCodex is Read for a conversation of Codex, its rollout file: a line a record, in the same entries. What was
@@ -17,6 +18,7 @@ func ReadCodex(path string, from, tail int) map[string]any {
 	}
 	entries := []map[string]any{}
 	model, last := "", bytes.LastIndexByte(data, '\n')
+	inherited := false
 	var lines [][]byte
 	if last >= 0 {
 		lines = bytes.Split(data[:last], []byte("\n"))
@@ -32,6 +34,8 @@ func ReadCodex(path string, from, tail int) map[string]any {
 			entries = append(entries, e)
 		}
 		switch text(o["type"]) {
+		case "session_meta": // a subagent's file may begin with its caller's, cut off where it was sent off
+			inherited = inherited || text(p["thread_source"]) == "subagent" && text(p["forked_from_id"]) != ""
 		case "turn_context":
 			if m := text(p["model"]); m != "" {
 				model = m
@@ -41,9 +45,21 @@ func ReadCodex(path string, from, tail int) map[string]any {
 		case "event_msg":
 			switch text(p["type"]) {
 			case "turn_aborted":
+				if inherited {
+					entries, inherited = []map[string]any{}, false
+					break
+				}
 				entry(map[string]any{"r": "mark", "t": "Interrupted"})
 			case "item_completed":
 				codexItem(object(p["item"]), entry)
+			}
+		case "response_item":
+			if text(p["type"]) != "agent_message" {
+				break
+			}
+			// What a subagent says to its caller. What the caller says to it can't be read.
+			if _, said, ok := strings.Cut(parts(p["content"]), "\nPayload:\n"); ok && strings.TrimSpace(said) != "" {
+				entry(helper(text(p["author"]), "", "", 0, said))
 			}
 		}
 	}
@@ -129,6 +145,25 @@ func codexItem(item map[string]any, entry func(map[string]any)) {
 	case "WebSearch", "Extension":
 		if q := text(item["query"]); q != "" {
 			did("WebSearch", q, "", failed)
+		}
+	case "ImageGeneration":
+		did("GenerateImage", text(item["revised_prompt"]), "", failed)
+	case "SubAgentActivity": // known by its place among the others, "/root/read_the_docs", and by its conversation's id
+		who, thread := text(item["agent_path"]), text(item["agent_thread_id"])
+		switch text(item["kind"]) {
+		case "started":
+			name := []rune(strings.NewReplacer("_", " ", "-", " ").Replace(who[strings.LastIndex(who, "/")+1:]))
+			if len(name) > 0 {
+				name[0] = unicode.ToUpper(name[0])
+			}
+			entry(map[string]any{"r": "tool", "n": "Agent", "a": cut(string(name), 240), "id": who})
+			entry(helper(who, thread, "running", 0, ""))
+		case "interacted": // written to, so it works again
+			entry(helper(who, thread, "running", 0, ""))
+		case "completed":
+			entry(helper(who, thread, "done", 0, ""))
+		case "interrupted":
+			entry(helper(who, thread, "stopped", 0, ""))
 		}
 	case "ImageView":
 		did("Read", text(item["path"]), "", false)

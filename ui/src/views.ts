@@ -2,6 +2,7 @@
 
 import { goBack, focusActive } from './actions'
 import { boot, mod, rpc, pc } from './bridge'
+import { doing } from './chat'
 import { esc, highlight } from './highlight'
 import { groups, vkey } from './layout'
 import { type Canvas, type View, basename, hostOf, rootById } from './store'
@@ -29,7 +30,7 @@ const docs = new Map<string, DocView>()
 export function docFor(v: Exclude<View, { t: 's' }>): DocView {
   const key = vkey(v)
   let d = docs.get(key)
-  if (!d) docs.set(key, (d = v.t === 'f' ? (v.chat ? new ChatView(v.path, v.name ?? tr('Conversation')) : new FileView(v.root, v.path)) : new DiffView(v.root, v.path, v.kind)))
+  if (!d) docs.set(key, (d = v.t === 'f' ? (v.chat ? new ChatView(v.path, v.name ?? tr('Conversation'), v.chat) : new FileView(v.root, v.path)) : new DiffView(v.root, v.path, v.kind)))
   return d
 }
 
@@ -333,20 +334,21 @@ class FileView extends Base {
   }
 }
 
-// A Claude conversation (a subagent's transcript), read-only and following new messages.
-export interface ChatEntry { r: 'u' | 'a' | 'tool' | 'res' | 'mark'; t?: string; n?: string; a?: string; err?: boolean }
+// A subagent's conversation, read-only and following new messages.
+export interface ChatEntry { r: 'u' | 'a' | 'tool' | 'res' | 'mark'; t?: string; n?: string; a?: string; err?: boolean; agent?: object }
 
 class ChatView extends Base {
   private next = 0
   private count = 0
   private first = true
-  constructor(path: string, private readonly name: string) {
+  constructor(path: string, private readonly name: string, private readonly of: true | 'codex' | 'agy') {
     super(vkey({ t: 'f', root: '/', path }), '/', path)
     this.body.className = 'talk'
   }
   label(): string { return this.name }
   async load(): Promise<void> {
-    const r = await rpc<{ entries: ChatEntry[]; next: number; reset: boolean; error?: string }>('claude.chat', { path: '/' + this.path, from: this.next }).catch(() => null)
+    const r = await rpc<{ entries: ChatEntry[]; next: number; reset: boolean; error?: string }>(this.of === true ? 'claude.chat' : 'session.chat',
+      { ...(this.of === true ? { path: '/' + this.path } : { kind: this.of, id: this.path }), from: this.next }).catch(() => null)
     if (!r || r.error) { if (!this.count) this.note(tr('This conversation isn’t on disk yet. It appears once the subagent starts writing.')); return }
     const follow = !this.count || this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 12
     if (r.reset || !this.count) { this.body.replaceChildren(); this.count = 0; this.first = true }
@@ -354,7 +356,7 @@ class ChatView extends Base {
     if (!r.entries.length) return
     if (!this.count) this.setBanner(tr('Read-only. It follows the subagent as it works.'))
     const frag = document.createDocumentFragment()
-    for (const e of r.entries) frag.append(this.entry(e))
+    for (const e of r.entries) if (e.t || !e.agent) frag.append(this.entry({ ...e, t: e.t?.replace(/\r/g, '') }))
     this.body.append(frag)
     this.count += r.entries.length
     this.refind?.()
@@ -362,7 +364,10 @@ class ChatView extends Base {
   }
   private entry(e: ChatEntry): HTMLElement {
     if (e.r === 'mark') return h('div', { class: 'talk-mark' }, e.t ?? '')
-    if (e.r === 'tool') return h('div', { class: 'talk-tool', title: e.a ?? '' }, h('b', null, e.n ?? tr('Tool')), h('span', null, e.a ?? ''))
+    if (e.r === 'tool') {
+      const { did, what } = doing(e.n ?? tr('Tool'), e.a ?? '')
+      return h('div', { class: 'talk-tool', title: e.a ?? '' }, h('b', null, did), h('span', null, what))
+    }
     if (e.r === 'res') return h('div', { class: 'talk-res' + (e.err ? ' err' : ''), title: e.t ?? '' }, e.t || tr('(no output)'))
     const cls = e.r === 'a' ? 'talk-msg' : this.first ? 'talk-msg task' : 'talk-msg user'
     if (e.r === 'u') this.first = false

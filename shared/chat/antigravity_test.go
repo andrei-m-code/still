@@ -78,3 +78,33 @@ func TestAntigravityNamesPictures(t *testing.T) {
 		t.Errorf("read as %v", got)
 	}
 }
+
+func TestAntigravityCalls(t *testing.T) {
+	quoted := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	call := func(name string, args map[string]any) string {
+		in := map[string]string{}
+		for k, v := range args {
+			in[k] = quoted(v)
+		}
+		if name == "run_command" { // a long one is cut off, here in the middle of an escape
+			in["CommandLine"] = `"echo \"one\nand \u00` + "\n<truncated 900 bytes>"
+		}
+		return quoted(agyCall(map[string]any{"name": name, "args": object(parse([]byte(quoted(in))))}, "7"))
+	}
+	steps := []any{map[string]string{"status": "done", "title": "Look"}, map[string]string{"status": "in_progress", "title": "Write"}}
+	edits := []any{map[string]string{"Target": "a", "Replacement": "b"}, map[string]string{"Target": "c", "Replacement": "d"}}
+	for _, c := range []struct{ got, want string }{
+		{call("update_steps", map[string]any{"steps": steps}), `{"a":"","id":"7","n":"TodoWrite","r":"tool","todos":[{"content":"Look","status":"completed"},{"content":"Write","status":"in_progress"}]}`},
+		{call("edit_file", map[string]any{"Path": "/p", "Edits": edits}), `{"a":"/p","id":"7","is":"b\nd","n":"Edit","r":"tool","was":"a\nc"}`},
+		{call("mcp_browser_click", map[string]any{"uid": "3", "toolSummary": "Open the menu"}), `{"a":"","id":"7","n":"Open the menu","r":"tool"}`},
+		{call("manage_task", map[string]any{"Action": "kill", "TaskId": "x"}), `{"a":"","id":"7","n":"TaskStop","r":"tool"}`},
+		{call("run_command", map[string]any{"toolSummary": "Say one"}), `{"a":"echo \"one","id":"7","n":"Bash","r":"tool"}`},
+	} {
+		if c.got != c.want {
+			t.Errorf("got\n%s\nwant\n%s", c.got, c.want)
+		}
+	}
+	if s := agyArg(`"it goes \n on\` + "\n<truncated 5 bytes>"); s != "it goes \n on…" {
+		t.Errorf("cut off: %q", s)
+	}
+}

@@ -10,6 +10,7 @@ import {
 } from './store'
 import { addProjectHere } from './admin'
 import { type Wants, speakFor, whyAway, wish, write } from './connect'
+import { declines } from './menu'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onStatus, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
@@ -1233,7 +1234,8 @@ export const promptEmpty = (t: TermView): boolean => promptText(t) === ''
 
 // Typing into a session that asks for you answers it: Claude sends no event when a prompt is declined, nor
 // when a permission is given, and the tool it was given for may run long. So the answer itself says that
-// Claude goes on: Return, or the number of a choice. Codex's title doesn't change when it goes on.
+// Claude goes on: Return, or the number of a choice; or that it has stopped, when the choice is a no, as nothing
+// else tells. Codex's title doesn't change when it goes on.
 onInput((sid, d) => {
   const r = rt(sid), asks = r.attn && r.attn.kind !== 'failed' ? r.attn : undefined
   if (d.includes('\r')) r.turn = true
@@ -1243,7 +1245,12 @@ onInput((sid, d) => {
   if (!sess(sid)?.host) write(sid, !!r.draft, true) // a server hears of its own sessions' keys by itself
   if (!asks) return
   const fresh = !asks.acked
-  if (r.agent === 'needs' && (sess(sid)?.kind === 'codex' ? fresh : asks.kind === 'input' && /^[1-9\r]$/.test(d))) {
+  const t = terms.get(sid)
+  if (r.agent === 'needs' && sess(sid)?.kind === 'claude' && asks.kind === 'input' && t && declines(t.term, d)) {
+    r.agent = 'ready'
+    finished(sid)
+    if (!fresh) { invalidate('sidebar', 'headers'); syncBadge() }
+  } else if (r.agent === 'needs' && (sess(sid)?.kind === 'codex' ? fresh : asks.kind === 'input' && /^[1-9\r]$/.test(d))) {
     r.agent = 'working'
     if (!fresh) { invalidate('sidebar', 'headers'); syncBadge() }
   }
@@ -2073,6 +2080,12 @@ function pulse(): void {
       // Only a screen seen moving says something by falling still.
       r.agent = 'ready'
       finished(sid)
+      changed = true
+    } else if (r.agent === 'needs' && p.still >= MOVING && typeof promptText(t) === 'string') {
+      // Its prompt is free again, so nothing is asked any more: a no, or a question left, is all the replay of a
+      // session it ended in tells.
+      r.agent = 'ready'
+      if (r.attn?.kind !== 'failed') r.attn = undefined
       changed = true
     }
     p.beats = r.agent === 'working' && (moving || p.beats)

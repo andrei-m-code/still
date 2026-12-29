@@ -1,0 +1,290 @@
+=== claude 100
+["Bash command","Do you want to proceed?",["Fetch HTTP response headers from example.com","$ curl -sI https://example.com"],["Yes","Yes, and don’t ask again for: curl *","Yes, and switch to auto mode · auto mode handles these prompts for you","No"],1]
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Fetch HTTP response headers from example.com
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ curl -sI https://example.com
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don’t ask again for: curl *
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+─────────────────────────────────────────────────────────────────────────────────────────────── Cl ─
+
+=== claude 100
+["","Which color should the buy button be?",[],["Red (High urgency and strong contrast; can be confused with error or delete actions.)","Green (Suggests go or success; a familiar choice for purchase and checkout actions.)","Blue (Calm and trustworthy; can blend in with links and other standard buttons.)","Type something else"],1]
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Button color   Pages   Submit
+
+  Which color should the buy button be?
+  ❯ 1. Red
+       High urgency and strong contrast; can be confused with error or delete actions.
+    2. Green
+       Suggests go or success; a familiar choice for purchase and checkout actions.
+    3. Blue
+       Calm and trustworthy; can blend in with links and other standard buttons.
+    4. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+─────────────────────────────────────────────────────────────────────────────────────────────── Cl ─
+
+=== claude 100
+["","Send these answers?",["Button color:  Blue","Pages:         Home, Cart"],["Submit answers","Cancel"],1]
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Button color ✔   Pages ✔   Submit
+
+  Button color:  Blue
+  Pages:         Home, Cart
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────── Cl ─
+
+=== claude 100
+["Edit file","Do you want to make this edit to README.md?",["README.md","$ 1  # Acme web\n2\n3  A small demo shop.\n4 +Prices are in dollars."],["Yes","Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)","No"],1]
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Edit file
+ README.md
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ 1  # Acme web
+ 2
+ 3  A small demo shop.
+ 4 +Prices are in dollars.
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to make this edit to README.md?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this
+      session (shift+tab)
+   3. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+─────────────────────────────────────────────────────────────────────────────────────────────── Cl ─
+
+=== codex 100
+["","Would you like to run the following command?",["Do you approve running this exact command outside the sandbox: curl -sI https://example.com?","$ $ curl -sI https://example.com"],["Yes, proceed","Yes, and don't ask again for commands that start with `curl -sI https://example.com`","No, and tell Codex what to do differently"],1]
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: Do you approve running this exact command outside the sandbox: curl -sI
+  https://example.com?
+
+  $ curl -sI https://example.com
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `curl -sI https://example.com` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
+
+=== codex 100
+["","Implement this plan?",[],["Yes, implement this plan (Switch to Default and start coding)","Yes, clear context and implement (Start a fresh thread (current context: 1% used))","No, stay in Plan mode (Continue planning with the model)"],1]
+
+
+  Plan: Add export const buyButtonColor = 'blue' to src/price.ts, preserving price. Assume a named
+  string constant; verify both exports and run any existing type check.
+
+
+
+  Implement this plan?
+
+
+› 1. Yes, implement this plan          Switch to Default and start coding
+  2. Yes, clear context and implement  Start a fresh thread (current context: 1% used)
+  3. No, stay in Plan mode             Continue planning with the model
+
+  enter select · esc back
+
+=== codex 283
+["","Trust this folder?",["Codex can read, edit, and run files here, subject to your permission settings. Folder settings can run code automatically, even without a model request. Continue only if you trust these files. Your trust decision will be saved."],["Trust and continue","Back to Agent Command Center"],1]
+
+  Folder access
+  /private/tmp/still-shots/untrusted
+
+  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings can run code automatically, even without a model request. Continue only if you trust these files. Your trust decision will be saved.
+
+› 1. Trust and continue
+  2. Back to Agent Command Center
+
+  enter continue · esc back · ⌃c quit
+
+=== agy 100
+["","Do you trust the contents of this project?",["Accessing workspace:","/private/tmp/still-shots/demo/acme-web","Antigravity CLI requires permission to read, edit, and execute files here."],["Yes, I trust this folder","No, exit"],1]
+Accessing workspace:
+
+/private/tmp/still-shots/demo/acme-web
+
+Do you trust the contents of this project?
+
+Antigravity CLI requires permission to read, edit, and execute files here.
+
+> Yes, I trust this folder
+  No, exit
+
+  ↑/↓ Navigate · enter Confirm
+
+=== agy 100
+["Requesting permission for","Run this command?",["$ curl -sI https://example.com"],["Yes, run command","Yes, and always allow in this conversation for commands that start with 'curl -sI https://example.com'","Yes, and always allow for commands that start with 'curl -sI https://example.com' (Persist to settings.json)","No, cancel"],1]
+
+────────────────────────────────────────────────────────────
+> Run exactly this shell command and nothing else: curl -sI https://example.com
+
+● Ran (curl -sI https://example.com) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   curl -sI https://example.com
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'curl -sI
+https://example.com'
+  3. Yes, and always allow for commands that start with 'curl -sI https://example.com' (Persist to
+settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                                                     Gemini Neon · high
+
+=== agy 100
+["Question 1/2","Which color should the buy button be?",[],["Red","Green","Blue","Write-in..."],1]
+────────────────────────────────────────────────────────────
+> Use your question tool to ask me two questions at once: 1) which color should the buy button be:
+  red, green or blue (one answer), 2) which pages need it: home, product, cart (several answers).
+
+▸ Thought for 7s, 614 tokens
+  Initial assessment leans toward passing raw user-specified choices, but conflicting interface...
+
+? Which color should the buy button be?
+? Which pages need the buy button?
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/2: Which color should the buy button be?
+
+> 1. Red
+  2. Green
+  3. Blue
+  4. Write-in...
+
+  ↑/↓ Navigate · → Next · enter Select · esc Skip
+esc to cancel                                                                     Gemini Neon · high
+
+=== agy 100
+["src/price.ts  +1 -1","Accept this file edit?",["$ 1  -  export const price = 2\n1  +  export const price = 3"],["Yes, accept this change","No, reject this change"],1]
+  • Pages: Home, Cart
+
+────────────────────────────────────────────────────────────
+> In src/price.ts change the price from 2 to 3 with your edit tool. Nothing else.
+
+● Explored 1 file (price.ts)
+● Edited 1 file (price.ts) (ctrl+o to expand)
+
+Pending edit
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/private/tmp/still-shots/demo/acme-web/src/price.ts  +1 -1
+  1  -  export const price = 2
+  1  +  export const price = 3
+
+  shift+tab to auto-approve file edits
+Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                                                     Gemini Neon · high
+
+=== agy 100
+["HTTP Header Checker","Needs approval for Bash",["$ curl -sI https://example.org"],["Yes, approve","No, deny"],1]
+
+────────────────────────────────────────────────────────────
+> Start one subagent whose only job is to run exactly this shell command and report the status
+  line: curl -sI https://example.org
+
+● Spawned 1 subagent (ctrl+o to expand)
+
+  Started subagent (HTTP Header Checker, 002a63f0-9ada-4755-abdc-b3cbd7baeeb0) to run curl -sI
+  https://example.org and report the status line. Waiting for its response.
+
+ ┃ self: HTTP Header Checker needs approval for Bash
+ ┃ ──────────────────────────────────────────────────────────────────────────────────────────────
+ ┃
+ ┃ curl -sI https://example.org
+ ┃
+ ┃ ctrl+k approve · alt+j manage
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● Agent(self: HTTP Header Checker) · Gemini Neon  Blocked · Bash · 4s
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts             Gemini Neon · high · 1 subagent · /agents · ⚑ 1 needs you · alt+[ agents
+
+=== agy 100
+["HTTP Header Checker","Needs approval for Bash",["$ curl -sI https://example.org"],["Yes, approve","No, deny"],1]
+  main › self: HTTP Header Checker
+  ● running · Gemini Neon (High) · 46s · 3 steps
+  ID: 002a63f0-9ada-4755-abdc-b3cbd7baeeb0
+  ────────────────────────────────────────────────────────────
+
+  Prompt
+  Run exactly this shell command and nothing else: `curl -sI https://example.org`. Report only the
+  HTTP status line returned by the command.
+  ────────────────────────────────────────────────────────────
+
+  Tools
+    Bash
+  ────────────────────────────────────────────────────────────
+
+  ⚠ Approval Required
+    > Bash
+      curl -sI https://example.org
+      > 1. Yes, approve
+        2. No, deny
+
+  ────────────────────────────────────────────────────────────
+
+  Trajectory — self: HTTP Header Checker (3 steps)
+
+  ● Bash(curl -sI https://example.org) (ctrl+o to expand)
+
+
+  ↑/↓ navigate · / select · enter confirm · esc cancel
+                            Gemini Neon · high · 1 subagent · /agents · ⚑ 1 needs you · alt+[ agents
+
+=== agy 100
+["Requesting permission for","Run this command?",["The command permanently deletes /tmp/demo/old-prices.csv, a file outside the workspace that was not created in this session.","$ rm -fv \\\n  /tmp/demo/old-prices.csv \\\n  /tmp/demo/old-plans.csv"],["Yes, run command","Yes, and always allow in this conversation for commands that start with 'rm -fv /tmp/demo/old-prices.csv /tmp/demo/old-plans.csv'","No, cancel"],1]
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Reason: The command permanently deletes /tmp/demo/old-prices.csv, a file outside the workspace that
+was not created in this session.
+
+Requesting permission for:
+   rm -fv \
+     /tmp/demo/old-prices.csv \
+     /tmp/demo/old-plans.csv
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'rm -fv
+/tmp/demo/old-prices.csv /tmp/demo/old-plans.csv'
+  3. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command · ctrl+r Review

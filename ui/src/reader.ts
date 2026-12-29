@@ -101,6 +101,8 @@ export class Reader {
 
   /** A subagent's own conversation. Claude keeps those in a folder beside the session's, of the same name. */
   private async helper(id: string, name: string): Promise<void> {
+    const kind = sess(this.sid)?.kind
+    if (kind === 'codex' || kind === 'agy') return openView({ t: 'f', root: '/', path: id, name, chat: kind })
     const path = await rpc<string | null>('claude.transcript', { id: sess(this.sid)?.claudeId }).catch(() => null)
     if (path) openView({ t: 'f', root: '/', path: `${path.replace(/^\/+|\.jsonl$/g, '')}/subagents/agent-${id}.jsonl`, name, chat: true })
   }
@@ -109,7 +111,7 @@ export class Reader {
     const s = sess(sid), agent = this.agent = told(s)
     const away = (on: boolean, news: boolean) => { this.latest.classList.toggle('on', on); this.latest.classList.toggle('news', news && agent) }
     this.talk = agent
-      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, brief: true, queue: (rows, given) => this.next(rows, given), helper: s?.host || s?.kind !== 'claude' ? undefined : (id, name) => void this.helper(id, name) })
+      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, brief: true, queue: (rows, given) => this.next(rows, given), helper: s?.host ? undefined : (id, name) => void this.helper(id, name) })
       : lines(t, { away }, () => this.turn(true))
     const show = (glyph: string, name: string, title: string, terminal: boolean) => h('button', { title, 'aria-label': name, onclick: () => this.turn(terminal) }, icon(glyph))
     this.flip = h('div', { class: 'seg reader-flip' },
@@ -360,7 +362,7 @@ export class Reader {
 
   /** Esc, as in the terminal: takes a question back, stops the agent, or closes a page it shows over its prompt. */
   private escape(): void {
-    if (this.asking.menu) this.asking.press('\x1b', true)
+    if (this.asking.holds) this.asking.press('\x1b', true)
     else if (this.turning()) this.halt()
     else if (this.prompt == null) this.type('\x1b')
   }
@@ -419,7 +421,7 @@ export class Reader {
   /** What the button does now: sends what is written, or stops the agent. */
   private ready(): void {
     const some = !!this.box.value.trim() || !!this.held.length || !!this.coming.length, s = sess(this.sid)
-    this.stops = this.agent && !some && !!s && this.turning() && !this.asking.menu
+    this.stops = this.agent && !some && !!s && this.turning() && !this.asking.holds
     this.go.classList.toggle('ready', some)
     this.go.classList.toggle('stops', this.stops)
     const does = this.stops ? tr('Interrupt') : tr('Send')
@@ -469,7 +471,7 @@ export class Reader {
 
   private submit(): void {
     if (this.coming.length) { this.eager = true; return } // it goes once its files are there
-    const menu = this.asking.menu, held = menu ? [] : this.held, pictures = held.filter(isPicture)
+    const menu = this.asking.holds, held = menu ? [] : this.held, pictures = held.filter(isPicture)
     // Of a file that is no picture the agent gets the path, and reads it if it needs to.
     const text = this.agent ? [this.box.value.trim(), ...held.filter(f => !isPicture(f)).map(f => typed(f.path))].filter(Boolean).join('\n') : this.box.value
     if (!text && !pictures.length) { if (IMAGES.test(this.prompt ?? '')) this.type('\r'); return }
@@ -500,13 +502,13 @@ export class Reader {
     if (!isLive(this.sid)) return m.bubble.say(tr('Not running'), back)
     if (s.host && !isOnline(s.host) || !t.live || t.replaying) return m.bubble.say(tr('Waits for the connection'), back)
     if (!m.now && this.agent) {
-      if (this.asking.menu || this.asking.unread()) return m.bubble.say(tr('Waits for the question to be answered'), back)
+      if (this.asking.holds || this.asking.unread()) return m.bubble.say(tr('Waits for the question to be answered'), back)
       // Sent now, it would take along what somebody has half written there.
       const there = promptText(t)
       if (there == null) return m.bubble.say(tr('Waits for {agent}', { agent: agentName(s.kind) }), back)
       if (there && !IMAGES.test(there)) return m.bubble.say(tr('Waits: there is unsent text in the terminal'), h('button', { onclick: () => { m.now = true; void this.pump() } }, tr('Send Now')), back)
     }
-    const joins = m.now && this.agent && !this.asking.menu && !!promptText(t)
+    const joins = m.now && this.agent && !this.asking.holds && !!promptText(t)
     const held = (who: string) => { m.after = Date.now() + 500; m.bubble.say(tr('Waits while {name} types', { name: person(s.host, who) }), back) }
     this.sending = true
     try {

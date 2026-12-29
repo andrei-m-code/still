@@ -5,6 +5,8 @@ import { highlight } from './highlight'
 import { h, icon, toast } from './ui'
 import { tr } from './words'
 
+/** How Antigravity points to a subagent's conversation: behind its name and by a long id, or as a link of that name. */
+const NAMED = / ?\(\[[^\]\n]*\]\(conversation:\/\/[^)\s]*\)\)|\[([^\]\n]+)\]\(conversation:\/\/[^)\s]*\)/g
 const TOKEN = /``(?!`)([^\n]+?)``(?!`)|`([^`\n]+)`|\*\*([^\n]+?)\*\*|\[([^\]\n]+)\]\(((?:https?|file):\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()"'`]*[^\s<>()"'`.,;:!?])/g
 
 /** What a language is called after ```, as the ending its files have, where the two differ. */
@@ -53,6 +55,7 @@ const starts = (l: string) => FENCE.test(l) || HEAD.test(l) || ITEM.test(l) || Q
 const cells = (l: string) => l.match(ROW)![1].split('|').map(c => c.trim())
 
 export function markdown(text: string): Node[] {
+  text = text.replace(NAMED, (_, name?: string) => name ?? '')
   const lines = text.replace(/\r/g, '').split('\n'), out: Node[] = []
   let i = 0
   while (i < lines.length) {

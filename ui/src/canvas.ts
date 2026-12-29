@@ -35,7 +35,7 @@ export function viewLabel(v: View): { label: string; glyph: string; title: strin
   const r = rootById(v.root)?.root
   const rel = v.path
   const title = `${rel}${r ? ' · ' + r.name : ''}`
-  if (v.t === 'f' && v.name) return { label: v.name, glyph: v.chat ? 'agent' : 'shell', title: '/' + rel }
+  if (v.t === 'f' && v.name) return { label: v.name, glyph: v.chat ? 'agent' : 'shell', title: typeof v.chat === 'string' ? v.name : '/' + rel }
   if (v.t === 'f') return { label: basename(rel), glyph: 'file', title }
   return { label: basename(rel), glyph: 'diff', title: `${title} · ${/^[0-9a-f]{12,}$/.test(v.kind) ? v.kind.slice(0, 7) : v.kind}` }
 }

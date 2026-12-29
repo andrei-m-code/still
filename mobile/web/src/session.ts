@@ -177,7 +177,7 @@ export function sessionScreen(sid: string): Screen {
     // words press whatever keys they happen to hold: so only words for a choice that asks for them go to one.
     if (reading && s) {
       watch()
-      const menu = asking.menu
+      const menu = asking.holds
       if ((menu || asking.unread()) && !(text && menu && takesWords(menu))) {
         toast(menu ? tr('Choose one of the answers above first.') : tr('Answer in the terminal first.'))
         return
@@ -264,7 +264,7 @@ export function sessionScreen(sid: string): Screen {
     foot.classList.toggle('reading', reading)
     talk.foot(...(reading ? standing(s) : []))
     foot.hidden = !live
-    compose.placeholder = reading && asking.menu && !takesWords(asking.menu) ? tr('Choose an answer above') : tr('Message {agent}', { agent: agentName(s.kind) })
+    compose.placeholder = reading && asking.holds && !takesWords(asking.holds) ? tr('Choose an answer above') : tr('Message {agent}', { agent: agentName(s.kind) })
     // What an ended run printed is megabytes to fetch and play: not while the conversation covers the terminal.
     if (!reading || isLive(sid)) ensureHistory(sid)
     renderEnd(sid)

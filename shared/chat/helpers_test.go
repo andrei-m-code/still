@@ -35,6 +35,15 @@ func helpersIn(t *testing.T, lines string, read func(string, int, int) map[strin
 	return out
 }
 
+func agyFile(t *testing.T, lines string) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "transcript.jsonl")
+	if err := os.WriteFile(file, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
 func TestReadHelpers(t *testing.T) {
 	user := func(o string) string { return `{"type":"user","timestamp":"2026-12-29T08:00:00Z",` + o + "}\n" }
 	result := func(call, r string) string {
@@ -72,10 +81,41 @@ func TestReadAntigravityHelpers(t *testing.T) {
 {"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: x\nCreated the following subagent: {\n  \"conversationId\":  \"aa-1\"\n}"}
 {"step_index":3,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE> sender=aa-1 priority=x content=All good.</SYSTEM_MESSAGE>"}
 {"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE> sender=aa-1/task-3 priority=x content=exit 0</SYSTEM_MESSAGE>"}
+{"step_index":6,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: x\nMessage sent to \"aa-1\"."}
 {"step_index":5,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE> sender=system priority=x content=a notice</SYSTEM_MESSAGE>"}
 `
-	want := []string{"res|2|aa-1|running||", "res||aa-1|done||All good."}
+	if e := ReadAntigravity(agyFile(t, `{"step_index":0,"type":"SYSTEM_MESSAGE","content":"<SYSTEM_MESSAGE> sender=aa-0 priority=x content=Look.</SYSTEM_MESSAGE>"}`+"\n"), 0, 0)["entries"].([]map[string]any); len(e) != 1 || e[0]["r"] != "u" || e[0]["t"] != "Look." {
+		t.Errorf("a subagent's task: %v", e)
+	}
+	want := []string{"res|2|aa-1|running||", "res||aa-1|done||All good.", `res|6|aa-1|running||Message sent to "aa-1".`}
 	if got := helpersIn(t, lines, ReadAntigravity); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestReadCodexHelpers(t *testing.T) {
+	did := func(kind, name string) string {
+		return `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"SubAgentActivity","id":"x","kind":"` + kind + `","agent_thread_id":"th-` + name + `","agent_path":"/root/` + name + `"}}}` + "\n"
+	}
+	said := func(who, text string) string {
+		return `{"type":"response_item","payload":{"type":"agent_message","author":"` + who + `","content":[{"type":"input_text","text":"Message Type: FINAL_ANSWER\nTask name: /root\nSender: x\nPayload:\n` + text + `"}]}}` + "\n"
+	}
+	lines := `{"type":"session_meta","payload":{"id":"b","thread_source":"subagent","forked_from_id":"a"}}` + "\n" +
+		did("started", "its_callers") + `{"type":"event_msg","payload":{"type":"turn_aborted"}}` + "\n" +
+		did("started", "read_docs") + did("completed", "read_docs") + said("/root/read_docs", "One.\\nTwo.") +
+		did("interacted", "read_docs") + did("started", "wait") + did("interrupted", "wait") + said("/root/wait", "")
+	want := []string{
+		"res|/root/read_docs|th-read_docs|running||", "res|/root/read_docs|th-read_docs|done||", "res|/root/read_docs||||One.\nTwo.",
+		"res|/root/read_docs|th-read_docs|running||", "res|/root/wait|th-wait|running||", "res|/root/wait|th-wait|stopped||",
+	}
+	if got := helpersIn(t, strings.ReplaceAll(lines, `\\n`, `\n`), ReadCodex); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	file := filepath.Join(t.TempDir(), "rollout.jsonl")
+	if err := os.WriteFile(file, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if e := ReadCodex(file, 0, 0)["entries"].([]map[string]any); e[0]["n"] != "Agent" || e[0]["a"] != "Read docs" || e[0]["id"] != "/root/read_docs" {
+		t.Errorf("the call: %v", e[0])
 	}
 }

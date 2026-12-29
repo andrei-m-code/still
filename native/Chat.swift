@@ -80,7 +80,7 @@ enum Chat {
   }
 
   private struct Reading {
-    var entries: [Record] = [], model = "", at: Int?
+    var entries: [Record] = [], model = "", at: Int?, inherited = false
     var handbacks = Set<String>()
     mutating func add(_ e: Record) {
       var e = e
@@ -222,12 +222,20 @@ enum Chat {
   private static func codex(_ o: Record, _ into: inout Reading) {
     let p = o["payload"] as? Record ?? [:]
     switch text(o["type"]) {
+    // A subagent's file may begin with its caller's, cut off where it was sent off.
+    case "session_meta": if text(p["thread_source"]) == "subagent", !text(p["forked_from_id"]).isEmpty { into.inherited = true }
     case "turn_context": if !text(p["model"]).isEmpty { into.model = text(p["model"]) }
     case "compacted": into.say("mark", "Earlier conversation compacted")
     case "event_msg":
-      if text(p["type"]) == "turn_aborted" { into.say("mark", "Interrupted") }
+      if text(p["type"]) == "turn_aborted" {
+        if into.inherited { into.entries = []; into.inherited = false } else { into.say("mark", "Interrupted") }
+      }
       // Each is written once it is over, so a call comes together with its result.
       if text(p["type"]) == "item_completed", let item = p["item"] as? Record { codexItem(item, &into) }
+    case "response_item" where text(p["type"]) == "agent_message":
+      // What a subagent says to its caller. What the caller says to it can't be read.
+      let all = parts(p["content"])
+      if let at = all.range(of: "\nPayload:\n"), !trim(String(all[at.upperBound...])).isEmpty { into.add(helper(text(p["author"]), "", "", 0, String(all[at.upperBound...]))) }
     default: break
     }
   }
@@ -266,6 +274,19 @@ enum Chat {
       let name = text(item["tool"])
       did(name.isEmpty ? "Tool" : name, toolArg(item["arguments"] as? Record ?? [:]), parts((item["result"] as? Record)?["content"]), failed)
     case "WebSearch", "Extension": if !text(item["query"]).isEmpty { did("WebSearch", text(item["query"]), "", failed) }
+    case "ImageGeneration": did("GenerateImage", text(item["revised_prompt"]), "", failed)
+    case "SubAgentActivity": // known by its place among the others, "/root/read_the_docs", and by its conversation's id
+      let who = text(item["agent_path"]), thread = text(item["agent_thread_id"])
+      switch text(item["kind"]) {
+      case "started":
+        let name = who.components(separatedBy: "/").last!.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+        into.add(["r": "tool", "n": "Agent", "a": cut(name.prefix(1).uppercased() + name.dropFirst(), 240), "id": who])
+        into.add(helper(who, thread, "running", 0, ""))
+      case "interacted": into.add(helper(who, thread, "running", 0, "")) // written to, so it works again
+      case "completed": into.add(helper(who, thread, "done", 0, ""))
+      case "interrupted": into.add(helper(who, thread, "stopped", 0, ""))
+      default: break
+      }
     case "ImageView": did("Read", text(item["path"]), "", false)
     default: break
     }
@@ -288,7 +309,8 @@ enum Chat {
   private static let agyTools = [
     "run_command": "Bash", "read_file": "Read", "view_file": "Read", "write_file": "Write", "edit_file": "Edit",
     "grep_search": "Grep", "find_by_name": "Glob", "search_web": "WebSearch", "read_url_content": "WebFetch",
-    "invoke_subagent": "Agent", "ask_question": "AskUserQuestion",
+    "invoke_subagent": "Agent", "ask_question": "AskUserQuestion", "update_steps": "TodoWrite", "send_message": "SendMessage",
+    "generate_image": "GenerateImage", "manage_task": "TaskOutput", "manage_subagents": "TaskOutput",
   ]
 
   /// A line a step. A call has no id: its results are the steps right after it, in order, so a step's number says whose
@@ -311,26 +333,50 @@ enum Chat {
       var e: Record = ["r": "res", "t": cut(t, 600), "err": number(o["exit_code"]) != 0 || text(o["status"]) == "ERROR", "id": "\(step)"]
       let answers = agyAnswers(t)
       if !answers.isEmpty { e["answers"] = answers }
+      if t.hasPrefix("Message sent to \"") { e["agent"] = ["id": between(t, "Message sent to \"", "\""), "state": "running"] } // one that had ended works again
       if t.hasPrefix("Created the following subagent") { e = helper("\(step)", between(t, "\"conversationId\":  \"", "\""), "running", 0, "") }
       into.add(e)
     case "SYSTEM_MESSAGE": // a subagent says so when it is done; a command is a task of the conversation's, with a / in its name
-      let from = between(content, " sender=", " ")
-      if !from.isEmpty, from != "system", !from.contains("/") { into.add(helper("", from, "done", 0, between(content, " content=", "</SYSTEM_MESSAGE>"))) }
+      let from = between(content, " sender=", " "), said = between(content, " content=", "</SYSTEM_MESSAGE>")
+      if from.isEmpty || from == "system" || from.contains("/") { break }
+      if step == 0, o["step_index"] != nil { into.say("u", trim(said)) } // what a subagent's conversation begins with: its task
+      else { into.add(helper("", from, "done", 0, said)) }
     default: break
     }
   }
 
-  /// Each argument is JSON of its own, inside a string.
-  private static func agyCall(_ c: Record, _ id: String) -> Record {
-    let args = (c["args"] as? Record ?? [:]).mapValues { v in
-      (v as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8), options: .fragmentsAllowed) } ?? v
+  /// An argument is JSON of its own, inside a string. A long one is cut off in the middle of that, and says so.
+  private static func agyArg(_ v: Any) -> Any {
+    guard let s = v as? String else { return v }
+    func read(_ s: String) -> Any? { try? JSONSerialization.jsonObject(with: Data(s.utf8), options: .fragmentsAllowed) }
+    if let v = read(s) { return v }
+    guard s.hasPrefix("\""), let end = s.range(of: "\n<truncated ", options: .backwards)?.lowerBound else { return s }
+    var body = s[..<end]
+    for _ in 0..<12 where !body.isEmpty { // less what is left of an escape
+      if let t = read(body + "\"") as? String { return t + "…" }
+      body.removeLast()
     }
-    let known = text(c["name"]), name = agyTools[known] ?? (known.isEmpty ? "Tool" : known)
-    var arg = ""
-    for k in ["CommandLine", "Path", "AbsolutePath", "Role", "Query", "query", "Pattern", "Url", "toolSummary", "Prompt"] where arg.isEmpty { arg = firstLine(trim(text(args[k]))) }
+    return s
+  }
+
+  private static func agyCall(_ c: Record, _ id: String) -> Record {
+    let args = (c["args"] as? Record ?? [:]).mapValues(agyArg)
+    let known = text(c["name"]), said = firstLine(trim(text(args["toolSummary"])))
+    var name = agyTools[known] ?? (known.isEmpty ? "Tool" : known), arg = ""
+    for k in ["CommandLine", "Path", "AbsolutePath", "Role", "Query", "query", "Pattern", "Url", "Message", "Prompt"] where arg.isEmpty { arg = firstLine(trim(text(args[k]))) }
+    if agyTools[known] == nil, !said.isEmpty { name = said; arg = "" } // any other says itself what it is for
+    if name == "TaskOutput", text(args["Action"]) == "kill" { name = "TaskStop" }
     var e: Record = ["r": "tool", "n": name, "id": id, "a": arg]
     switch name {
-    case "Edit": e["was"] = cut(text(args["Target"]), 2000); e["is"] = cut(text(args["Replacement"]), 2000)
+    case "Edit":
+      let edits = [args] + list(args["Edits"])
+      func all(_ k: String) -> String { edits.count == 1 ? text(args[k]) : edits.dropFirst().map { text($0[k]) }.joined(separator: "\n") }
+      e["was"] = cut(all("Target"), 2000); e["is"] = cut(all("Replacement"), 2000)
+    case "TodoWrite":
+      let todos = list(args["steps"]).map { v -> Record in
+        ["content": cut(text(v["title"]), 240), "status": text(v["status"]) == "done" ? "completed" : text(v["status"])]
+      }
+      if !todos.isEmpty { e["todos"] = todos }
     case "Write": e["is"] = cut(text(args["Content"]), 2000)
     case "AskUserQuestion":
       let qs = args["questions"] as? [Any] ?? []

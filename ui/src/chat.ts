@@ -5,7 +5,7 @@ import { mobile, rpc } from './bridge'
 import { face } from './faces'
 import { onSaid, sharedOn, through } from './connect'
 import { promptEmpty } from './actions'
-import { type Session, isAgent, isLive, isWorking, lastRun, person, sess, ws } from './store'
+import { type Session, isAgent, isLive, isWorking, lastRun, person, rt, sess, ws } from './store'
 import { terms } from './term'
 import { h, icon, place, setKids } from './ui'
 import { type ChatEntry } from './views'
@@ -263,6 +263,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     const before = list.childElementCount
     for (const e of entries) {
       // What a tool was given is the agent's own writing: one that isn't as expected is left out, not the rest.
+      if (e.t) e.t = e.t.replace(/\r/g, '') // a command's output may end its lines twice
       try { entry(e) } catch (x) { console.error(x) }
     }
     helped()
@@ -343,9 +344,10 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       open ? h('button', { class: 'm-agent-open', onclick: () => around.helper!(a.id!, a.row.querySelector('b')!.textContent!) }, tr('Show Conversation')) : null))
   }
 
-  /** Says how the subagents are doing. One in the background ends with the run that sent it off, and nothing says so. */
+  /** Says how the subagents are doing. One in the background ends with the run that sent it off, and nothing says so.
+   *  Nor does Antigravity of one that ended with a no: it is only gone from those the session waits for. */
   function helped(): void {
-    const s = sess(sid), since = s && isLive(sid) ? lastRun(s)?.started ?? 0 : Infinity
+    const s = sess(sid), since = !s || !isLive(sid) ? Infinity : s.kind === 'agy' && rt(sid).agent === 'ready' && !isWorking(sid) ? Date.now() - 5000 : lastRun(s)?.started ?? 0
     for (const a of helpers.values()) {
       const state = a.state === 'running' && a.from && a.from < since ? 'stopped' : a.state, small = a.row.querySelector('small')!
       if (state !== a.shown) {
@@ -587,9 +589,17 @@ export function doing(tool: string, arg: string): { icon: string; now: string; d
     case 'Grep': case 'Glob': return say('search', tr('Searching for'), tr('Searched for'))
     case 'WebFetch': case 'WebSearch': return say('open', tr('Looking up'), tr('Looked up'))
     case 'Task': case 'Agent': return say('agent', tr('Delegating'), tr('Delegated'))
+    case 'SendMessage': return say('chat', tr('Sending a message'), tr('Sent a message'))
+    case 'GenerateImage': return say('pencil', tr('Generating an image'), tr('Generated an image'))
+    case 'TaskOutput': return say('shell', tr('Checking on a task'), tr('Checked on a task'), '')
+    case 'TaskStop': return say('stop', tr('Stopping a task'), tr('Stopped a task'), '')
     case 'AskUserQuestion': return say('people', tr('Asking:'), tr('Asked:'))
     case 'ExitPlanMode': return say('file', tr('Proposing a plan'), tr('Proposed a plan'), '')
     case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': return say('check', tr('Planning'), tr('Updated the tasks'), '')
-    default: return say('gear', tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' '), tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' '))
+    default: {
+      // A name for a program is spelled out. One in words stays as it is, the names of files in it too.
+      const name = tool.includes(' ') ? tool : tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' ')
+      return say('gear', name, name)
+    }
   }
 }
