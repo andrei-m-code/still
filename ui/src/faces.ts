@@ -1,8 +1,8 @@
 // People as bubbles: their picture, or their initials on a color of their own, wherever they are.
 
-import { deviceOf, front, isOnline, present, sharedOn, writers } from './connect'
+import { front, isOnline, present, sharedOn, writers } from './connect'
 import { type Project, type Session, mine, person, proj, sess, ws } from './store'
-import { h, icon } from './ui'
+import { h } from './ui'
 import { tr } from './words'
 
 /** A picture a server sends is shown only as what it says it is: it goes into a style. */
@@ -20,12 +20,9 @@ export function bubble(name: string, id: string, avatar: string | undefined, tit
   return h('span', { class: ['face', pic ? 'pic' : '', cls].filter(Boolean).join(' '), title: title || null, 'data-who': id, style: `--hue:${n % 360}${pic ? `;background-image:url("${pic}")` : ''}` }, pic ? null : initials(name))
 }
 
-/** Someone on a server; you, on another of your devices, as that device. */
+/** Someone on a server. */
 export function face(host: string, id: string | undefined, title: string, cls = ''): HTMLElement {
-  const h_ = ws.hosts?.[host]
-  const on = id && id === h_?.person ? deviceOf(host, id) : undefined
-  if (on) return h('span', { class: ['face me', cls].filter(Boolean).join(' '), 'data-who': id, title: on === 'phone' ? tr('You, on your phone') : tr('You, on another computer') }, icon(on))
-  return bubble(person(host, id), id ?? '', h_?.people?.[id ?? '']?.avatar, title, cls)
+  return bubble(person(host, id), id ?? '', ws.hosts?.[host]?.people?.[id ?? '']?.avatar, title, cls)
 }
 
 /** You, on what you have in front yourself, as others see you there. It is there at once and doesn't pop in. */

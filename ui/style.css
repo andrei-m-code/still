@@ -392,12 +392,14 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 /* A project is a heading, as in Finder's sidebar: small, quiet, with air above it. The one in front is brighter. */
 .proj { height: 26px; margin-top: 14px; gap: 2px; font-size: 11px; font-weight: 600; letter-spacing: .01em; }
 .sess-list > .proj:first-child { margin-top: 2px; }
-/* A computer over its projects, once there is more than one to show: a quiet bar, so that what is on another
-   computer stands apart from what is here. Its light is on while it is connected. */
-.row.dev { height: 28px; margin-top: 14px; gap: 7px; background: var(--hover); font-size: 12px; font-weight: 600; }
+/* A computer over its projects, once there is more than one to show: an outlined bar, fainter than a selected
+   session, so that what is on another computer stands apart from what is here. Its icon and its light are green
+   while it is connected. */
+.row.dev { height: 28px; margin-top: 14px; gap: 7px; background: color-mix(in srgb, var(--hover) 40%, transparent); box-shadow: inset 0 0 0 1px var(--sep-strong); font-size: 12px; font-weight: 600; }
 .sess-list > .dev:first-child { margin-top: 2px; }
-.row.dev:hover { background: var(--press); }
+.row.dev:hover { background: var(--hover); }
 .row.dev > svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
+.row.dev.on > svg.i { color: var(--ok); }
 .row.dev .name { flex: 0 1 auto; color: var(--text2); }
 .row.dev.off .name, .row.dev.off > svg.i { opacity: .55; }
 .row.dev .badge { flex: none; font-weight: 500; }

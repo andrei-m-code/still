@@ -46,13 +46,17 @@ let told = ''
 /** Whether a server answers right now. */
 export const isOnline = (host: string | undefined): boolean => !!host && online.has(host)
 
+/** Whether what a connection has in front is shown here: someone else's always. Your own other devices only on a
+ *  phone, which says what your computer has open; on a computer you are where its window is, and nowhere else. */
+const shows = (t: There, me: string | undefined): boolean => t.person !== me || (mobile && !!t.other)
+
 /** The people who have a project open, other than you, and the ones looking at one of its sessions. */
 export function present(p: Project, sid?: string): string[] {
   const sh = p.shared
   if (!sh) return []
   const me = hosts()[sh.host]?.person
   const out = new Set<string>()
-  for (const t of here.get(sh.host) ?? []) if ((t.person !== me || t.other) && t.project === sh.id && (!sid || t.session === sid)) out.add(t.person)
+  for (const t of here.get(sh.host) ?? []) if (shows(t, me) && t.project === sh.id && (!sid || t.session === sid)) out.add(t.person)
   return [...out]
 }
 
@@ -123,7 +127,7 @@ export function whereabouts(p: Project): { id: string; name: string; what: strin
   const me = hosts()[sh.host]?.person
   const out = new Map<string, { id: string; name: string; what: string; sid?: string; rank: number }>()
   for (const t of here.get(sh.host) ?? []) {
-    if ((t.person === me && !t.other) || t.project !== sh.id) continue
+    if (!shows(t, me) || t.project !== sh.id) continue
     const s = t.session ? sess(t.session) : undefined
     const what = s ? (writers(s.id).includes(t.person) ? tr('typing in {name}', { name: s.name }) : tr('in {name}', { name: s.name }))
       : t.file ? (t.diff ? tr('looking at changes to {file}', { file: basename(t.file) }) : tr('reading {file}', { file: basename(t.file) })) : tr('in the project')
@@ -169,7 +173,7 @@ export function readers(p: Project | undefined, path: string, diff = false): str
   const me = hosts()[sh.host]?.person
   const out = new Set<string>()
   for (const t of here.get(sh.host) ?? []) {
-    if ((t.person === me && !t.other) || t.project !== sh.id || !t.file) continue
+    if (!shows(t, me) || t.project !== sh.id || !t.file) continue
     if (reads(t.file, !!t.diff, path, diff)) out.add(t.person)
   }
   return [...out]

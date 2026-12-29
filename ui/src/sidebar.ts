@@ -819,7 +819,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
   const on = d.host ? isOnline(d.host) : mine && isOnline(mine) ? true : undefined
   const open = !ws.sidebar.folded?.includes(d.host)
   const says = d.host ? deviceSays(d.host) : mine ? deviceSays(mine) : ''
-  const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on === false && d.host ? ' off' : ''), 'data-dev': d.host, title: says },
+  const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on ? ' on' : '') + (on === false && d.host ? ' off' : ''), 'data-dev': d.host, title: says },
     icon(!d.host || host?.os === 'darwin' || host?.os === 'windows' ? 'computer' : 'server'),
     h('span', { class: 'name' }, d.host ? host?.name || tr('On a server') : tr('This {computer}')),
     n ? h('span', { class: 'badge' }, n) : null,

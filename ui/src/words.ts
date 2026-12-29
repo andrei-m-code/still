@@ -513,8 +513,6 @@ const table = {
   'Insert into “{name}”?': ['¿Insertar en “{name}”?', 'Insérer dans « {name} » ?', '插入到“{name}”？', 'Вставить в «{name}»?'],
   'The path belongs to {project} but “{name}” runs in {other}:': ['La ruta es de {project}, pero “{name}” se ejecuta en {other}:', 'Le chemin appartient à {project} mais « {name} » s’exécute dans {other} :', '该路径属于 {project}，但“{name}”在 {other} 中运行：', 'Этот путь из проекта {project}, а «{name}» работает в {other}:'],
   'Insert': ['Insertar', 'Insérer', '插入', 'Вставить'],
-  'You, on your phone': ['Tú, en tu teléfono', 'Vous, sur votre téléphone', '你，在手机上', 'Вы, с телефона'],
-  'You, on another computer': ['Tú, en otro equipo', 'Vous, sur un autre ordinateur', '你，在另一台电脑上', 'Вы, с другого компьютера'],
   '{name} is here': ['{name} está aquí', '{name} est ici', '{name} 在这里', '{name} здесь'],
   '{name}’s session': ['Sesión de {name}', 'Session lancée par {name}', '{name} 的会话', 'Сессия пользователя {name}'],
   'Command Palette': ['Paleta de comandos', 'Palette de commandes', '命令面板', 'Палитра команд'],
