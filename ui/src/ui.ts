@@ -115,6 +115,28 @@ const ANTIGRAVITY = 'M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.4
 
 /** The agents' own marks, each with the square it is drawn in. The rest are Still's, 16 by 16. */
 const MARKS: Record<string, [string, string]> = { agent: ['0 0 248 248', CLAUDE], codex: ['0 0 721 721', OPENAI], agy: ['8 9 96 96', ANTIGRAVITY] }
+// What style.css says of them, for where no stylesheet reaches: the color of a mark that has its own, and how much
+// OpenAI's is enlarged.
+const INK: Record<string, string> = { agent: '#d97757', agy: '#3186ff' }
+const GROW: Record<string, number> = { codex: 1.415 }
+
+const pictures = new Map<string, string>()
+/** A mark as a picture, for a menu, which draws no SVG: 16 points at three times that, as a `data:` URL. One with no
+ *  color of its own is black, to be drawn in the color of the text (`mono`). */
+function picture(name: string): string | undefined {
+  let url = pictures.get(name)
+  const d = MARKS[name]?.[1] ?? paths[name]
+  if (url == null && d) {
+    const [x, y, w, hgt] = (MARKS[name]?.[0] ?? '0 0 16 16').split(' ').map(Number), c = document.createElement('canvas'), g = c.getContext('2d'), k = GROW[name] ?? 1
+    if (!g) return undefined
+    c.width = c.height = 48
+    g.translate(24, 24); g.scale(k * 48 / w, k * 48 / hgt); g.translate(-x - w / 2, -y - hgt / 2)
+    if (MARKS[name]) { g.fillStyle = INK[name] ?? '#000'; g.fill(new Path2D(d)) }
+    else { g.lineWidth = 1.5; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(d)) }
+    pictures.set(name, (url = c.toDataURL('image/png')))
+  }
+  return url
+}
 
 export function icon(name: string, cls = ''): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
@@ -155,6 +177,8 @@ export interface MenuItem {
   label?: string; sep?: boolean; header?: boolean; disabled?: boolean; checked?: boolean; key?: string
   /** SF Symbol name shown before the label. */
   icon?: string
+  /** One of the page's own marks shown before the label, as an agent's logo: `agent`, `codex`, `agy`, `shell`. */
+  mark?: string
   /** Six colors drawn before the label as a small picture of a terminal: background, text, accent, then three of its colors. */
   swatch?: string[]
   run?: () => void; sub?: MenuItem[]
@@ -176,7 +200,8 @@ export async function popup(items: (MenuItem | false | null | undefined)[], x: n
       const id = String(n++)
       if (m.run) actions.set(id, m.run)
       if (m.slide) actions.set(id, m.slide)
-      return { id, slider: m.slider, grid: m.grid, value: m.value, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, note: m.note, icon: m.icon, swatch: m.swatch, sub: m.sub ? ser(m.sub) : undefined }
+      return { id, slider: m.slider, grid: m.grid, value: m.value, title: m.label, enabled: !m.disabled, checked: m.checked, key: m.key, header: m.header, note: m.note, icon: m.icon,
+        image: m.mark ? picture(m.mark) : undefined, mono: m.mark ? !INK[m.mark] : undefined, swatch: m.swatch, sub: m.sub ? ser(m.sub) : undefined }
     })
   const picked = await rpc<string | null>('menu', { items: ser(items), x, y }).catch(() => null)
   if (picked != null) { const [id, stop] = picked.split(':'); actions.get(id)?.(Number(stop)) }

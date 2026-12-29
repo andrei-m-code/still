@@ -107,13 +107,12 @@ export interface Settings {
   claudeArgs: string; claudeTheme?: boolean; codexArgs: string; agyArgs: string
   /** The model and effort new sessions start with. Empty leaves the choice to the agent. */
   claudeModel?: string; codexModel?: string; claudeEffort?: string; codexEffort?: string; agyModel?: string; agyEffort?: string
-  /** Pieces turned off in Settings: the sidebar's `btn.<agent>`, `usage.<agent>.session`, `usage.<agent>.week`
-   *  and `git.changes` (the count of uncommitted files), and the toolbar's `btn.awake`. */
+  /** Pieces turned off in Settings: the sidebar's `usage.<agent>.session`, `usage.<agent>.week`, `git.changes`
+   *  (the count of uncommitted files) and `session.icons` (what each session is, before its name), and the
+   *  toolbar's `btn.awake`. */
   hide?: string[]
   /** Off: Still doesn't update by itself, nor look for new versions. */
   updates?: false
-  /** How the Sessions list shows projects: as headings over their sessions, or (`tree`) as rows with their sessions indented. */
-  projects?: 'tree'
   /** What a session shows as until it is switched itself. Unset, an agent is its conversation, and a shell or a process
    *  its terminal. */
   agentView?: 'terminal'; shellView?: 'text'

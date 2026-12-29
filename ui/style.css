@@ -335,7 +335,6 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .row .acts .ibtn { width: 22px; height: 22px; }
 /* A project's buttons stay in place, all grey. */
 .row.proj .acts { display: flex; }
-.row.proj .ibtn svg.i-agent, .row.proj .ibtn svg.i-agy { fill: currentColor; }
 .ibtn:disabled { opacity: .35; background: none; color: var(--text2); }
 
 /* Removing: the row fades and a ring fills over the countdown; the × in it cancels. */
@@ -378,21 +377,29 @@ svg.i.i-agent { fill: #d97757; stroke: none; }
 svg.i.i-codex { fill: currentColor; stroke: none; scale: 1.415; }
 svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.off .name, .row.off .glyph { color: var(--text3); }
-/* Sessions sit flush under their project's heading. */
-.row.sess { padding-left: 8px; }
-.row.sess.nest { padding-left: 20px; }
-.row.sess:has(> .disc) > .name { flex: 0 1 auto; }
-.row .disc { flex: none; width: 16px; height: 22px; margin: 0 auto 0 -5px; display: flex; align-items: center; justify-content: center; color: var(--text3); }
+/* Sessions stand under their project's name. What folds has its arrow in front, as in a file list: a project's
+   before its folder, and under the folder a session's, for its background tasks, and History's. */
+.row.sess { padding-left: 46px; }
+.row.sess.nest { padding-left: 58px; }
+.row.sess > .glyph, .row .disc { flex: none; width: 16px; margin: 0 -2px 0 -22px; display: flex; align-items: center; justify-content: center; color: var(--text3); }
+.row.sess > .glyph svg { width: 10px; height: 10px; }
+/* What a session is, before its name (Session icons in Settings). It never moves: the ring at the right does. */
+.row.sess > svg.kind { width: 14px; height: 14px; margin-right: -3px; color: var(--text2); }
+.row.sess.off > svg.kind { opacity: .5; }
+.row .disc { height: 22px; }
 .row .disc svg { width: 10px; height: 10px; transition: transform .15s var(--ease); }
 .row .disc.open svg { transform: rotate(90deg); }
 .row .disc:hover { color: var(--text); }
 .tasks { position: relative; }
-.tasks::before { content: ''; position: absolute; left: 11.5px; top: 0; bottom: 13px; width: 1px; background: var(--sep-strong); }
-.row.task { height: 26px; padding-left: 22px; font-size: 12px; }
+.tasks::before { content: ''; position: absolute; left: 49.5px; top: 0; bottom: 13px; width: 1px; background: var(--sep-strong); }
+.row.task { height: 26px; padding-left: 60px; font-size: 12px; }
+.sess-list.icons .tasks::before { left: 52.5px; }
+.sess-list.icons .row.task { padding-left: 65px; }
 .row input.rename { flex: 1; min-width: 0; height: 22px; margin: 0 -4px; padding: 0 4px; border: 0; border-radius: 4px; outline: 2px solid var(--accent); background: var(--bg-raised); }
 
-/* A project is a heading, as in Finder's sidebar: small, quiet, with air above it. The one in front is brighter. */
-.proj { height: 26px; margin-top: 14px; gap: 2px; font-size: 11px; font-weight: 600; letter-spacing: .01em; }
+/* A project is a heading, as in Finder's sidebar: small, quiet, with air above it, the arrow that folds it and a
+   folder in the accent color. Its sessions stand under its name, so names make one column. */
+.proj { height: 26px; margin-top: 14px; gap: 2px; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
 .sess-list > .proj:first-child { margin-top: 2px; }
 /* A computer over its projects, once there is more than one to show: an outlined bar, fainter than a selected
    session, so that what is on another computer stands apart from what is here. Its icon and its light are green
@@ -405,15 +412,13 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.dev .name { flex: 0 1 auto; color: var(--text2); }
 .row.dev.off .name, .row.dev.off > svg.i { opacity: .55; }
 .row.dev .badge { flex: none; font-weight: 500; }
-.row.dev > .glyph { opacity: 0; }
-.row.dev:hover > .glyph, .row.dev:not(.open) > .glyph { opacity: 1; }
+.row.dev > .glyph { width: 16px; margin: 0 -4px 0 -2px; justify-content: center; }
 .row.dev .chev { width: 12px; height: 12px; color: var(--text3); transition: transform .15s var(--ease); }
 .row.dev.open .chev { transform: rotate(90deg); }
 .dev-light { flex: none; width: 7px; height: 7px; margin: 0 2px 0 auto; border-radius: 50%; background: var(--text3); opacity: .45; }
 .dev-light.on { background: var(--ok); opacity: 1; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 20%, transparent); }
 .dev + .proj { margin-top: 6px; }
-.sess-list.tree .dev + .proj { margin-top: 2px; }
-.dev-none { padding: 6px 8px 0; font-size: 11.5px; color: var(--text3); }
+.dev-none { padding: 6px 8px 0 46px; font-size: 11.5px; color: var(--text3); }
 /* How many files in the project's checkout are uncommitted: a dot and the count, which opens Changes. */
 .proj-changes { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 16px; margin-left: 5px; padding: 0 4px; border-radius: 4px; font-size: 10.5px; font-weight: 500; letter-spacing: 0; color: var(--text3); font-variant-numeric: tabular-nums; }
 /* Still Connect: a project on a server, and the people in it. */
@@ -469,37 +474,25 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .proj-changes::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
 .proj-changes:hover { background: var(--hover); color: var(--text); }
 .row.proj:hover { background: none; }
-.row.proj .name { flex: 0 1 auto; color: var(--text3); }
-.row.proj:hover .name { color: var(--text2); }
-.row.proj.cur .name { color: var(--text); }
-.row.proj > .glyph { width: 18px; height: 18px; align-items: center; justify-content: center; border-radius: 4px; opacity: 0; }
-.row.proj:hover > .glyph, .row.proj:not(.open) > .glyph { opacity: 1; }
+.row.proj > svg.i-folder { width: 15px; height: 15px; margin-right: 4px; color: var(--accent); fill: color-mix(in srgb, currentColor 30%, transparent); }
+.row.proj .name { flex: 0 1 auto; color: var(--text2); }
+.row.proj:hover .name { color: var(--text); }
+.row.proj > .glyph { width: 16px; height: 18px; margin: 0 1px 0 -2px; align-items: center; justify-content: center; border-radius: 4px; }
 .row.proj > .glyph:hover { background: var(--hover); }
 .row.proj > .glyph:hover .chev { color: var(--text); }
-.row.proj .acts { margin-left: auto; opacity: .6; }
-.row.proj:hover .acts, .row.proj.cur .acts { opacity: 1; }
+.row.proj .acts { margin-left: auto; opacity: 0; }
+.row.proj.bare:not(:hover) .acts { opacity: .6; }
+.row.proj:hover .acts, .row.proj .acts:focus-within { opacity: 1; }
+@media (hover: none) { .row.proj .acts { opacity: .6; } }
 .row.proj .acts .ibtn svg { width: 14px; height: 14px; }
 .row.proj input.rename { font-size: 12px; font-weight: 500; letter-spacing: 0; }
-/* The Tree layout (Settings, Sidebar): a project is a row with its arrow in front, and its sessions are indented under it. */
-.sess-list.tree .proj { height: 28px; margin-top: 0; gap: 8px; font-size: inherit; font-weight: 590; letter-spacing: normal; }
-.sess-list.tree .row.proj:hover { background: var(--hover); }
-.sess-list.tree .row.proj .name { flex: 1; color: var(--text2); }
-.sess-list.tree .row.proj.cur .name { color: var(--text); }
-.sess-list.tree .row.proj > .glyph { order: -1; width: auto; height: auto; opacity: 1; background: none; }
-.sess-list.tree .row.proj .acts { margin-left: 0; opacity: 1; }
-.sess-list.tree .row.proj .acts .ibtn svg { width: 16px; height: 16px; }
-.sess-list.tree .row.proj input.rename { font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
-.sess-list.tree .row.sess { padding-left: 38px; }
-.sess-list.tree .row.sess.nest { padding-left: 50px; }
-.sess-list.tree .row.sess:has(> .disc) > .name { flex: 1; }
-.sess-list.tree .row .disc { position: absolute; left: 8px; top: 0; bottom: 0; width: 16px; height: auto; margin: 0; }
-.sess-list.tree .tasks::before { left: 41.5px; }
-.sess-list.tree .row.task { padding-left: 52px; }
 .row.proj.lifting { opacity: .45; }
 .proj-drop { position: absolute; left: 10px; right: 10px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 3; }
 .proj .chev { width: 12px; height: 12px; color: var(--text3); transition: transform .15s var(--ease); }
 .proj.open .chev { transform: rotate(90deg); }
-.kids { overflow: hidden; }
+/* A line runs down from a project's arrow past what is in it, as one does from a session past its background tasks. */
+.kids { position: relative; overflow: hidden; }
+.kids::before { content: ''; position: absolute; left: 13.5px; top: 1px; bottom: 6px; width: 1px; background: var(--sep-strong); }
 
 .branch { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--text3); max-width: 120px; }
 .branch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

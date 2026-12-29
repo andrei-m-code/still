@@ -129,12 +129,11 @@ function readSettings(f: Rec): Partial<Settings> {
   if (typeof f.fontFamily === 'string') out.fontFamily = line(f.fontFamily)
   if (theme(f.theme) || f.theme === 'system') out.theme = f.theme
   if (LANGS.some(([id]) => id === f.language)) out.language = f.language
-  if (f.projects === 'tree') out.projects = 'tree'
   if (f.agentView === 'terminal') out.agentView = 'terminal'
   if (f.shellView === 'text') out.shellView = 'text'
   if (f.snap === 'fine' || f.snap === 'coarse') out.snap = f.snap
   if (f.awakeWhen === 'always') out.awakeWhen = 'always'
-  if (Array.isArray(f.hide)) out.hide = f.hide.filter(k => /^(btn|usage|git)\.[a-z.]{1,40}$/.test(str(k)))
+  if (Array.isArray(f.hide)) out.hide = f.hide.filter(k => /^(btn|usage|git|session)\.[a-z.]{1,40}$/.test(str(k)))
   if (isRec(f.keys)) out.keys = Object.fromEntries(Object.entries(f.keys).filter(([k, v]) => commands.some(c => c.id === k) && typeof v === 'string' && v.length < 60))
   return out as Partial<Settings>
 }

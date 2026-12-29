@@ -90,6 +90,9 @@
   // ---------------------------------------------------------------- menu
 
   const swatch = c => el('span', { class: 'pf-swatch', style: `background:${c[0]};color:${c[2]}` }, '❯')
+  // One of the page's marks, as the picture it drew: in its own colors, or (`mono`) in the color of the text.
+  const mark = it => el('span', { class: 'pf-mark' + (it.mono ? ' mono' : ''),
+    style: !it.image ? undefined : it.mono ? `-webkit-mask-image:url(${it.image});mask-image:url(${it.image})` : `background-image:url(${it.image})` })
 
   function menu({ items = [], x = 0, y = 0 }) {
     return new Promise(resolve => {
@@ -117,7 +120,7 @@
       const open = (list, left, top, depth, flipFrom) => {
         cut(depth)
         const panel = el('div', { class: 'pf-menu', role: 'menu' })
-        const checks = list.some(i => i.checked)
+        const checks = list.some(i => i.checked), marks = list.some(i => i.image)
         for (const it of list) {
           if (it.sep) { panel.append(el('hr')); continue }
           if (it.header) { panel.append(el('div', { class: 'pf-head' }, it.title || '')); continue }
@@ -137,6 +140,7 @@
           const row = el('button', { class: 'pf-item', role: 'menuitem', disabled: it.enabled === false },
             checks && el('span', { class: 'pf-check' }, it.checked ? '✓' : ''),
             it.swatch?.length === 6 && swatch(it.swatch),
+            marks && mark(it),
             el('span', { class: 'pf-title' }, it.title || '', it.note ? el('small', {}, it.note) : null),
             it.key && el('span', { class: 'pf-key' }, it.key),
             it.sub && el('span', { class: 'pf-arrow' }, '›'))

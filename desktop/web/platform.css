@@ -32,6 +32,8 @@ html:not([data-theme]) #sidebar { background: #efefec; }
 .pf-arrow { color: inherit; opacity: .6; }
 .pf-key { margin-left: 14px; flex: none; font-size: 11px; color: var(--text3); }
 .pf-item:hover:not(:disabled) .pf-key { color: rgba(255, 255, 255, .8); }
+.pf-mark { flex: none; width: 16px; height: 16px; background: center / contain no-repeat; }
+.pf-mark.mono { background: currentColor; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
 .pf-swatch { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 14px; border-radius: 4px; font: 9px var(--mono); box-shadow: 0 0 0 1px var(--sep); }
 .pf-slider { padding: 5px 10px; }
 .pf-slider div { display: flex; justify-content: space-between; }

@@ -621,11 +621,15 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
       })
     : h('span', { class: 'name' }, s.name)
   const since = removingSince(s.id)
+  // What it is, before its name (Session icons in Settings): its agent's logo, a shell's or a process's mark. It
+  // stays still: the ring at the right says that it works.
+  const kind = shown('session.icons') ? icon(kindIcon(s.kind), 'kind') : null
+  const named = kind ? [kind, name] : [name]
   if (since !== undefined) {
     // The ring fills over the countdown, picking up where it was if the list re-renders.
     row.classList.add('removing')
     row.title = tr('Removing · click the ring to cancel')
-    row.append(name, h('span', { class: 'acts' }, removeRing(s.id, since)))
+    row.append(...named, h('span', { class: 'acts' }, removeRing(s.id, since)))
     return row
   }
   const acts = h('span', { class: 'acts' })
@@ -637,15 +641,14 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const st = statusText(s)
   const tasks = nest ? [] : runningTasks(s)
   const open = s.tasksOpen === true
-  // The name, then at the right what it is doing, which is where it asks for you too. What kind of session it is
-  // shows on its tab and its window, and in the row's tooltip.
-  row.append(name, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
+  // The name, then at the right what it is doing, which is where it asks for you too.
+  row.append(...named, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
   // Whose it is and whoever has it in front right now, as one stack.
   const who = sessionFaces(s)
   if (who) name.after(who)
   if (tasks.length) {
-    // The arrow for its background tasks follows the name.
-    name.after(h('span', {
+    // The arrow for its background tasks stands before the name, under its project's folder.
+    named[0].before(h('span', {
       class: 'disc' + (open ? ' open' : ''), title: open ? tr('Hide background tasks') : tr('Show background tasks'),
       onclick: (e: Event) => { e.stopPropagation(); s.tasksOpen = !open; save(); renderSessions() },
     }, icon('chev')))
@@ -785,19 +788,15 @@ let hasCodex = false, hasAgy = false
 void envInfo().then(e => { hasCodex = !!e.codex; hasAgy = !!e.agy; if (hasCodex || hasAgy) invalidate('sidebar') }).catch(() => {})
 
 // Next to the project name: one click starts Claude (or Codex or Antigravity, when installed); right-click offers a shell or a process.
-function newClaudeButton(p: Project): HTMLElement {
-  const b = ibtn('agent', tr('New Claude · right-click for another agent or a shell'), () => newSession('claude', { rootId: p.roots[0]?.id }))
-  b.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); void menuAt(b, newMenu(p)) })
-  return b
-}
-
+/** What a project's + and its menu start: the agents that are installed, each with its logo, and a shell. What
+ *  another computer has isn't known here, so one of its projects is offered them all. */
 function newMenu(p: Project): MenuItem[] {
-  const root = p.roots[0]
+  const root = p.roots[0], there = !!root?.host
   return [
-    { label: tr('New Claude'), key: keyLabel('newClaude'), run: () => newSession('claude', { rootId: root?.id }) },
-    { label: tr('New Codex'), key: keyLabel('newCodex'), run: () => newSession('codex', { rootId: root?.id }) },
-    { label: tr('New Antigravity'), key: keyLabel('newAgy'), run: () => newSession('agy', { rootId: root?.id }) },
-    { label: tr('New Shell'), key: keyLabel('newShell'), run: () => newSession('shell', { rootId: root?.id }) },
+    { label: tr('New Claude'), mark: 'agent', key: keyLabel('newClaude'), run: () => newSession('claude', { rootId: root?.id }) },
+    ...(hasCodex || there ? [{ label: tr('New Codex'), mark: 'codex', key: keyLabel('newCodex'), run: () => newSession('codex', { rootId: root?.id }) }] : []),
+    ...(hasAgy || there ? [{ label: tr('New Antigravity'), mark: 'agy', key: keyLabel('newAgy'), run: () => newSession('agy', { rootId: root?.id }) }] : []),
+    { label: tr('New Shell'), mark: 'shell', key: keyLabel('newShell'), run: () => newSession('shell', { rootId: root?.id }) },
   ]
 }
 
@@ -819,9 +818,9 @@ function deviceRow(d: Device, n: number): HTMLElement {
   const says = d.host ? deviceSays(d.host) : mine ? deviceSays(mine) : ''
   const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on ? ' on' : '') + (on === false && d.host ? ' off' : ''), 'data-dev': d.host, title: says },
     icon(!d.host || host?.os === 'darwin' || host?.os === 'windows' ? 'computer' : 'server'),
+    h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')),
     h('span', { class: 'name' }, d.host ? host?.name || tr('On a server') : tr('This {computer}')),
     n ? h('span', { class: 'badge' }, n) : null,
-    h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')),
     on === undefined ? null : h('span', { class: 'dev-light' + (on ? ' on' : ''), title: on ? tr('Online') : tr('Offline') }))
   row.addEventListener('click', () => {
     const was = ws.sidebar.folded ?? []
@@ -936,14 +935,7 @@ function renderSessions(): void {
     }
   }
 
-  // Projects are headings over their sessions, or, with the Tree layout in Settings, rows of a tree under one label.
-  const tree = ws.settings.projects === 'tree'
-  sessionsEl.classList.toggle('tree', tree)
-  if (tree) {
-    out.push(h('div', { class: 'sec' }, h('span', { class: 'grow' }, tr('Projects')),
-      ibtn('canvas', tr('New Canvas'), () => promptCanvas()), mayAdd() ? ibtn('plus', boot.web ? tr('Add Project') : tr('Open Workspace'), () => openFolder()) : null))
-  }
-
+  sessionsEl.classList.toggle('icons', shown('session.icons'))
   // With more than one computer to show, each is a row over its projects.
   const devs = devices(), grouped = devs.length > 1
   if (!grouped && !devs[0]?.projects.length) {
@@ -951,7 +943,6 @@ function renderSessions(): void {
       : mayAdd() ? tr('Add a workspace on the server to start sessions in it.') : tr('A super admin can let you into one. It shows up here as soon as they do.')))
   }
 
-  const activeProject = cv()?.project
   // Uncommitted files beside each project: the checkouts not read yet are read now.
   const marks = shown('git.changes')
   if (marks) void scanChanges()
@@ -976,8 +967,11 @@ function renderSessions(): void {
     const onRow = new Set(!p.open ? [] : [...active, ...(p.historyOpen ? history : [])].map(s => s.id))
     const elsewhere = p.shared ? whereabouts(p).filter(w => !w.sid || !onRow.has(w.sid)) : []
     const at = front(), own = at.p === p && !onRow.has(at.sid) ? ownFace(p) : null
-    // The name, then the arrow that folds it: after the name on hover or while folded, or before it in the Tree layout.
-    const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (activeProject === p.id ? ' cur' : ''), title: root ? tildify(root.path) : '', 'data-dev': d.host },
+    // The arrow that folds it, a folder and its name, as in a file list (the user's wish). Its + shows under the
+    // pointer, and stays on a project with nothing in it, which has no other way to begin.
+    const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (active.length ? '' : ' bare'), title: root ? tildify(root.path) : '', 'data-dev': d.host },
+      h('span', { class: 'glyph', title: p.open ? tr('Fold') : tr('Unfold'), onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
+      icon('folder'),
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
         : h('span', { class: 'name' }, p.name),
@@ -991,11 +985,7 @@ function renderSessions(): void {
       })], elsewhere.slice(4).map(w => tr('{name} is {what}', { name: w.name, what: w.what })), p.id),
       loose ? h('span', { class: 'proj-changes', title: `${tr('{n} uncommitted {n#file|files}', { n: loose })}\n${tr('Click to show Changes')}`,
         onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
-      h('span', { class: 'glyph', title: p.open ? tr('Fold') : tr('Unfold'), onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
-      h('span', { class: 'acts' },
-        hasAgy && shown('btn.agy') ? ibtn('agy', `${tr('New Antigravity')}  ${keyLabel('newAgy')}`, () => newSession('agy', { rootId: p.roots[0]?.id })) : null,
-        hasCodex && shown('btn.codex') ? ibtn('codex', `${tr('New Codex')}  ${keyLabel('newCodex')}`, () => newSession('codex', { rootId: p.roots[0]?.id })) : null,
-        shown('btn.claude') ? newClaudeButton(p) : null))
+      h('span', { class: 'acts' }, ibtn('plus', tr('New session'), e => void menuAt(e.currentTarget as Element, newMenu(p)))))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
     head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; renderSessions() } })
     head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph, .proj-changes, .faces')) beginProjectRename(p.id) })
