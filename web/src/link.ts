@@ -6,7 +6,7 @@ import { type Device, sign } from './device'
 
 export const SPEAKS = 1
 const REPLAY_TAIL = 256 << 10
-const QUIET = 45_000
+const QUIET = 12_000
 
 /** `cloud`: the connection came through Still Cloud, which says who this is. */
 export interface Hello { v: number; name: string; pin: string; nonce: string; version: string; os: string; accounts?: boolean; setup?: boolean; cloud?: string; linked?: string }
@@ -41,6 +41,7 @@ export class Link {
   private runs = new Map<string, number>()
   private dead = false
   private heard = 0
+  private asked = false
   private watch = 0
   listener: Listener = { event: () => {}, frame: () => {}, down: () => {} }
 
@@ -81,9 +82,12 @@ export class Link {
   /** A browser doesn't show pings, so a connection that has said nothing for a while is asked something. */
   check(): void {
     if (this.dead || !this.up || Date.now() - this.heard < QUIET) return
+    if (this.asked) return
+    this.asked = true
     const before = this.heard
-    void this.call('account').catch(() => {})
-    window.setTimeout(() => { if (this.heard === before) this.close('The connection to the server was lost.') }, 8_000)
+    // No server knows this request. That it says so, in a few bytes, is all there is to hear.
+    void this.call('ping').catch(() => {})
+    window.setTimeout(() => { this.asked = false; if (this.heard === before) this.close('The connection to the server was lost.') }, 8_000)
   }
 
   private read(msg: Uint8Array): void {
@@ -115,7 +119,7 @@ export class Link {
       if (o.e === 'hello') {
         if (o.d.v > SPEAKS) { this.close('This server is newer than this page. Reload it.'); return }
         this.hello = o.d
-        this.watch = window.setInterval(() => this.check(), 15_000)
+        this.watch = window.setInterval(() => this.check(), 4_000)
         this.greet?.(o.d)
         this.greet = undefined
       } else if (o.e === 'bye') this.lastWord = o.d?.reason ?? ''

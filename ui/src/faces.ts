@@ -1,6 +1,6 @@
 // People as bubbles: their picture, or their initials on a color of their own, wherever they are.
 
-import { front, isAway, isOnline, present, sharedOn, writers } from './connect'
+import { isAway, present, self, sharedOn, writers } from './connect'
 import { type Project, type Session, mine, person, proj, sess, ws } from './store'
 import { calm } from './motion'
 import { h } from './ui'
@@ -49,11 +49,13 @@ export function placed(host: string, id: string, title: string, said = false): H
   return face(host, id, away && !said ? tr('{name} is away', { name: person(host, id) }) : title, away ? 'away' : '')
 }
 
-/** You, on what you have in front yourself, as others see you there. It is there at once and doesn't pop in. */
+/** You, where you are (`self`), as others see you there. It is there at once and doesn't pop in, and stays while the
+ *  server is out of reach: this window has it in front all the same. */
 export function ownFace(p: Project | undefined): HTMLElement | null {
   const host = p?.shared?.host, h_ = ws.hosts?.[host ?? '']
-  if (!host || !h_?.person || !isOnline(host)) return null
-  const el = bubble(person(host, h_.person), h_.person, h_.people?.[h_.person]?.avatar, tr('You are here'))
+  if (!host || !h_?.person) return null
+  const { on, away } = self()
+  const el = bubble(person(host, h_.person), h_.person, h_.people?.[h_.person]?.avatar, on === 'phone' ? tr('You are here, on your phone') : on ? tr('You are here, on another computer') : tr('You are here'), away ? 'away' : '')
   delete el.dataset.who
   return el
 }
@@ -64,7 +66,7 @@ export function lookers(sid: string): HTMLElement[] {
   if (!p?.shared) return []
   const host = p.shared.host, who = writers(sid)
   const faces = [...new Set([...present(p, sid), ...who])].slice(0, 3).map(id => placed(host, id, tr('{name} is here', { name: person(host, id) })))
-  const own = front().sid === sid ? ownFace(p) : null
+  const own = self().sid === sid ? ownFace(p) : null
   if (own) faces.unshift(own)
   return who.length ? [...faces, h('span', { class: 'dots', title: typingWords(host, who, who.length) }, h('i'), h('i'), h('i'))] : faces
 }
@@ -83,12 +85,8 @@ export function typingLine(host: string, who: string[]): Node[] {
   return [...who.slice(0, 3).map(id => face(host, id, '')), h('span', null, typingWords(host, who, who.length)), h('span', { class: 'dots' }, h('i'), h('i'), h('i'))]
 }
 
-/** Whose session it is, when that is someone else: unless they are looking at it, and their bubble is there already. */
-export function ownerFace(s: Session, cls = ''): HTMLElement | null {
-  const p = proj(s.project)
-  if (!s.host || mine(s) || (p && [...present(p, s.id), ...writers(s.id)].includes(s.owner ?? ''))) return null
-  return face(s.host, s.owner, tr('{name}’s session', { name: person(s.host, s.owner) }), cls)
-}
+/** Whose session it is, when that is someone else's: in words, under the pointer. A face says only who is there. */
+export const whose = (s: Session): string => !s.host || mine(s) ? '' : tr('{name}’s session', { name: person(s.host, s.owner) })
 
 /** Faces as one stack, with a count for those it has no room for: who they are is under the pointer. */
 export function stack(faces: (HTMLElement | null)[], rest: string[] = [], at?: string): HTMLElement | null {
@@ -97,10 +95,10 @@ export function stack(faces: (HTMLElement | null)[], rest: string[] = [], at?: s
   return h('span', { class: 'faces', 'data-at': at ?? null }, ...shown, rest.length ? h('span', { class: 'face more', title: rest.join('\n') }, `+${rest.length}`) : null)
 }
 
-/** The stack on a session's row: whose it is, when that is someone else's, then whoever has it in front. */
+/** The stack on a session's row: whoever has it in front. */
 export function sessionFaces(s: Session): HTMLElement | null {
   const p = proj(s.project), host = p?.shared?.host
-  return stack([ownerFace(s), ...lookers(s.id)], host ? present(p!, s.id).slice(3).map(id => person(host, id)) : [])
+  return stack(lookers(s.id), host ? present(p!, s.id).slice(3).map(id => person(host, id)) : [])
 }
 
 /** A bubble that wasn't there a moment ago pops in. A row drawn again with the same people in it stays still. */

@@ -6,7 +6,7 @@ import {
 } from './actions'
 import { accountHost } from './account'
 import { readerFaces } from './explorer'
-import { lookers, ownerFace } from './faces'
+import { lookers, whose } from './faces'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
@@ -292,8 +292,8 @@ function fillBar(bar: HTMLElement, s: Session): void {
   bar.parentElement?.classList.toggle('needs', needsYou(s.id)) // the window glows while it waits for you,
   bar.parentElement?.classList.toggle('done', !needsYou(s.id) && doneUnseen(s.id)) // and after it finished, until you look
   const model = isAgent(s.kind) ? modelNow(s) : '', effort = isAgent(s.kind) ? effortNow(s) : ''
-  setKids(bar, [h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name' }, s.name),
-    ownerFace(s, 'own'), ...lookers(s.id),
+  setKids(bar, [h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name', title: whose(s) || null }, s.name),
+    ...lookers(s.id),
     model && h('span', { class: 'win-model', title: tr('Model') }, model), effort && h('span', { class: 'win-effort', title: tr('Effort') }, effortName(effort)),
     statusMark(s.id), acts].filter((x): x is HTMLElement => !!x))
 }

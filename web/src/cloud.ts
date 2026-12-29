@@ -11,7 +11,7 @@ import { tr, type Constant } from './words'
 
 interface Computer { id: string; name: string; os?: string; online: boolean; summary: string }
 interface Account { id: string; name: string; email: string; standing: string; may: boolean; left: string }
-interface Listing { account: Account; computers: Computer[] }
+interface Listing { account: Account; computers: Computer[]; at?: string }
 
 /** A computer of the account, and the connection to it while there is one. `why`: what kept the last try out,
  *  after `fails` of them in a row; it isn't tried again before `after`. */
@@ -48,7 +48,7 @@ async function connect(p: Peer): Promise<void> {
       p.link = undefined
       if (started) tell(() => w.__still.remote(p.c.id, 'down', { reason }))
       foot()
-      window.setTimeout(() => void look(), 800)
+      window.setTimeout(lookAgain, 800)
     },
   }
   try {
@@ -79,13 +79,13 @@ async function connect(p: Peer): Promise<void> {
 
 const again = (p: Peer): void => { p.why = ''; p.fails = 0; p.after = 0 }
 
-/** Follows the account: a computer that came on is connected to, and a change of what there is starts over. */
-async function look(): Promise<void> {
-  let now: Listing | null
-  try { now = await listing() } catch { return }
-  if (!now) return
-  if (!now.account.may || !now.computers.length) return leave('/account')
-  if (now.computers.length !== peers.size || now.computers.some(c => !peers.has(c.id))) return leave()
+/** Follows the account: a computer that came on is connected to, and a change of what there is starts over. The page
+ *  asks for the list as well, whenever Still Cloud has news of it (`hearNews`). */
+async function look(): Promise<Listing | null> {
+  const now = await listing()
+  if (!now) return null
+  if (!now.account.may || !now.computers.length) { leave('/account'); return null }
+  if (now.computers.length !== peers.size || now.computers.some(c => !peers.has(c.id))) { leave(); return null }
   account = now.account
   for (const c of now.computers) {
     const p = peers.get(c.id)!
@@ -94,7 +94,9 @@ async function look(): Promise<void> {
     if (c.online) void connect(p)
   }
   foot()
+  return now
 }
+const lookAgain = (): void => { void look().catch(() => {}) } // out of reach, it is asked again in a while
 
 // ------------------------------------------------------------ what the page asks
 
@@ -133,11 +135,20 @@ async function answer(m: string, a: any): Promise<unknown> {
       })
       return describe(p)
     }
-    case 'cloud.computers': return { ...await listing(), url: location.origin }
+    case 'cloud.computers': {
+      const now = await look()
+      if (!now) throw new Error('Still Cloud can’t be reached.')
+      return { ...now, url: location.origin }
+    }
+    case 'cloud.changes': {
+      const res = await fetch('changes?since=' + encodeURIComponent(a.since), { headers: { Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(35_000) })
+      if (!res.ok) throw new Error('Still Cloud can’t be reached.')
+      return res.json()
+    }
     case 'cloud.contacts': return cloudRequest(a.email ? 'contacts/remove' : 'contacts', a.email ? { email: a.email } : undefined)
     case 'cloud.unlink': {
       const result = await cloudRequest(`computers/${encodeURIComponent(a.id)}/remove`, {})
-      void look()
+      lookAgain()
       return result
     }
     case 'cloud.people': {
@@ -238,11 +249,11 @@ async function start(): Promise<void> {
   await boot(saved, env, up?.version ?? '', answer, send)
 
   // Back at the page: whatever couldn't be reached is tried now.
-  const wake = (): void => { for (const l of links()) l.check(); for (const p of peers.values()) p.after = 0; void look() }
+  const wake = (): void => { for (const l of links()) l.check(); for (const p of peers.values()) p.after = 0; lookAgain() }
   addEventListener('focus', wake)
   addEventListener('online', wake)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
-  window.setInterval(() => { if (!document.hidden) void look() }, 5000)
+  window.setInterval(() => { if (!document.hidden) lookAgain() }, 5000)
   // The sidebar is the page's to redraw: what was put under it is put back.
   const side = document.getElementById('sidebar')
   if (side) new MutationObserver(() => { if (!side.querySelector('.cloud-foot')) { drawn = ''; foot() } }).observe(side, { childList: true })

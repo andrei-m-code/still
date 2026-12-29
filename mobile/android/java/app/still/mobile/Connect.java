@@ -283,10 +283,23 @@ final class Connect {
         if (code == 401) { leaveCloud(); keep(null); reply.ok(null); return; }
         if (code != 200) { reply.fail("Still Cloud can’t be reached."); return; }
         try {
-          reply.ok(new JSONObject().put("url", at.url).put("account", orNull(said.opt("account"))).put("computers", orNull(said.opt("computers"))));
+          reply.ok(new JSONObject().put("url", at.url).put("account", orNull(said.opt("account"))).put("computers", orNull(said.opt("computers"))).putOpt("at", said.opt("at")));
         } catch (JSONException e) {
           reply.fail(e.getMessage());
         }
+      });
+    });
+  }
+
+  /** Waits for Still Cloud to say that the list of computers is no longer the one marked `since`. It holds the
+   *  request for up to 25 seconds, and then answers with the mark the list still has. */
+  void cloudChanges(String since, Reply reply) {
+    if (!since.matches("[0-9a-f]{1,64}")) { reply.fail("Bad request"); return; }
+    loop.execute(() -> {
+      Cloud at = signedIn();
+      if (at == null) { reply.ok(null); return; }
+      ask(at.url, at.token, "/app/changes?since=" + since, null, 35_000, (code, said) -> {
+        if (code == 200) reply.ok(said); else reply.fail("Still Cloud can’t be reached.");
       });
     });
   }
@@ -409,6 +422,10 @@ final class Connect {
   /** Asks Still Cloud one thing, on a thread of its own: the answer may take a while, and every server would wait
    *  for it here. `done` hears of it on this thread. */
   private void ask(String url, String token, String path, JSONObject post, Answered done) {
+    ask(url, token, path, post, 15_000, done);
+  }
+
+  private void ask(String url, String token, String path, JSONObject post, int within, Answered done) {
     Thread t = new Thread(() -> {
       int code = 0;
       JSONObject said = new JSONObject();
@@ -416,7 +433,7 @@ final class Connect {
       try {
         c = (HttpURLConnection) new URL(url + path).openConnection();
         c.setConnectTimeout(15_000);
-        c.setReadTimeout(15_000);
+        c.setReadTimeout(within);
         c.setRequestProperty("Accept", "application/json");
         if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
         if (post != null) {
@@ -746,7 +763,7 @@ final class Connect {
       // Heard or not is the socket's business: it gives up on silence. This keeps the way to the server open.
       WebSocket c = conn;
       if (pings != null) pings.cancel(false);
-      pings = loop.scheduleWithFixedDelay(() -> { if (c != null) c.ping(); }, 20, 20, TimeUnit.SECONDS);
+      pings = loop.scheduleWithFixedDelay(() -> { if (c != null) c.ping(); }, 8, 8, TimeUnit.SECONDS);
     }
 
     // ---- frames

@@ -478,6 +478,7 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.dev.open .chev { transform: rotate(90deg); }
 .dev-light { flex: none; width: 7px; height: 7px; margin: 0 2px 0 auto; border-radius: 50%; background: var(--text3); opacity: .45; }
 .dev-light.on { background: var(--ok); opacity: 1; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 20%, transparent); }
+.dev-light.wait { background: var(--warn); opacity: .9; }
 .dev + .proj { margin-top: 6px; }
 .dev-none { padding: 6px 8px 0 42px; font-size: 11.5px; color: var(--text3); }
 /* How many files in the project's checkout are uncommitted: a dot and the count, which opens Changes. */

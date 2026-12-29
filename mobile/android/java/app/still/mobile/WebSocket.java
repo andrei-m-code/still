@@ -135,7 +135,7 @@ final class WebSocket {
       socket = plain;
       plain.connect(new InetSocketAddress(u.getHost(), port), 8000);
       plain.setTcpNoDelay(true);
-      plain.setSoTimeout(45_000); // the server pings every 20 seconds: longer silence is a dead connection
+      plain.setSoTimeout(25_000); // both sides ping every 8 seconds: longer silence is a dead connection
       Socket s = plain;
       if (tls) {
         SSLContext context = pin != null ? SSLContext.getInstance("TLSv1.3") : SSLContext.getDefault();

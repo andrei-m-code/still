@@ -39,6 +39,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     connect.event = { [weak self] host, name, json in self?.js("__still.remote(\(lit(host)),\(lit(name)),\(json))") }
     connect.frame = { [weak self] run, type, payload in self?.runs.remote(run, type, payload) }
     connect.serveEarly()
+    connect.watchNetwork()
+    let system = NSWorkspace.shared.notificationCenter
+    system.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.connect.sleep() }
+    // The screens waking says it as well: were the one missed, this Mac would stay offline.
+    for woke in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+      system.addObserver(forName: woke, object: nil, queue: .main) { [weak self] _ in self?.connect.wake() }
+    }
 
     if debug { installDebugHooks() }
 
@@ -475,6 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "cloud.calloff": connect.cloudCallOff(); reply(true)
     case "cloud.offer": connect.cloudOffer(url: s("url"), reply: reply, fail: fail)
     case "cloud.computers": connect.cloudComputers(reply: reply, fail: fail)
+    case "cloud.changes": connect.cloudChanges(since: s("since"), reply: reply, fail: fail)
     case "cloud.signout": connect.cloudSignOut(reply: reply)
     case "cloud.link": connect.cloudLink(reply: reply, fail: fail)
     case "cloud.unlink": connect.cloudUnlink(id: s("id"), reply: reply, fail: fail)

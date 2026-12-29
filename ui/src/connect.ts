@@ -50,23 +50,56 @@ export const onSaid = new Map<string, () => void>()
 /** Whether a server answers right now. */
 export const isOnline = (host: string | undefined): boolean => !!host && online.has(host)
 
-/** Whether what a connection has in front is shown here: someone else's always. Your own other devices only on a
- *  phone, which says what your computer has open; on a computer you are where its window is, and nowhere else. */
-const shows = (t: There, me: string | undefined): boolean => t.person !== me || (mobile && !!t.other)
+/** Whether what a connection has in front is shown among the others: someone else's always. Yours has a face of its
+ *  own on a computer (`self`). On a phone it is the one device you are at but for the phone. */
+const shows = (t: There, me: string | undefined): boolean => t.person !== me || (mobile && t === elsewhere()?.t)
 
-/** Where everyone on a server is, by connection. Someone whose window is out of sight is away (the user's wish: a
- *  face that left with the window read as nobody there): they stay on what the last such window had open, and
- *  only until a window of theirs shows something, which is then where they are. A device of your own is told as it is. */
+/** Where everyone on a server is: each person once, on the device they used last. Someone whose window is out of sight
+ *  is away (the user's wish: a face that left with the window read as nobody there): they stay on what the last such
+ *  window had open, and only until a window of theirs shows something, which is then where they are. Your own other
+ *  devices are left as they are, for `elsewhere` to choose from. */
 function places(host: string): There[] {
-  const all = here.get(host) ?? []
-  if (!all.some(t => t.away)) return all
-  const up = new Set(all.filter(t => !t.away && t.project).map(t => t.person)), last = new Map<string, There>()
-  for (const t of all) if (t.away && !t.other && !up.has(t.person) && (t.active ?? 0) >= (last.get(t.person)?.active ?? 0)) last.set(t.person, t)
-  return all.filter(t => !t.away || t.other || last.get(t.person) === t)
+  const all = here.get(host) ?? [], at = new Map<string, There>()
+  const rank = (t: There): number => !t.project ? 0 : t.away ? 1 : 2
+  for (const t of all) {
+    const was = at.get(t.person)
+    if (!t.other && (!was || rank(t) > rank(was) || rank(t) === rank(was) && (t.active ?? 0) > (was.active ?? 0))) at.set(t.person, t)
+  }
+  return all.filter(t => t.other || at.get(t.person) === t)
 }
 
-/** Whether someone else is away: where they show is what they left open, and their face is dimmed there. */
-export const isAway = (host: string, id: string): boolean => places(host).some(t => t.person === id && !!t.away && !t.other)
+/** What a server knows of this window itself. */
+const ownEntry = (host: string): There | undefined => here.get(host)?.find(t => t.person === hosts()[host]?.person && !t.other)
+
+export interface Self { p?: Project; sid: string; file?: { path: string; diff: boolean }; /** The other device you are at. */ on?: 'phone' | 'computer'; away?: boolean }
+
+/** Where you are yourself, which is one place on all your devices (the user's choice): what this window has in front, or
+ *  what another device of yours has, once you used that one last. Which was used last goes by each server's own clock.
+ *  One with nothing of a server in front is nowhere, so then you are where the other is, away from it or not. */
+export function self(): Self {
+  const f = front(), e = elsewhere()
+  if (!e || f.p?.shared && e.lead <= 0) return f
+  const { t } = e
+  return { p: e.p, sid: t.session ?? '', file: t.file ? { path: t.file, diff: !!t.diff } : undefined, on: t.on === 'phone' ? 'phone' : 'computer', away: t.away }
+}
+
+/** Of your other devices that have something of a server in front, the one you used last, and by how much it leads this
+ *  window. One that is out of sight never leads. */
+function elsewhere(): { t: There; p: Project; lead: number } | undefined {
+  let best: { t: There; p: Project; lead: number } | undefined
+  for (const [host, all] of here) {
+    const own = ownEntry(host)?.active ?? 0
+    for (const t of all) {
+      const p = t.other && t.project ? local(host, t.project) : undefined
+      const lead = (t.active ?? 0) - own - (t.away ? 1e13 : 0)
+      if (p && (!best || lead > best.lead)) best = { t, p, lead }
+    }
+  }
+  return best
+}
+
+/** Whether someone is away: where they show is what they left open, and their face is dimmed there. */
+export const isAway = (host: string, id: string): boolean => places(host).some(t => t.person === id && !!t.away && shows(t, hosts()[host]?.person))
 
 /** The people who have a project open, other than you, and the ones looking at one of its sessions. */
 export function present(p: Project, sid?: string): string[] {
@@ -84,7 +117,7 @@ export const visited = (): boolean => (here.get(beside.host) ?? []).some(t => !!
 
 /** What another device of yours is, as it says itself. */
 export function deviceOf(host: string, me: string): 'phone' | 'computer' | undefined {
-  const t = here.get(host)?.find(t => t.other && t.person === me)
+  const t = here.get(host)?.find(t => t.other && t.person === me && shows(t, me))
   return t ? (t.on === 'phone' ? 'phone' : 'computer') : undefined
 }
 
@@ -158,7 +191,7 @@ export function whereabouts(p: Project): { id: string; name: string; what: strin
   for (const t of places(sh.host)) {
     if (!shows(t, me) || t.project !== sh.id) continue
     const s = t.session ? sess(t.session) : undefined
-    const away = !!t.away && !t.other, left = s?.name ?? (t.file ? basename(t.file) : '')
+    const away = !!t.away, left = s?.name ?? (t.file ? basename(t.file) : '')
     const what = away ? (left ? tr('away, with {name} open', { name: left }) : tr('away'))
       : s ? (writers(s.id).includes(t.person) ? tr('typing in {name}', { name: s.name }) : tr('in {name}', { name: s.name }))
       : t.file ? (t.diff ? tr('looking at changes to {file}', { file: basename(t.file) }) : tr('reading {file}', { file: basename(t.file) })) : tr('in the project')
@@ -210,7 +243,7 @@ const reads = (file: string, changes: boolean, path: string, diff: boolean): boo
 
 /** Whether that file, or something under that folder, is what you have in front yourself. */
 export function reading(p: Project | undefined, path: string, diff = false): boolean {
-  const f = front()
+  const f = self()
   return !!p && f.p === p && !!f.file && reads(f.file.path, f.file.diff, path, diff)
 }
 
@@ -345,7 +378,7 @@ export interface CloudAccount { id: string; name: string; email: string; standin
 /** Someone who was invited to a computer: `in` once they accepted, `late` when they didn't in time. */
 export interface Guest { id: string; email: string; name?: string; in?: boolean; late?: boolean; paused?: boolean }
 export interface CloudComputer { id: string; name: string; os?: string; online: boolean; summary: string; people?: Guest[]; /** Somebody else's, who invited you to it. */ guest?: boolean }
-interface Listing { url: string; account: CloudAccount; computers: CloudComputer[]; here?: Here }
+interface Listing { url: string; account: CloudAccount; computers: CloudComputer[]; here?: Here; /** What Still Cloud calls the list as it stands: `hearNews`. */ at?: string }
 interface Here { computer: string; hand: string; on: boolean; shared: boolean }
 
 /** The account and its computers, as Still Cloud last said. */
@@ -365,6 +398,9 @@ let cloudTimer = 0, asking: Promise<void> | undefined, comingOn = 0
 /** How often in a row this computer's own server is asked about soon, and Still Cloud while it hasn't answered yet. */
 const SOON = 8, EARLY = 20
 let heard = false, early = 0
+/** How often in a row Still Cloud didn't answer, and a computer that is on couldn't be reached. */
+let downs = 0
+const fails = new Map<string, number>()
 
 /** Whether a server is a computer this app reaches through its own sign-in to Still Cloud, and so connects to
  *  when Still Cloud says it is on. In a browser the page Still Cloud serves does that for itself (`web/src/cloud.ts`). */
@@ -511,7 +547,7 @@ export function cloudState(host: Host): { text: string; wait: boolean } {
   const say = (text: string, wait = false) => ({ text, wait })
   const unreachable = tr('Still Cloud can’t be reached. Still keeps trying.')
   if (online.has(host.id)) return say(tr('Connected through Still Cloud.'))
-  if (!cloud) return say(cloudDown ? unreachable : tr('Sign in to Still Cloud to reach it.'))
+  if (!cloud) return cloudDown ? say(unreachable) : heard ? say(tr('Sign in to Still Cloud to reach it.')) : say(tr('Connecting…'), true)
   if (!cloud.account.may) return say(tr('Your Still Cloud plan has ended. Subscribe on your account page to reach it.'))
   if (why === 'direct') return say(tr('This {computer} has joined it by link as well, and uses that connection.'))
   if (why) return say(tr('It is on, but didn’t let this {computer} in: {why}', { why: hear(why) }))
@@ -519,6 +555,9 @@ export function cloudState(host: Host): { text: string; wait: boolean } {
   if (c && !c.online) return say(hear(c.summary) || tr('Offline.'))
   return cloudDown ? say(unreachable) : say(hear(tried.get(host.id)) || tr('Connecting…'), true)
 }
+
+/** Whether a server isn't connected yet, but is being connected to: neither on nor off. */
+export const connecting = (host: string): boolean => { const h = hosts()[host]; return !!h?.cloud && !online.has(host) && cloudState(h).wait }
 
 /** What a terminal says while its server can't be reached: what Still Cloud knows of it, such as a paused access. */
 export function whyAway(host: string): string {
@@ -546,12 +585,44 @@ function twice(host: string): void {
   letGo(host)
 }
 
+const pause = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
+
+/** When the request that waits for news was made, or 0. */
+let listening = 0
+
+/** Has Still Cloud say when something of the account's computers changes: it holds the request until then, so a computer
+ *  that comes on or goes off shows at once, also in a window nobody looks at. The list is still asked for every so
+ *  often, for what isn't news, and because a request can be lost with its network. Still Cloud from before this
+ *  has no mark on its list, and is only asked. */
+async function hearNews(): Promise<void> {
+  // One that was made longer ago than Still Cloud holds it went down with its network, or while this computer slept.
+  if (!following || !cloud?.at || listening && Date.now() - listening < 30_000) return
+  const since = cloud.at, began = listening = Date.now()
+  const at = await rpc<{ at?: string } | null>('cloud.changes', { since }).then(x => x?.at, () => undefined)
+  const took = Date.now() - began
+  await pause(at === undefined || at === since && took < 1000 ? 2000 : Math.max(0, 300 - took)) // never a request after the other
+  if (listening !== began) return
+  listening = 0
+  if (at === since) void hearNews()
+  else if (following) await followCloud(true) // which listens again
+}
+
 /** Asks which computers the account has and which of them are on, and brings the servers in line: one for each
  *  computer, connected to while it is on and the account may reach it. */
 export async function followCloud(fresh = false): Promise<void> {
   if (boot.web) {
     // The browser owns its connections, but the shared UI needs the account's ownership and invitation data.
-    try { cloud = await rpc<Listing>('cloud.computers'); cloudDown = false; invalidate('sidebar'); watcher?.() } catch { /* its page handles going offline */ }
+    try {
+      const was = JSON.stringify(cloud)
+      cloud = await rpc<Listing>('cloud.computers')
+      heard = following = true
+      cloudDown = false
+      if (JSON.stringify(cloud) !== was) { invalidate('sidebar', 'headers'); watcher?.(); sayAway() }
+      void hearNews()
+    } catch { // its page handles going offline
+      clearTimeout(cloudTimer)
+      if (following) cloudTimer = window.setTimeout(() => void followCloud(), 10_000)
+    }
     return
   }
   // After a change, an answer that was asked for before it won't do.
@@ -561,7 +632,7 @@ export async function followCloud(fresh = false): Promise<void> {
   asking = rpc<Listing | null>('cloud.computers').then(x => { now = x }, () => {})
   await asking
   asking = undefined
-  if (now !== undefined) heard = true
+  if (now !== undefined) { heard = true; downs = 0 }
   const before = JSON.stringify([cloud, cloudDown])
   if (now === undefined) {
     // Still Cloud can't be reached. What is connected stays so; it is asked again in a while. Only somebody who is
@@ -595,13 +666,16 @@ export async function followCloud(fresh = false): Promise<void> {
       const direct = h.pin ? hosts()[h.pin] : undefined
       if (away.get(c.id) === 'direct' ? !direct || direct.off : c.online && !was?.computers.find(x => x.id === c.id)?.online) away.delete(c.id)
       const want = c.online && now.account.may && !h.off && !away.has(c.id)
-      if (!c.online) tried.delete(c.id)
+      if (!c.online) { tried.delete(c.id); fails.delete(c.id) }
       if (!want) letGo(c.id)
       else if (!opened.has(c.id)) {
         opened.add(c.id)
-        // It says `up` when it answers. One that doesn't is asked again the next time round.
-        void rpc('connect.open', { host: c.id, cloud: true }).then(() => tried.delete(c.id), e => {
+        // It says `up` when it answers. One that doesn't is asked again in a moment, a few times, and then each time round.
+        void rpc('connect.open', { host: c.id, cloud: true }).then(() => { tried.delete(c.id); fails.delete(c.id) }, e => {
           opened.delete(c.id)
+          const n = (fails.get(c.id) ?? 0) + 1
+          fails.set(c.id, n)
+          if (n < 4) window.setTimeout(() => void followCloud(), 1000 * 2 ** n)
           const why = String((e as Error)?.message ?? '')
           if (tried.get(c.id) !== why) { tried.set(c.id, why); invalidate('sidebar', 'headers'); watcher?.() }
         })
@@ -617,8 +691,10 @@ export async function followCloud(fresh = false): Promise<void> {
     // And when Still opens at login, the network comes a moment after the apps: until Still Cloud has answered once
     // it is asked every other second, whether or not anybody looks at the window.
     const unheard = !heard && early++ < EARLY
-    cloudTimer = window.setTimeout(() => void followCloud(), soon ? (comingOn < 3 ? 600 : 1500) : unheard ? 2000 : document.hidden ? 60_000 : 10_000)
+    // Out of reach, it is asked again soon also in a window out of sight: what that shows of the computers is old.
+    cloudTimer = window.setTimeout(() => void followCloud(), soon ? (comingOn < 3 ? 600 : 1500) : unheard ? 2000 : cloudDown ? Math.min(15_000, 2000 * 2 ** downs++) : document.hidden ? 60_000 : 10_000)
   }
+  if (!cloudDown) void hearNews()
 }
 
 /** Signs this app in to a Still Cloud account. Its computers come as servers, and stay through restarts. */
@@ -1013,18 +1089,46 @@ export function front(): { p?: Project; sid: string; file?: { path: string; diff
   return { p, sid: s && sharedOn(s) === p?.shared?.host ? s.id : '', file }
 }
 
+/** When you last touched this window, and when that was last told as coming back to it from another of your devices. */
+let used = 0, claimed = 0, claiming = 0
+
+/** You touched this window. Unless it is known as the last one you used, everyone hears that you are here now. */
+function use(at = Date.now()): void {
+  used = at
+  const behind = [...here].some(([host, all]) => all.some(t => t.other && (t.active ?? 0) >= (ownEntry(host)?.active ?? 0)))
+  if (!behind || claiming) return
+  const early = claimed + 1000 - Date.now()
+  if (early > 0) { // two devices in use at once: a word a second each, and the last touch still counts
+    claiming = window.setTimeout(() => { claiming = 0; use(used) }, early)
+    return
+  }
+  claimed = Date.now()
+  // Here it shows at once. The server says it again in a moment, by its own clock.
+  for (const [host, all] of here) {
+    const own = ownEntry(host)
+    if (own) own.active = Math.max(own.active ?? 0, ...all.filter(t => t.other).map(t => (t.active ?? 0) + 1))
+  }
+  tell()
+}
+
+let sayAgain = 0
+
 /** Tells each server which of its projects, sessions and files is in front here, when that changes, and whether this
  *  window is out of sight (a phone's, in a pocket), so that you are away from it. A server from before that takes
  *  you for there. */
 export function tell(): void {
   const { p, sid, file } = front(), away = document.hidden
-  const now = `${p?.shared?.host ?? ''} ${p?.shared?.id ?? ''} ${sid} ${file?.diff ?? ''}${file?.path ?? ''} ${away} ${[...online].join(',')}`
+  const now = `${p?.shared?.host ?? ''} ${p?.shared?.id ?? ''} ${sid} ${file?.diff ?? ''}${file?.path ?? ''} ${away} ${claimed} ${[...online].join(',')}`
   if (now === told) return
   told = now
   if (online.size) invalidate('sidebar', 'headers', 'presence') // your own face goes along
   for (const host of online) {
     const mineHere = p?.shared?.host === host
-    void rpc('presence.set', { host, project: mineHere ? p!.shared!.id : '', session: mineHere ? sid : '', file: mineHere ? file?.path ?? '' : '', diff: mineHere && !!file?.diff, away: mineHere && away, active: Date.now(), on: mobile ? 'phone' : 'computer', deltas: true }).catch(() => {})
+    void rpc('presence.set', { host, project: mineHere ? p!.shared!.id : '', session: mineHere ? sid : '', file: mineHere ? file?.path ?? '' : '', diff: mineHere && !!file?.diff, away: mineHere && away, active: used, now: Date.now(), on: mobile ? 'phone' : 'computer', deltas: true }).catch(() => {
+      // It didn't get through, though the connection may stand: said once more, or you would be seen where you were.
+      clearTimeout(sayAgain)
+      sayAgain = window.setTimeout(() => { told = ''; if (online.has(host)) tell() }, 3000)
+    })
   }
 }
 
@@ -1035,6 +1139,13 @@ export function startConnect(): void {
   const back = (): void => { if (!document.hidden && (following || cloudDown)) void followCloud() }
   document.addEventListener('visibilitychange', back)
   window.addEventListener('focus', back)
+  window.addEventListener('online', back)
+  for (const e of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(e, () => use(), { capture: true, passive: true })
+  // Bringing the window forward is using it. As it opens it may do so by itself, at login or after an update; a phone
+  // is opened by hand.
+  const opens = Date.now()
+  window.addEventListener('focus', () => { if (Date.now() - opens > 3000) use() })
+  if (mobile) { used = opens; document.addEventListener('visibilitychange', () => { if (!document.hidden) use() }) }
   void followCloud()
   syncBadge()
 }

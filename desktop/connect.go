@@ -34,8 +34,8 @@ const (
 	replayTail  = 256 << 10 // as much of a full-screen program's replay as a local run's
 	dialWithin  = 10 * time.Second
 	writeWithin = 30 * time.Second
-	pingEvery   = 20 * time.Second
-	deadAfter   = 50 * time.Second // nothing at all for this long, not even the answer to a ping
+	pingEvery   = 8 * time.Second
+	deadAfter   = 25 * time.Second // nothing at all for this long, not even the answer to a ping
 )
 
 var errNoLink = errors.New("This computer isn’t connected to that server.")
@@ -106,7 +106,7 @@ func newConnector(data string, out *outbox) *connector {
 }
 
 // call answers connect.join, connect.probe, connect.signin, connect.open, connect.forget and Still Cloud's
-// cloud.signin, cloud.browser, cloud.calloff, cloud.offer, cloud.computers, cloud.link, cloud.unlink, cloud.share, cloud.people and cloud.signout, and any request that names a server (hostID), with the shape the same request has on this computer. It may take as long as
+// cloud.signin, cloud.browser, cloud.calloff, cloud.offer, cloud.computers, cloud.changes, cloud.link, cloud.unlink, cloud.share, cloud.people and cloud.signout, and any request that names a server (hostID), with the shape the same request has on this computer. It may take as long as
 // the server does.
 func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 	switch m {
@@ -132,6 +132,8 @@ func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 		return c.cloudOffer(raw)
 	case "cloud.computers":
 		return c.cloudComputers()
+	case "cloud.changes":
+		return c.cloudChanges(arg[struct{ Since string }](raw).Since)
 	case "cloud.signout":
 		return c.cloudSignOut()
 	case "cloud.link":
@@ -995,12 +997,19 @@ func (s *socket) push(msg []byte) {
 func (s *socket) write() {
 	ping := time.NewTicker(pingEvery)
 	defer ping.Stop()
+	last := time.Now().Round(0) // by the clock on the wall, which goes on while the computer sleeps
 	for {
 		var queue [][]byte
 		select {
 		case <-s.done:
 			return
 		case <-ping.C:
+			now := time.Now().Round(0)
+			if now.Sub(last) > deadAfter+pingEvery { // it slept, and the server has given this connection up
+				s.ws.Close(ws.CloseNormal)
+				return
+			}
+			last = now
 			queue = [][]byte{nil}
 		case <-s.wake:
 			s.mu.Lock()

@@ -92,6 +92,7 @@ final class Main: UIViewController, WKScriptMessageHandlerWithReply, WKScriptMes
 
     connect.event = { [weak self] host, name, data in self?.push(.js("__still.remote(\(json(host)),\(json(name)),\(data))")) }
     connect.frame = { [weak self] run, type, payload in self?.frame(run, type, payload) }
+    connect.watchNetwork()
     load()
   }
 
@@ -179,6 +180,7 @@ final class Main: UIViewController, WKScriptMessageHandlerWithReply, WKScriptMes
       else { connect.open(host: text("host"), addrs: a["addrs"] as? [String] ?? [], device: text("device"), reply: reply, fail: fail) }
     case "cloud.signin": connect.cloudSignIn(url: text("url"), email: text("email"), password: text("password"), reply: reply, fail: fail)
     case "cloud.computers": connect.cloudComputers(reply: reply, fail: fail)
+    case "cloud.changes": connect.cloudChanges(since: text("since"), reply: reply, fail: fail)
     case "cloud.signout": connect.cloudSignOut(reply: reply)
     case "cloud.unlink": connect.cloudUnlink(id: text("id"), reply: reply, fail: fail)
     case "cloud.contacts": connect.cloudContacts(email: text("email"), reply: reply, fail: fail)

@@ -141,8 +141,10 @@ final class Connect {
   }
 
   /// Asks Still Cloud. `done` gets the status and the answer's JSON on the main thread, or nil when it can't be reached.
-  private func ask(_ c: (url: URL, token: String?), _ path: String, post: [String: Any]? = nil, _ done: @escaping ((Int, [String: Any])?) -> Void) {
-    var r = URLRequest(url: c.url.appendingPathComponent(path), timeoutInterval: 15)
+  private func ask(_ c: (url: URL, token: String?), _ path: String, query: [URLQueryItem] = [], post: [String: Any]? = nil, within: TimeInterval = 15, _ done: @escaping ((Int, [String: Any])?) -> Void) {
+    var parts = URLComponents(url: c.url.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+    if !query.isEmpty { parts?.queryItems = query }
+    var r = URLRequest(url: parts?.url ?? c.url.appendingPathComponent(path), timeoutInterval: within)
     r.setValue("application/json", forHTTPHeaderField: "Accept")
     if let t = c.token { r.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
     if let post {
@@ -312,6 +314,16 @@ final class Connect {
     }
   }
 
+  /// Waits for Still Cloud to say that the list of computers is no longer the one marked `since`. It holds the request
+  /// for up to 25 seconds, and then answers with the mark the list still has.
+  func cloudChanges(since: String, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    guard let c = cloud else { reply(NSNull()); return }
+    ask((c.url, c.token), "app/changes", query: [URLQueryItem(name: "since", value: since)], within: 35) { res in
+      guard let (code, o) = res, code == 200 else { fail("Still Cloud can’t be reached."); return }
+      reply(o)
+    }
+  }
+
   func cloudSignOut(reply: @escaping (Any) -> Void) {
     if let c = cloud { ask((c.url, c.token), "app/signout", post: [:]) { _ in } }
     leaveCloud()
@@ -383,9 +395,40 @@ final class Connect {
 
   func closeAll() { for l in links.values { l.close() } }
 
-  /// The app is in front again, after a phone let its connections lie: each is asked whether it still answers,
-  /// and one that is down is tried again at once.
-  func wake() { for l in links.values { l.wake() } }
+  /// The app is in front again after a phone let its connections lie, or the Mac woke: each is asked whether it still
+  /// answers, and one that is down is tried again at once.
+  func wake() {
+    asleep = false
+    for l in links.values { l.wake() }
+    #if os(macOS)
+    server.rest(false)
+    #endif
+  }
+
+  #if os(macOS)
+  /// The Mac goes to sleep. Its connections end now, so that others see at once that it is off and that you have left,
+  /// and not once its silence is noticed. Nothing connects again before `wake`: a Mac asleep is up for moments.
+  func sleep() {
+    asleep = true
+    server.rest(true)
+    for l in links.values { l.rest() }
+  }
+  #endif
+
+  fileprivate var asleep = false
+  private let paths = NWPathMonitor()
+
+  /// Another network, or none: a connection over the one before is dead without a word, and shows as standing until it
+  /// is asked.
+  func watchNetwork() {
+    var first = true
+    paths.pathUpdateHandler = { [weak self] _ in
+      if first { first = false; return }
+      guard let self, !self.asleep else { return }
+      for l in self.links.values { l.wake() }
+    }
+    paths.start(queue: .main)
+  }
 }
 
 /// An invite link, taken apart.
@@ -497,7 +540,7 @@ private final class Link {
   private func dial() {
     let to = route()
     let found = through != nil ? (trying == 0 ? throughURL : nil) : trying < to.count ? URL(string: "wss://\(to[trying])/") : nil
-    guard conn == nil, let url = found else { return }
+    guard conn == nil, !owner.asleep, let url = found else { return }
     at = through == nil ? to[trying] : ""
     let tls = NWProtocolTLS.Options()
     let ws = NWProtocolWebSocket.Options()
@@ -548,6 +591,7 @@ private final class Link {
   private func receive(_ c: NWConnection) {
     c.receiveMessage { [weak self, weak c] data, ctx, _, error in
       guard let self, let c, self.conn === c else { return }
+      self.unanswered = 0  // whatever comes shows that it stands
       if let data, !data.isEmpty { self.message(data) }
       if error != nil { self.lost(c, "The connection to the server was lost."); return }
       if let m = ctx?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata, m.opcode == .close {
@@ -644,13 +688,15 @@ private final class Link {
     owner.event?(pin, "up", Link.json(describe()))
     pings?.cancel()  // a Mac that joins one more project signs in over the connection it has
     let t = DispatchSource.makeTimerSource(queue: .main)
-    t.schedule(deadline: .now() + 20, repeating: 20)
+    unanswered = 0
+    t.schedule(deadline: .now() + 8, repeating: 8)
     t.setEventHandler { [weak self] in self?.ping() }
     pings = t
     t.resume()
   }
 
-  /// A connection can die without a word, on a laptop that slept or changed networks. Two pings with no answer say so.
+  /// A connection can die without a word, when the network goes. Two pings with no answer say so, and until then the
+  /// server shows as online: 24 seconds.
   private func ping() {
     guard let c = conn else { return }
     if unanswered >= 2 { unanswered = 0; lost(c, "The connection to the server was lost."); return }
@@ -658,6 +704,12 @@ private final class Link {
     let m = NWProtocolWebSocket.Metadata(opcode: .ping)
     m.setPongHandler(.main) { [weak self] err in if err == nil { self?.unanswered = 0 } }
     c.send(content: Data(), contentContext: .init(identifier: "ping", metadata: [m]), isComplete: true, completion: .idempotent)
+  }
+
+  /// Ends the connection, to be made again on `wake`.
+  func rest() {
+    retry?.cancel()
+    if let c = conn { lost(c, "This \(Connect.here) went to sleep.") }
   }
 
   func wake() {

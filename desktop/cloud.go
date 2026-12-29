@@ -33,7 +33,7 @@ type cloudAt struct {
 var (
 	errCloudAway  = errors.New("Still Cloud can’t be reached.")
 	errNoComputer = errors.New("The computer can’t be reached through Still Cloud.")
-	cloudWeb      = &http.Client{Timeout: 15 * time.Second}
+	cloudWeb      = &http.Client{}
 )
 
 const tooOld = "The server on that computer is older than Still Cloud. Update it."
@@ -86,12 +86,18 @@ func (c *connector) keep(at *cloudAt) error {
 
 // askCloud asks Still Cloud one thing and returns the status with the answer's fields.
 func askCloud(base, token, path string, post any) (int, map[string]json.RawMessage, error) {
+	return askCloudFor(15*time.Second, base, token, path, post)
+}
+
+func askCloudFor(within time.Duration, base, token, path string, post any) (int, map[string]json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), within)
+	defer cancel()
 	method, body := http.MethodGet, io.Reader(nil)
 	if post != nil {
 		raw, _ := json.Marshal(post)
 		method, body = http.MethodPost, bytes.NewReader(raw)
 	}
-	req, err := http.NewRequest(method, base+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, base+path, body)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -201,7 +207,25 @@ func (c *connector) cloudComputers() (any, error) {
 			go c.server.leave(true)
 		}
 	}
-	return map[string]any{"url": at.URL, "account": out["account"], "computers": out["computers"], "here": c.server.here()}, nil
+	list := map[string]any{"url": at.URL, "account": out["account"], "computers": out["computers"], "here": c.server.here()}
+	if mark := out["at"]; mark != nil { // Still Cloud from before cloudChanges has none
+		list["at"] = mark
+	}
+	return list, nil
+}
+
+// cloudChanges waits for Still Cloud to say that the list of computers is no longer the one marked since. It holds the
+// request for up to 25 seconds, and then answers with the mark the list still has.
+func (c *connector) cloudChanges(since string) (any, error) {
+	at := c.signedIn()
+	if at == nil {
+		return nil, nil
+	}
+	code, out, err := askCloudFor(35*time.Second, at.URL, at.Token, "/app/changes?since="+url.QueryEscape(since), nil)
+	if err != nil || code != http.StatusOK {
+		return nil, errCloudAway
+	}
+	return map[string]any{"at": out["at"]}, nil
 }
 
 // cloudLink links this computer to the account that is signed in, and brings it online.

@@ -2,7 +2,7 @@
 
 import { type Session, isLive, isWorking, lastRun, mine, online, person, proj, rt, ws } from '../../../ui/src/store'
 import { deviceOf, isAway, present } from '../../../ui/src/connect'
-import { bubble, ownerFace } from '../../../ui/src/faces'
+import { bubble } from '../../../ui/src/faces'
 import { h, icon, kindIcon, timeAgo } from '../../../ui/src/ui'
 import { doing, glance } from './glance'
 import { locale } from '../../../ui/src/lang'
@@ -109,7 +109,7 @@ export function glyph(d: string): SVGSVGElement {
  *  are wanted. */
 export function face(host: string, id: string, cls = '', initials = false): HTMLElement {
   const on = !initials && id === ws.hosts?.[host]?.person ? deviceOf(host, id) : undefined
-  if (on) return h('span', { class: 'face me ' + cls, title: on === 'phone' ? tr('You, on your other phone') : tr('You, on your computer') }, icon(on))
+  if (on) return h('span', { class: 'face me ' + cls + (isAway(host, id) ? ' away' : ''), title: on === 'phone' ? tr('You, on your other phone') : tr('You, on your computer') }, icon(on))
   const name = person(host, id)
   // Away, they are dimmed on what they left open.
   return bubble(name, id, ws.hosts?.[host]?.people?.[id]?.avatar, name, !initials && isAway(host, id) ? cls + ' away' : cls)
@@ -195,7 +195,7 @@ export function sessionRow(s: Session, tap: () => void, more: () => void, detail
     h('span', { class: 'm-text' },
       h('span', { class: 'm-top' }, h('b', null, s.name), h('time', null, aside || (mood === 'working' || !when ? '' : ago(when)))),
       h('span', { class: 'm-under' }, h('small', { class: detail ? 'input' : mood }, detail || line),
-        ...lookers(s), ownerFace(s))))
+        ...lookers(s))))
   hold(row, more)
   return row
 }

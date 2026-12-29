@@ -9,10 +9,10 @@ import {
 import { boot, rpc } from './bridge'
 import { accountHost } from './account'
 import { addProjectHere, stopSharing } from './admin'
-import { bubble, ownFace, placed, sessionFaces, stack } from './faces'
+import { bubble, ownFace, placed, sessionFaces, stack, whose } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
-import { cloudHere, cloudState, front, invite, isOnline, oneName, pauseProject, present, shareHere, whereabouts } from './connect'
+import { cloudHere, cloudState, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
 import { invites, managing, peopleOf } from './computers'
@@ -488,7 +488,7 @@ function statusText(s: Session): HTMLElement | null {
   if (r.state === 'starting') return h('span', { class: 'st starting' }, tr('Starting…'))
   if (r.state === 'unreachable') {
     // Its computer is off or out of reach: that much is known. Unknown is for a worker that is there and doesn't answer.
-    if (s.host && !isOnline(s.host)) { const p = proj(s.project); return h('span', { class: 'st dead', title: p?.shared ? sharedFrom(p) : null }, tr('Offline')) }
+    if (s.host && !isOnline(s.host)) { const p = proj(s.project); return h('span', { class: 'st dead', title: p?.shared ? sharedFrom(p) : null }, connecting(s.host) ? tr('Connecting…') : tr('Offline')) }
     return h('span', { class: 'st dead', title: tr('Its worker did not answer. It may still be running.') }, tr('Unknown'))
   }
   // What runs says nothing in words: a ring turns while it works, and a dot stays when an agent finished unseen.
@@ -534,7 +534,7 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
     : []
   if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: tr('Open http://localhost:{p}', { p }), run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
   if (!s.host) items.push({ sep: true }, { label: tr('Reveal Workspace in {fileManager}'), icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
-  else if (!mine(s)) items.push({ sep: true }, { header: true, label: tr('{name}’s session', { name: person(s.host, s.owner) }) })
+  else if (!mine(s)) items.push({ sep: true }, { header: true, label: whose(s) })
   items.push({ sep: true })
   items.push(muteItem(s))
   if (s.archived) items.push({ label: tr('Unarchive'), icon: 'archivebox', run: () => unarchive(s.id) })
@@ -632,7 +632,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const row = h('div', {
     class: 'row sess' + (nest ? ' nest' : '') + (s.id === sel ? ' sel' : '') + (!live && !onCanvasAnywhere(s.id) ? ' off' : ''),
     role: 'option', 'data-sid': s.id, 'aria-selected': String(s.id === sel),
-    title: `${s.name} · ${isAgent(s.kind) ? agentName(s.kind) : s.kind === 'shell' ? tr('Shell') : tr('Process')} · ${tildify(s.cwd)}${s.command ? '\n' + s.command : ''}`,
+    title: `${s.name} · ${isAgent(s.kind) ? agentName(s.kind) : s.kind === 'shell' ? tr('Shell') : tr('Process')} · ${tildify(s.cwd)}${s.command ? '\n' + s.command : ''}${whose(s) ? '\n' + whose(s) : ''}`,
   })
   const name = renaming === s.id
     ? nameField(s.name, (v, how) => {
@@ -840,7 +840,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
   const host = d.host ? ws.hosts?.[d.host] : undefined
   const mine = !d.host && cloudHere()
   // This computer is here, and looks as a connected one does (the user's wish: grey, with no light, it read as off).
-  const on = d.host ? isOnline(d.host) : true
+  const on = d.host ? isOnline(d.host) : true, wait = !!d.host && connecting(d.host)
   const open = !ws.sidebar.folded?.includes(d.host)
   const says = d.host ? deviceSays(d.host) : mine ? deviceSays(mine) : ''
   const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on ? ' on' : '') + (on === false && d.host ? ' off' : '') + (d.projects.length ? '' : ' bare'), 'data-dev': d.host, title: says },
@@ -851,7 +851,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
     // Its + opens a workspace there: a folder of this computer, or one a super admin picks on a server that answers.
     (d.host ? isAdmin(d.host) && isOnline(d.host) : !boot.web)
       ? h('span', { class: 'acts' }, ibtn('plus', boot.web ? tr('Add Project') : tr('Open Workspace'), () => void (d.host ? addProjectHere(d.host) : openFolder()))) : null,
-    h('span', { class: 'dev-light' + (on ? ' on' : ''), title: on ? tr('Online') : tr('Offline') }))
+    h('span', { class: 'dev-light' + (on ? ' on' : wait ? ' wait' : ''), title: on ? tr('Online') : wait ? tr('Connecting…') : tr('Offline') }))
   row.addEventListener('click', () => {
     const was = ws.sidebar.folded ?? []
     ws.sidebar.folded = was.includes(d.host) ? was.filter(x => x !== d.host) : [...was, d.host]
@@ -1038,7 +1038,7 @@ function renderSessions(): void {
     // when no row below is theirs (they read a file, their session is under History, or the project is folded).
     const onRow = new Set(!p.open ? [] : [...active, ...(p.historyOpen ? history : [])].map(s => s.id))
     const elsewhere = p.shared ? whereabouts(p).filter(w => !w.sid || !onRow.has(w.sid)) : []
-    const at = front(), own = at.p === p && !onRow.has(at.sid) ? ownFace(p) : null
+    const at = self(), own = at.p === p && !onRow.has(at.sid) ? ownFace(p) : null
     // The arrow that folds it, a folder and its name, as in a file list (the user's wish). Its + shows under the
     // pointer, and stays on a project with nothing in it, which has no other way to begin.
     const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (active.length ? '' : ' bare'), title: root ? tildify(root.path) : '', 'data-dev': d.host, 'data-p': p.id },

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/andrei-m-code/still/shared/keys"
 	"github.com/andrei-m-code/still/shared/wire"
@@ -28,8 +29,9 @@ type fakeCloud struct {
 
 	mu        sync.Mutex
 	tokens    map[string]bool
-	offline   bool // the computer is off
-	old       bool // its server knows nothing of Still Cloud
+	offline   bool   // the computer is off
+	mark      string // what it calls the list of computers, "" as before it had a name for it
+	old       bool   // its server knows nothing of Still Cloud
 	signouts  int
 	challenge string   // of the browser sign-in under way
 	devices   []string // who its server let in, by the name they gave
@@ -97,9 +99,29 @@ func (f *fakeCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		on := !f.offline
+		mark := f.mark
 		f.mu.Unlock()
-		say(http.StatusOK, map[string]any{"account": account,
-			"computers": []map[string]any{{"id": fakeComputer, "name": "Studio", "os": "linux", "online": on, "summary": "Online"}}})
+		list := map[string]any{"account": account,
+			"computers": []map[string]any{{"id": fakeComputer, "name": "Studio", "os": "linux", "online": on, "summary": "Online"}}}
+		if mark != "" {
+			list["at"] = mark
+		}
+		say(http.StatusOK, list)
+	case "GET /app/changes": // held until the list is another
+		if !f.holds(r) {
+			say(http.StatusUnauthorized, map[string]string{"error": "Sign in first."})
+			return
+		}
+		for r.Context().Err() == nil {
+			f.mu.Lock()
+			mark := f.mark
+			f.mu.Unlock()
+			if mark != r.URL.Query().Get("since") {
+				say(http.StatusOK, map[string]any{"at": mark})
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
 	case "GET /app/c/" + fakeComputer + "/":
 		f.mu.Lock()
 		off := f.offline
@@ -236,6 +258,44 @@ func TestStillCloud(t *testing.T) {
 	list := must(c, "", "cloud.computers", nil)
 	if list["url"] != web.URL || len(list["computers"].([]any)) != 1 || list["account"].(map[string]any)["may"] != true {
 		t.Fatalf("computers: %v", list)
+	}
+	if _, has := list["at"]; has {
+		t.Fatalf("a Still Cloud from before its list had a mark: %v", list)
+	}
+
+	// Still Cloud says when the list changes: the request waits until it does.
+	fake.mu.Lock()
+	fake.mark = "a1"
+	fake.mu.Unlock()
+	if list := must(c, "", "cloud.computers", nil); list["at"] != "a1" {
+		t.Fatalf("the mark of the list: %v", list)
+	}
+	news := make(chan any, 1)
+	go func() {
+		got, err := c.call("", "cloud.changes", json.RawMessage(`{"since":"a1"}`))
+		if err != nil {
+			got = err
+		}
+		news <- got
+	}()
+	select {
+	case got := <-news:
+		t.Fatalf("answered with nothing new: %v", got)
+	case <-time.After(60 * time.Millisecond):
+	}
+	fake.mu.Lock()
+	fake.mark = "b2 & more" // whatever it calls it, it comes back as it was
+	fake.mu.Unlock()
+	select {
+	case got := <-news:
+		if raw, _ := json.Marshal(got); string(raw) != `{"at":"b2 \u0026 more"}` {
+			t.Fatalf("the news: %s", raw)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the news never came")
+	}
+	if got := must(c, "", "cloud.changes", map[string]any{"since": "a1"}); got["at"] != "b2 & more" {
+		t.Fatalf("behind already: %v", got)
 	}
 
 	// A computer of the account is reached through Still Cloud, and its server lets this computer in.

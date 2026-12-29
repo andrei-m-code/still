@@ -101,6 +101,17 @@ final class Server {
     if on && w == nil { start(from: cloud) }
   }
 
+  /// The Mac goes to sleep, or woke. Asleep it is off for everyone, as with sharing switched off for a while.
+  func rest(_ on: Bool) {
+    lock.lock()
+    defer { lock.unlock() }
+    guard on != resting else { return }
+    resting = on
+    guard shared, process?.isRunning == true else { return }
+    try? input?.write(contentsOf: Data((on ? "off\n" : "on\n").utf8))
+  }
+  private var resting = false
+
   /// Stops, and with `ending` ends the sessions others started here, as Still ends its own. Waits for it.
   func stop(ending: Bool) {
     lock.lock()
