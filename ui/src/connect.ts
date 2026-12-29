@@ -413,7 +413,27 @@ export async function removeGuest(g: Guest): Promise<void> {
 export async function renameComputer(c: CloudComputer): Promise<void> {
   const v = await prompt(tr('Rename computer'), tr('Everyone who can open it sees this name.'), [{ value: c.name }], tr('Rename'))
   const name = v?.[0].trim()
-  if (name && name !== c.name) await people('rename', { id: c.id, name })
+  if (!name || name === c.name) return
+  if (c.id === cloudHere()) { ws.computer = name; save() }
+  await people('rename', { id: c.id, name })
+}
+
+/** What this computer is called: as Still Cloud has it once it is linked there, where everyone who can open it sees
+ *  the name, else as its person named it here. Nothing while it has no name of its own. */
+export const hereName = (): string => cloud?.computers.find(c => c.id === cloudHere())?.name ?? ws.computer ?? ''
+
+/** Names this computer, from its row in the Sessions list. The name is kept here, and is its name at Still Cloud
+ *  too when it is linked there, now or later (`linkHere`). */
+export async function renameHere(): Promise<void> {
+  const here = cloud?.computers.find(c => c.id === cloudHere())
+  if (here) return renameComputer(here)
+  const was = ws.computer ?? ''
+  const v = await prompt(tr('Rename computer'), tr('Everyone who can open it sees this name.'), [{ value: was, placeholder: tr('This {computer}') }], tr('Rename'))
+  const name = v?.[0].trim()
+  if (!name || name === was) return
+  ws.computer = name
+  save()
+  invalidate('sidebar')
 }
 
 /** Keeps a project from everyone but you, or shares it with them again. What runs in it runs on. */
@@ -443,6 +463,9 @@ export async function linkHere(): Promise<boolean> {
     if (id && online.has(id)) break
     await new Promise(r => setTimeout(r, 700))
   }
+  // A name it was given before it was linked is its name there too.
+  const id = cloudHere(), name = ws.computer
+  if (id && name && cloud?.computers.find(c => c.id === id)?.name !== name) await people('rename', { id, name })
   return true
 }
 
@@ -610,6 +633,7 @@ export async function cloudSignOut(ask = true): Promise<void> {
   if (ask && await alert(tr('Sign out of Still Cloud?'), tr('Your computers and their projects go from this {computer}. Nothing stops running on them.'), [tr('Sign Out'), tr('Cancel')]) !== 0) return
   await rpc('cloud.signout').catch(() => {})
   cloud = undefined
+  cloudDown = false // nobody is left for whom it is out of reach
   following = false
   clearTimeout(cloudTimer)
   for (const h of Object.values(hosts())) if (h.cloud) await forgetServer(h.id, false)

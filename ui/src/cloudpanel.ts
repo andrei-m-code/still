@@ -84,7 +84,7 @@ export function showCloud(): void {
   if (ws.sidebar.hidden) { ws.sidebar.hidden = false; document.body.classList.remove('sb-hidden'); save(); invalidate('toolbar', 'explorer') }
   if (signing !== 'browser') signing = '' // one that waits for the browser goes on while the panel is closed
   telling = false
-  popFor = cloudNow().account?.id ?? ''
+  popFor = cloudNow().account?.id ?? (cloudNow().down ? 'lost' : '') // as `renderCloud` names it, which draws it anew when that changes
   const r = line.getBoundingClientRect()
   pop = h('div', { class: 'upop cl-pop', role: 'dialog', 'aria-label': 'Still Cloud', style: { left: '8px', bottom: `${innerHeight - r.top + 6}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } })
   fill(true)
@@ -106,7 +106,8 @@ function fill(fresh: boolean): void {
 const point = (glyph: string, title: string, text: string, more?: HTMLElement) => h('div', { class: 'cl-point' }, icon(glyph), h('span', null, h('b', null, title), h('small', null, text), more))
 
 function offer(): HTMLElement[] {
-  if (cloudNow().down) return [h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud')), h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))]
+  // Signed in, with no answer from Still Cloud since Still opened: nothing of the account is known, but for the way out.
+  if (cloudNow().down) return [h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud')), h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.')), foot()]
   if (signing === 'browser') return waiting()
   if (signing) return [h('div', { class: 'cl-title' }, h('b', null, tr('Sign in to Still Cloud')), h('span', null, tr('The computers linked to your account show here, with their projects and sessions.'))), form()]
   const start = button(tr('Start Free Trial'), web('/signup'), true)
@@ -273,7 +274,6 @@ function account(a: CloudAccount): HTMLElement[] {
     !!here && cloudMine() && { label: tr('Unlink This {computer}…'), run: () => void unlinkHere() },
     { sep: true },
     { label: tr('How It Works'), checked: telling, run: () => { telling = !telling; fill(true) } },
-    { label: tr('Sign Out'), run: () => void cloudSignOut() },
   ])
   return [
     h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud'), paid ? null : button(tr('Subscribe…'), web('/account#plan'), stopped(a)), ibtn('more', tr('More'), more)),
@@ -282,5 +282,12 @@ function account(a: CloudAccount): HTMLElement[] {
     ...(others.length ? [h('div', { class: 'upop-sec' }, ...others.flatMap(c => otherOne(c, down)))] : []),
     ...(down && !here ? [h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))] : []),
     ...(telling ? howItWorks() : []),
+    foot(a.email),
   ]
+}
+
+/** Who is signed in, and the way out: at the foot of the panel, in sight (the user's wish: as the last item of the
+ *  menu nobody found it), and there as well while Still Cloud can't be reached and nothing else of the account shows. */
+function foot(who = ''): HTMLElement {
+  return h('div', { class: 'cl-out' }, h('small', { title: who }, who), h('button', { class: 'cl-link', onclick: () => void cloudSignOut() }, tr('Sign Out')))
 }

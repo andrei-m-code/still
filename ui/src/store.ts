@@ -169,6 +169,8 @@ export interface Workspace {
   sessions: Record<string, Session>
   /** The servers this Mac has joined, by id. */
   hosts?: Record<string, Host>
+  /** What this computer's person named it. Once it is linked to Still Cloud, the name there is what shows. */
+  computer?: string
   canvases: Record<string, Canvas>
   active: string | null
   /** The chat panel's width, once it has been dragged. */

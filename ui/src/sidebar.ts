@@ -15,6 +15,7 @@ import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, cloudState, front, invite, isOnline, pauseProject, present, shareHere, speakFor, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
+import { hereName, renameHere } from './connect'
 import { openTalk } from './talkpanel'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
@@ -819,7 +820,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
   const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on ? ' on' : '') + (on === false && d.host ? ' off' : '') + (d.projects.length ? '' : ' bare'), 'data-dev': d.host, title: says },
     h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')),
     icon(!d.host || host?.os === 'darwin' || host?.os === 'windows' ? 'computer' : 'server'),
-    h('span', { class: 'name' }, d.host ? host?.name || tr('On a server') : tr('This {computer}')),
+    h('span', { class: 'name' }, d.host ? host?.name || tr('On a server') : hereName() || tr('This {computer}')),
     n ? h('span', { class: 'badge' }, n) : null,
     // Its + opens a workspace there: a folder of this computer, or one a super admin picks on a server that answers.
     (d.host ? isAdmin(d.host) && isOnline(d.host) : !boot.web)
@@ -836,7 +837,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
 }
 
 function deviceMenu(host: string): MenuItem[] {
-  if (!host) return boot.web ? [] : [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void openFolder() }]
+  if (!host) return boot.web ? [] : [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void openFolder() }, { label: tr('Rename…'), icon: 'pencil', run: () => void renameHere() }]
   const admin = isAdmin(host), says = deviceSays(host)
   return [
     ...(says ? [{ header: true, label: says }] : []),
