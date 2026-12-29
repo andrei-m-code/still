@@ -329,12 +329,14 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 /* Working: the session's spark turns, in Claude's color. */
 @keyframes spark-turn { to { transform: rotate(360deg); } }
 @keyframes spark-breathe { 50% { opacity: .4; } }
+@keyframes spark-axis { to { transform: rotateY(360deg); } }
 .working > .glyph svg { animation: spark-turn 2.8s linear infinite; }
 .settling > .glyph svg { animation: spark-turn 2.8s linear forwards; }
-/* Antigravity's arch has no center to turn around: it breathes, on the same clock. */
-.working > .glyph svg.i-agy, .settling > .glyph svg.i-agy { animation-name: spark-breathe; animation-timing-function: ease-in-out; }
+/* Antigravity's arch has no center to turn around, so it turns about the axis it stands on, as a coin does on its
+   edge, on the same clock. Fading alone went unseen. */
+.working > .glyph svg.i-agy, .settling > .glyph svg.i-agy { animation-name: spark-axis; }
 @media (prefers-reduced-motion: reduce) {
-  .working > .glyph svg { animation: spark-breathe 1.8s ease-in-out infinite; }
+  .working > .glyph svg, .working > .glyph svg.i-agy { animation: spark-breathe 1.8s ease-in-out infinite; }
   .settling > .glyph svg, .settling > .glyph svg.i-agy { animation: none; }
 }
 svg.i.i-agent { fill: #d97757; stroke: none; }

@@ -110,7 +110,7 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-row > .glyph.m-ava svg.i { width: 23px; height: 23px; }
 .m-row > .glyph.m-ava.codex svg.i { width: 20px; height: 20px; color: #fff; }
 .m-ava.working svg { animation: spark-turn 2.8s linear infinite; }
-.m-ava.working svg.i-agy { animation-name: spark-breathe; animation-timing-function: ease-in-out; }
+.m-ava.working svg.i-agy { animation-name: spark-axis; }
 .m-row > .glyph.m-ava.off { filter: grayscale(1); opacity: .5; }
 /* A dot on the mark: finished unseen, waiting for you, or failed. */
 .m-row > .glyph.m-ava.input::after, .m-row > .glyph.m-ava.failed::after, .m-row > .glyph.m-ava.done::after { content: ''; position: absolute; top: -3px; right: -3px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-raised); }
@@ -356,7 +356,7 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-bar .face.me svg.i { width: 11px; height: 11px; }
 .m-usage { padding: 4px 10px calc(6px + var(--bottom)); }
 .m-scroll:has(+ div > .m-usage) { padding-bottom: 8px; }
-.m-spark:has(.i-agy) { animation: spark-breathe 2.4s ease-in-out infinite; }
+.m-spark:has(.i-agy) { animation: spark-axis 2.4s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .m-spark:has(.i-agy), .m-sheet, .m-scrim, .m-spark, .m-loading i { animation: none; } }
 
 /* Who else is here, under the title. */
