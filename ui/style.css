@@ -413,6 +413,13 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.dev.off .name, .row.dev.off > svg.i { opacity: .55; }
 .row.dev .badge { flex: none; font-weight: 500; }
 .row.dev > .glyph { width: 16px; margin: 0 -4px 0 -2px; justify-content: center; }
+/* Its + shows under the pointer, before the light, and stays on a computer with nothing open on it. */
+.row.dev .acts { display: flex; margin: 0 -2px 0 auto; opacity: 0; }
+.row.dev.bare:not(:hover) .acts { opacity: .6; }
+.row.dev:hover .acts, .row.dev .acts:focus-within { opacity: 1; }
+@media (hover: none) { .row.dev .acts { opacity: .6; } }
+.row.dev .acts .ibtn svg { width: 14px; height: 14px; }
+.row.dev .acts + .dev-light { margin-left: 0; }
 .row.dev .chev { width: 12px; height: 12px; color: var(--text3); transition: transform .15s var(--ease); }
 .row.dev.open .chev { transform: rotate(90deg); }
 .dev-light { flex: none; width: 7px; height: 7px; margin: 0 2px 0 auto; border-radius: 50%; background: var(--text3); opacity: .45; }

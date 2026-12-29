@@ -8,7 +8,7 @@ import {
 } from './actions'
 import { boot, rpc } from './bridge'
 import { accountHost } from './account'
-import { stopSharing } from './admin'
+import { addProjectHere, stopSharing } from './admin'
 import { bubble, ownFace, placed, sessionFaces, stack } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
@@ -620,11 +620,11 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
         then?.(v != null)
       })
     : h('span', { class: 'name' }, s.name)
-  const since = removingSince(s.id)
   // What it is, before its name (Session icons in Settings): its agent's logo, a shell's or a process's mark. It
   // stays still: the ring at the right says that it works.
   const kind = shown('session.icons') ? icon(kindIcon(s.kind), 'kind') : null
   const named = kind ? [kind, name] : [name]
+  const since = removingSince(s.id)
   if (since !== undefined) {
     // The ring fills over the countdown, picking up where it was if the list re-renders.
     row.classList.add('removing')
@@ -816,11 +816,14 @@ function deviceRow(d: Device, n: number): HTMLElement {
   const on = d.host ? isOnline(d.host) : mine && isOnline(mine) ? true : undefined
   const open = !ws.sidebar.folded?.includes(d.host)
   const says = d.host ? deviceSays(d.host) : mine ? deviceSays(mine) : ''
-  const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on ? ' on' : '') + (on === false && d.host ? ' off' : ''), 'data-dev': d.host, title: says },
-    icon(!d.host || host?.os === 'darwin' || host?.os === 'windows' ? 'computer' : 'server'),
+  const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on ? ' on' : '') + (on === false && d.host ? ' off' : '') + (d.projects.length ? '' : ' bare'), 'data-dev': d.host, title: says },
     h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')),
+    icon(!d.host || host?.os === 'darwin' || host?.os === 'windows' ? 'computer' : 'server'),
     h('span', { class: 'name' }, d.host ? host?.name || tr('On a server') : tr('This {computer}')),
     n ? h('span', { class: 'badge' }, n) : null,
+    // Its + opens a workspace there: a folder of this computer, or one a super admin picks on a server that answers.
+    (d.host ? isAdmin(d.host) && isOnline(d.host) : !boot.web)
+      ? h('span', { class: 'acts' }, ibtn('plus', boot.web ? tr('Add Project') : tr('Open Workspace'), () => void (d.host ? addProjectHere(d.host) : openFolder()))) : null,
     on === undefined ? null : h('span', { class: 'dev-light' + (on ? ' on' : ''), title: on ? tr('Online') : tr('Offline') }))
   row.addEventListener('click', () => {
     const was = ws.sidebar.folded ?? []

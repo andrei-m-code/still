@@ -915,7 +915,6 @@ final class MenuPicker: NSObject {
       }
       if let sym = it["icon"] as? String, let img = NSImage(systemSymbolName: sym, accessibilityDescription: nil) { i.image = img }
       if let sw = it["swatch"] as? [String], sw.count == 6 { i.image = Self.swatch(sw.map(Self.color)) }
-      // macOS 27 hides menu images unless an item asks for its own. Only the SDK that comes with Swift 6.4 knows the
       // One of the page's own marks, an agent's logo: a picture it drew, since a menu draws no SVG.
       if let src = it["image"] as? String, let comma = src.firstIndex(of: ","), let data = Data(base64Encoded: String(src[src.index(after: comma)...])),
          let img = NSImage(data: data) {
@@ -923,6 +922,7 @@ final class MenuPicker: NSObject {
         img.isTemplate = it["mono"] as? Bool ?? false
         i.image = img
       }
+      // macOS 27 hides menu images unless an item asks for its own. Only the SDK that comes with Swift 6.4 knows the
       // call, and Still builds with older ones too.
       #if compiler(>=6.4)
       if #available(macOS 27.0, *), i.image != nil { i.preferredImageVisibility = .visible }

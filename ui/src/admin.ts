@@ -158,12 +158,12 @@ export function addProject(host: string): Promise<string | undefined> {
   })
 }
 
-/** Adds a project to the server in front and goes to it: what Open Workspace is in a browser. */
-export async function addProjectHere(): Promise<Project | undefined> {
-  let host = accountHost()
+/** Adds a project to the server in front, or to the one named, and goes to it: what Open Workspace is there. */
+export async function addProjectHere(on?: string): Promise<Project | undefined> {
+  let host = on ?? accountHost()
   // With several that answer, as an account's computers on Still Cloud, it is asked which one.
   const able = accountHosts().filter(x => isOnline(x.id) && isAdmin(x.id))
-  if (able.length > 1 && able.length <= 4) {
+  if (!on && able.length > 1 && able.length <= 4) {
     const i = await alert(tr('Add a project on which computer?'), tr('A project is a workspace there.'), [...able.map(x => x.name), tr('Cancel')])
     if (i < 0 || i >= able.length) return
     host = able[i].id
