@@ -114,6 +114,9 @@ export interface Settings {
   updates?: false
   /** How the Sessions list shows projects: as headings over their sessions, or (`tree`) as rows with their sessions indented. */
   projects?: 'tree'
+  /** What a session shows as until it is switched itself. Unset, an agent is its conversation, and a shell or a process
+   *  its terminal. */
+  agentView?: 'terminal'; shellView?: 'text'
   /** How fine the grid is that windows snap to in a custom layout. Unset is medium. */
   snap?: 'fine' | 'coarse'
   /** Off: the click that brings Still forward on a Mac doesn't also move the keyboard to the terminal it fell on. */

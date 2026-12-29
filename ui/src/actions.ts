@@ -1105,24 +1105,31 @@ function tellClaudeName(sid: string): void {
   setTimeout(() => t.term.input('\r'), 300)
 }
 
-/** Whether the agent's prompt line (❯ in Claude, › in Codex, > in Antigravity) holds no typed text. Placeholder hints don't
- *  count: they are dim, or a plain gray. */
-export function promptEmpty(t: TermView): boolean {
-  const b = t.term.buffer.active, mark = sess(t.sid)?.kind === 'agy' ? /^>/ : /^[❯›]/
+/** What is typed on the agent's prompt line (❯ in Claude, › in Codex, > in Antigravity) and not sent. Placeholder hints
+ *  don't count: they are dim, or a plain gray. Undefined when no such line shows, as before it is ready, and null when
+ *  a page of the agent's own stands over it (/help, /status): what is typed then goes to the page. */
+export function promptText(t: TermView): string | null | undefined {
+  const b = t.term.buffer.active, agy = sess(t.sid)?.kind === 'agy', mark = agy ? /^>/ : /^[❯›]/
+  const closes = agy ? /\besc (to )?(close|exit|(go )?back|dismiss)\b/i : /\besc (to )?(close|exit|(go )?back|dismiss|cancel)\b/i
   for (let y = b.length - 1; y >= Math.max(0, b.length - 60); y--) {
     const line = b.getLine(y)
-    if (!line || !mark.test(line.translateToString(true))) continue
+    const words = line?.translateToString(true) ?? ''
+    // The page's last line, under any prompt of before. Antigravity says "esc to cancel" of a turn as well.
+    if (closes.test(words)) return null
+    if (!line || !mark.test(words)) continue
+    let text = ''
     for (let x = 1; x < line.length; x++) {
-      const c = line.getCell(x)
-      if (!c || !c.getChars().trim() || c.isDim()) continue
+      const c = line.getCell(x), chars = c?.getChars()
+      if (!c || c.isDim()) continue
       const fg = c.getFgColor()
       const gray = c.isFgRGB() ? Math.max(fg >> 16, (fg >> 8) & 255, fg & 255) - Math.min(fg >> 16, (fg >> 8) & 255, fg & 255) < 12 : c.isFgPalette() && fg === 8
-      if (!gray) return false
+      if (!gray) text += chars || ' '
     }
-    return true
+    return text.trim()
   }
-  return false
 }
+
+export const promptEmpty = (t: TermView): boolean => promptText(t) === ''
 
 // Typing into a session that asks for you answers it: Claude sends no event when a prompt is declined, nor
 // when a permission is given, and the tool it was given for may run long. So the answer itself says that

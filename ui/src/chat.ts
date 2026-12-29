@@ -29,9 +29,13 @@ interface Reply { entries?: Entry[]; next?: number; reset?: boolean; more?: bool
 /** Whether a session has a conversation to read: an agent's. A shell and a process have what they print (lines.ts). */
 export const told = (s: Session | undefined): boolean => isAgent(s?.kind)
 
-/** Whether a session shows here as text of one's own rather than as its terminal. That is each person's to choose
- *  (`turn` in reader.ts). Until they do, an agent on another computer is its conversation, and the rest a terminal. */
-export const asText = (s: Session | undefined): boolean => !!s && (s.asTerminal === undefined ? !!s.host && told(s) : !s.asTerminal)
+/** Whether a session shows here as text of one's own rather than as its terminal. That is each person's to choose, for
+ *  each session (`turn` in reader.ts), and until they do it goes by Settings › Terminal, but for an agent on
+ *  another computer: that one is its conversation, since its terminal has one size and one place to scroll for everyone. */
+export function asText(s: Session | undefined): boolean {
+  const st = ws.settings
+  return !!s && (s.asTerminal !== undefined ? !s.asTerminal : told(s) ? !!s.host || st.agentView !== 'terminal' : st.shellView === 'text')
+}
 
 /** A pause long enough to say when it went on. */
 const PAUSE = 10 * 60_000

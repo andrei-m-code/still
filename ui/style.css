@@ -833,6 +833,11 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 .set-body .set-more > section:first-child { margin-top: 14px; }
 .set-body h4 { font-size: 11px; font-weight: 600; color: var(--text3); margin: 0 0 6px 4px; }
 .set-body .foot { font-size: 12px; color: var(--text3); margin: 10px 4px 0; }
+.set-fact { flex: none; display: flex; align-items: center; gap: 5px; color: var(--text2); }
+.set-why { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 10px; color: var(--text2); }
+.set-why:hover, .set-why[aria-expanded="true"] { color: var(--accent); }
+.set-why svg.i { width: 14px; height: 14px; }
+.set small[hidden] { display: none; }
 .set-card { background: var(--bg-raised); border-radius: 10px; box-shadow: 0 0 0 1px var(--sep); padding: 0 14px; }
 .set { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 0; border-bottom: 1px solid var(--sep); }
 .set-card .set { transition: box-shadow .8s var(--ease), background .8s var(--ease); }
@@ -1332,6 +1337,10 @@ button.talk-ref:hover { background: var(--press); }
 .reader-go svg.i { width: 14px; height: 14px; stroke-width: 2; }
 /* Who else writes, in a line kept free for it: nothing moves when they begin. */
 .reader-with { position: absolute; left: max(30px, calc(50% - 350px)); right: 14px; bottom: 7px; display: flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 16px; color: var(--text2); }
+.reader-mode { position: absolute; right: max(26px, calc(50% - 350px)); bottom: 6px; display: flex; gap: 12px; font-size: 11.5px; line-height: 18px; color: var(--text2); }
+.reader-mode button { display: flex; align-items: center; gap: 5px; }
+.reader-mode button:hover { color: var(--text); }
+.reader-mode svg.i { width: 11px; height: 11px; }
 .reader-with > * { animation: m-rise .2s var(--ease); }
 .reader-with .face { margin: 0; }
 .reader-latest { position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 3; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--sep-strong), 0 4px 14px rgba(0, 0, 0, .1); font-size: 12px; font-weight: 550; color: var(--text2);

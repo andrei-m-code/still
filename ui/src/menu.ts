@@ -20,6 +20,8 @@ export interface Menu {
   steps: { name: string; done: boolean }[]
   /** The key that goes on from a question with several answers: → in Claude, Return in Antigravity. */
   next: string
+  /** Its choices have no numbers: the arrows go to one, and Return takes it. */
+  arrows?: boolean
 }
 
 const RULE = /^\s*[─━]{20,}\s*$/, DASHES = /^\s*[╌┄]{10,}\s*$/
@@ -48,6 +50,7 @@ export function readMenu(term: Terminal): Menu | null {
       if (/^\s{5,}/.test(line) && t && t !== 'Next' && t !== 'Submit') { const o = options[options.length - 1]; o.note = o.note ? `${o.note} ${t}` : t }
     }
   }
+  if (!options.length) return plainMenu(block)
   // A tenth choice has no key of its own: such a dialog is answered in the terminal.
   if (options.length < 2 || options.length > 9 || !at || !keys) return null
   if (from < 0) return codexMenu(block.slice(0, first), { options, at, next })
@@ -67,6 +70,23 @@ export function readMenu(term: Terminal): Menu | null {
   head = head.replace(/:$/, '')
   return { head, title, body: above, options, at, steps, next }
 }
+
+/** Antigravity's plainer dialogs, such as whether it may work in a folder: a choice a line, without numbers. */
+function plainMenu(block: string[]): Menu | null {
+  let end = block.findLastIndex(l => /↑\/↓ Navigate.*enter (confirm|select)/i.test(l))
+  if (end < 0) return null
+  while (end && !block[end - 1].trim()) end--
+  let first = end
+  while (first && /^(> | {2})\S/.test(block[first - 1])) first--
+  const lines = block.slice(first, end), at = lines.findIndex(l => l[0] === '>') + 1
+  if (lines.length < 2 || lines.length > 9 || !at) return null
+  const above = block.slice(0, first).map(l => l.trim()).filter(Boolean), ask = above.findLastIndex(l => l.endsWith('?'))
+  const title = ask < 0 ? above.pop() ?? '' : above.splice(ask, 1)[0]
+  return { head: '', title, body: above, options: lines.map((l, i) => ({ n: i + 1, label: l.slice(2).trim(), note: '' })), at, steps: [], next: '\r', arrows: true }
+}
+
+/** The keys that take a choice. */
+const keysOf = (m: Menu, n: number): string => (m.arrows ? (n > m.at ? '\x1b[B' : '\x1b[A').repeat(Math.abs(n - m.at)) + '\r' : String(n))
 
 /** Codex asks first and says what about under it. The keys it names behind a choice, and what it says of one in a column
  *  beside it, are no part of the choice. */
@@ -111,7 +131,7 @@ export function menuCard(m: Menu, answer?: Answer, sent = false): HTMLElement {
       disabled: !answer,
       onclick: () => {
         // A tick leaves the dialog open, and so does a choice that wants words with it.
-        answer!.press(String(o.n), !multi && !free)
+        answer!.press(keysOf(m, o.n), !multi && !free)
         if (free) answer!.words()
       },
     },

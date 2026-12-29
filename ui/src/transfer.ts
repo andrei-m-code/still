@@ -130,6 +130,8 @@ function readSettings(f: Rec): Partial<Settings> {
   if (theme(f.theme) || f.theme === 'system') out.theme = f.theme
   if (LANGS.some(([id]) => id === f.language)) out.language = f.language
   if (f.projects === 'tree') out.projects = 'tree'
+  if (f.agentView === 'terminal') out.agentView = 'terminal'
+  if (f.shellView === 'text') out.shellView = 'text'
   if (f.snap === 'fine' || f.snap === 'coarse') out.snap = f.snap
   if (f.awakeWhen === 'always') out.awakeWhen = 'always'
   if (Array.isArray(f.hide)) out.hide = f.hide.filter(k => /^(btn|usage|git)\.[a-z.]{1,40}$/.test(str(k)))

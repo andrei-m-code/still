@@ -1,6 +1,7 @@
 // The pieces Settings pages are made of.
 
 import { type MenuItem, h, icon, menuAt } from './ui'
+import { tr } from './words'
 
 /** `lead` is an icon's name, or what stands before the label, a face say. */
 export function row(label: string, hint: string | null, control: HTMLElement | null, lead?: string | HTMLElement): HTMLElement {
@@ -10,6 +11,16 @@ export function row(label: string, hint: string | null, control: HTMLElement | n
 }
 
 export const note = (text: string): HTMLElement => h('p', { class: 'foot' }, text)
+
+/** A row that says how something is, where nothing can be chosen. The ⓘ unfolds why. */
+export function fact(label: string, says: string, why: string): HTMLElement {
+  const more = h('small', { hidden: true }, why)
+  const ask = h('button', { class: 'set-why', title: why, 'aria-label': tr('Why'), 'aria-expanded': 'false', onclick: () => {
+    more.hidden = !more.hidden
+    ask.setAttribute('aria-expanded', String(!more.hidden))
+  } }, icon('info'))
+  return h('div', { class: 'set' }, h('label', null, label, more), h('span', { class: 'set-fact' }, says, ask))
+}
 
 export const card = (title: string | null, ...rows: (HTMLElement | null)[]): HTMLElement =>
   h('section', null, title ? h('h4', null, title) : null, h('div', { class: 'set-card' }, ...rows))

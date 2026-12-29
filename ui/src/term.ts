@@ -419,6 +419,7 @@ export class TermView {
     o.macOptionIsMeta = st.optionMeta
     this.colors()
     this.scheduleFit(0)
+    this.front?.paint()
   }
 
   /** Claude draws in the theme it started with. Started in the other brightness (or unknown), its faint

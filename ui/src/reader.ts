@@ -4,8 +4,8 @@
 // and what is written under it stays this person's until it is sent, whole. The terminal goes on beneath it, a click
 // away, for what only it shows. Which of the two shows is each person's choice, for each session.
 
-import { promptEmpty, resume, start } from './actions'
-import { rpc } from './bridge'
+import { promptText, resume, start } from './actions'
+import { boot, rpc, windows } from './bridge'
 import { type Chat, type Sent, asText, chat, told } from './chat'
 import { isOnline, through, typist, whyAway, write } from './connect'
 import { writing } from './faces'
@@ -18,6 +18,16 @@ import { tr } from './words'
 
 /** A message on its way: sent once the ones before it are, with nobody typing and no unsent text in the terminal. */
 interface Out { text: string; bubble: Sent; /** Whatever stands in the terminal. */ now?: boolean; /** Not tried again before. */ after?: number }
+
+/** The mode an agent names under its prompt, but for the usual one: "auto mode on (shift+tab to cycle)" in Claude, "Plan mode
+ *  (⇧tab to cycle)" in Codex, and "plan · Gemini Neon · high" at the right in Antigravity. */
+function modeOf(kind: Session['kind'], line: string): string {
+  if (kind === 'agy') { const m = /\s{3}([a-z][a-z-]*) · [^·]+ · [\w-]+$/.exec(line); return m ? m[1].replace(/-/g, ' ') + ' mode' : '' }
+  const m = /([a-z][\w-]*(?: [\w-]+)*) \((?:shift\+|⇧)tab to cycle\)/i.exec(line)
+  return m ? m[1][0].toLowerCase() + m[1].slice(1).replace(/ on$/, '') : ''
+}
+/** Pictures alone on the prompt line: they go with the next message. */
+const IMAGES = /^(\[Image[^\]]*\]\s*)+$/
 
 export class Reader {
   private body?: HTMLElement
@@ -44,6 +54,14 @@ export class Reader {
   private seen = ''
   /** The server is too old to tell a conversation. */
   private old = false
+  /** What is typed and unsent in the terminal, and since when its prompt doesn't show at all. */
+  private prompt: string | null | undefined
+  private without = 0
+  /** Under the box: the agent's mode, as its own screen names it, and a picture that waits to go with the next message. */
+  private readonly notes = h('div', { class: 'reader-mode' })
+  /** What was sent from here, and which earlier message ↑ has brought back. */
+  private said: string[] = []
+  private past = 0
 
   constructor(private readonly sid: string, private readonly t: TermView) {
     const s = sess(sid), agent = this.agent = told(s)
@@ -61,6 +79,9 @@ export class Reader {
       // Ctrl+C stops what a shell runs, as in the terminal, but where text is marked for copying.
       if (!agent && e.ctrlKey && e.code === 'KeyC' && !e.metaKey && !e.altKey && this.box.selectionStart === this.box.selectionEnd && getSelection()?.isCollapsed) { e.preventDefault(); this.type('\x03') }
       if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (agent && e.key === 'Escape' && !e.shiftKey) { e.preventDefault(); this.escape(); return }
+      if (agent && e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.type('\x1b[Z'); return }
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && this.recall(e.key === 'ArrowUp' ? 1 : -1)) { e.preventDefault(); return }
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.submit() }
       // With nothing written, a choice's number takes it, and the page keys turn the pages above.
       else if (!this.box.value && /^[1-9]$/.test(e.key) && !e.shiftKey) {
@@ -71,10 +92,17 @@ export class Reader {
         this.talk.el.scrollBy({ top: (e.key === 'PageUp' ? -.85 : .85) * this.talk.el.clientHeight, behavior: 'smooth' })
       }
     })
+    // A picture goes to the agent, which takes it off the clipboard itself: it has to run where the clipboard is.
+    this.box.addEventListener('paste', e => {
+      const d = e.clipboardData
+      if (!agent || boot.web || sess(sid)?.host || !d || d.getData('text') || ![...d.items].some(i => i.type.startsWith('image/'))) return
+      e.preventDefault()
+      this.type(windows ? '\x1bv' : '\x16')
+    })
     // A press beside the words puts the keyboard in the box.
     const compose = h('div', { class: 'reader-box', onclick: () => this.box.focus() }, this.box, this.go)
     compose.hidden = s?.kind === 'process' // it reads no commands: what it does read is the terminal's
-    this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, compose, this.company))
+    this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, compose, this.company, this.notes))
   }
 
   /** Whether the text is what shows, and has the keyboard. */
@@ -144,7 +172,7 @@ export class Reader {
     this.t.focus()
   }
 
-  private paint(): void {
+  paint(): void {
     const on = this.on, s = sess(this.sid)
     this.body?.classList.toggle('reading', on)
     this.el.hidden = !on
@@ -169,12 +197,12 @@ export class Reader {
     if (!this.on) return
     const s = sess(this.sid)
     if (!s) return
-    if (this.agent) this.asking.look()
+    if (this.agent) { this.asking.look(); this.beside(s.kind) }
     const theme = this.t.el.style.cssText // of its own, when the session has one
     if (this.el.style.cssText !== theme) this.el.style.cssText = theme
     setKids(this.company, writing(this.sid) as HTMLElement[])
     const r = rt(this.sid)
-    const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), r.state, isLive(this.sid), isWorking(this.sid), s.host && [isOnline(s.host), whyAway(s.host)], r.attn?.msg])
+    const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), this.hidden(), r.state, isLive(this.sid), isWorking(this.sid), s.host && [isOnline(s.host), whyAway(s.host)], r.attn?.msg])
     if (key !== this.seen) { this.seen = key; this.talk.foot(...this.standing(s)) }
     void this.pump()
   }
@@ -189,9 +217,50 @@ export class Reader {
     if (this.asking.unread()) {
       return [h('div', { class: 'm-ask' }, h('b', null, rt(this.sid).attn?.msg || tr('Waiting for your answer')), h('button', { class: 'btn', onclick: () => this.turn(true) }, tr('Answer in Terminal')))]
     }
+    if (this.hidden()) return [h('div', { class: 'm-ask' }, h('b', null, tr('{agent} shows something that only the terminal has.', { agent: agentName(s.kind) })), h('button', { class: 'btn', onclick: () => this.turn(true) }, tr('Show Terminal')), this.prompt === null ? h('button', { class: 'btn', onclick: () => this.type('\x1b') }, tr('Close')) : null)]
     if (!isWorking(this.sid)) return []
     return [line(h('span', { class: 'm-spark' }, icon(kindIcon(s.kind))), h('span', null, tr('Working')),
       h('button', { class: 'reader-stop', onclick: () => this.type('\x1b') }, tr('Interrupt')))]
+  }
+
+  /** Whether the agent's screen has neither its prompt nor a dialog that can be read, for a while now: a login, say, or a
+   *  page of its own settings. */
+  private hidden(): boolean { return !!this.without && Date.now() - this.without > (this.prompt === null ? 300 : 5000) && !isWorking(this.sid) }
+
+  /** Looks at the agent's prompt, and at the mode it names under it. */
+  private beside(kind: Session['kind']): void {
+    const t = this.t, reads = isLive(this.sid) && t.live && !t.replaying
+    this.prompt = reads ? promptText(t) : undefined
+    this.without = !reads || this.prompt != null || this.asking.menu ? 0 : this.without || Date.now()
+    const b = t.term.buffer.active
+    let mode = '', left = 5 // of the lines that have words: rows may stand empty under them
+    for (let y = b.length - 1; reads && !mode && left && y >= b.baseY; y--) {
+      const line = b.getLine(y)?.translateToString(true) ?? ''
+      if (line) { left--; mode = modeOf(kind, line) }
+    }
+    const kids: Node[] = []
+    if (IMAGES.test(this.prompt ?? '')) kids.push(h('button', { title: tr('Remove'), 'data-is': 'image', onclick: () => this.type('\x15') }, icon('paperclip'), tr('Image attached'), icon('close')))
+    if (mode) kids.push(h('button', { title: tr('Next mode (Shift+Tab)'), 'data-is': mode, onclick: () => this.type('\x1b[Z') }, mode))
+    setKids(this.notes, kids as HTMLElement[])
+  }
+
+  /** Esc, as in the terminal: takes a question back, stops the agent, or closes a page it shows over its prompt. */
+  private escape(): void {
+    if (this.asking.menu) this.asking.press('\x1b', true)
+    else if (isWorking(this.sid) || this.prompt == null) this.type('\x1b')
+  }
+
+  /** ↑ and ↓ bring back what was sent before, as long as nothing else is written. */
+  private recall(back: number): boolean {
+    const all = this.agent ? [...this.talk.el.querySelectorAll('.m-talk .m-say:not(.other)')].map(e => e.textContent ?? '').filter(Boolean) : this.said
+    if (this.box.value !== (this.past ? all[all.length - this.past] : '')) { this.past = 0; return false }
+    const to = this.past + back
+    if (to < 0 || to > all.length) return !!this.past
+    this.past = to
+    this.box.value = to ? all[all.length - to] : ''
+    this.box.setSelectionRange(this.box.value.length, this.box.value.length)
+    this.grow()
+    return true
   }
 
   /** Presses keys in the terminal, unless they wouldn't get there. */
@@ -212,7 +281,7 @@ export class Reader {
 
   private submit(): void {
     const text = this.agent ? this.box.value.trim() : this.box.value, menu = this.asking.menu
-    if (!text) return
+    if (!text) { if (IMAGES.test(this.prompt ?? '')) this.type('\r'); return }
     if (!isLive(this.sid)) { toast(tr('Not running')); return }
     // Return at a dialog takes the choice its cursor is on: only words for a choice that asks for them go to one.
     const words = !!menu && takesWords(menu)
@@ -221,6 +290,8 @@ export class Reader {
       return
     }
     this.box.value = ''
+    this.past = 0
+    this.said.push(text)
     write(this.sid, false)
     this.out.push({ text, bubble: this.talk.sent(text), now: words })
     this.grow()
@@ -237,7 +308,9 @@ export class Reader {
     if (!m.now && this.agent) {
       if (this.asking.menu || this.asking.unread()) return m.bubble.say(tr('Waits for the question to be answered'), back)
       // Sent now, it would take along what somebody has half written there.
-      if (!promptEmpty(t)) return m.bubble.say(tr('Waits: there is unsent text in the terminal'), h('button', { onclick: () => { m.now = true; void this.pump() } }, tr('Send Now')), back)
+      const there = promptText(t)
+      if (there == null) return m.bubble.say(tr('Waits for {agent}', { agent: agentName(s.kind) }), back)
+      if (there && !IMAGES.test(there)) return m.bubble.say(tr('Waits: there is unsent text in the terminal'), h('button', { onclick: () => { m.now = true; void this.pump() } }, tr('Send Now')), back)
     }
     const held = (who: string) => { m.after = Date.now() + 500; m.bubble.say(tr('Waits while {name} types', { name: person(s.host, who) }), back) }
     this.sending = true
@@ -269,6 +342,8 @@ export class Reader {
       this.sending = false
     }
     this.out.shift()
+    // A command of the agent's own is not always written into the conversation, so nothing would take its place there.
+    if (this.agent && /^\/[\w:.-]+(\s|$)/.test(m.text)) setTimeout(() => m.bubble.drop(), 1500)
     rt(this.sid).turn = true
     this.grow()
   }

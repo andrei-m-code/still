@@ -1,7 +1,7 @@
 // Settings sheet.
 
 import { boot, keepsAwake, rpc, send, windows, pc } from './bridge'
-import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
+import { bindingOf, commands, conflicts, eventKey, keyLabel, prettyKey, resetTable } from './keymap'
 import { type Host, type Kind, type Settings, invalidate, isAdmin, save, sayAgain, setShown, shown, syncBadge, ws } from './store'
 import { cloudState, forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
 import { showCloud } from './cloudpanel'
@@ -9,7 +9,7 @@ import { accountHost, accountHosts, accountPage, chooseHost } from './account'
 import { addProject, projectsPage, usersPage } from './admin'
 import { activityPage } from './activity'
 import { bubble } from './faces'
-import { button, card, field, note, picker, row, sub } from './form'
+import { button, card, fact, field, note, picker, row, sub } from './form'
 import { refreshTermThemes, terms } from './term'
 import { type MenuItem, h, ibtn, icon, menuAt, toast } from './ui'
 import { fmtSize } from './views'
@@ -377,7 +377,14 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row(tr('Antigravity week'), null, show('usage.agy.week', 'usage'))),
       note(tr('Claude’s limits come from its own usage data and its status line; your status line keeps working. Codex’s and Antigravity’s show once they have run here. With an agent’s rows off, Still doesn’t read its limits.'))])),
     terminal: () => h('div', null,
-      card(tr('Text'),
+      card(tr('Open sessions as'),
+        boot.web ? null : row(tr('Agents'), tr('Conversation is easy to read and wraps to the window. Terminal is the agent’s own screen.'),
+          choice<Settings['agentView']>([[undefined, tr('Conversation')], ['terminal', tr('Terminal')]], () => st.agentView, v => (st.agentView = v))),
+        boot.web || Object.values(ws.hosts ?? {}).some(x => !x.off) ? fact(tr('Agents on computers you connect to'), tr('Always a conversation'), tr('An agent there has one terminal for everyone, with the size of the window it was started in. In the conversation, the text fits your window, and each person scrolls and writes on their own.')) : null,
+        row(tr('Shells and processes'), tr('Text is their output, wrapped to the window.'),
+          choice<Settings['shellView']>([['text', tr('Text')], [undefined, tr('Terminal')]], () => st.shellView, v => (st.shellView = v)))),
+      note(tr('Switch any session at its top right corner, or with {key}. A session you have switched keeps your choice.', { key: keyLabel('toggleText') || '—' })),
+      card(tr('Appearance'),
         row(tr('Font'), tr('Empty picks Berkeley Mono or IBM Plex Mono if installed, else SF Mono.'), text(() => st.fontFamily, v => (st.fontFamily = v), tr('Automatic'))),
         row(tr('Size'), null, num(() => st.fontSize, v => (st.fontSize = v), 9, 24, 1, tr('pt'))),
         row(tr('Line height'), null, num(() => st.lineHeight, v => (st.lineHeight = v), 1, 2, 0.05)),
