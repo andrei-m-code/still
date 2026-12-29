@@ -624,16 +624,38 @@ enum Codex {
   /// Codex's own answer about the account, asked of its app server: the limits as they stand now, and the
   /// limit resets it holds. It only reads: nothing here uses a reset.
   static func account() -> Any {
-    guard let codex = Env.shared.which("codex") else { return NSNull() }
+    let r = ask("account/rateLimits/read", cwd: Paths.support.path)
+    guard let r, let rl = r["rateLimits"] as? [String: Any] else { return NSNull() }
+    var out: [String: Any] = ["at": Date().timeIntervalSince1970 * 1000, "session": NSNull(), "week": NSNull()]
+    for k in ["primary", "secondary"] {
+      guard let win = rl[k] as? [String: Any], let pct = win["usedPercent"] as? Double,
+            let mins = win["windowDurationMins"] as? Double, let at = win["resetsAt"] as? Double else { continue }
+      out[mins <= 24 * 60 ? "session" : "week"] = ["pct": pct, "resets": at * 1000]
+    }
+    let credits = r["rateLimitResetCredits"] as? [String: Any]
+    var resets: [[String: Any]] = (credits?["credits"] as? [[String: Any]] ?? []).compactMap { c in
+      guard c["status"] as? String == "available" else { return nil }
+      var o: [String: Any] = ["name": c["title"] as? String ?? "Limit reset", "left": 1, "usable": true]
+      if let e = c["expiresAt"] as? Double { o["until"] = e * 1000 }
+      return o
+    }
+    if resets.isEmpty, let n = credits?["availableCount"] as? Double, n > 0 { resets = [["name": "Limit reset", "left": n, "usable": true]] }
+    out["resets"] = resets
+    return out
+  }
+
+  /// Asks Codex's app server one thing and closes it.
+  static func ask(_ method: String, _ params: [String: Any]? = nil, cwd: String) -> [String: Any]? {
+    guard let codex = Env.shared.which("codex") else { return nil }
     let p = Process(), inp = Pipe(), outp = Pipe()
     p.executableURL = URL(fileURLWithPath: codex)
     p.arguments = ["app-server"]
     p.environment = Env.shared.full
-    p.currentDirectoryURL = URL(fileURLWithPath: Paths.support.path)
+    p.currentDirectoryURL = URL(fileURLWithPath: cwd)
     p.standardInput = inp
     p.standardOutput = outp
     p.standardError = FileHandle.nullDevice
-    guard (try? p.run()) != nil else { return NSNull() }
+    guard (try? p.run()) != nil else { return nil }
     let w = inp.fileHandleForWriting
     _ = fcntl(w.fileDescriptor, F_SETNOSIGPIPE, 1)  // it may be gone by the time we write
     func send(_ o: [String: Any]) {
@@ -653,7 +675,7 @@ enum Codex {
           let line = buf.subdata(in: buf.startIndex..<nl)
           buf.removeSubrange(buf.startIndex...nl)
           guard let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let id = o["id"] as? Int else { continue }
-          if id == 0 { send(["method": "initialized"]); send(["id": 1, "method": "account/rateLimits/read"]) }
+          if id == 0 { send(["method": "initialized"]); send(["id": 1, "method": method].merging(params.map { ["params": $0] } ?? [:]) { a, _ in a }) }
           if id == 1 { lock.lock(); answer = o["result"] as? [String: Any]; lock.unlock(); break read }
         }
       }
@@ -665,25 +687,8 @@ enum Codex {
     try? w.close()
     if p.isRunning { p.terminate() }
     lock.lock()
-    let r = answer
-    lock.unlock()
-    guard let r, let rl = r["rateLimits"] as? [String: Any] else { return NSNull() }
-    var out: [String: Any] = ["at": Date().timeIntervalSince1970 * 1000, "session": NSNull(), "week": NSNull()]
-    for k in ["primary", "secondary"] {
-      guard let win = rl[k] as? [String: Any], let pct = win["usedPercent"] as? Double,
-            let mins = win["windowDurationMins"] as? Double, let at = win["resetsAt"] as? Double else { continue }
-      out[mins <= 24 * 60 ? "session" : "week"] = ["pct": pct, "resets": at * 1000]
-    }
-    let credits = r["rateLimitResetCredits"] as? [String: Any]
-    var resets: [[String: Any]] = (credits?["credits"] as? [[String: Any]] ?? []).compactMap { c in
-      guard c["status"] as? String == "available" else { return nil }
-      var o: [String: Any] = ["name": c["title"] as? String ?? "Limit reset", "left": 1, "usable": true]
-      if let e = c["expiresAt"] as? Double { o["until"] = e * 1000 }
-      return o
-    }
-    if resets.isEmpty, let n = credits?["availableCount"] as? Double, n > 0 { resets = [["name": "Limit reset", "left": n, "usable": true]] }
-    out["resets"] = resets
-    return out
+    defer { lock.unlock() }
+    return answer
   }
 
   private static func rollouts(_ dirs: [String] = ["sessions", "archived_sessions"]) -> [String] {

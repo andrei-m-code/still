@@ -105,9 +105,14 @@ enum Chat {
     if kind == "system", text(o["subtype"]) == "compact_boundary" { into.say("mark", "Earlier conversation compacted"); return }
     // What is typed while Claude works waits in a queue, and is kept as a record of its own.
     if kind == "attachment", let a = o["attachment"] as? Record, text(a["type"]) == "queued_command" {
+      if let e = notice(text(a["prompt"])) { into.add(e); return }
       guard text(a["commandMode"]) == "prompt", human(a) else { return }
       if let t = a["prompt"] as? String { say("u", t) }
       for v in list(a["prompt"]) { say("u", text(v["text"])) }
+      return
+    }
+    if let from = o["origin"] as? Record, text(from["kind"]) == "peer", flag(from["handback"]) { // what a subagent came back with
+      into.add(helper("", text(from["from"]), "", 0, text(from["handbackReportText"])))
       return
     }
     guard kind == "user" || kind == "assistant", !flag(o["isMeta"]), !flag(o["isCompactSummary"]), let msg = o["message"] as? Record else { return }
@@ -115,7 +120,7 @@ enum Chat {
     let m = text(msg["model"])
     if role == "a", !m.isEmpty, !m.hasPrefix("<") { into.model = m }
     let theirs = role == "a" || human(o) // not a notice from a task or another session
-    if let t = msg["content"] as? String { if theirs { say(role, t) }; return }
+    if let t = msg["content"] as? String { if theirs { say(role, t) } else if let e = notice(t) { into.add(e) }; return }
     for b in list(msg["content"]) {
       switch text(b["type"]) {
       case "text": if theirs { say(role, text(b["text"])) }
@@ -138,11 +143,47 @@ enum Chat {
         if into.handbacks.contains(id) { continue }
         let t = b["content"] as? String ?? list(b["content"]).compactMap { text($0["type"]) == "text" ? text($0["text"]) : text($0["type"]) == "image" ? "[image]" : nil }.joined(separator: "\n")
         var e: Record = ["r": "res", "t": cut(clean(t), 600), "err": flag(b["is_error"]), "id": id]
-        if let answers = (o["toolUseResult"] as? Record)?["answers"] as? Record, !answers.isEmpty { e["answers"] = answers }
-        into.add(e)
+        let r = o["toolUseResult"] as? Record ?? [:]
+        if let answers = r["answers"] as? Record, !answers.isEmpty { e["answers"] = answers }
+        let again = text(r["resumedAgentId"]) // one that had ended was written to
+        if !again.isEmpty { e["agent"] = ["id": again, "state": "running"] }
+        into.add(started(r, id) ?? e)
       default: break
       }
     }
+  }
+
+  /// A result that says how a subagent is doing: by the call that started it, by its own id, or both.
+  private static func helper(_ call: String, _ id: String, _ state: String, _ ms: Double, _ said: String) -> Record {
+    var a: Record = ["id": id]
+    if !state.isEmpty { a["state"] = state }
+    if ms > 0 { a["ms"] = Int(ms) }
+    return ["r": "res", "id": call, "err": false, "t": cut(clean(said), 12000), "agent": a]
+  }
+
+  /// The result of a call for a subagent: one that runs on in the background has only been sent off, and what Claude is
+  /// told of that is nothing to show.
+  private static func started(_ r: Record, _ call: String) -> Record? {
+    let id = text(r["agentId"])
+    switch text(r["status"]) {
+    case "async_launched": return helper(call, id, "running", 0, "")
+    case "completed":
+      let report = text((r["handbackReport"] as? Record)?["text"])
+      return helper(call, id, "done", number(r["totalDurationMs"]), report.isEmpty ? list(r["content"]).map { text($0["text"]) }.first { !$0.isEmpty } ?? "" : report)
+    default: return nil
+    }
+  }
+
+  /// What Claude Code tells Claude of a subagent in the background. One that waits for something of its own isn't over.
+  /// Its report is in the notice, or comes as a message of its own.
+  private static func notice(_ s: String) -> Record? {
+    let about = between(s, "<summary>", "</summary>")
+    guard s.hasPrefix("<task-notification>"), about.hasPrefix("Agent \"") || about.hasPrefix("Background agent \"") else { return nil }
+    let status = between(s, "<status>", "</status>")
+    let state = status == "failed" ? "failed" : status == "stopped" || status == "killed" ? "stopped" : about.hasSuffix("\" finished") ? "done" : "running"
+    var said = between(s, "<result>", "</result>")
+    if state == "running" || said.hasPrefix("This agent's report was delivered to you") { said = "" }
+    return helper(between(s, "<tool-use-id>", "</tool-use-id>"), between(s, "<task-id>", "</task-id>"), state, Double(between(s, "<duration_ms>", "</duration_ms>")) ?? 0, said)
   }
 
   /// Whether a message is a person's own, where the transcript says who sent it.
@@ -270,7 +311,11 @@ enum Chat {
       var e: Record = ["r": "res", "t": cut(t, 600), "err": number(o["exit_code"]) != 0 || text(o["status"]) == "ERROR", "id": "\(step)"]
       let answers = agyAnswers(t)
       if !answers.isEmpty { e["answers"] = answers }
+      if t.hasPrefix("Created the following subagent") { e = helper("\(step)", between(t, "\"conversationId\":  \"", "\""), "running", 0, "") }
       into.add(e)
+    case "SYSTEM_MESSAGE": // a subagent says so when it is done; a command is a task of the conversation's, with a / in its name
+      let from = between(content, " sender=", " ")
+      if !from.isEmpty, from != "system", !from.contains("/") { into.add(helper("", from, "done", 0, between(content, " content=", "</SYSTEM_MESSAGE>"))) }
     default: break
     }
   }

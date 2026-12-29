@@ -579,6 +579,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "agy.usage": Env.shared.whenReady { bg { Antigravity.usage() } }
     case "agy.models": Env.shared.whenReady { bg { Antigravity.models() } }
     case "agy.session": let id = s("id"); bg { Antigravity.session(id) }
+    case "agent.commands": let kind = s("kind"), cwd = s("cwd"); Env.shared.whenReady { bg { Slash.list(kind, cwd: cwd) } } // of a session here, as above
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
     case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }

@@ -423,7 +423,7 @@ function flush(): void {
  * Re-rendered rows and tabs get new icons. Every spark keeps one shared clock, so none restarts; a settling
  * spark plays the rest of its turn and ends at 360°, at the time its row carries in data-until.
  */
-function syncSpin(): void {
+export function syncSpin(): void {
   for (const a of document.getAnimations()) {
     if (!(a instanceof CSSAnimation) || !a.animationName.startsWith('spark-')) continue
     const el = (a.effect as KeyframeEffect | null)?.target

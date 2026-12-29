@@ -4,7 +4,7 @@
 // and what is written under it stays this person's until it is sent, whole. The terminal goes on beneath it, a click
 // away, for what only it shows. Which of the two shows is each person's choice, for each session.
 
-import { effortName, effortNow, modelNow, promptText, resume, start } from './actions'
+import { awaitsHelpers, effortName, effortNow, modelNow, openView, promptText, resume, start, suggested } from './actions'
 import { boot, type Held, rpc, typed } from './bridge'
 import { type Chat, type Sent, asText, chat, place, told } from './chat'
 import { isOnline, through, typist, whyAway, write } from './connect'
@@ -12,7 +12,8 @@ import { writing } from './faces'
 import { chooseLaunch } from './launch'
 import { lines } from './lines'
 import { Asking, menuCard, takesWords } from './menu'
-import { type Session, afterRender, agentName, canRun, isLive, isWorking, lastRun, person, rt, save, sess } from './store'
+import { type Command, Offer } from './slash'
+import { type Session, afterRender, agentName, canRun, isLive, isWorking, lastRun, person, rt, save, sess, syncSpin } from './store'
 import { type TermView, termFor, terms } from './term'
 import { h, icon, kindIcon, setKids, toast } from './ui'
 import { tr } from './words'
@@ -41,6 +42,11 @@ export class Reader {
   /** What stands in the box, out of sight and as tall as it is: the box takes its height, and never has to shrink to be
    *  measured, which would pull the conversation along at every key. */
   private readonly shape = h('div', { class: 'reader-shape', 'aria-hidden': 'true' })
+  /** The agent's commands, over the box while one is typed. */
+  private readonly offer: Offer
+  /** What Claude suggests to write next, for Tab to take, and what the box says while it is empty otherwise. */
+  private idea = ''
+  private says = ''
   /** Sends, or stops the agent while it works and there is nothing to send. */
   private readonly go = h('button', { class: 'reader-go', onclick: () => { if (this.stops) this.halt(); else this.submit(); this.focus() } }, icon('arrowUp'), icon('stop'))
   private stops = false
@@ -89,22 +95,32 @@ export class Reader {
   private said: string[] = []
   private past = 0
 
+  /** A subagent's own conversation. Claude keeps those in a folder beside the session's, of the same name. */
+  private async helper(id: string, name: string): Promise<void> {
+    const path = await rpc<string | null>('claude.transcript', { id: sess(this.sid)?.claudeId }).catch(() => null)
+    if (path) openView({ t: 'f', root: '/', path: `${path.replace(/^\/+|\.jsonl$/g, '')}/subagents/agent-${id}.jsonl`, name, chat: true })
+  }
+
   constructor(private readonly sid: string, private readonly t: TermView) {
     const s = sess(sid), agent = this.agent = told(s)
     const away = (on: boolean, news: boolean) => { this.latest.classList.toggle('on', on); this.latest.classList.toggle('news', news && agent) }
     this.talk = agent
-      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, queue: (rows, given) => this.next(rows, given) })
+      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, brief: true, queue: (rows, given) => this.next(rows, given), helper: s?.host || s?.kind !== 'claude' ? undefined : (id, name) => void this.helper(id, name) })
       : lines(t, { away }, () => this.turn(true))
     const show = (glyph: string, name: string, title: string, terminal: boolean) => h('button', { title, 'aria-label': name, onclick: () => this.turn(terminal) }, icon(glyph))
     this.flip = h('div', { class: 'seg reader-flip' },
       agent ? show('chat', tr('Conversation'), tr('The conversation: it scrolls and wraps for you alone'), false) : show('lines', tr('Text'), tr('The text: it scrolls and wraps for you alone'), false),
       show('shell', tr('Terminal'), s && through(s) ? tr('The terminal: everyone shares it') : tr('Terminal'), true))
     this.asking = new Asking(sid, d => this.type(d), () => this.watch())
-    this.box.addEventListener('input', () => { this.grow(); write(sid, !!this.box.value.trim()) })
+    this.offer = new Offer(sid, this.box, () => typeof this.prompt === 'string', (c, from, go) => this.command(c, from, go))
+    this.box.addEventListener('input', () => { this.grow(); write(sid, !!this.box.value.trim()); if (agent) this.offer.look() })
+    this.box.addEventListener('keyup', e => { if (this.offer.open && /^(Arrow(Left|Right)|Home|End)$/.test(e.key)) this.offer.look() })
     this.box.addEventListener('keydown', e => {
       // Ctrl+C stops what a shell runs, as in the terminal, but where text is marked for copying.
       if (!agent && e.ctrlKey && e.code === 'KeyC' && !e.metaKey && !e.altKey && this.box.selectionStart === this.box.selectionEnd && getSelection()?.isCollapsed) { e.preventDefault(); this.type('\x03') }
       if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (this.offer.key(e)) { e.preventDefault(); return }
+      if (e.key === 'Tab' && !e.shiftKey && this.idea && !this.box.value) { e.preventDefault(); this.insert(this.idea); return }
       if (agent && e.key === 'Escape' && !e.shiftKey) { e.preventDefault(); this.escape(); return }
       if (agent && e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.type('\x1b[Z'); return }
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && this.recall(e.key === 'ArrowUp' ? 1 : -1)) { e.preventDefault(); return }
@@ -127,7 +143,7 @@ export class Reader {
     })
     // A press beside the words puts the keyboard in the box.
     const compose = h('div', { class: 'reader-box', onclick: (e: Event) => { if (!(e.target as Element).closest('button')) this.box.focus() } },
-      this.files, h('div', { class: 'reader-text' }, this.shape, this.box),
+      this.offer.el, this.files, h('div', { class: 'reader-text' }, this.shape, this.box),
       h('div', { class: 'reader-tools' }, agent && !boot.web && !s?.host ? h('button', { class: 'reader-plus', title: tr('Add Files'), 'aria-label': tr('Add Files'), onclick: () => void this.choose() }, icon('plus')) : null, this.notes, this.launcher, this.go))
     compose.hidden = s?.kind === 'process' // it reads no commands: what it does read is the terminal's
     this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, this.queue, compose, this.company))
@@ -249,8 +265,8 @@ export class Reader {
     ;[...this.flip.children].forEach((b, i) => b.classList.toggle('on', on === !i))
     const agent = agentName(s?.kind ?? 'claude')
     this.greeting.replaceChildren(icon(kindIcon(s?.kind ?? 'claude')), h('b', null, s?.name ?? ''), h('p', null, s && through(s) ? tr('Write to {agent} below. Only you see it until you send it.', { agent }) : tr('Write to {agent} below.', { agent })))
-    this.box.placeholder = this.agent ? tr('Message {agent}', { agent }) : tr('Type a command')
-    this.box.setAttribute('aria-label', this.box.placeholder)
+    this.says = this.agent ? tr('Message {agent}', { agent }) : tr('Type a command')
+    this.box.setAttribute('aria-label', this.says)
     // A pane is put together before it is in the page, where nothing scrolls yet.
     if (on) afterRender(() => { if (this.on) this.talk.start() })
     else this.talk.stop()
@@ -271,9 +287,9 @@ export class Reader {
     this.ready()
     const r = rt(this.sid)
     const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), this.hidden(), r.state, isLive(this.sid), isWorking(this.sid), s.host && [isOnline(s.host), whyAway(s.host)], r.attn?.msg])
-    if (key !== this.seen) { this.seen = key; this.talk.foot(...this.standing(s)) }
-    this.now.hidden = !this.waits || !isWorking(this.sid) || Date.now() - this.stopped < 3000
-    if (this.stopped && this.prompt && !isWorking(this.sid) && Date.now() - this.stopped < 10_000) this.back(this.prompt)
+    if (key !== this.seen) { this.seen = key; this.talk.foot(...this.standing(s)); syncSpin() }
+    this.now.hidden = !this.waits || !this.turning() || Date.now() - this.stopped < 3000
+    if (this.stopped && this.prompt && !this.turning() && Date.now() - this.stopped < 10_000) this.back(this.prompt)
     void this.pump()
   }
 
@@ -289,7 +305,7 @@ export class Reader {
     }
     if (this.hidden()) return [h('div', { class: 'm-ask' }, h('b', null, tr('{agent} shows something that only the terminal has.', { agent: agentName(s.kind) })), h('button', { class: 'btn', onclick: () => this.turn(true) }, tr('Show Terminal')), this.prompt === null ? h('button', { class: 'btn', onclick: () => this.type('\x1b') }, tr('Close')) : null)]
     if (!isWorking(this.sid)) return []
-    return [line(h('span', { class: 'm-spark' }, icon(kindIcon(s.kind))), h('span', null, tr('Working')))]
+    return [line(h('span', { class: 'm-spark' }, icon(kindIcon(s.kind))), h('span', { class: 'm-what' }, this.talk.at() || tr('Working')))]
   }
 
   /** Whether the agent's screen has neither its prompt nor a dialog that can be read, for a while now: a login, say, or a
@@ -301,6 +317,8 @@ export class Reader {
     const t = this.t, reads = isLive(this.sid) && t.live && !t.replaying
     this.prompt = reads ? promptText(t) : undefined
     this.without = !reads || this.prompt != null || this.asking.menu ? 0 : this.without || Date.now()
+    const idea = kind === 'claude' && this.prompt === '' && !this.asking.menu && !this.out.length && !this.turning() ? suggested(t) : ''
+    if (idea !== this.idea) { this.idea = idea; this.grow() }
     const b = t.term.buffer.active
     let mode = '', left = 5 // of the lines that have words: rows may stand empty under them
     for (let y = b.length - 1; reads && !mode && left && y >= b.baseY; y--) {
@@ -325,7 +343,7 @@ export class Reader {
   /** Esc, as in the terminal: takes a question back, stops the agent, or closes a page it shows over its prompt. */
   private escape(): void {
     if (this.asking.menu) this.asking.press('\x1b', true)
-    else if (isWorking(this.sid)) this.halt()
+    else if (this.turning()) this.halt()
     else if (this.prompt == null) this.type('\x1b')
   }
 
@@ -351,8 +369,30 @@ export class Reader {
     return true
   }
 
+  /** Puts a chosen command in the box, or sends it when Return chose it and it takes nothing more. The model and the
+   *  effort are chosen in Still's own panel: Claude would keep what is picked in its own for every later session. */
+  private command(c: Command, from: number, go: boolean): void {
+    const s = sess(this.sid), end = this.box.selectionEnd, all = !from && end === this.box.value.length && c.name[0] === '/'
+    if (go && all && !c.hint || all && s && canRun(s) && /^\/(model|effort)$/.test(c.name)) {
+      const panel = /^\/(model|effort)$/.test(c.name) && s && canRun(s)
+      this.box.value = panel ? '' : c.name
+      this.box.dispatchEvent(new Event('input'))
+      this.offer.shut()
+      if (panel) this.launch()
+      else this.submit()
+      return
+    }
+    this.box.setSelectionRange(from, end)
+    this.insert(c.name + (/^\s/.test(this.box.value.slice(end)) ? '' : ' '))
+  }
+
   private grow(): void {
-    this.shape.textContent = this.box.value + '\u200b' // a last, empty line counts too
+    // In gray, after what is written: what a command takes, or in an empty box what Claude suggests.
+    const idea = !this.box.value && !this.held.length ? this.idea : '', more = idea || (this.agent ? this.offer.hint(this.box.value) : '')
+    this.shape.replaceChildren(this.box.value + '\u200b', more ? h('span', { class: 'reader-more' }, more, idea ? h('kbd', null, 'Tab') : null) : '') // a last, empty line counts too
+    this.shape.parentElement?.classList.toggle('idea', !!idea)
+    const says = idea || this.says
+    if (this.box.placeholder !== says) this.box.placeholder = says
     if (this.box.selectionEnd === this.box.value.length) this.box.scrollTop = this.box.scrollHeight // what is put in by a script isn't followed
     rt(this.sid).draft = !!this.box.value || !!this.held.length || this.out.length > 0 // Still doesn't restart for an update over it
     this.ready()
@@ -361,12 +401,15 @@ export class Reader {
   /** What the button does now: sends what is written, or stops the agent. */
   private ready(): void {
     const some = !!this.box.value.trim() || !!this.held.length, s = sess(this.sid)
-    this.stops = this.agent && !some && !!s && isWorking(this.sid) && !this.asking.menu
+    this.stops = this.agent && !some && !!s && this.turning() && !this.asking.menu
     this.go.classList.toggle('ready', some)
     this.go.classList.toggle('stops', this.stops)
     const does = this.stops ? tr('Interrupt') : tr('Send')
     if (this.go.title !== does) { this.go.title = does; this.go.setAttribute('aria-label', does) }
   }
+
+  /** Whether there is a turn to stop: more than subagents at work. */
+  private turning(): boolean { return isWorking(this.sid) && rt(this.sid).agent === 'working' && !awaitsHelpers(this.t) }
 
   /** Not by the second press of a double click that has just sent something. */
   private halt(): void {
@@ -397,7 +440,7 @@ export class Reader {
     const was = this.queue.offsetHeight, more = rows.length > this.rows.childElementCount
     place(this.rows, rows)
     this.waits = given
-    this.now.hidden = !given || !isWorking(this.sid)
+    this.now.hidden = !given || !this.turning()
     if (rows.length && !this.queue.firstChild) this.queue.append(h('div', { class: 'q-head' }, h('span', null, tr('Up next')), this.now), this.rows)
     else if (!rows.length) this.queue.replaceChildren()
     this.now.title = tr('Stops {agent}, which then reads these at once', { agent: agentName(sess(this.sid)?.kind ?? 'claude') })
@@ -419,6 +462,7 @@ export class Reader {
       return
     }
     this.box.value = ''
+    this.offer.shut()
     if (held.length) this.held = []
     this.past = 0
     this.sentAt = Date.now()

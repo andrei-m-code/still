@@ -7,18 +7,16 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
-	"encoding/json"
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/andrei-m-code/still/shared/proc"
+	"github.com/andrei-m-code/still/shared/slash"
 )
 
 func (h *host) codexHome() string {
@@ -238,57 +236,7 @@ func (h *host) codexAccount() any {
 	if codex == nil {
 		return nil
 	}
-	c := exec.Command(codex[0], append(codex[1:len(codex):len(codex)], "app-server")...)
-	proc.NoWindow(c)
-	c.Dir, c.Env = h.data, h.env.For(false, nil)
-	c.WaitDelay = 2 * time.Second
-	in, err := c.StdinPipe()
-	if err != nil {
-		return nil
-	}
-	out, err := c.StdoutPipe()
-	if err != nil || c.Start() != nil {
-		return nil
-	}
-	send := func(v any) {
-		b, _ := json.Marshal(v)
-		in.Write(append(b, '\n')) // it may be gone by the time we write
-	}
-	answer := make(chan map[string]any, 1)
-	go func() {
-		var result map[string]any
-		defer func() { answer <- result }()
-		send(map[string]any{"id": 0, "method": "initialize", "params": map[string]any{"clientInfo": map[string]any{"name": "still", "title": "Still", "version": version}}})
-		lines := bufio.NewScanner(out)
-		lines.Buffer(nil, 8<<20)
-		for lines.Scan() {
-			o := parse(lines.Bytes())
-			id, ok := number(o["id"])
-			switch {
-			case ok && id == 0:
-				send(map[string]any{"method": "initialized"})
-				send(map[string]any{"id": 1, "method": "account/rateLimits/read"})
-			case ok && id == 1:
-				result = object(o["result"])
-				return
-			}
-		}
-	}()
-	var r map[string]any
-	select {
-	case r = <-answer:
-	case <-time.After(20 * time.Second):
-	}
-	// Closing its input ends it. It gets a moment before it is stopped.
-	in.Close()
-	ended := make(chan struct{})
-	go func() { c.Wait(); close(ended) }()
-	select {
-	case <-ended:
-	case <-time.After(time.Second):
-		c.Process.Kill()
-		<-ended
-	}
+	r := slash.AskCodex(codex, h.data, h.env.For(false, nil), version, "account/rateLimits/read", nil)
 	rl := object(r["rateLimits"])
 	if rl == nil {
 		return nil

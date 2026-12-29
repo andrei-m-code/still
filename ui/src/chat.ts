@@ -5,7 +5,7 @@ import { mobile, rpc } from './bridge'
 import { face } from './faces'
 import { onSaid, sharedOn, through } from './connect'
 import { promptEmpty } from './actions'
-import { type Session, isAgent, isLive, isWorking, person, sess, ws } from './store'
+import { type Session, isAgent, isLive, isWorking, lastRun, person, sess, ws } from './store'
 import { terms } from './term'
 import { h, icon, setKids } from './ui'
 import { type ChatEntry } from './views'
@@ -24,7 +24,11 @@ type Entry = ChatEntry & {
   plan?: string
   todos?: { content: string; status: string }[]
   task?: { id?: string; subject?: string; status?: string }
+  /** On a result: how a subagent is doing. It is known by the call that started it, and from then on by its own id. */
+  agent?: { id?: string; state?: Helper['state']; ms?: number }
 }
+/** A subagent: its row, when it was sent off and how it is doing. */
+interface Helper { row: HTMLElement; id?: string; state: 'running' | 'done' | 'failed' | 'stopped'; from: number; ms?: number; shown?: string }
 interface Reply { entries?: Entry[]; next?: number; reset?: boolean; more?: boolean; model?: string; error?: string; waiting?: Waits[] }
 /** What anybody has sent to a shared session that its agent hasn't read yet, oldest first. */
 interface Waits { id: number; by: string; t: string; at: number }
@@ -106,7 +110,14 @@ export interface Around {
   /** The messages that wait for their turn, and whether the agent has any of them. Without it they stand in the
    *  conversation. */
   queue?(rows: HTMLElement[], given: boolean): void
+  /** The step it is at stands right above the line that says it works, which then names only the subagents. */
+  brief?: boolean
+  /** Opens a subagent's own conversation, where that can be read. */
+  helper?(id: string, name: string): void
 }
+
+/** How long something took, in one unit. */
+const lasted = (ms: number): string => ms < 59_500 ? tr('{n}s', { n: Math.max(1, Math.round(ms / 1000)) }) : ms < 3_570_000 ? tr('{n}m', { n: Math.round(ms / 60_000) }) : tr('{n}h', { n: Math.round(ms / 3_600_000) })
 
 function when(t: number): string {
   const d = new Date(t), time = d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
@@ -172,6 +183,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   let last = 0, model = '' // when the last entry was written, and who answered
   const calls = new Map<string, (result: Entry) => void>() // what a call's result changes, by the call's id
   const tasks = new Map<string, { subject: string; status: string }>()
+  const helpers = new Map<string, Helper>() // by the call that started each
   let board: HTMLElement | null = null // the checklist, which stands where it last changed
   let begun = false // the first of it is drawn
   const queue: Waiting[] = []
@@ -189,10 +201,11 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   const el = h('div', { class: 'm-chat' }, earlier, empty, loading, list, waiting, now)
   const end = follow(el, around.away)
 
-  const clear = () => { next = 0; last = 0; asked = []; begun = false; calls.clear(); tasks.clear(); board = null; list.replaceChildren() }
+  const clear = () => { next = 0; last = 0; asked = []; begun = false; calls.clear(); tasks.clear(); helpers.clear(); board = null; list.replaceChildren() }
   const at = (): string => {
     const running = list.lastElementChild?.classList.contains('m-steps') ? [...list.lastElementChild.querySelectorAll<HTMLElement>('.m-did:not(.done)')] : []
-    return running[running.length - 1]?.dataset.now ?? ''
+    const busy = [...helpers.values()].filter(a => a.shown === 'running').length
+    return (!around.brief && running[running.length - 1]?.dataset.now) || (busy ? tr('{n} {n#subagent|subagents} working', { n: busy }) : '')
   }
 
   async function read(): Promise<void> {
@@ -232,6 +245,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       }
       if (r.waiting) everyones(r.waiting)
       else if (queue.some(w => w.id)) { for (const w of [...queue]) if (w.own) w.id = undefined; else if (w.id) queue.splice(queue.indexOf(w), 1); draw() } // no server says any more
+      helped()
       loading.hidden = true
       empty.hidden = !!(list.childElementCount || queue.length)
     } catch (e) {
@@ -250,8 +264,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       // What a tool was given is the agent's own writing: one that isn't as expected is left out, not the rest.
       try { entry(e) } catch (x) { console.error(x) }
     }
-    const what = now.querySelector('.m-what')
-    if (what) what.textContent = at() || tr('Working')
+    helped()
     if (keep) { el.scrollTop = el.scrollHeight - keep; keep = 0 } else end.grew(begun, entries.some(e => e.r !== 'res'))
     // What comes while you look rises into place; a conversation just opened is simply there.
     if (begun) for (const e of [...list.children].slice(before)) e.classList.toggle('new', !e.classList.contains('there'))
@@ -266,7 +279,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     // The work is over once something is said after it: it folds into a line.
     if (e.r === 'a' || e.r === 'u') { const g = list.lastElementChild; if (g?.classList.contains('m-steps')) g.classList.add('past') }
     if (e.r !== 'u') asked = []
-    if (e.r === 'res') { calls.get(e.id ?? '')?.(e); calls.delete(e.id ?? '') }
+    if (e.r === 'res') { report(e); calls.get(e.id ?? '')?.(e); calls.delete(e.id ?? '') }
     else if (e.r === 'tool') call(e)
     else if (e.r === 'mark') list.append(h('div', { class: 'm-mark' }, e.t ?? ''))
     else if (e.r === 'u') {
@@ -298,7 +311,53 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     if (e.q?.length) return questions(e)
     if (e.plan) return plan(e)
     if (e.todos || e.task) return checklist(e)
+    if (e.n === 'Agent' || e.n === 'Task') return delegate(e)
     step(e)
+  }
+
+  /** Subagents sent off together share a card: what each is for, how it is doing, and under it what it came back with. */
+  function delegate(e: Entry): void {
+    const before = list.lastElementChild, card = before?.classList.contains('m-agents') ? before : h('div', { class: 'm-agents' })
+    const row: HTMLElement = h('div', { class: 'm-agent' },
+      h('button', { onclick: () => { if (row.classList.contains('has')) row.classList.toggle('open') } }, h('i'), h('b', null, e.a || tr('Subagent')), h('small'), icon('chev')))
+    card.append(row)
+    if (card !== before) list.append(card)
+    helpers.set(e.id ?? '', { row, state: 'running', from: e.at ?? 0 })
+  }
+
+  /** What is said of a subagent: by a call's result, by a notice, or by itself. */
+  function report(e: Entry): void {
+    const a = helpers.get(e.id ?? '') ?? [...helpers.values()].find(a => a.id && a.id === e.agent?.id)
+    if (!a) return
+    // A server from before it could follow them says of one in the background that it was sent off, and no more.
+    const sent = !e.agent && /^Async agent launched/.test(e.t ?? ''), state = e.agent ? e.agent.state : e.err ? 'failed' : 'done'
+    a.id = e.agent?.id || a.id
+    if (state === 'running' && e.at) a.from = e.at // sent off, or taken up again
+    if (state) { a.state = state; a.ms = state === 'running' || sent ? undefined : e.agent?.ms || (e.at && a.from ? e.at - a.from : undefined) }
+    const open = !!(a.id && around.helper && e.agent), said = sent || state === 'running' ? '' : e.t ?? ''
+    if (!said && !(open && !a.row.classList.contains('has'))) return
+    a.row.classList.add('has')
+    a.row.querySelector('.m-agent-said')?.remove()
+    a.row.append(h('div', { class: 'm-agent-said m-reply' }, ...markdown(said),
+      open ? h('button', { class: 'm-agent-open', onclick: () => around.helper!(a.id!, a.row.querySelector('b')!.textContent!) }, tr('Show Conversation')) : null))
+  }
+
+  /** Says how the subagents are doing. One in the background ends with the run that sent it off, and nothing says so. */
+  function helped(): void {
+    const s = sess(sid), since = s && isLive(sid) ? lastRun(s)?.started ?? 0 : Infinity
+    for (const a of helpers.values()) {
+      const state = a.state === 'running' && a.from && a.from < since ? 'stopped' : a.state, small = a.row.querySelector('small')!
+      if (state !== a.shown) {
+        a.shown = state
+        a.row.dataset.state = state
+        a.row.querySelector('i')!.replaceChildren(state === 'running' ? h('span', { class: 'spinner', title: tr('Working') }) : icon(state === 'done' ? 'check' : state === 'failed' ? 'close' : 'minus'))
+      }
+      const ran = state === 'running' ? Date.now() - a.from : a.ms ?? 0
+      const text = state === 'failed' ? tr('Failed') : state === 'stopped' ? tr('Stopped') : ran > (state === 'running' ? 60_000 : 0) && a.from ? lasted(ran) : ''
+      if (small.textContent !== text) small.textContent = text
+    }
+    const what = now.querySelector('.m-what'), is = at() || tr('Working')
+    if (what && what.textContent !== is) what.textContent = is
   }
 
   function questions(e: Entry): void {
