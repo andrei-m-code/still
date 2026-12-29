@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -14,16 +13,17 @@ import (
 // native/Login.swift is the same for the Mac.
 //
 // A Linux computer that starts with nobody at its keyboard stops at its login screen, where nothing of a user's
-// opens. So there are two more there, the system's to keep as well: the login screen lets this user in by itself
-// (Auto, autologin.go), and Still runs from the moment it starts, with no window (Boot, boot.go).
-type atLogin struct{ On, Auto, Boot *bool }
+// opens. So there is one more there, the system's to keep as well: Still runs from the moment the computer starts,
+// with no window (Boot, boot.go). Whether the login screen lets its user in by itself is theirs to set in the
+// system, and nothing of Still's: a computer is to be reached with nobody logged in.
+type atLogin struct{ On, Boot *bool }
 
-// login answers how those stand, after setting what set names: on, and auto and boot where this computer has them.
+// login answers how those stand, after setting what set names: on, and boot where this computer has it.
 // A test copy can set none: it would open at its user's every login.
 func (h *host) login(set atLogin) (any, error) {
 	exe, err := os.Executable()
 	can := err == nil && !h.custom && !h.hidden
-	if !can && (set.On != nil || set.Auto != nil || set.Boot != nil) {
+	if !can && (set.On != nil || set.Boot != nil) {
 		return nil, fmt.Errorf("Bad request")
 	}
 	if set.On != nil {
@@ -34,14 +34,6 @@ func (h *host) login(set atLogin) (any, error) {
 	out := map[string]any{"can": can, "on": can && loginItem(exe)}
 	if !can || runtime.GOOS != "linux" {
 		return out, nil
-	}
-	if me, err := user.Current(); err == nil && loginScreen("/") != "" {
-		if set.Auto != nil {
-			if err := setAutoLogin("/", me.Username, *set.Auto); err != nil {
-				return nil, err
-			}
-		}
-		out["auto"] = autoLoginOn("/", me.Username)
 	}
 	if set.Boot != nil {
 		if err := h.remote.server.setBoot(*set.Boot); err != nil {

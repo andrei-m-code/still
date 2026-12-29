@@ -95,7 +95,7 @@ func linger(on bool) error {
 	if err != nil {
 		return err
 	}
-	return asAdmin("sudo", "-n", "loginctl", verb, me.Username)
+	return quietly("sudo", "-n", "loginctl", verb, me.Username)
 }
 
 // setBoot has the system start Still with the computer, or no longer. Started now, it waits for this one to close.

@@ -269,14 +269,13 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
   // A browser asks before a page may notify you, and only when you press something.
   // Whether Still opens at login is the system's to keep (the Mac's Login Items, the Run key, an autostart entry),
   // where it can be changed as well: so it is asked, and the switch shows what the system answers. A test copy can't.
-  // What the system keeps of Still at login, so each is asked for every time. The last two are for a Linux computer
-  // that starts with nobody at its keyboard, and show where the native side says it can do them.
+  // What the system keeps of Still at login, so each is asked for every time. The second is for a Linux computer
+  // that starts with nobody at its keyboard, and shows where the native side says it can do it.
   const atLogin = (): HTMLElement[] => {
     if (boot.web) return []
-    type Kept = { can: boolean; on: boolean; auto?: boolean; boot?: boolean }
+    type Kept = { can: boolean; on: boolean; boot?: boolean }
     const rows = ([
       ['on', tr('Open at login'), tr('Still opens by itself when you log in: your sessions come back, and what you share through Still Cloud can be reached again.')],
-      ['auto', tr('Log in automatically'), tr('This computer logs you in by itself when it starts, so Still can open with nobody at the keyboard. Whoever switches the computer on is then in your account.')],
       ['boot', tr('Share from startup'), tr('What you share through Still Cloud can be reached from the moment this computer starts, before anyone logs in, and while Still is closed. Your own sessions still come back when Still opens.')],
     ] as const).map(([key, label, hint]) => {
       const sw = h('button', { class: 'toggle', role: 'switch', 'aria-checked': 'false' })
@@ -286,7 +285,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       sw.addEventListener('click', () => {
         const on = !sw.classList.contains('on')
         show(on)
-        void rpc<Kept>('login.set', { [key]: on }).then(all, e => { show(!on); toast(String((e as Error).message), true) })
+        sw.disabled = true // one request at a time: a second press would ask for the opposite meanwhile
+        void rpc<Kept>('login.set', { [key]: on }).then(all, e => { show(!on); toast(String((e as Error).message), true) }).finally(() => { sw.disabled = false })
       })
       return { key, r, show }
     })
