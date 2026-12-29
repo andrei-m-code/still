@@ -22,6 +22,8 @@ let popFor = ''
 let tries = 0
 /** How someone is signing in: in the browser, which Still waits for, or here with a password. */
 let signing: 'browser' | 'password' | '' = ''
+/** The panel explains how Still Cloud works, in place of what it has otherwise. */
+let telling = false
 
 /** The line itself, which the sidebar puts under its foot. */
 export function cloudLine(): HTMLElement {
@@ -37,8 +39,14 @@ export function cloudLine(): HTMLElement {
 /** An account that can't reach its computers until something is paid. */
 const stopped = (a: CloudAccount): boolean => !a.may
 
-/** What opens the sheet that explains Still Cloud: an i in a circle says that there is more to read. */
-const info = (text: string, cls: string) => h('button', { class: cls, 'aria-haspopup': 'dialog', onclick: (e: Event) => { e.stopPropagation(); howItWorks() } }, icon('info'), text)
+/** What has the panel explain Still Cloud: an i in a circle says that there is more to read. */
+const info = (text: string, cls: string) => h('button', { class: cls, 'aria-haspopup': 'dialog', onclick: (e: Event) => { e.stopPropagation(); tell() } }, icon('info'), text)
+function tell(): void {
+  if (pop && telling) { closeCloud(); return }
+  showCloud()
+  telling = true
+  fill(true)
+}
 
 export function renderCloud(): void {
   if (!line) return
@@ -50,10 +58,10 @@ export function renderCloud(): void {
     h('button', { class: 'cl-main', 'aria-haspopup': 'dialog' },
       a ? bubble(a.name || a.email, a.id, undefined, '', 'big') : icon('cloud'),
       h('span', { class: 'cl-text' }, h('b', null, a ? a.name || a.email : 'Still Cloud'),
-        h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? `Still Cloud · ${cloudPlan(a)}` : tr('Your sessions, anywhere')))),
+        h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? `Still Cloud · ${cloudPlan(a)}` : tr('Work anywhere, with anyone')))),
     a ? null : h('div', { class: 'cl-ways' }, info(tr('How It Works'), 'cl-way'), h('button', { class: 'cl-way in', onclick: (e: Event) => { e.stopPropagation(); showCloud(); browser() } }, tr('Sign In'))))])
   if (!pop) return
-  if (popFor !== (a?.id ?? '')) { signing = ''; popFor = a?.id ?? ''; fill(true) } else if (a) fill(false)
+  if (popFor !== (a?.id ?? '')) { signing = ''; telling = false; popFor = a?.id ?? ''; fill(true) } else if (a) fill(false)
 }
 
 const outside = (e: MouseEvent) => { if (!pop?.contains(e.target as Node) && !line.contains(e.target as Node)) closeCloud() }
@@ -74,6 +82,7 @@ export function showCloud(): void {
   if (!shown('cloud')) { setShown('cloud', true); save(); renderCloud() }
   if (ws.sidebar.hidden) { ws.sidebar.hidden = false; document.body.classList.remove('sb-hidden'); save(); invalidate('toolbar', 'explorer') }
   if (signing !== 'browser') signing = '' // one that waits for the browser goes on while the panel is closed
+  telling = false
   popFor = cloudNow().account?.id ?? ''
   const r = line.getBoundingClientRect()
   pop = h('div', { class: 'upop cl-pop', role: 'dialog', 'aria-label': 'Still Cloud', style: { left: '8px', bottom: `${innerHeight - r.top + 6}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } })
@@ -86,8 +95,10 @@ export function showCloud(): void {
 
 function fill(fresh: boolean): void {
   const a = cloudNow().account
-  const kids = a ? account(a) : fresh ? offer() : null
-  if (pop && kids) setKids(pop, kids)
+  const kids = telling ? (fresh ? howItWorks() : null) : a ? account(a) : fresh ? offer() : null
+  if (!pop || !kids) return
+  pop.classList.toggle('cl-info', telling)
+  setKids(pop, kids)
 }
 
 const point = (glyph: string, title: string, text: string) => h('div', { class: 'cl-point' }, icon(glyph), h('span', null, h('b', null, title), h('small', null, text)))
@@ -98,7 +109,7 @@ function offer(): HTMLElement[] {
   const start = button(tr('Start Free Trial'), web('/signup'), true)
   const have = button(tr('Sign In'), browser)
   return [
-    h('div', { class: 'cl-title' }, h('b', null, tr('Your sessions, from anywhere')),
+    h('div', { class: 'cl-title' }, h('b', null, tr('Your sessions, anywhere, with anyone')),
       h('span', null, tr('Your agents run on this {computer}. With Still Cloud you reach them when you’re away from it.'))),
     h('div', { class: 'cl-points' },
       point('computer', tr('Open them on any computer'), tr('Live terminals, files and Git, in a browser or in Still.')),
@@ -113,32 +124,27 @@ function offer(): HTMLElement[] {
 
 /** What Still Cloud does with someone's work, drawn and in words. It says what isn't protected as plainly as what is:
  *  a change to the relay or to who may do what has to be said here too, and in the privacy policy. */
-function howItWorks(): void {
-  closeCloud()
-  const overlay = document.getElementById('overlay')!, close = () => overlay.replaceChildren()
+function howItWorks(): HTMLElement[] {
   const place = (glyph: string, title: string, text: string, cls = '') => h('div', { class: 'ci-place ' + cls }, h('span', { class: 'ci-tile' }, icon(glyph)), h('b', null, title), h('small', null, text))
   const way = () => h('div', { class: 'ci-way' }, h('span', null, icon('lock'), tr('Encrypted')))
-  const el = h('div', { class: 'sheet cl-info', role: 'dialog', 'aria-label': tr('How Still Cloud works'), tabindex: '-1' },
-    h('header', null, tr('How Still Cloud works'), h('span', { class: 'grow' }), ibtn('close', tr('Close'), close)),
-    h('div', { class: 'ci-body' },
-      h('div', { class: 'ci-map' },
-        place('computer', tr('Your computer'), tr('Agents, files and terminals')), way(),
-        place('cloud', 'Still Cloud', tr('Passes it on, saves none of it'), 'mid'), way(),
-        place('people', tr('You, anywhere'), tr('A browser, or Still'))),
-      h('div', { class: 'cl-points' },
-        point('disk', tr('Your work stays on your computer'), tr('Agents and terminals run there, and only the projects you share show up elsewhere. Still Cloud keeps your account: who you are, your computers and whom you invited.')),
-        point('open', tr('Nothing to open in your network'), tr('Your computer connects out to Still Cloud and waits there. No port is opened in a router or firewall.')),
-        point('person', tr('Only people you let in'), tr('That’s you and whoever you invite to a computer. Remove someone, and what they have open closes at once.'))),
-      h('div', { class: 'cl-price ci-know' }, h('div', { class: 'cl-points' },
-        point('eye', tr('Not end-to-end encrypted yet'), tr('Every connection is encrypted, but Still Cloud has what you see and type in the clear, in memory, for the moment it takes to pass it on. It isn’t saved or read.')),
-        point('shell', tr('An invitation is full access'), tr('Whoever you invite can type in the terminals you share, and a terminal can do whatever you can on that computer. Invite only people you’d trust with it.'))))),
-    h('footer', null, h('button', { class: 'cl-link', onclick: web('/privacy') }, tr('Privacy Policy')), h('span', { class: 'grow' }), button(tr('Done'), close, true)))
-  el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close() } })
-  overlay.replaceChildren(h('div', { class: 'scrim', onclick: close }), el)
-  el.focus()
+  return [
+    h('div', { class: 'upop-head' }, h('span', null, tr('How Still Cloud works')), ibtn('close', tr('Close'), closeCloud)),
+    h('div', { class: 'ci-map' },
+      place('computer', tr('Your computer'), tr('Agents, files and terminals')), way(),
+      place('cloud', 'Still Cloud', tr('Passes it on, saves none of it'), 'mid'), way(),
+      place('people', tr('You, anywhere'), tr('A browser, or Still'))),
+    h('div', { class: 'cl-points' },
+      point('disk', tr('Your work stays on your computer'), tr('Agents and terminals run there, and only the projects you share show up elsewhere. Still Cloud keeps your account: who you are, your computers and whom you invited.')),
+      point('open', tr('Nothing to open in your network'), tr('Your computer connects out to Still Cloud and waits there. No port is opened in a router or firewall.')),
+      point('person', tr('Only people you let in'), tr('That’s you and whoever you invite to a computer. Remove someone, and what they have open closes at once.'))),
+    h('div', { class: 'cl-price ci-know' }, h('div', { class: 'cl-points' },
+      point('eye', tr('Not end-to-end encrypted yet'), tr('Every connection is encrypted, but Still Cloud has what you see and type in the clear, in memory, for the moment it takes to pass it on. It isn’t saved or read.')),
+      point('shell', tr('An invitation is full access'), tr('Whoever you invite can type in the terminals you share, and a terminal can do whatever you can on that computer. Invite only people you’d trust with it.')))),
+    h('div', { class: 'cl-links' }, h('button', { class: 'cl-link', onclick: web('/privacy') }, tr('Privacy Policy'))),
+  ]
 }
 
-const how = (s: typeof signing) => () => { signing = s; fill(true); pop?.querySelector('input')?.focus() }
+const how = (s: typeof signing) => () => { signing = s; telling = false; fill(true); pop?.querySelector('input')?.focus() }
 
 /** Signs in through the browser, or opens its page once more. */
 function browser(): void {
