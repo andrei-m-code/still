@@ -1,8 +1,9 @@
 // New versions of Still: looked for when Still opens and a few times a day, fetched, and put in place when it closes.
 // Still closes for one by itself, and opens again, once that costs nothing: nothing runs in it, nothing is half
 // written and nobody has touched it for a while. After a day of waiting for that it does so whatever runs, as long as
-// nothing typed is lost and nobody is there. Until then a card at the top right says the version is here and can
-// restart into it. The card takes no keys and no focus: whoever is typing into a terminal would answer a dialog
+// nothing typed is lost and nobody is there. A version that waits asks nothing: once it has come up, a card at the top
+// right says that Still was updated. Only a version that can't go in by itself, or one that was asked for, has a card
+// to restart into it. A card takes no keys and no focus: whoever is typing into a terminal would answer a dialog
 // with their Return.
 
 import { boot, rpc } from './bridge'
@@ -29,6 +30,9 @@ let failed = ''
 export function startUpdates(): void {
   if (boot.web) return
   if (ws.tried) { if (ws.tried !== boot.version) failed = ws.tried; ws.tried = undefined; save() }
+  const was = ws.ran
+  if (was !== boot.version) { ws.ran = boot.version; save() }
+  if (was && boot.version.localeCompare(was, undefined, { numeric: true }) > 0) updated()
   const look = () => { if (ws.settings.updates !== false && !installing && Date.now() - looked > EVERY) void find().catch(() => {}) }
   setTimeout(look, 5000) // sessions come back first
   setInterval(() => { look(); void slipIn() }, 60e3)
@@ -62,7 +66,8 @@ async function find(asked = false): Promise<boolean> {
   const ready = ws.settings.updates !== false && await rpc('update.fetch').then(() => true, () => false)
   if (ready) since ||= Date.now()
   waiting = ready && r.version !== failed ? r.version : ''
-  if (!installing && (asked || r.version !== quiet)) show(r.version, ready)
+  // One that waits goes in at the next restart, whoever restarts, and is said then: there is nothing to ask.
+  if (!installing && (asked || !waiting && r.version !== quiet)) show(r.version, ready)
   return true
 }
 
@@ -74,18 +79,36 @@ export async function checkUpdates(): Promise<void> {
   } catch (e) { void alert(tr('Couldn’t check for updates'), (e as Error).message) }
 }
 
-function show(version: string, ready: boolean): void {
+/** The card, made when there is none. */
+function open(title: string): HTMLElement {
   if (!card) {
     card = h('div', { class: 'upop update', role: 'dialog', onmousedown: (e: MouseEvent) => e.preventDefault() }) // the terminal keeps the keyboard
     document.body.append(card)
   }
-  const title = ready && version !== failed ? tr('Still {version} is ready', { version }) : tr('Still {version} is available', { version })
   card.setAttribute('aria-label', title)
+  return card
+}
+
+const close = (): void => { card?.remove(); card = null }
+
+/** Said by the version that has come up, to whoever looks next: nobody was asked on the way (the user's wish). */
+function updated(): void {
+  const title = tr('Still was updated to {version}', { version: boot.version })
+  setKids(open(title), [
+    h('div', { class: 'cl-title' }, h('b', null, title)),
+    h('div', { class: 'cl-links' },
+      h('button', { class: 'cl-link', onclick: () => { void rpc('open.url', { url: NEWEST.replace('latest', 'tag/v' + boot.version) }); close() } }, tr('What’s New')),
+      h('button', { class: 'cl-link', onclick: close }, tr('Close'))),
+  ])
+}
+
+function show(version: string, ready: boolean): void {
+  const title = ready && version !== failed ? tr('Still {version} is ready', { version }) : tr('Still {version} is available', { version })
   const stuck = version === failed
   const go = stuck ? button(tr('Open Download Page'), openNewest, true) : button(ready ? tr('Restart Now') : installing ? tr('Downloading…') : tr('Update and Restart'), () => void install(version, ready), true)
-  const later = button(tr('Later'), () => { quiet = version; card?.remove(); card = null })
+  const later = button(tr('Later'), () => { quiet = version; close() })
   go.disabled = later.disabled = installing
-  setKids(card, [
+  setKids(open(title), [
     h('div', { class: 'cl-title' }, h('b', null, title),
       h('span', null, stuck ? tr('Still couldn’t put it in place by itself. Download it and replace the app.') : ready ? tr('It’s there the next time you open Still. Restart now to have it at once: your sessions come back.')
         : tr('You have {version}. Still restarts to update, and your sessions come back.', { version: boot.version }))),

@@ -188,6 +188,8 @@ export interface Workspace {
   hiddenRecent: string[]
   /** The version Still last restarted for. One that is still newer at the next launch couldn't be put in place. */
   tried?: string
+  /** The version that ran here last. A newer one at a launch is an update that went in meanwhile, which is then said. */
+  ran?: string
 }
 
 export const defaultSettings: Settings = {
