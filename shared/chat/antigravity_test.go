@@ -66,3 +66,15 @@ func TestReadAntigravity(t *testing.T) {
 		t.Fatalf("apart: %v", e[0])
 	}
 }
+
+func TestAntigravityNamesPictures(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	line := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST>\nWhat is it?\n</USER_REQUEST>","media":[{"mime_type":"image/png","uri":"/a.png"}]}` + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := ReadAntigravity(path, 0, 0)["entries"].([]map[string]any)
+	if len(got) != 1 || got[0]["t"] != "[Image] What is it?" {
+		t.Errorf("read as %v", got)
+	}
+}

@@ -1228,6 +1228,10 @@ button.talk-ref:hover { background: var(--press); }
 
 .reader .m-say { max-width: min(82%, 560px); margin: 26px 0 18px auto; padding: 9px 15px; border-radius: 17px 17px 5px 17px; line-height: 1.5; }
 .m-say.other { background: var(--seg-bg); }
+.m-pics { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+.m-pics:last-child, .m-pics:has(+ span:empty) { margin-bottom: 2px; }
+.m-pics img { display: block; max-width: min(100%, 260px); max-height: 180px; border-radius: 10px; }
+.m-pic { font-size: 12px; color: var(--text2); }
 .m-from { display: flex; flex-direction: column; align-items: flex-end; margin: 24px 0 18px; }
 .m-by { display: flex; align-items: center; gap: 6px; margin: 0 4px 5px; font-size: 11.5px; line-height: 16px; font-weight: 550; color: var(--text2); }
 .m-by .face { margin: 0; }
@@ -1289,9 +1293,7 @@ button.talk-ref:hover { background: var(--press); }
 .reader .m-steps.past.all .m-did { margin-left: 6px; }
 
 .reader .m-state { gap: 9px; min-height: 24px; margin-top: 14px; font-size: 13px; }
-.reader .m-state .btn, .reader-stop { margin-left: auto; }
-.reader-stop { flex: none; margin-right: -9px; padding: 2px 9px; border-radius: 7px; font-size: 12px; color: var(--text3); transition: color .15s; }
-.reader-stop:hover { background: var(--hover); color: var(--text); }
+.reader .m-state .btn { margin-left: auto; }
 
 /* Something to answer, a plan, a list: cards. */
 .reader .m-ask, .reader .m-asked, .reader .m-plan, .reader .m-board { border-radius: 14px; background: var(--bg-raised); }
@@ -1328,28 +1330,51 @@ button.talk-ref:hover { background: var(--press); }
 .reader-empty p { max-width: 300px; margin: 5px 0 0; font-size: 13px; line-height: 19px; text-wrap: balance; }
 
 /* Where you write. The page dissolves above it. */
-.reader-foot { flex: none; position: relative; container-type: inline-size; padding: 0 max(14px, calc(50% - 366px)) 30px; }
+.reader-foot { flex: none; position: relative; container-type: inline-size; padding: 0 max(14px, calc(50% - 366px)) 16px; }
+.reader.shared .reader-foot { padding-bottom: 30px; }
 .reader-foot::before { content: ''; position: absolute; left: 0; right: 10px; bottom: 100%; height: 30px; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
-.reader-box { position: relative; display: flex; align-items: flex-end; gap: 8px; padding: 7px 7px 7px 16px; border-radius: 19px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--sep-strong), 0 4px 18px rgba(0, 0, 0, .05); cursor: text; transition: box-shadow .18s; }
-.reader-box:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 0 4px var(--accent-soft), 0 4px 18px rgba(0, 0, 0, .05); }
-.reader-box textarea { flex: 1; min-width: 0; height: 24px; padding: 2px 0; border: 0; outline: 0; resize: none; background: none; color: inherit; font: 13.5px/20px var(--ui); letter-spacing: -.003em; }
+.reader-box { position: relative; padding: 14px 10px 10px; border-radius: 20px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--sep-strong), 0 1px 2px rgba(0, 0, 0, .04), 0 6px 20px rgba(0, 0, 0, .04); cursor: text; transition: box-shadow .18s, background .18s; }
+.reader-box:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 24%, transparent), 0 1px 2px rgba(0, 0, 0, .04), 0 8px 26px rgba(0, 0, 0, .07); }
+.reader-box.over { background: color-mix(in srgb, var(--accent) 7%, var(--bg-raised)); box-shadow: 0 0 0 2px var(--accent); }
+/* The words, over a copy of them that nobody sees and that gives the box its height. */
+.reader-text { position: relative; margin: 0 8px; }
+.reader-shape, .reader-box textarea { padding: 0; border: 0; font: 15px/23px var(--ui); letter-spacing: -.009em; white-space: pre-wrap; overflow-wrap: break-word; }
+.reader-shape { min-height: 23px; max-height: min(276px, 40vh); overflow: hidden; visibility: hidden; }
+.reader-box textarea { position: absolute; inset: 0; width: 100%; height: 100%; outline: 0; resize: none; background: none; color: var(--text); caret-color: var(--accent); overscroll-behavior: contain; }
 .reader-box textarea::placeholder { color: var(--text3); }
-.reader-go { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 12px; background: var(--seg-bg); color: var(--text3); transition: background .18s, color .18s, transform .18s var(--ease); }
-.reader-go.ready { background: var(--accent); color: var(--bg); }
-.reader-go.ready:hover { transform: scale(1.08); }
-.reader-go.ready:active { transform: scale(.94); }
-.reader-go svg.i { width: 14px; height: 14px; stroke-width: 2; }
-/* Who else writes, in a line kept free for it: nothing moves when they begin. */
-.reader-with { position: absolute; left: max(30px, calc(50% - 350px)); right: 14px; bottom: 7px; display: flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 16px; color: var(--text2); }
-.reader-mode { position: absolute; right: max(26px, calc(50% - 350px)); bottom: 6px; display: flex; gap: 12px; font-size: 11.5px; line-height: 18px; color: var(--text2); }
-.reader-mode button { display: flex; align-items: center; gap: 5px; }
-.reader-mode button:hover { color: var(--text); }
+/* What goes with them. */
+.reader-files { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 4px 12px; }
+.reader-files:empty { display: none; }
+.reader-file { position: relative; display: flex; align-items: center; gap: 7px; max-width: 220px; height: 56px; padding: 0 14px 0 12px; border-radius: 12px; background: var(--seg-bg); font-size: 12.5px; color: var(--text); cursor: default; animation: m-rise .2s var(--ease); }
+.reader-file > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-file > svg.i { flex: none; width: 15px; height: 15px; color: var(--text2); }
+.reader-file.pic { padding: 0; }
+.reader-file img { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; box-shadow: inset 0 0 0 1px var(--sep); }
+.reader-file button { position: absolute; top: -5px; right: -5px; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 9px; background: var(--text); color: var(--bg); opacity: 0; transition: opacity .12s; }
+.reader-file:hover button, .reader-file button:focus-visible { opacity: 1; }
+.reader-file button svg.i { width: 9px; height: 9px; stroke-width: 2; }
+/* The row under them. */
+.reader-tools { display: flex; align-items: center; gap: 4px; margin-top: 14px; font-size: 12.5px; line-height: 18px; color: var(--text2); cursor: default; }
+.reader-plus { flex: none; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin-right: 4px; border-radius: 15px; box-shadow: inset 0 0 0 1px var(--sep-strong); color: var(--text2); transition: background .15s, color .15s; }
+.reader-plus:hover { background: var(--hover); color: var(--text); }
+.reader-plus svg.i { width: 14px; height: 14px; }
+.reader-mode { display: flex; gap: 2px; min-width: 0; overflow: hidden; }
+.reader-model { display: flex; justify-content: flex-end; flex: 1; min-width: 0; margin-right: 4px; }
+.reader-mode button, .launch-chip { display: flex; align-items: center; gap: 6px; min-width: 0; height: 30px; padding: 0 10px; border-radius: 15px; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; transition: background .15s, color .15s; }
+.reader-mode button:hover, button.launch-chip:hover, .launch-chip.open { background: var(--hover); color: var(--text); }
 .reader-mode svg.i { width: 11px; height: 11px; }
-@container (max-width: 480px) { .reader-with:not(:empty) + .reader-mode { display: none; } } /* no room for both */
-.reader-mode span, .reader-mode .launch-chip { color: var(--text3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.reader-mode .launch-chip:hover { color: var(--text); }
-.reader-mode .launch-chip small { font-size: 11px; color: var(--accent); }
-.reader-mode .launch-chip svg.i { width: 9px; height: 9px; margin-left: -1px; transform: rotate(90deg); }
+.launch-chip > span { overflow: hidden; text-overflow: ellipsis; }
+.launch-chip small { font-size: 11.5px; color: var(--accent); }
+.launch-chip svg.i { flex: none; width: 9px; height: 9px; color: var(--text3); transform: rotate(90deg); }
+.reader-go { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 16px; background: var(--seg-bg); color: var(--text3); transition: background .18s, color .18s, transform .18s var(--ease); }
+.reader-go.ready, .reader-go.stops { background: var(--text); color: var(--bg); }
+.reader-go.ready:hover, .reader-go.stops:hover { transform: scale(1.05); }
+.reader-go.ready:active, .reader-go.stops:active { transform: scale(.95); }
+.reader-go svg.i { width: 16px; height: 16px; stroke-width: 1.8; }
+.reader-go svg.i + svg.i, .reader-go.stops svg.i { display: none; }
+.reader-go.stops svg.i + svg.i { display: block; width: 14px; height: 14px; fill: currentColor; }
+/* Who else writes, in a line kept free for it: nothing moves when they begin. */
+.reader-with { position: absolute; left: max(32px, calc(50% - 348px)); right: 14px; bottom: 7px; display: flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 16px; color: var(--text2); }
 /* The panel over it: the models, and the effort as stops on a line. */
 .upop.launch { width: 264px; padding: 12px 10px 14px; gap: 10px; }
 .launch > * { margin: 0 4px; }
@@ -1406,9 +1431,15 @@ button.talk-ref:hover { background: var(--press); }
 .t-line a:hover { color: var(--accent); }
 .t-lines .m-state, .t-lines .m-say, .t-lines .reader-empty { font-family: var(--ui); }
 .t-lines .reader-empty { gap: 12px; }
-.reader.plain .reader-foot { padding-left: 14px; padding-right: 14px; padding-bottom: 26px; }
+.reader.plain .reader-foot { padding-left: 14px; padding-right: 14px; }
+.reader.plain .reader-box { display: flex; align-items: flex-end; padding: 6px; border-radius: 19px; }
+.reader.plain .reader-text { flex: 1; min-width: 0; margin: 0 8px 3px 10px; }
+.reader.plain .reader-tools { margin: 0; }
+.reader.plain .reader-model { display: none; }
+.reader.plain .reader-go { width: 26px; height: 26px; }
 .reader.plain .reader-with { left: 22px; }
-.reader.plain .reader-box textarea { font: 12.5px/20px var(--mono); letter-spacing: 0; }
+.reader.plain .reader-shape, .reader.plain .reader-box textarea { font: 12.5px/20px var(--mono); letter-spacing: 0; }
+.reader.plain .reader-shape { min-height: 20px; }
 .reader-box[hidden] { display: none; }
 .reader .findbar { top: 42px; right: 14px; }
 ::highlight(found) { background: color-mix(in srgb, #f0c75e 45%, transparent); }

@@ -2,7 +2,7 @@
 
 import { activate, reconcile, refreshRootInfo } from './actions'
 import * as actions from './actions'
-import { boot as bootInfo, native, rpc, send, windows, pc } from './bridge'
+import { boot as bootInfo, native, rpc, send, pc } from './bridge'
 import { boardControls, renderCanvas } from './canvas'
 import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
@@ -180,15 +180,8 @@ window.addEventListener('keydown', e => {
 native.menu = cmd => runCommand(cmd)
 native.fullscreen = on => { document.body.classList.toggle('fullscreen', on); syncDrag() }
 /** A dropped path as a terminal gets it: quoted as Terminal does it, and on Windows as Windows Terminal does. */
-function typed(path: string): string {
-  if (!windows) return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`
-  const p = path.replace(/\//g, '\\')
-  if (/^[\w+=:.\\-]+$/.test(p)) return p
-  // PowerShell reads $ and ` inside double quotes, so such a name goes in single ones.
-  return /[$`]/.test(p) ? `'${p.replace(/'/g, "''")}'` : `"${p}"`
-}
-// Files from Finder or File Explorer: over a running terminal, in a pane or a window, the paths are typed;
-// elsewhere a folder opens as a project.
+// Files from Finder or File Explorer: over an agent's conversation they go with the next message, over a running
+// terminal, in a pane or a window, their paths are typed, and elsewhere a folder opens as a project.
 native.drop = (items, x, y) => {
   const at = document.elementFromPoint(x, y) as HTMLElement | null
   const group = at?.closest<HTMLElement>('.group')
@@ -199,9 +192,15 @@ native.drop = (items, x, y) => {
   const sid = win ?? (v?.t === 's' ? v.sid : undefined)
   const t = sid && store.isLive(sid) ? terms.get(sid) : undefined
   if (t && win) actions.openView({ t: 's', sid: win })
-  if (t) { t.insert(items.map(i => typed(i.path)).join(' ') + ' '); return }
+  if (t) { t.take(items); return }
   const folder = items.find(i => i.dir)
   if (folder) void actions.openFolder(folder.path)
+}
+// Held over a conversation, its message box says that it takes them.
+native.over = (x, y) => {
+  const box = x < 0 ? null : document.elementFromPoint(x, y)?.closest('.group, .win')?.querySelector<HTMLElement>('.reader:not(.plain):not([hidden]) .reader-box')
+  for (const b of document.querySelectorAll('.reader-box.over')) if (b !== box) b.classList.remove('over')
+  box?.classList.add('over')
 }
 // Back from another app by a click on a pane or a window: it is selected as by any click, and has the keyboard.
 native.clicked = (x, y) => {

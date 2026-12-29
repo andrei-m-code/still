@@ -60,7 +60,7 @@ export interface Chat {
   start(): void
   stop(): void
   /** What was just sent from here, shown until the conversation has it. */
-  sent(text: string): Sent
+  sent(text: string, pictures?: HTMLElement[]): Sent
   /** Puts what stands under the conversation: working, waiting for you, ended. */
   foot(...nodes: Node[]): void
   /** What the agent is at while a call of its runs, such as "Running npm test". */
@@ -99,6 +99,12 @@ function diff([a, b]: [string[], string[]]): HTMLElement | null {
   const far = Math.max(0, a.length - 4) + Math.max(0, b.length - 4)
   return h('div', { class: 'm-diff' }, ...lines(a, 'out'), ...lines(b, 'in'), far ? h('small', null, tr('{n} more {n#line|lines}', { n: far })) : null)
 }
+
+/** How an agent writes down a picture that came with a message. */
+const PICTURE = /\[Image(?: #\d+)?\]/g
+/** Without what Codex writes around one. */
+const untagged = (t: string) => t.includes('<image name=[Image') ? t.replace(/<image name=\[Image[^\n]*?>|<\/image>/g, '') : t
+const bare = (t: string) => untagged(t).replace(PICTURE, '').trim()
 
 /** Keeps a page that grows at its end with its newest, until you scroll up from it. */
 export function follow(el: HTMLElement, away?: Around['away']) {
@@ -162,6 +168,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     if ((s.claudeId ?? '') !== conversation) { conversation = s.claudeId ?? ''; clear(); waiting.replaceChildren() }
     busy = true
     const from = next, asked = conversation, size = tail
+    let wider = false
     try {
       const ask = (host?: string) => rpc<Reply>('session.chat', { host, session: sid, kind: s.kind, id: s.claudeId, from, tail: size })
       const server = through(s)
@@ -170,6 +177,8 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       // A server from before it could read Codex's says of each that it isn't there. A newer one says there is none yet.
       if (r.error === 'missing' && s.host && s.kind === 'codex') failed('doesn’t know')
       if (from !== next || asked !== conversation || size !== tail) return // started over while reading
+      // One picture can fill all that a first look reads: it reaches back until it has what a person said last.
+      if (!from && r.more && size < MOST && !r.entries?.some(e => e.r === 'u')) { tail = Math.min(size * 4, MOST); wider = true; return }
       if (!r.error) {
         if (r.reset) clear()
         if (!from) earlier.hidden = !r.more || tail >= MOST
@@ -184,6 +193,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       failed(String((e as { said?: string }).said))
     } finally {
       busy = false
+      if (wider) void read()
     }
   }
 
@@ -212,16 +222,20 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     if (e.r === 'res') { calls.get(e.id ?? '')?.(e); calls.delete(e.id ?? '') }
     else if (e.r === 'tool') call(e)
     else if (e.r === 'mark') list.append(h('div', { class: 'm-mark' }, e.t ?? ''))
-    else if (e.r === 'u') list.append(prompt(e, heard(e.t ?? '')))
+    else if (e.r === 'u') { const was = heard(e.t ?? ''); list.append(prompt(e, !!was, was?.querySelector('.m-pics'))) }
     else list.append(h('div', { class: 'm-reply' }, ...markdown(e.t ?? ''), h('button', { class: 'm-copy', title: tr('Copy'), 'aria-label': tr('Copy'), onclick: () => copy(e.t ?? '') }, icon('copy'))))
   }
 
   /** What a person said, and who, when that is somebody else. One typed into the terminal has no name: it isn't
    *  known whose it is, only that a session of somebody else's was hardly you. `own` was sent from here just now. */
-  function prompt(e: Entry, own: boolean): HTMLElement {
+  function prompt(e: Entry, own: boolean, pics?: Element | null): HTMLElement {
     const s = sess(sid), host = s?.host, me = ws.hosts?.[host ?? '']?.person
-    if (!host || (e.by ? e.by === me : own || s.owner === me)) return h('div', { class: 'm-say' }, e.t ?? '')
-    const words = h('div', { class: 'm-say other' }, e.t ?? '')
+    // Pictures that were sent from here show; of others only the agent's word for them is known.
+    const text = bare(e.t ?? ''), n = pics ? 1 : untagged(e.t ?? '').match(PICTURE)?.length ?? 0
+    const what = n ? [pics ?? h('span', { class: 'm-pics' }, h('span', { class: 'm-pic' }, tr('{n} {n#picture|pictures}', { n }))), text] : [text]
+    const said = n ? { 'data-said': text } : {}
+    if (!host || (e.by ? e.by === me : own || s.owner === me)) return h('div', { class: 'm-say', ...said }, ...what)
+    const words = h('div', { class: 'm-say other', ...said }, ...what)
     return e.by ? h('div', { class: 'm-from' }, h('small', { class: 'm-by' }, face(host, e.by, ''), person(host, e.by)), words) : words
   }
 
@@ -312,10 +326,10 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
 
   const plain = (t: string) => t.replace(/\s+/g, ' ').trim()
   /** The agent has read it: it no longer waits here. Says whether it did. */
-  function heard(text: string): boolean {
-    const found = [...waiting.children].find(x => plain(x.firstChild!.textContent ?? '') === plain(text))
+  function heard(text: string): Element | undefined {
+    const found = [...waiting.children].find(x => plain((x as HTMLElement).dataset.said ?? '') === plain(bare(text)))
     found?.remove()
-    return !!found
+    return found
   }
 
   const tick = () => {
@@ -333,7 +347,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       if (!on) { on = true; readAt = -Infinity; tick() }
     },
     stop: () => { on = false; clearTimeout(timer) },
-    sent: text => {
+    sent: (text, pictures) => {
       const note = h('small')
       let late = 0
       const say = (...what: (Node | string)[]) => {
@@ -341,7 +355,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
         note.replaceChildren(...(what.length ? what : [tr('Sending…')]))
         if (!what.length) late = window.setTimeout(() => { note.textContent = tr('Queued: read when the agent is ready') }, 5000)
       }
-      const bubble = h('div', { class: 'm-say queued' }, h('span', null, text), note)
+      const bubble = h('div', { class: 'm-say queued', 'data-said': text }, pictures?.length ? h('span', { class: 'm-pics' }, ...pictures) : null, h('span', null, text), note)
       waiting.append(bubble)
       say()
       empty.hidden = true

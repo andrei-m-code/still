@@ -64,12 +64,14 @@ export interface NativeEvents {
   flush(): void
   fullscreen(on: boolean): void
   drop(items: { path: string; dir: boolean }[], x: number, y: number): void
+  /** Files are held over the page, there; out of it again below zero. */
+  over(x: number, y: number): void
   /** Where the click fell that brought the window forward (macOS, which gives such a click to nobody). */
   clicked(x: number, y: number): void
 }
 const noop = () => {}
 export const native: NativeEvents = {
-  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, flush: noop, fullscreen: noop, drop: noop, clicked: noop,
+  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, flush: noop, fullscreen: noop, drop: noop, over: noop, clicked: noop,
 }
 w.__still = native
 
@@ -80,4 +82,15 @@ export function b64(s: string): Uint8Array {
   const out = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
   return out
+}
+
+/** A file or folder of this computer, dropped or chosen. */
+export interface Held { path: string; dir?: boolean }
+/** A path as one would type it for a shell or an agent. */
+export function typed(path: string): string {
+  if (!windows) return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`
+  const p = path.replace(/\//g, '\\')
+  if (/^[\w+=:.\\-]+$/.test(p)) return p
+  // PowerShell reads $ and ` inside double quotes, so such a name goes in single ones.
+  return /[$`]/.test(p) ? `'${p.replace(/'/g, "''")}'` : `"${p}"`
 }

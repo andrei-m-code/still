@@ -45,6 +45,11 @@ func ReadAntigravity(path string, from, tail int) map[string]any {
 			if strings.Contains(t, "<USER_REQUEST>") { // around it is what the CLI adds: the time, changed settings
 				t = between(t, "<USER_REQUEST>", "</USER_REQUEST>")
 			}
+			for _, m := range array(o["media"]) { // as the others write down a picture
+				if strings.HasPrefix(text(object(m)["mime_type"]), "image/") {
+					t = "[Image] " + strings.TrimSpace(t)
+				}
+			}
 			if t = strings.TrimSpace(t); t != "" && text(o["source"]) == "USER_EXPLICIT" {
 				entry(map[string]any{"r": "u", "t": cut(t, 12000)})
 			}

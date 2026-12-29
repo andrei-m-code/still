@@ -191,6 +191,10 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 		return web(picked), nil
 	case "dialog.save":
 		return h.dialogSave(ui, raw), nil
+	case "dialog.files":
+		return h.dialogFiles(ui, raw), nil
+	case "attach":
+		return attach(raw), nil
 	case "dialog.open":
 		return h.dialogOpen(ui, raw), nil
 

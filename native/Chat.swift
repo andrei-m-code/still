@@ -258,7 +258,8 @@ enum Chat {
     case "USER_INPUT":
       // Around it is what the CLI adds: the time, changed settings.
       let t = trim(content.contains("<USER_REQUEST>") ? between(content, "<USER_REQUEST>", "</USER_REQUEST>") : content)
-      if text(o["source"]) == "USER_EXPLICIT" { into.say("u", t) }
+      let pictures = list(o["media"]).filter { text($0["mime_type"]).hasPrefix("image/") }.count // as the others write them down
+      if text(o["source"]) == "USER_EXPLICIT" { into.say("u", trim(String(repeating: "[Image] ", count: pictures) + t)) }
     case "PLANNER_RESPONSE":
       if !text(o["model"]).isEmpty { into.model = text(o["model"]) }
       into.say("a", trim(content))

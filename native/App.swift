@@ -174,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       guard let self = self, let data = try? JSONSerialization.data(withJSONObject: items), let json = String(data: data, encoding: .utf8) else { return }
       self.js("__still.drop(\(json), \(pt.x), \(pt.y))")
     }
+    w.onOver = { [weak self] pt in self?.js("__still.over(\(pt?.x ?? -1), \(pt?.y ?? -1))") }
     w.onFirstClick = { [weak self] pt in self?.js("__still.clicked(\(pt.x), \(pt.y))") }
     web = w
     web.autoresizingMask = [.width, .height]
@@ -621,6 +622,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       p.beginSheetModal(for: window) { r in
         if r == .OK, let u = p.url { reply(FS.real(u.path)) } else { reply(NSNull()) }
       }
+    case "dialog.files":
+      if hidden { reply(NSNull()); return }
+      let p = NSOpenPanel()
+      p.canChooseDirectories = true
+      p.allowsMultipleSelection = true
+      p.message = s("message")
+      p.beginSheetModal(for: window) { r in reply(r == .OK ? p.urls.map { ["path": $0.path, "dir": $0.hasDirectoryPath] as [String: Any] } : NSNull()) }
+    case "attach":
+      guard let data = Data(base64Encoded: s("data")) else { replyHandler(nil, "Bad request"); return }
+      let name = s("name")
+      bg { do { return ["path": try Attached.keep(data, name: name)] } catch { return ["error": error.localizedDescription] } }
     case "dialog.save":
       if hidden { reply(NSNull()); return }
       let p = NSSavePanel(), text = s("text")
@@ -961,6 +973,7 @@ final class MenuPicker: NSObject {
 /// brought the window forward.
 final class DropWebView: WKWebView {
   var onDrop: (([[String: Any]], NSPoint) -> Void)?
+  var onOver: ((NSPoint?) -> Void)?
   var onFirstClick: ((NSPoint) -> Void)?
   // Asked about that click alone. The page hears where it was, never the click: it presses nothing there.
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool {
@@ -979,12 +992,28 @@ final class DropWebView: WKWebView {
       return ["path": u.path, "dir": dir.boolValue]
     }
   }
-  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { items(s).isEmpty ? super.draggingEntered(s) : .copy }
-  override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { items(s).isEmpty ? super.draggingUpdated(s) : .copy }
+  /// Where files are held over the page, said when that changes: it shows what would take them.
+  private var over: NSPoint?
+  private func hold(_ at: NSPoint?) { if at != over { over = at; onOver?(at) } }
+  override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation {
+    if items(s).isEmpty { return super.draggingEntered(s) }
+    hold(inPage(s.draggingLocation))
+    return .copy
+  }
+  override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation {
+    if over == nil { return super.draggingUpdated(s) }
+    hold(inPage(s.draggingLocation))
+    return .copy
+  }
+  override func draggingExited(_ s: NSDraggingInfo?) {
+    if over == nil { super.draggingExited(s) }
+    hold(nil)
+  }
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
     let list = items(s)
+    hold(nil)
     if list.isEmpty { return super.performDragOperation(s) }
-    onDrop?(list, inPage(s.draggingLocation))
+    onDrop?(list.map { f in var f = f; f["path"] = Attached.lasting(f["path"] as? String ?? ""); return f }, inPage(s.draggingLocation))
     return true
   }
 }

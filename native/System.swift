@@ -25,6 +25,30 @@ enum Paths {
   static let home = NSHomeDirectory()
 }
 
+/// Files a message takes along that have no lasting place of their own: a picture off the clipboard, or a screenshot
+/// dragged from its thumbnail, which macOS takes away a moment later. They go where the system clears up by itself.
+enum Attached {
+  private static func place(_ name: String) throws -> URL {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("still/" + UUID().uuidString.prefix(8).lowercased())
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    // Agents take a path off their prompt line: one with nothing to quote is read the same by all of them.
+    let plain = name.map { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) ? $0 : "-" }
+    return dir.appendingPathComponent(String(plain.suffix(80)))
+  }
+  static func keep(_ data: Data, name: String) throws -> String {
+    let to = try place(name)
+    try data.write(to: to)
+    return to.path
+  }
+  /// Where a dropped file is to be found from now on.
+  static func lasting(_ path: String) -> String {
+    var dir: ObjCBool = false
+    guard path.contains("/TemporaryItems/"), FileManager.default.fileExists(atPath: path, isDirectory: &dir), !dir.boolValue,
+          let to = try? place((path as NSString).lastPathComponent), (try? FileManager.default.copyItem(atPath: path, toPath: to.path)) != nil else { return path }
+    return to.path
+  }
+}
+
 // MARK: - Running helper commands
 
 struct Output { var code: Int32; var out: Data; var err: String; var text: String { String(decoding: out, as: UTF8.self) } }

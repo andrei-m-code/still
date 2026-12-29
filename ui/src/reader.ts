@@ -5,7 +5,7 @@
 // away, for what only it shows. Which of the two shows is each person's choice, for each session.
 
 import { effortName, effortNow, modelNow, promptText, resume, start } from './actions'
-import { boot, rpc, windows } from './bridge'
+import { boot, type Held, rpc, typed } from './bridge'
 import { type Chat, type Sent, asText, chat, told } from './chat'
 import { isOnline, through, typist, whyAway, write } from './connect'
 import { writing } from './faces'
@@ -18,7 +18,10 @@ import { h, icon, kindIcon, setKids, toast } from './ui'
 import { tr } from './words'
 
 /** A message on its way: sent once the ones before it are, with nobody typing and no unsent text in the terminal. */
-interface Out { text: string; bubble: Sent; /** Whatever stands in the terminal. */ now?: boolean; /** Not tried again before. */ after?: number }
+interface Out { text: string; pictures: Held[]; bubble: Sent; /** Whatever stands in the terminal. */ now?: boolean; /** Not tried again before. */ after?: number }
+
+const isPicture = (f: Held) => !f.dir && /\.(png|jpe?g|gif|webp)$/i.test(f.path)
+const picture = (f: Held) => h('img', { src: (boot.img ?? 'still-img://') + f.path.split('/').map(encodeURIComponent).join('/'), alt: '', draggable: 'false' })
 
 /** The mode an agent names under its prompt, but for the usual one: "auto mode on (shift+tab to cycle)" in Claude, "Plan mode
  *  (⇧tab to cycle)" in Codex, and "plan · Gemini Neon · high" at the right in Antigravity. */
@@ -35,7 +38,16 @@ export class Reader {
   private readonly talk: Chat
   private readonly asking: Asking
   private readonly box = h('textarea', { rows: '1' }) as HTMLTextAreaElement
-  private readonly go = h('button', { class: 'reader-go', title: tr('Send'), 'aria-label': tr('Send'), onclick: () => { this.submit(); this.focus() } }, icon('arrowUp'))
+  /** What stands in the box, out of sight and as tall as it is: the box takes its height, and never has to shrink to be
+   *  measured, which would pull the conversation along at every key. */
+  private readonly shape = h('div', { class: 'reader-shape', 'aria-hidden': 'true' })
+  /** Sends, or stops the agent while it works and there is nothing to send. */
+  private readonly go = h('button', { class: 'reader-go', onclick: () => { if (this.stops) this.halt(); else this.submit(); this.focus() } }, icon('arrowUp'), icon('stop'))
+  private stops = false
+  private sentAt = 0
+  /** Files that go with the next message. */
+  private held: Held[] = []
+  private readonly files = h('div', { class: 'reader-files' })
   private readonly el: HTMLElement
   /** Which of the two shows, at the same place over both. */
   private readonly flip: HTMLElement
@@ -58,9 +70,10 @@ export class Reader {
   /** What is typed and unsent in the terminal, and since when its prompt doesn't show at all. */
   private prompt: string | null | undefined
   private without = 0
-  /** Under the box: the agent's mode, as its own screen names it, a picture that waits to go with the next message, and
-   *  the model and effort, where they are chosen. */
+  /** In the box, under the words: the agent's mode, as its own screen names it, and a picture pasted into its terminal; at
+   *  the right the model and effort, where they are chosen. */
   private readonly notes = h('div', { class: 'reader-mode' })
+  private readonly launcher = h('div', { class: 'reader-model' })
   /** The model last named there, which stays while the name of another is looked up. */
   private model = ''
   /** What was sent from here, and which earlier message ↑ has brought back. */
@@ -96,17 +109,19 @@ export class Reader {
         this.talk.el.scrollBy({ top: (e.key === 'PageUp' ? -.85 : .85) * this.talk.el.clientHeight, behavior: 'smooth' })
       }
     })
-    // A picture goes to the agent, which takes it off the clipboard itself: it has to run where the clipboard is.
+    // A picture off the clipboard, or files copied in Finder, whose names come along as text.
     this.box.addEventListener('paste', e => {
-      const d = e.clipboardData
-      if (!agent || boot.web || sess(sid)?.host || !d || d.getData('text') || ![...d.items].some(i => i.type.startsWith('image/'))) return
+      const d = e.clipboardData, files = [...d?.files ?? []].filter(f => f.type.startsWith('image/')), text = d?.getData('text') ?? ''
+      if (!agent || !files.length || (text && !files.some(f => text.includes(f.name)))) return
       e.preventDefault()
-      this.type(windows ? '\x1bv' : '\x16')
+      void this.paste(files)
     })
     // A press beside the words puts the keyboard in the box.
-    const compose = h('div', { class: 'reader-box', onclick: () => this.box.focus() }, this.box, this.go)
+    const compose = h('div', { class: 'reader-box', onclick: (e: Event) => { if (!(e.target as Element).closest('button')) this.box.focus() } },
+      this.files, h('div', { class: 'reader-text' }, this.shape, this.box),
+      h('div', { class: 'reader-tools' }, agent && !boot.web && !s?.host ? h('button', { class: 'reader-plus', title: tr('Add Files'), 'aria-label': tr('Add Files'), onclick: () => void this.choose() }, icon('plus')) : null, this.notes, this.launcher, this.go))
     compose.hidden = s?.kind === 'process' // it reads no commands: what it does read is the terminal's
-    this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, compose, this.company, this.notes))
+    this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, compose, this.company))
   }
 
   /** Whether the text is what shows, and has the keyboard. */
@@ -141,9 +156,47 @@ export class Reader {
 
   /** Puts words where one writes, such as the paths of files dropped here. */
   insert(text: string): void {
-    this.box.setRangeText(text, this.box.selectionStart, this.box.selectionEnd, 'end')
+    this.box.focus()
+    if (!document.execCommand('insertText', false, text)) this.box.setRangeText(text, this.box.selectionStart, this.box.selectionEnd, 'end') // the first can be undone
     this.grow()
     this.focus()
+  }
+
+  /** Takes files along with the next message. Says whether it does: a shell is given their paths. */
+  attach(files: Held[]): boolean {
+    if (!this.agent) return false
+    const s = sess(this.sid)
+    if (s?.host) toast(tr('Files can’t be sent to another computer yet.'))
+    else this.held.push(...files.filter(f => !this.held.some(x => x.path === f.path)))
+    this.showFiles()
+    this.focus()
+    return true
+  }
+
+  private async choose(): Promise<void> {
+    const files = await rpc<Held[] | null>('dialog.files', { message: tr('Choose files to send') })
+    if (files?.length) this.attach(files)
+    else this.focus()
+  }
+
+  private async paste(files: File[]): Promise<void> {
+    if (sess(this.sid)?.host || boot.web) { this.attach([]); return }
+    for (const f of files) {
+      if (f.size > 20 << 20) { toast(tr('This picture is too large.')); continue }
+      const data = await new Promise<string>((done, no) => { const r = new FileReader(); r.onload = () => done(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f) })
+      const kept = await rpc<{ path?: string; error?: string }>('attach', { name: f.name || `image.${f.type.slice(6)}`, data })
+      if (kept.path) this.attach([{ path: kept.path }])
+      else toast(kept.error ?? '')
+    }
+  }
+
+  private showFiles(): void {
+    this.files.replaceChildren(...this.held.map(f => {
+      const name = f.path.split('/').filter(Boolean).pop() ?? f.path
+      return h('div', { class: isPicture(f) ? 'reader-file pic' : 'reader-file', title: name }, isPicture(f) ? picture(f) : [icon(f.dir ? 'folder' : 'file'), h('span', null, name)],
+        h('button', { title: tr('Remove'), 'aria-label': tr('Remove'), onclick: () => { this.held = this.held.filter(x => x !== f); this.showFiles(); this.focus() } }, icon('close')))
+    }))
+    this.grow()
   }
 
   focus(): void {
@@ -181,6 +234,7 @@ export class Reader {
     this.body?.classList.toggle('reading', on)
     this.el.hidden = !on
     this.flip.hidden = this.old
+    this.el.classList.toggle('shared', !!s && !!through(s)) // with room under the box for who else writes
     this.flip.classList.toggle('over', !on)
     this.flip.classList.toggle('own', !s?.host) // over a terminal of one's own it waits for the pointer
     ;[...this.flip.children].forEach((b, i) => b.classList.toggle('on', on === !i))
@@ -205,6 +259,7 @@ export class Reader {
     const theme = this.t.el.style.cssText // of its own, when the session has one
     if (this.el.style.cssText !== theme) this.el.style.cssText = theme
     setKids(this.company, writing(this.sid) as HTMLElement[])
+    this.ready()
     const r = rt(this.sid)
     const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), this.hidden(), r.state, isLive(this.sid), isWorking(this.sid), s.host && [isOnline(s.host), whyAway(s.host)], r.attn?.msg])
     if (key !== this.seen) { this.seen = key; this.talk.foot(...this.standing(s)) }
@@ -223,8 +278,7 @@ export class Reader {
     }
     if (this.hidden()) return [h('div', { class: 'm-ask' }, h('b', null, tr('{agent} shows something that only the terminal has.', { agent: agentName(s.kind) })), h('button', { class: 'btn', onclick: () => this.turn(true) }, tr('Show Terminal')), this.prompt === null ? h('button', { class: 'btn', onclick: () => this.type('\x1b') }, tr('Close')) : null)]
     if (!isWorking(this.sid)) return []
-    return [line(h('span', { class: 'm-spark' }, icon(kindIcon(s.kind))), h('span', null, tr('Working')),
-      h('button', { class: 'reader-stop', onclick: () => this.type('\x1b') }, tr('Interrupt')))]
+    return [line(h('span', { class: 'm-spark' }, icon(kindIcon(s.kind))), h('span', null, tr('Working')))]
   }
 
   /** Whether the agent's screen has neither its prompt nor a dialog that can be read, for a while now: a login, say, or a
@@ -243,18 +297,18 @@ export class Reader {
       if (line) { left--; mode = modeOf(kind, line) }
     }
     const kids: Node[] = []
-    if (IMAGES.test(this.prompt ?? '')) kids.push(h('button', { title: tr('Remove'), 'data-is': 'image', onclick: () => this.type('\x15') }, icon('paperclip'), tr('Image attached'), icon('close')))
+    if (IMAGES.test(this.prompt ?? '') && !this.sending) kids.push(h('button', { title: tr('Remove'), 'data-is': 'image', onclick: () => this.type('\x15') }, icon('paperclip'), tr('Image attached'), icon('close')))
     if (mode) kids.push(h('button', { title: tr('Next mode (Shift+Tab)'), 'data-is': mode, onclick: () => this.type('\x1b[Z') }, mode))
-    const s = sess(this.sid)!, effort = effortNow(s), what = [this.model = modelNow(s) || this.model || tr('Model'), effort && effortName(effort)].filter(Boolean).join(' · '), waits = rt(this.sid).pendingModel
-    kids.push(canRun(s) ? h('button', { class: 'launch-chip', title: waits ? tr('It switches as soon as {agent} is at rest.', { agent: agentName(kind) }) : tr('Model and Effort'), 'data-is': `${what} ${waits ?? ''}`, onclick: () => this.launch() }, what, waits ? h('small', null, tr('after this turn')) : icon('chev'))
-      : h('span', null, what))
     setKids(this.notes, kids as HTMLElement[])
+    const s = sess(this.sid)!, effort = effortNow(s), what = [this.model = modelNow(s) || this.model || tr('Model'), effort && effortName(effort)].filter(Boolean).join(' · '), waits = rt(this.sid).pendingModel
+    setKids(this.launcher, [canRun(s) ? h('button', { class: 'launch-chip', title: waits ? tr('It switches as soon as {agent} is at rest.', { agent: agentName(kind) }) : tr('Model and Effort'), 'data-is': `${what} ${waits ?? ''}`, onclick: () => this.launch() }, h('span', null, what), waits ? h('small', null, tr('after this turn')) : icon('chev'))
+      : h('span', { class: 'launch-chip' }, h('span', null, what))])
   }
 
   /** The panel for the model and effort: over where they are named, or by the switch while the terminal shows. */
   launch(): void {
     const s = sess(this.sid)
-    if (s && this.agent && canRun(s) && this.body) void chooseLaunch(s, (this.on && this.notes.querySelector<HTMLElement>('.launch-chip')) || this.flip, () => this.t.focus())
+    if (s && this.agent && canRun(s) && this.body) void chooseLaunch(s, [this.launcher].find(e => this.on && e.offsetWidth) ?? this.flip, () => this.t.focus())
   }
 
   /** Esc, as in the terminal: takes a question back, stops the agent, or closes a page it shows over its prompt. */
@@ -265,7 +319,7 @@ export class Reader {
 
   /** ↑ and ↓ bring back what was sent before, as long as nothing else is written. */
   private recall(back: number): boolean {
-    const all = this.agent ? [...this.talk.el.querySelectorAll('.m-talk .m-say:not(.other)')].map(e => e.textContent ?? '').filter(Boolean) : this.said
+    const all = this.agent ? [...this.talk.el.querySelectorAll('.m-talk .m-say:not(.other)')].map(e => (e as HTMLElement).dataset.said ?? e.textContent ?? '').filter(Boolean) : this.said
     if (this.box.value !== (this.past ? all[all.length - this.past] : '')) { this.past = 0; return false }
     const to = this.past + back
     if (to < 0 || to > all.length) return !!this.past
@@ -286,15 +340,30 @@ export class Reader {
   }
 
   private grow(): void {
-    this.box.style.height = 'auto'
-    if (this.box.scrollHeight) this.box.style.height = Math.min(this.box.scrollHeight, 160) + 'px'
-    this.go.classList.toggle('ready', !!this.box.value.trim())
-    rt(this.sid).draft = !!this.box.value || this.out.length > 0 // Still doesn't restart for an update over it
+    this.shape.textContent = this.box.value + '\u200b' // a last, empty line counts too
+    if (this.box.selectionEnd === this.box.value.length) this.box.scrollTop = this.box.scrollHeight // what is put in by a script isn't followed
+    rt(this.sid).draft = !!this.box.value || !!this.held.length || this.out.length > 0 // Still doesn't restart for an update over it
+    this.ready()
   }
 
+  /** What the button does now: sends what is written, or stops the agent. */
+  private ready(): void {
+    const some = !!this.box.value.trim() || !!this.held.length, s = sess(this.sid)
+    this.stops = this.agent && !some && !!s && isWorking(this.sid) && !this.asking.menu
+    this.go.classList.toggle('ready', some)
+    this.go.classList.toggle('stops', this.stops)
+    const does = this.stops ? tr('Interrupt') : tr('Send')
+    if (this.go.title !== does) { this.go.title = does; this.go.setAttribute('aria-label', does) }
+  }
+
+  /** Not by the second press of a double click that has just sent something. */
+  private halt(): void { if (Date.now() - this.sentAt > 800) this.type('\x1b') }
+
   private submit(): void {
-    const text = this.agent ? this.box.value.trim() : this.box.value, menu = this.asking.menu
-    if (!text) { if (IMAGES.test(this.prompt ?? '')) this.type('\r'); return }
+    const menu = this.asking.menu, held = menu ? [] : this.held, pictures = held.filter(isPicture)
+    // Of a file that is no picture the agent gets the path, and reads it if it needs to.
+    const text = this.agent ? [this.box.value.trim(), ...held.filter(f => !isPicture(f)).map(f => typed(f.path))].filter(Boolean).join('\n') : this.box.value
+    if (!text && !pictures.length) { if (IMAGES.test(this.prompt ?? '')) this.type('\r'); return }
     if (!isLive(this.sid)) { toast(tr('Not running')); return }
     // Return at a dialog takes the choice its cursor is on: only words for a choice that asks for them go to one.
     const words = !!menu && takesWords(menu)
@@ -303,11 +372,13 @@ export class Reader {
       return
     }
     this.box.value = ''
+    if (held.length) this.held = []
     this.past = 0
+    this.sentAt = Date.now()
     this.said.push(text)
     write(this.sid, false)
-    this.out.push({ text, bubble: this.talk.sent(text), now: words })
-    this.grow()
+    this.out.push({ text, pictures, bubble: this.talk.sent(text, pictures.map(picture)), now: words })
+    this.showFiles()
     void this.pump()
   }
 
@@ -329,7 +400,7 @@ export class Reader {
     this.sending = true
     try {
       m.bubble.say()
-      const host = this.agent ? through(s) : undefined
+      const host = this.agent && !m.pictures.length ? through(s) : undefined // pictures go in here, and the words after them
       let sent = false
       if (host) {
         try {
@@ -347,7 +418,13 @@ export class Reader {
       if (!sent) { // as a paste of one's own, then Return once that has landed
         const other = typist(this.sid)
         if (other) return held(other)
-        t.term.paste(m.text)
+        // An agent takes a path that is pasted alone for the picture itself, and says so on its prompt line.
+        for (const [i, f] of m.pictures.entries()) {
+          t.term.paste(typed(f.path))
+          for (let n = 0; n < 40 && ((promptText(t) ?? '').match(/\[Image/g)?.length ?? 0) <= i; n++) await new Promise(done => setTimeout(done, 60))
+          t.term.input(' ', true)
+        }
+        if (m.text) t.term.paste(m.text)
         await new Promise(done => setTimeout(done, 150))
         t.term.input('\r', true)
       }
@@ -366,7 +443,8 @@ export class Reader {
     this.out = this.out.filter(x => x !== m)
     m.bubble.drop()
     this.box.value = [m.text, this.box.value].filter(Boolean).join('\n')
-    this.grow()
+    this.held.unshift(...m.pictures)
+    this.showFiles()
     this.box.focus()
   }
 }

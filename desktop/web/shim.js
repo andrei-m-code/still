@@ -33,11 +33,13 @@
       e.preventDefault()
       const takes = types.includes('Files') && !layers.length && webview?.postMessageWithAdditionalObjects
       e.dataTransfer.dropEffect = takes ? 'copy' : 'none'
+      if (takes) window.__still?.over(type === 'drop' ? -1 : e.clientX, type === 'drop' ? -1 : e.clientY)
       if (takes && type === 'drop' && e.dataTransfer.files.length) {
         webview.postMessageWithAdditionalObjects(`file:drop:${Math.round(e.clientX)}:${Math.round(e.clientY)}`, [...e.dataTransfer.files])
       }
     }, true)
   }
+  window.addEventListener('dragleave', e => { if (!e.relatedTarget) window.__still?.over(-1, -1) }, true)
   window._wails = { handlePlatformFileDrop: async (paths, x, y) => {
     // What was dragged from a browser or a mail may be no file on disk, and has no path.
     const items = await Promise.all(paths.filter(Boolean).map(async p => {

@@ -6,7 +6,7 @@ import { SearchAddon } from '@xterm/addon-search'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { b64, boot, mobile, mod, pc, rpc, send, windows } from './bridge'
+import { b64, boot, type Held, mobile, mod, pc, rpc, send, typed, windows } from './bridge'
 import { type Reader } from './reader'
 import { type Session, isAgent, mine, sess, ws } from './store'
 import { cssVars, termColors, themeById } from './themes'
@@ -281,6 +281,8 @@ export class TermView {
 
   /** Puts words where one writes in this session, as a file dropped on it does with its path. */
   insert(text: string): void { if (this.front?.on) this.front.insert(text); else { this.term.paste(text); this.term.focus() } }
+  /** Takes files that were dropped here: with the next message to an agent, else as their paths. */
+  take(files: Held[]): void { if (!this.front?.on || !this.front.attach(files)) this.insert(files.map(f => typed(f.path)).join(' ') + ' ') }
 
   /** The program has asked for mouse reports, so the wheel goes to it rather than to the scrollback. One that draws the
    *  whole screen without them would get arrow keys, which in somebody else's session it doesn't (`wheel`). */
