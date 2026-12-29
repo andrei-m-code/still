@@ -410,12 +410,21 @@ export async function removeGuest(g: Guest): Promise<void> {
 }
 
 /** Calls a computer of the account something else, for everyone who opens it. */
-export async function renameComputer(c: CloudComputer): Promise<void> {
-  const v = await prompt(tr('Rename computer'), tr('Everyone who can open it sees this name.'), [{ value: c.name }], tr('Rename'))
-  const name = v?.[0].trim()
+export async function renameComputer(c: CloudComputer, to?: string): Promise<void> {
+  const raw = to !== undefined ? to : (await prompt(tr('Rename computer'), tr('Everyone who can open it sees this name.'), [{ value: c.name }], tr('Rename')))?.[0]
+  const name = raw?.replace(/\s+/g, ' ').trim()
   if (!name || name === c.name) return
+  const was = c.name
+  c.name = name
   if (c.id === cloudHere()) { ws.computer = name; save() }
-  await people('rename', { id: c.id, name })
+  if (ws.hosts?.[c.id]) ws.hosts[c.id].name = name
+  invalidate('sidebar')
+  if (!await people('rename', { id: c.id, name })) {
+    c.name = was
+    if (c.id === cloudHere()) { ws.computer = was; save() }
+    if (ws.hosts?.[c.id]) ws.hosts[c.id].name = was
+    invalidate('sidebar')
+  }
 }
 
 /** What this computer is called: as Still Cloud has it once it is linked there, where everyone who can open it sees

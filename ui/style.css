@@ -187,15 +187,25 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .upop.update { top: 56px; right: 12px; width: 300px; transform-origin: top right; }
 .update .cl-title span { color: var(--text2); line-height: 16px; }
 .cl-comp { display: flex; align-items: center; gap: 8px; line-height: 18px; }
-.cl-comp svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
-.cl-comp.on svg.i, .cl-comp.on small { color: var(--ok); }
+.cl-comp > svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
+.cl-comp.on > svg.i, .cl-comp.on small { color: var(--ok); }
 .cl-comp.folds { margin: -2px -6px; padding: 2px 6px; border-radius: 6px; }
 .cl-comp.folds:hover { background: var(--hover); }
+.cl-comp.editing:hover { background: none; }
 .cl-comp .i-chev { width: 11px !important; height: 11px !important; color: var(--text3) !important; transition: transform .16s var(--ease); }
 .cl-comp.open .i-chev { transform: rotate(90deg); }
-.cl-in { display: flex; flex-direction: column; gap: 9px; margin: 0 0 6px 22px; }
+.cl-in { display: flex; flex-direction: column; gap: 9px; margin: 0 0 6px 12px; }
 .cl-in .cl-shares { margin: -2px -6px; }
-.cl-comp .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-comp > .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 3px; }
+.cl-name .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-edit { flex: none; width: 20px; height: 20px; margin: -1px 0; opacity: 0; color: var(--text3); transition: opacity .12s; }
+.cl-edit svg.i { width: 12px; height: 12px; }
+.cl-comp.open .cl-edit, .cl-this .cl-edit { opacity: .45; }
+.cl-comp:hover .cl-edit, .cl-comp:focus-within .cl-edit { opacity: .7; }
+.cl-edit:hover { opacity: 1 !important; color: var(--text); }
+@media (hover: none) { .cl-edit { opacity: .6; } }
+.cl-rename { flex: 1; min-width: 0; height: 22px; margin: -2px -4px; padding: 0 5px; border: 0; border-radius: 5px; outline: 2px solid var(--accent); background: var(--bg-raised); color: var(--text); font: inherit; line-height: 22px; }
 .cl-none.cost { margin-top: -4px; text-align: center; text-wrap: balance; }
 .cl-none.warn { color: var(--warn); }
 .cl-pop .upop-head .btn { height: 23px; font-size: 12px; margin: -3px 0; }

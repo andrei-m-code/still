@@ -62,16 +62,26 @@ export function renderCloud(): void {
     a || lost ? null : h('div', { class: 'cl-ways' }, h('button', { class: 'cl-way', 'aria-haspopup': 'dialog' }, icon('info'), tr('How It Works')), h('button', { class: 'cl-way in', onclick: (e: Event) => { e.stopPropagation(); showCloud(); browser() } }, tr('Sign In'))))])
   if (!pop) return
   const now = a?.id ?? (lost ? 'lost' : '')
-  if (popFor !== now) { signing = ''; telling = false; popFor = now; fill(true) } else if (a) fill(false)
+  if (popFor !== now) { endEdit?.(false); signing = ''; telling = false; popFor = now; fill(true) }
+  else if (a && !editing?.isConnected) fill(false)
 }
 
 const outside = (e: MouseEvent) => { if (!pop?.contains(e.target as Node) && !line.contains(e.target as Node)) closeCloud() }
-const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCloud() } }
+const escape = (e: KeyboardEvent) => {
+  if (e.key !== 'Escape') return
+  e.preventDefault(); e.stopPropagation()
+  if (endEdit) { endEdit(false); return }
+  closeCloud()
+}
 
 function closeCloud(): void {
   if (!pop) return
+  endEdit?.(true)
   pop.remove()
   pop = null
+  renaming = ''
+  editing = null
+  endEdit = null
   line.querySelector('.cl-row')?.classList.remove('open')
   document.removeEventListener('mousedown', outside, true)
   document.removeEventListener('keydown', escape, true)
@@ -199,8 +209,61 @@ function linkThis(a: CloudAccount): HTMLElement[] {
   return [h('div', { class: 'cl-acts' }, go), h('span', { class: 'cl-none cost' }, `${tr('Open its sessions from anywhere.')} ${cost}`.trim())]
 }
 
-/** A computer's name. A double-click changes it, as in a list. */
-const named = (c: CloudComputer): HTMLElement => h('span', { class: 'name', title: c.guest ? null : tr('Double-click to rename'), ondblclick: () => { if (!c.guest) void renameComputer(c) } }, c.name)
+/** The computer whose name is being edited inline in the panel. */
+let renaming = ''
+let editing: HTMLInputElement | null = null
+let endEdit: ((commit: boolean) => void) | null = null
+
+function startRename(c: CloudComputer): void {
+  if (c.guest) return
+  endEdit?.(true)
+  renaming = c.id
+  fill(false)
+}
+
+/** An inline name field on a computer's row: Return or clicking away saves, Escape cancels without closing the panel. */
+function renameField(c: CloudComputer): HTMLInputElement {
+  const i = h('input', { class: 'cl-rename', value: c.name, spellcheck: 'false', 'aria-label': tr('Rename computer') }) as HTMLInputElement
+  let done = false
+  const finish = (name: string | null) => {
+    if (done) return
+    done = true
+    if (editing === i) { editing = null; endEdit = null }
+    if (renaming === c.id) renaming = ''
+    window.removeEventListener('focus', back)
+    if (name != null) void renameComputer(c, name)
+    if (pop) fill(false)
+  }
+  const away = () => { if (!done && document.hasFocus() && document.activeElement !== i) finish(i.value) }
+  const back = () => setTimeout(away, 0)
+  editing = i
+  endEdit = commit => finish(commit ? i.value : null)
+  window.addEventListener('focus', back)
+  i.addEventListener('keydown', e => {
+    e.stopPropagation()
+    if (e.key === 'Enter') { e.preventDefault(); finish(i.value) }
+    if (e.key === 'Escape') { e.preventDefault(); finish(null) }
+  })
+  i.addEventListener('blur', () => setTimeout(away, 0))
+  for (const ev of ['pointerdown', 'click', 'dblclick']) i.addEventListener(ev, e => e.stopPropagation())
+  requestAnimationFrame(() => { i.focus(); i.select() })
+  return i
+}
+
+/** A computer's name, with an inline rename button beside it for computers the account owns. */
+function compName(c: CloudComputer, dbl = false): HTMLElement {
+  if (c.guest) return h('span', { class: 'name' }, c.name)
+  if (renaming === c.id) return renameField(c)
+  return h('span', { class: 'cl-name', 'data-comp': c.id },
+    h('span', { class: 'name', ...(dbl ? { ondblclick: () => startRename(c) } : {}) }, c.name),
+    ibtn('pencil', tr('Rename'), () => startRename(c), 'cl-edit'))
+}
+
+const compMenu = (c: CloudComputer) => (e: MouseEvent) => {
+  if (c.guest || renaming === c.id) return
+  e.preventDefault()
+  void popup([{ label: tr('Rename'), icon: 'pencil', run: () => startRename(c) }], e.clientX, e.clientY)
+}
 
 /** Keeps a shared project from the others, or lets them have it again. You have it either way. */
 const hold = (p: Project, up: boolean): HTMLElement => h('span', { class: 'cl-hold' }, p.paused ? h('small', null, tr('Paused')) : null,
@@ -213,22 +276,22 @@ let unfolded = ''
  *  yours to change from any device you are signed in on. Who may come in is kept at Still Cloud, so it holds while the
  *  computer is off too. */
 function otherOne(c: CloudComputer, down: boolean): HTMLElement[] {
-  const up = c.online && !down, open = unfolded === c.id && !c.guest
+  const up = c.online && !down, open = unfolded === c.id && !c.guest, edit = renaming === c.id
   const state = h('small', null, down ? null : c.online ? tr('Online') : /^Offline/.test(c.summary) ? tr('Offline') : hear(c.summary))
-  const row = h('div', { class: 'cl-comp' + (up ? ' on' : '') + (c.guest ? '' : ' folds') + (open ? ' open' : ''), title: hear(c.summary) }, icon('computer'), h('span', { class: 'name' }, c.name), state, c.guest ? null : icon('chev'))
+  const row = h('div', { class: 'cl-comp' + (up ? ' on' : '') + (c.guest ? '' : ' folds') + (open ? ' open' : '') + (edit ? ' editing' : ''), 'data-comp': c.id, title: edit ? null : hear(c.summary), oncontextmenu: compMenu(c) },
+    icon('computer'), compName(c), edit ? null : state, c.guest ? null : icon('chev'))
   if (c.guest) return [row]
-  row.addEventListener('click', () => { unfolded = open ? '' : c.id; fill(false) })
+  row.addEventListener('click', () => { if (renaming === c.id) return; unfolded = open ? '' : c.id; fill(false) })
   if (!open) return [row]
   const projects = ws.projects.filter(p => p.shared?.host === c.id && !p.own)
   return [row, h('div', { class: 'cl-in' },
     projects.length ? h('div', { class: 'cl-shares' }, ...projects.map(p => h('div', { class: 'cl-share' + (p.paused ? ' out' : ''), 'data-is': p.id }, icon('folder'), h('span', { class: 'name' }, p.name), hold(p, isOnline(c.id))))) : null,
-    ...guests(c),
-    h('button', { class: 'cl-add', onclick: () => void renameComputer(c) }, icon('pencil'), tr('Rename…')))]
+    ...guests(c))]
 }
 
 /** This computer: the switch that shares it, and a tick for each of its projects that opens elsewhere. */
 function thisOne(c: CloudComputer, down: boolean): HTMLElement {
-  const on = cloudShared(), up = c.online && !down, projects = ws.projects.filter(p => !p.shared || p.own)
+  const on = cloudShared(), up = c.online && !down, edit = renaming === c.id, projects = ws.projects.filter(p => !p.shared || p.own)
   const flip = h('button', { class: 'toggle' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': tr('Share this {computer}'), title: on ? tr('Stop sharing. Nobody can open it until you turn it on again.') : tr('Share this {computer}'), onclick: () => void shareThis(!on) })
   const tick = (p: Project) => {
     const box = h('input', { type: 'checkbox' }) as HTMLInputElement
@@ -244,8 +307,8 @@ function thisOne(c: CloudComputer, down: boolean): HTMLElement {
     return h('label', { class: 'cl-share' + (p.paused ? ' out' : ''), 'data-is': `${p.id} ${!!p.own} ${up}` }, box, h('span', { class: 'name' }, p.name), p.own && c.people?.length ? hold(p, up) : null)
   }
   return h('div', { class: 'cl-this' + (on ? '' : ' off') },
-    h('div', { class: 'cl-comp' + (up ? ' on' : '') }, icon('computer'), named(c),
-      on && !up ? h('small', null, down ? tr('Offline') : tr('Connecting…')) : null, cloudMine() ? flip : null),
+    h('div', { class: 'cl-comp' + (up ? ' on' : '') + (edit ? ' editing' : ''), 'data-comp': c.id, oncontextmenu: compMenu(c) }, icon('computer'), compName(c, true),
+      !edit && on && !up ? h('small', null, down ? tr('Offline') : tr('Connecting…')) : null, cloudMine() ? flip : null),
     projects.length ? h('div', { class: 'cl-shares' }, ...projects.map(tick)) : null,
     on && up && !projects.some(p => p.own) ? h('span', { class: 'cl-none cl-hint' }, projects.length ? tr('Tick a project to share it.') : tr('Open a workspace to share it.')) : null)
 }
@@ -269,7 +332,6 @@ function account(a: CloudAccount): HTMLElement[] {
     { label: tr('Account…'), run: web('/account') },
     paid && a.standing !== 'comp' && { label: tr('Billing…'), run: web('/account/billing') },
     { sep: true },
-    !!here && { label: tr('Rename This {computer}…'), run: () => void renameComputer(here) },
     { label: tr('Link Another Computer…'), run: web('/account#computers') },
     !!here && cloudMine() && { label: tr('Unlink This {computer}…'), run: () => void unlinkHere() },
     { sep: true },
