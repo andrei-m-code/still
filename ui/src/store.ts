@@ -118,6 +118,8 @@ export interface Settings {
   agentView?: 'terminal'; shellView?: 'text'
   /** How fine the grid is that windows snap to in a custom layout. Unset is medium. */
   snap?: 'fine' | 'coarse'
+  /** Windows meet on the dots, with no room around them. */
+  glued?: boolean
   /** How the Sessions list shows workspaces. Unset, a list under headings; `cards`, each in a card of its own. */
   projects?: 'cards'
   /** Off: the click that brings Still forward on a Mac doesn't also move the keyboard to the terminal it fell on. */

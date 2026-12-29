@@ -1119,6 +1119,17 @@ button.talk-ref:hover { background: var(--press); }
 @keyframes win-needs { 50% { box-shadow: 0 0 0 2px var(--warn), 0 0 0 5px color-mix(in srgb, var(--warn) 18%, transparent), 0 0 18px 1px color-mix(in srgb, var(--warn) 45%, transparent); } }
 /* Finished and not looked at yet: a steady glow in the color of the finished dot. */
 .win.done { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 28%, transparent), 0 0 24px 3px color-mix(in srgb, var(--accent) 70%, transparent); }
+/* Glued (Gaps in Settings): windows meet on the dots, with a hairline between them and nothing around the board. So
+   what marks a window is drawn inside it, over what it shows. One that is lifted or resized floats as always. */
+.board.glued { gap: 0; padding: 0; justify-content: start; background-position: -2px -2px; }
+.board.glued .win { margin: 0; border-radius: 0; }
+.board.glued .win:not(.lifted, .sizing) { box-shadow: none; animation: none; }
+.board.glued .win::after { content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 .5px var(--sep-strong); }
+.board.glued .win.focused::after { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.board.glued .win.needs::after { box-shadow: inset 0 0 0 2px var(--warn), inset 0 0 14px 2px color-mix(in srgb, var(--warn) 60%, transparent);
+  animation: win-needs-in 2.4s steps(5, jump-none) infinite; }
+@keyframes win-needs-in { 50% { box-shadow: inset 0 0 0 2px var(--warn), inset 0 0 9px 0 color-mix(in srgb, var(--warn) 30%, transparent); } }
+.board.glued .win.done::after { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 14px 2px color-mix(in srgb, var(--accent) 52%, transparent); }
 .win-bar { flex: none; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; font-size: 12px; font-weight: 590; color: var(--text3);
   border-bottom: 1px solid var(--sep); cursor: default; -webkit-user-select: none; user-select: none; }
 .win.focused .win-bar { color: var(--text); }

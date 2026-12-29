@@ -346,6 +346,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row(tr('Show Keep Awake in toolbar'), tr('A coffee cup button at the top of the window that turns Keep Awake on and off, with a menu for when. Hiding it changes nothing else: Keep Awake still works as set here.'),
           toggle(() => shown('btn.awake'), v => { setShown('btn.awake', v); invalidate('toolbar') }))),
       card(tr('Windows view'),
+        row(tr('Gaps'), tr('Spaced keeps room around each window. Glued has them meet on the dots, where the line between two windows moves both.'),
+          choice<boolean>([[false, tr('Spaced')], [true, tr('Glued')]], () => !!st.glued, v => { st.glued = v || undefined; invalidate('canvas') })),
         row(tr('Snapping'), tr('How far apart the dots are that windows snap to.'),
           choice<Settings['snap']>([['fine', tr('Fine')], [undefined, tr('Medium~snap')], ['coarse', tr('Coarse')]], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),
       card(tr('Files'),

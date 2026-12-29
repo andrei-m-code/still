@@ -121,7 +121,7 @@ export function readPack(text: string): Pack {
 /** Settings from a file: those Still knows, of the kind it expects. */
 function readSettings(f: Rec): Partial<Settings> {
   const out: Rec = {}
-  const bools = ['optionMeta', 'claudeHooks', 'notifications', 'showHidden', 'showIgnored', 'claudeTheme', 'awake', 'awakeDisplay', 'awakeLid', 'clickFocus']
+  const bools = ['optionMeta', 'claudeHooks', 'notifications', 'showHidden', 'showIgnored', 'claudeTheme', 'awake', 'awakeDisplay', 'awakeLid', 'clickFocus', 'glued']
   const nums: Record<string, [number, number]> = { fontSize: [9, 24], lineHeight: [1, 2], minContrast: [1, 7] }
   for (const k of bools) if (typeof f[k] === 'boolean') out[k] = f[k]
   for (const k in nums) if (typeof f[k] === 'number') out[k] = Math.max(nums[k][0], Math.min(nums[k][1], f[k] as number))

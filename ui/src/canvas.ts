@@ -122,7 +122,9 @@ function showTabs(): void {
 // Dragging a window's edge or corner starts the custom layout: the board becomes a fine grid of COLS columns
 // and ROWS rows to its height, and each window has a place and a span on it: its edges resize it, and its
 // title bar moves it anywhere. Places and spans are shares of the board, so they follow its size.
-const GAP = 14, TOP = 14, NARROWEST = 200
+// The room around each window. With Gaps set to Glued in Settings (`glued`) there is none, and windows meet on the dots.
+let GAP = 14, TOP = 14
+const NARROWEST = 200
 const WIDTH = { s: 470, m: 680, l: 860 } as const
 const ASPECT = { s: 1.7, m: 1.5, l: 1.6 } as const
 // How fine the grid is comes from Settings (`snap`): 60 by 40, 48 by 32 or 36 by 24.
@@ -131,6 +133,7 @@ const WIN_MIN_W = 260, WIN_MIN_H = 150
 function readSnap(): void {
   COLS = ws.settings.snap === 'fine' ? 60 : ws.settings.snap === 'coarse' ? 36 : 48
   ROWS = COLS / 1.5
+  GAP = TOP = ws.settings.glued ? 0 : 14
 }
 const SIZE_NAMES = { s: 'Small windows', m: 'Medium windows', l: 'Large windows' } as const
 type Size = keyof typeof WIDTH
@@ -160,7 +163,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
   const all: Win[] = [...windowSessions(c.project).map(s => ({ id: s.id, s })), ...(c.gridViews ?? []).map(v => ({ id: vkey(v), v }))]
   const list = all.map((w, i) => ({ w, i })).sort((a, b) => (rank(a.w.id) - rank(b.w.id)) || a.i - b.i).map(x => x.w)
   const size: Size = c.gridSize ?? 'm'
-  const board = h('div', { class: 'board' })
+  const board = h('div', { class: ws.settings.glued ? 'board glued' : 'board' })
   list.forEach(({ id, s, v }, i) => {
     const key = s ? vkey({ t: 's', sid: s.id }) : id
     visible.add(key)
@@ -331,8 +334,13 @@ function tile(board: HTMLElement, n: number, w: number, hgt: number, size: Size)
     : size === 'm' ? medium
     : Math.max(medium, Math.floor((innerW + GAP) / (WIDTH.s + GAP)))
   fit = Math.max(1, Math.min(fit, Math.floor((innerW + GAP) / (NARROWEST + GAP))))
-  const colW = Math.floor((innerW - GAP * (fit - 1)) / fit)
-  const rowH = Math.max(140, Math.min(Math.round(innerH * 0.75), Math.round(colW / ASPECT[size])))
+  let colW = Math.floor((innerW - GAP * (fit - 1)) / fit)
+  let rowH = Math.max(140, Math.min(Math.round(innerH * 0.75), Math.round(colW / ASPECT[size])))
+  if (!GAP) { // glued: a window's edges lie on the dots in this layout too
+    const rh = rowUnit(hgt)
+    colW = Math.floor(COLS / fit) * (w / COLS)
+    rowH = Math.max(1, Math.round(rowH / rh)) * rh
+  }
   const cols = Math.min(n, fit)
   const key = `${cols}:${colW}:${rowH}`
   if (board.dataset.tile === key || board.classList.contains('custom')) { board.dataset.tile = key; return }
@@ -349,8 +357,22 @@ function custom(board: HTMLElement, c: Canvas, hgt: number): void {
   board.classList.add('custom')
   board.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`
   board.style.gridAutoRows = `${rowUnit(hgt)}px`
-  for (const win of board.querySelectorAll<HTMLElement>('.win')) place(win, g.by[win.dataset.sid!] ?? g.def)
+  const wins = [...board.querySelectorAll<HTMLElement>('.win')]
+  for (const win of wins) place(win, g.by[win.dataset.sid!] ?? g.def)
+  // The room a new window found is its place from then on: moving another window never sends it elsewhere.
+  const loose = board.isConnected ? wins.filter(win => !g.by[win.dataset.sid!]?.[2]) : []
+  if (loose.length) {
+    const u = cells(board), found = loose.map(win => u.at(win))
+    loose.forEach((win, i) => place(win, spot(g, win, found[i])))
+    save()
+  }
   stack(c, board)
+}
+/** A window's span and place in the custom layout, which it gets here if it had none. */
+function spot(g: NonNullable<Canvas['gridCustom']>, win: HTMLElement, at: [number, number]): number[] {
+  const now = g.by[win.dataset.sid!] ??= [...g.def]
+  if (!now[2]) [now[2], now[3]] = at
+  return now
 }
 /** A layout saved on a grid of another fineness (the setting changed) moves to this one. One saved before `n`
  *  was kept had 48 columns. */
@@ -381,7 +403,8 @@ function raise(c: Canvas, board: HTMLElement, sid: string): void {
   stack(c, board)
   save()
 }
-const rowUnit = (hgt: number) => Math.max(8, Math.floor((hgt - TOP) / ROWS))
+// Glued, the rows fill the board's height to the pixel.
+const rowUnit = (hgt: number) => Math.max(8, GAP ? Math.floor((hgt - TOP) / ROWS) : Math.floor(hgt / ROWS * 64) / 64)
 function place(win: HTMLElement, [cs, rs, col, row]: number[]): void {
   const w = Math.min(COLS, cs)
   win.style.gridColumn = col ? `${Math.min(col, COLS - w + 1)} / span ${w}` : `span ${w}`
@@ -418,27 +441,27 @@ function sizeWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
   if (e.button !== 0) return
   e.preventDefault()
   e.stopPropagation()
-  const grip = e.currentTarget as HTMLElement, sid = win.dataset.sid!
-  const x0 = e.clientX, y0 = e.clientY, r0 = win.getBoundingClientRect()
-  let started = false
+  const grip = e.currentTarget as HTMLElement
+  const x0 = e.clientX, y0 = e.clientY
+  let lines: [Seam | null, Seam | null] | undefined
   const move = (ev: PointerEvent) => {
     const dx = ev.clientX - x0, dy = ev.clientY - y0
-    if (!started) {
+    if (!lines) {
       if (Math.hypot(dx, dy) < 3) return
-      started = moving = true
+      moving = true
       enterCustom(c, board)
       win.classList.add('sizing')
+      lines = [dir !== 'y' ? seam(c, board, win, 0) : null, dir !== 'x' ? seam(c, board, win, 1) : null]
     }
-    const u = cells(board), g = c.gridCustom!, now = g.by[sid] ??= [...g.def, ...u.at(win)]
-    if (dir !== 'y') now[0] = Math.max(Math.ceil(WIN_MIN_W / u.cw), Math.min(COLS - (now[2] ?? 1) + 1, Math.round((r0.width + GAP + dx) / u.cw)))
-    if (dir !== 'x') now[1] = Math.max(Math.ceil(WIN_MIN_H / u.rh), Math.min(ROWS, Math.round((r0.height + GAP + dy) / u.rh)))
-    place(win, now)
+    const u = cells(board)
+    if (lines[0]) slide(lines[0], Math.round(dx / u.cw), Math.ceil(WIN_MIN_W / u.cw))
+    if (lines[1]) slide(lines[1], Math.round(dy / u.rh), Math.ceil(WIN_MIN_H / u.rh))
   }
   const up = () => {
     grip.removeEventListener('pointermove', move)
     grip.removeEventListener('pointerup', up)
     grip.removeEventListener('pointercancel', up)
-    if (!started) return
+    if (!lines) return
     win.classList.remove('sizing')
     leaveDrag(c)
   }
@@ -446,6 +469,37 @@ function sizeWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
   grip.addEventListener('pointermove', move)
   grip.addEventListener('pointerup', up)
   grip.addEventListener('pointercancel', up)
+}
+interface Edge { el: HTMLElement; at: number[]; span: number; pos: number }
+interface Seam { s: 0 | 1; near: Edge[]; far: Edge[] }
+/** The line a window's right edge lies on (`s` 0), or its bottom edge (1). On a glued board the windows that end
+ *  on that line and those that begin on it, as far as they touch, move it together, so no room opens between them. */
+function seam(c: Canvas, board: HTMLElement, win: HTMLElement, s: 0 | 1): Seam {
+  const g = c.gridCustom!, u = cells(board), o = 1 - s
+  const edge = (el: HTMLElement): Edge => { const at = spot(g, el, u.at(el)); return { el, at, span: at[s], pos: at[s + 2] } }
+  const me = edge(win), near = [me], far: Edge[] = []
+  if (GAP) return { s, near, far }
+  const rest = [...board.querySelectorAll<HTMLElement>('.win')].filter(el => el !== win).map(edge)
+  const line = me.pos + me.span
+  const touch = (a: Edge, b: Edge) => a.at[o + 2] < b.at[o + 2] + b.at[o] && b.at[o + 2] < a.at[o + 2] + a.at[o]
+  for (let more = true; more;) {
+    more = false
+    for (const b of rest) {
+      if (near.includes(b) || far.includes(b)) continue
+      const begins = b.pos === line
+      if (begins ? near.some(a => touch(a, b)) : b.pos + b.span === line && far.some(a => touch(a, b))) { (begins ? far : near).push(b); more = true }
+    }
+  }
+  return { s, near, far }
+}
+/** Moves a seam by `d` cells, as far as every window on it keeps `least` cells and stays on the board. */
+function slide({ s, near, far }: Seam, d: number, least: number): void {
+  let lo = -Infinity, hi = Infinity
+  for (const a of near) { lo = Math.max(lo, least - a.span); hi = Math.min(hi, (s ? ROWS : COLS + 1 - a.pos) - a.span) }
+  for (const b of far) hi = Math.min(hi, b.span - least)
+  d = lo > hi && far.length ? 0 : Math.max(lo, Math.min(hi, d))
+  for (const a of near) { a.at[s] = a.span + d; place(a.el, a.at) }
+  for (const b of far) { b.at[s] = b.span - d; b.at[s + 2] = b.pos + d; place(b.el, b.at) }
 }
 
 // Moving a window by its title bar: it goes wherever it is dropped, on the nearest cell. Like resizing, the
@@ -459,7 +513,8 @@ function grabWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
     dx = ev.clientX - x0
     dy = ev.clientY - y0 + board.scrollTop - top0
     if (!started && Math.hypot(dx, dy) < 4) return
-    if (!started) { started = moving = true; enterCustom(c, board); win.classList.add('lifted') }
+    if (!started) { started = moving = true; enterCustom(c, board); win.classList.add('lifted'); document.body.classList.add('dragging') }
+    getSelection()?.removeAllRanges() // the pointer passes over the text of the windows behind
     win.style.transform = `translate(${dx}px, ${dy}px)`
   }
   const up = () => {
@@ -467,6 +522,7 @@ function grabWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
     bar.removeEventListener('pointerup', up)
     bar.removeEventListener('pointercancel', up)
     if (!started) return
+    document.body.classList.remove('dragging')
     const u = cells(board), g = c.gridCustom!, now = g.by[sid] ??= [...g.def]
     const [col, row] = u.at(win, dx, dy)
     now[2] = Math.min(col, COLS - Math.min(COLS, now[0]) + 1)
