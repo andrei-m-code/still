@@ -1,13 +1,14 @@
 // Still Cloud in the sidebar: a small panel under Open Folder and the one it opens. Signed out, that one says what
 // Still Cloud is, what it costs and what for, and signs in. Signed in, it has the account, its plan and its computers.
 
-import { rpc } from './bridge'
-import { CLOUD, type CloudAccount, cloudBrowser, cloudCallOff, cloudNow, cloudPlan, cloudSignIn, cloudSignOut } from './connect'
+import { boot, rpc } from './bridge'
+import { stopSharing } from './admin'
+import { CLOUD, type CloudAccount, type CloudComputer, type Guest, cloudBrowser, cloudCallOff, cloudHere, cloudMine, cloudNow, cloudPlan, cloudShared, cloudSignIn, cloudSignOut, invite, linkHere, pauseGuest, removeGuest, shareHere, shareThis, unlinkHere } from './connect'
 import { bubble } from './faces'
 import { button, field } from './form'
 import { hear } from './lang'
-import { invalidate, save, setShown, shown, ws } from './store'
-import { h, ibtn, icon, popup, setKids } from './ui'
+import { type Project, invalidate, save, setShown, shown, ws } from './store'
+import { alert, h, ibtn, icon, menuAt, popup, setKids } from './ui'
 import { tr } from './words'
 
 /** What it costs, for someone who has no account yet. Still Cloud says the same on its website. */
@@ -43,17 +44,18 @@ export function renderCloud(): void {
   if (!line) return
   line.hidden = !shown('cloud')
   if (line.hidden) { closeCloud(); return }
-  const a = cloudNow().account
+  const { account: a, down } = cloudNow(), lost = !a && down // signed in, but Still opened without a connection
   // A press anywhere on it opens the one panel over it, How It Works too: an i in a circle says that there is more
   // to read. Sign In goes to the browser at once, and the panel says that Still waits.
   setKids(line, [h('div', { class: 'cl-row' + (pop ? ' open' : ''), onclick: () => (pop ? closeCloud() : showCloud()) },
     h('button', { class: 'cl-main', 'aria-haspopup': 'dialog' },
       a ? bubble(a.name || a.email, a.id, undefined, '', 'big') : icon('cloud'),
       h('span', { class: 'cl-text' }, h('b', null, a ? a.name || a.email : 'Still Cloud'),
-        h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? `Still Cloud · ${cloudPlan(a)}` : tr('Work anywhere, with anyone')))),
-    a ? null : h('div', { class: 'cl-ways' }, h('button', { class: 'cl-way', 'aria-haspopup': 'dialog' }, icon('info'), tr('How It Works')), h('button', { class: 'cl-way in', onclick: (e: Event) => { e.stopPropagation(); showCloud(); browser() } }, tr('Sign In'))))])
+        h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? `Still Cloud · ${cloudHere() && !cloudShared() ? tr('Sharing is off') : cloudPlan(a)}` : lost ? tr('Offline') : tr('Work anywhere, with anyone')))),
+    a || lost ? null : h('div', { class: 'cl-ways' }, h('button', { class: 'cl-way', 'aria-haspopup': 'dialog' }, icon('info'), tr('How It Works')), h('button', { class: 'cl-way in', onclick: (e: Event) => { e.stopPropagation(); showCloud(); browser() } }, tr('Sign In'))))])
   if (!pop) return
-  if (popFor !== (a?.id ?? '')) { signing = ''; telling = false; popFor = a?.id ?? ''; fill(true) } else if (a) fill(false)
+  const now = a?.id ?? (lost ? 'lost' : '')
+  if (popFor !== now) { signing = ''; telling = false; popFor = now; fill(true) } else if (a) fill(false)
 }
 
 const outside = (e: MouseEvent) => { if (!pop?.contains(e.target as Node) && !line.contains(e.target as Node)) closeCloud() }
@@ -89,13 +91,14 @@ function fill(fresh: boolean): void {
   const a = cloudNow().account
   const kids = a ? account(a) : fresh ? offer() : null
   if (!pop || !kids) return
-  pop.classList.toggle('wide', a ? telling : !signing)
+  pop.classList.toggle('wide', a ? telling : !signing && !cloudNow().down)
   setKids(pop, kids)
 }
 
 const point = (glyph: string, title: string, text: string, more?: HTMLElement) => h('div', { class: 'cl-point' }, icon(glyph), h('span', null, h('b', null, title), h('small', null, text), more))
 
 function offer(): HTMLElement[] {
+  if (cloudNow().down) return [h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud')), h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))]
   if (signing === 'browser') return waiting()
   if (signing) return [h('div', { class: 'cl-title' }, h('b', null, tr('Sign in to Still Cloud')), h('span', null, tr('The computers linked to your account show here, with their projects and sessions.'))), form()]
   const start = button(tr('Start Free Trial'), web('/signup'), true)
@@ -163,20 +166,84 @@ function form(): HTMLElement {
     h('div', { class: 'cl-links' }, link(tr('Forgot password?'), '/forgot'), h('button', { class: 'cl-link', onclick: browser }, tr('Use the browser'))))
 }
 
+const paying = (a: CloudAccount): boolean => a.standing === 'active' || a.standing === 'past_due' || a.standing === 'comp'
+
+/** This computer is being linked: the program that connects it is on its way. */
+let linking = false
+
+/** The button that links this computer, over what that does and costs. */
+function linkThis(a: CloudAccount): HTMLElement[] {
+  const cost = a.standing === 'comp' ? '' : paying(a) ? tr('It adds {price} a month to your plan.', { price: PRICE }) : tr('Free during your trial, then {price} a month.', { price: PRICE })
+  const go = button(linking ? tr('Linking…') : boot.os === 'linux' ? tr('Link This Computer') : tr('Link This {computer}'), async () => {
+    // It goes on the bill of someone who pays already, so they are asked first.
+    if (linking || paying(a) && cost && await alert(tr('Link this {computer} to Still Cloud?'), cost, [tr('Link'), tr('Cancel')]) !== 0) return
+    linking = true
+    fill(false)
+    await linkHere()
+    linking = false
+    fill(false)
+  }, true)
+  go.disabled = linking
+  return [h('div', { class: 'cl-acts' }, go), h('span', { class: 'cl-none cost' }, `${tr('Open its sessions from anywhere.')} ${cost}`.trim())]
+}
+
+/** This computer: the switch that shares it, and a tick for each of its projects that opens elsewhere. */
+function thisOne(c: CloudComputer, down: boolean): HTMLElement {
+  const on = cloudShared(), up = c.online && !down, projects = ws.projects.filter(p => !p.shared || p.own)
+  const flip = h('button', { class: 'toggle' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': tr('Share this {computer}'), title: on ? tr('Stop sharing. Nobody can open it until you turn it on again.') : tr('Share this {computer}'), onclick: () => void shareThis(!on) })
+  const tick = (p: Project) => {
+    const box = h('input', { type: 'checkbox' }) as HTMLInputElement
+    box.checked = !!p.own
+    box.disabled = !up
+    box.addEventListener('change', () => {
+      box.disabled = true
+      void (box.checked ? shareHere(p) : stopSharing(p.shared!.host, p.shared!.id, p.name)).then(() => {
+        box.disabled = false
+        window.setTimeout(() => { box.checked = !!p.own }, 400) // the server says so a moment later, or it was called off
+      })
+    })
+    return h('label', { class: 'cl-share', 'data-is': `${p.id} ${!!p.own} ${up}` }, box, h('span', { class: 'name' }, p.name))
+  }
+  return h('div', { class: 'cl-this' + (on ? '' : ' off') },
+    h('div', { class: 'cl-comp' + (up ? ' on' : '') }, icon('computer'), h('span', { class: 'name' }, c.name),
+      on && !up ? h('small', null, down ? tr('Offline') : tr('Connecting…')) : null, cloudMine() ? flip : null),
+    projects.length ? h('div', { class: 'cl-shares' }, ...projects.map(tick)) : null,
+    on && up && !projects.some(p => p.own) ? h('span', { class: 'cl-none cl-hint' }, projects.length ? tr('Tick a project to share it.') : tr('Open a folder to share it.')) : null)
+}
+
+/** Whoever was invited to this computer: each can be kept out for a while, or removed. */
+function guests(c: CloudComputer): HTMLElement {
+  const one = (g: Guest) => {
+    const name = g.name || g.email, state = g.paused ? tr('Paused') : g.in ? '' : g.late ? tr('Expired') : tr('Invited')
+    return h('div', { class: 'cl-guest' + (g.paused || !g.in ? ' out' : ''), 'data-is': g.id, title: g.email }, bubble(name, g.id, undefined, ''),
+      h('span', { class: 'name' }, name), state ? h('small', null, state) : null,
+      g.in ? ibtn(g.paused ? 'play' : 'pause', g.paused ? tr('Let {name} back in', { name }) : tr('Pause {name}', { name }), () => void pauseGuest(g)) : null,
+      ibtn('close', tr('Remove {name}…', { name }), () => void removeGuest(g)))
+  }
+  return h('div', { class: 'upop-sec' }, ...(c.people ?? []).map(one),
+    h('button', { class: 'cl-add', onclick: () => void invite(c.id) }, icon('plus'), tr('Invite Someone…')))
+}
+
 function account(a: CloudAccount): HTMLElement[] {
   const { computers, down } = cloudNow()
-  const paid = a.standing === 'active' || a.standing === 'past_due' || a.standing === 'comp'
+  const paid = paying(a), here = computers.find(c => c.id === cloudHere()), others = computers.filter(c => c !== here)
+  const more = (e: MouseEvent) => void menuAt(e.currentTarget as Element, [
+    { label: tr('Account…'), run: web('/account') },
+    paid && a.standing !== 'comp' && { label: tr('Billing…'), run: web('/account/billing') },
+    { sep: true },
+    { label: tr('Link Another Computer…'), run: web('/account#computers') },
+    !!here && cloudMine() && { label: tr('Unlink This {computer}…'), run: () => void unlinkHere() },
+    { sep: true },
+    { label: tr('How It Works'), checked: telling, run: () => { telling = !telling; fill(true) } },
+    { label: tr('Sign Out'), run: () => void cloudSignOut() },
+  ])
   return [
-    h('div', { class: 'cl-who' }, bubble(a.name || a.email, a.id, undefined, '', 'big'), h('span', null, h('b', null, a.name || a.email), a.name ? h('small', null, a.email) : null)),
-    h('div', { class: 'cl-price' + (stopped(a) ? ' warn' : '') },
-      h('div', { class: 'cl-plan' }, h('b', null, cloudPlan(a)), a.standing === 'comp' ? null : button(paid ? tr('Manage…') : tr('Subscribe…'), web(paid ? '/account/billing' : '/account#plan'), !paid)),
-      paid ? null : h('span', null, stopped(a) ? tr('Subscribe to reach your computers again. Their sessions keep running.') : tr('Then {price} a month for each computer you link.', { price: PRICE }))),
-    h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, tr('Computers'))),
-      ...(computers.length ? computers.map(c => h('div', { class: 'cl-comp' + (c.online ? ' on' : '') }, icon('computer'), h('span', { class: 'name' }, c.name), h('small', null, c.online ? tr('Online') : hear(c.summary) || tr('Offline.'))))
-        : [h('span', { class: 'cl-none' }, tr('Link the computer your agents run on, and its sessions open here and in any browser.'))]),
-      h('div', { class: 'cl-acts' }, button(tr('Link a Computer…'), web('/account#computers'), !computers.length))),
-    ...(down ? [h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))] : []),
-    h('div', { class: 'cl-links' }, h('button', { class: 'cl-link', onclick: web('/account') }, tr('Account…')), h('button', { class: 'cl-link info', 'aria-expanded': String(telling), onclick: () => { telling = !telling; fill(true) } }, icon('info'), tr('How It Works')), h('button', { class: 'cl-link', onclick: () => void cloudSignOut() }, tr('Sign Out'))),
+    h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud'), paid ? null : button(tr('Subscribe…'), web('/account#plan'), stopped(a)), ibtn('more', tr('More'), more)),
+    ...(stopped(a) ? [h('span', { class: 'cl-none warn' }, tr('Subscribe to reach your computers again. Their sessions keep running.'))]
+      : here ? [thisOne(here, down), guests(here)] : linkThis(a)),
+    ...(others.length ? [h('div', { class: 'upop-sec' }, ...others.map(c => h('div', { class: 'cl-comp' + (c.online && !down ? ' on' : ''), title: hear(c.summary) }, icon('computer'), h('span', { class: 'name' }, c.name),
+      h('small', null, down ? null : c.online ? tr('Online') : /^Offline/.test(c.summary) ? tr('Offline') : hear(c.summary)))))] : []),
+    ...(down && !here ? [h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))] : []),
     ...(telling ? howItWorks() : []),
   ]
 }

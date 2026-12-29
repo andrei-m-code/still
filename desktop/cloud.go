@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -150,6 +152,7 @@ func (c *connector) cloudComputers() (any, error) {
 	if at == nil {
 		return nil, nil
 	}
+	id := c.server.computer() // read first: one linked while Still Cloud answers isn't in that answer
 	code, out, err := askCloud(at.URL, at.Token, "/app/computers", nil)
 	switch {
 	case err != nil:
@@ -162,7 +165,93 @@ func (c *connector) cloudComputers() (any, error) {
 	case code != http.StatusOK:
 		return nil, errCloudAway
 	}
-	return map[string]any{"url": at.URL, "account": out["account"], "computers": out["computers"]}, nil
+	// Linked to this account, this computer's server runs while Still does. Taken off it, or another's, it doesn't.
+	if id != "" {
+		var list []struct{ ID string }
+		_ = json.Unmarshal(out["computers"], &list)
+		if slices.ContainsFunc(list, func(x struct{ ID string }) bool { return x.ID == id }) {
+			go c.server.start(at.URL)
+		} else {
+			go c.server.leave(true)
+		}
+	}
+	return map[string]any{"url": at.URL, "account": out["account"], "computers": out["computers"], "here": c.server.here()}, nil
+}
+
+// cloudLink links this computer to the account that is signed in, and brings it online.
+func (c *connector) cloudLink() (any, error) {
+	at := c.signedIn()
+	if at == nil {
+		return nil, errors.New("Sign in to Still Cloud first.")
+	}
+	code, out, err := askCloud(at.URL, at.Token, "/app/computers", struct{}{})
+	if err != nil {
+		return nil, errCloudAway
+	}
+	var link, said string
+	_ = json.Unmarshal(out["link"], &link)
+	_ = json.Unmarshal(out["error"], &said)
+	if code != http.StatusOK || !strings.HasPrefix(link, at.URL+"/link/") {
+		return nil, errors.New(cmp.Or(said, "Still Cloud didn’t link this computer."))
+	}
+	if err := c.server.link(link, computerName(), at.URL); err != nil {
+		return nil, err
+	}
+	return c.server.here(), nil
+}
+
+// cloudUnlink takes this computer off the account, and its bill, and stops its server.
+func (c *connector) cloudUnlink() (any, error) {
+	at, id := c.signedIn(), c.server.computer()
+	if at == nil || id == "" {
+		return nil, errors.New("Sign in to Still Cloud first.")
+	}
+	if code, _, err := askCloud(at.URL, at.Token, "/app/computers/"+url.PathEscape(id)+"/remove", struct{}{}); err != nil || code != http.StatusOK {
+		return nil, errCloudAway
+	}
+	c.server.forget()
+	return true, nil
+}
+
+// cloudShare switches sharing this computer off, or on again.
+func (c *connector) cloudShare(on bool) (any, error) {
+	at := c.signedIn()
+	if at == nil || c.server.computer() == "" {
+		return nil, errors.New("Sign in to Still Cloud first.")
+	}
+	if err := c.server.share(on, at.URL); err != nil {
+		return nil, err
+	}
+	return c.server.here(), nil
+}
+
+// cloudPeople changes who may open a computer of the account: invite someone by email to the computer id, or pause
+// (on) or remove the person id.
+func (c *connector) cloudPeople(act, id, email string, on bool) (any, error) {
+	at := c.signedIn()
+	if at == nil {
+		return nil, errors.New("Sign in to Still Cloud first.")
+	}
+	var path string
+	var body any = map[string]bool{"on": on}
+	switch act {
+	case "invite":
+		path, body = "/app/computers/"+url.PathEscape(id)+"/invite", map[string]string{"email": email}
+	case "pause", "remove":
+		path = "/app/people/" + url.PathEscape(id) + "/" + act
+	default:
+		return nil, errors.New("Bad request")
+	}
+	code, out, err := askCloud(at.URL, at.Token, path, body)
+	if err != nil {
+		return nil, errCloudAway
+	}
+	if code != http.StatusOK {
+		var said string
+		_ = json.Unmarshal(out["error"], &said)
+		return nil, errors.New(cmp.Or(said, errCloudAway.Error()))
+	}
+	return out, nil
 }
 
 func (c *connector) cloudSignOut() (any, error) {
@@ -173,8 +262,9 @@ func (c *connector) cloudSignOut() (any, error) {
 	return true, c.keep(nil)
 }
 
-// leaveCloud lets go of every computer that is reached through Still Cloud.
+// leaveCloud lets go of every computer that is reached through Still Cloud, and takes this one offline.
 func (c *connector) leaveCloud() {
+	go c.server.leave(true)
 	c.mu.Lock()
 	var ids []string
 	for id, l := range c.links {

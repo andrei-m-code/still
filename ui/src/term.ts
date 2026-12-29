@@ -370,10 +370,10 @@ export class TermView {
   }
 
   /** The server can't be reached, or the session is no longer shown to you. It runs on there. */
-  away(): void {
+  away(why: string): void {
     this.live = false
     this.typing()
-    this.showVeil(tr('Waiting for the server…'))
+    this.showVeil(why)
   }
 
   /** Says who types in a shared terminal, for as long as it is theirs. `who` is their face. */

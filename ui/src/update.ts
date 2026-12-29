@@ -7,6 +7,7 @@
 
 import { boot, rpc } from './bridge'
 import { button } from './form'
+import { visited } from './connect'
 import { atRest, save, ws } from './store'
 import { alert, h, setKids } from './ui'
 import { unsaved } from './views'
@@ -40,7 +41,7 @@ const trying = (version?: string): void => { ws.tried = version; save() }
 async function slipIn(): Promise<void> {
   const shells: Record<string, number> = {}
   const anyway = Date.now() - since > DAY
-  const quietly = () => !!waiting && !installing && ws.settings.updates !== false && Date.now() - touched > IDLE && atRest(shells, anyway) && !unsaved()
+  const quietly = () => !!waiting && !installing && ws.settings.updates !== false && Date.now() - touched > IDLE && atRest(shells, anyway) && !unsaved() && !visited()
     && (anyway || !document.body.classList.contains('fullscreen')) // it comes back out of full screen
     && !document.querySelector('#overlay > *, .upop:not(.update), input.rename')
     && ![...document.querySelectorAll('textarea')].some(t => t.value && !t.classList.contains('xterm-helper-textarea'))

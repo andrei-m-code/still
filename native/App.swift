@@ -110,6 +110,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   /// Hangs up every run on this Mac and waits for them to end, killing what stays. The page hears nothing of it,
   /// so it still takes those runs for running, and brings them back at the next launch.
   func endSessions() {
+    let left = DispatchGroup()  // what others started on this Mac ends at the same time
+    DispatchQueue.global().async(group: left) { [self] in connect.server.leave(ending: true) }
+    defer { left.wait() }
     runs.detachAll()
     var ids = runs.liveIds()
     for id in ids { runs.signal(id, SIGHUP); runs.signal(id, SIGTERM) }
@@ -472,6 +475,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "cloud.calloff": connect.cloudCallOff(); reply(true)
     case "cloud.computers": connect.cloudComputers(reply: reply, fail: fail)
     case "cloud.signout": connect.cloudSignOut(reply: reply)
+    case "cloud.link": connect.cloudLink(reply: reply, fail: fail)
+    case "cloud.unlink": connect.cloudUnlink(reply: reply, fail: fail)
+    case "cloud.share": connect.cloudShare(a["on"] as? Bool ?? false, reply: reply, fail: fail)
+    case "cloud.people": connect.cloudPeople(s("act"), id: s("id"), email: s("email"), on: a["on"] as? Bool ?? false, reply: reply, fail: fail)
     case "connect.forget": connect.forget(host: s("host")); reply(true)
     case "ws.save":
       let json = s("json")

@@ -130,20 +130,23 @@ func download(file string) ([]byte, error) {
 	if from == "" {
 		from = "https://github.com/andrei-m-code/still/releases/latest/download"
 	}
-	client := http.Client{Timeout: 10 * time.Minute}
-	r, err := client.Get(from + "/" + file)
-	if err != nil {
-		return nil, errNoReach
-	}
-	defer r.Body.Close()
-	if r.StatusCode != http.StatusOK {
-		return nil, errNoReach
-	}
-	data, err := io.ReadAll(r.Body)
+	data, err := get(from+"/"+file, 10*time.Minute)
 	if err != nil {
 		return nil, errNoReach
 	}
 	return data, nil
+}
+
+func get(url string, within time.Duration) ([]byte, error) {
+	r, err := (&http.Client{Timeout: within}).Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		return nil, errors.New(r.Status)
+	}
+	return io.ReadAll(r.Body)
 }
 
 // home is the folder the app's own files are in.

@@ -178,6 +178,54 @@ final class Connect {
   }
 
   #if os(macOS)
+  /// This Mac as one of the account's computers.
+  let server = Server()
+
+  /// Links this Mac to the account that is signed in, and brings it online.
+  func cloudLink(reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    guard let c = cloud else { fail("Sign in to Still Cloud first."); return }
+    ask((c.url, c.token), "app/computers", post: [:]) { [weak self] res in
+      guard let self, let (code, o) = res else { fail("Still Cloud can’t be reached."); return }
+      guard code == 200, let link = o["link"] as? String, link.hasPrefix(c.url.absoluteString + "/link/") else {
+        fail(o["error"] as? String ?? "Still Cloud didn’t link this computer.")
+        return
+      }
+      self.server.link(link, name: Connect.deviceName, from: c.url) { why in
+        if let why { fail(why) } else { reply(self.server.here) }
+      }
+    }
+  }
+
+  /// Takes this Mac off the account, and its bill, and stops its server.
+  func cloudUnlink(reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    let id = server.computer
+    guard let c = cloud, !id.isEmpty else { fail("Sign in to Still Cloud first."); return }
+    ask((c.url, c.token), "app/computers/\(id)/remove", post: [:]) { [weak self] res in
+      guard let self, res?.0 == 200 else { fail("Still Cloud can’t be reached."); return }
+      DispatchQueue.global().async { self.server.forget(); DispatchQueue.main.async { reply(true) } }
+    }
+  }
+
+  /// Switches sharing this Mac off, or on again.
+  func cloudShare(_ on: Bool, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    guard let c = cloud, !server.computer.isEmpty else { fail("Sign in to Still Cloud first."); return }
+    server.share(on, from: c.url)
+    reply(server.here)
+  }
+
+  /// Who may open a computer of the account: `invite` someone by `email` to the computer `id`, or `pause` (`on`) or
+  /// `remove` the person `id`.
+  func cloudPeople(_ act: String, id: String, email: String, on: Bool, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    let named = !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    guard let c = cloud else { fail("Sign in to Still Cloud first."); return }
+    guard ["invite", "pause", "remove"].contains(act), named else { fail("Bad request"); return }
+    let path = act == "invite" ? "app/computers/\(id)/invite" : "app/people/\(id)/\(act)"
+    ask((c.url, c.token), path, post: act == "invite" ? ["email": email] : ["on": on]) { res in
+      guard let (code, o) = res else { fail("Still Cloud can’t be reached."); return }
+      if code == 200 { reply(o) } else { fail(o["error"] as? String ?? "Still Cloud can’t be reached.") }
+    }
+  }
+
   /// The wait for the browser's answer.
   private var browser: BrowserSignIn?
 
@@ -203,6 +251,9 @@ final class Connect {
   /// Still Cloud no longer takes the sign-in.
   func cloudComputers(reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
     guard let c = cloud else { reply(NSNull()); return }
+    #if os(macOS)
+    let id = server.computer  // read first: one linked while Still Cloud answers isn't in that answer
+    #endif
     ask((c.url, c.token), "app/computers") { [weak self] res in
       guard let self, let (code, o) = res else { fail("Still Cloud can’t be reached."); return }
       guard self.cloud?.token == c.token else { reply(NSNull()); return }  // signed out meanwhile
@@ -210,6 +261,14 @@ final class Connect {
       guard code == 200 else { fail("Still Cloud can’t be reached."); return }
       var out = o
       out["url"] = c.url.absoluteString
+      #if os(macOS)
+      // Linked to this account, its server runs while Still does. Taken off it, or another's, it doesn't.
+      if !id.isEmpty {
+        if (o["computers"] as? [[String: Any]] ?? []).contains(where: { $0["id"] as? String == id }) { self.server.start(from: c.url) }
+        else { DispatchQueue.global().async { self.server.leave(ending: true) } }
+      }
+      out["here"] = self.server.here
+      #endif
       reply(out)
     }
   }
@@ -221,7 +280,12 @@ final class Connect {
     reply(true)
   }
 
-  private func leaveCloud() { for (id, l) in links where l.through != nil { forget(host: id) } }
+  private func leaveCloud() {
+    for (id, l) in links where l.through != nil { forget(host: id) }
+    #if os(macOS)
+    DispatchQueue.global().async { [server] in server.leave(ending: true) }
+    #endif
+  }
 
   /// Connects to a computer of the Still Cloud account, through Still Cloud, and stays connected.
   func open(computer id: String, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {

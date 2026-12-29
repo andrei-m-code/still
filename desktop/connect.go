@@ -52,6 +52,7 @@ type connector struct {
 	keyMu sync.Mutex
 	key   *keys.Device
 
+	server    *server                 // this computer as one of the account's
 	browse    func(page string) error // opens a page in the browser
 	callOff   context.CancelFunc      // ends the wait for the browser's answer (cloudMu)
 	cloudMu   sync.Mutex
@@ -101,11 +102,11 @@ type socket struct {
 }
 
 func newConnector(data string, out *outbox) *connector {
-	return &connector{data: data, out: out, links: map[string]*link{}, byRun: map[string]*link{}}
+	return &connector{data: data, out: out, links: map[string]*link{}, byRun: map[string]*link{}, server: newServer(data)}
 }
 
 // call answers connect.join, connect.probe, connect.signin, connect.open, connect.forget and Still Cloud's
-// cloud.signin, cloud.browser, cloud.calloff, cloud.computers and cloud.signout, and any request that names a server (hostID), with the shape the same request has on this computer. It may take as long as
+// cloud.signin, cloud.browser, cloud.calloff, cloud.computers, cloud.link, cloud.unlink, cloud.share, cloud.people and cloud.signout, and any request that names a server (hostID), with the shape the same request has on this computer. It may take as long as
 // the server does.
 func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 	switch m {
@@ -131,6 +132,22 @@ func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 		return c.cloudComputers()
 	case "cloud.signout":
 		return c.cloudSignOut()
+	case "cloud.link":
+		return c.cloudLink()
+	case "cloud.unlink":
+		return c.cloudUnlink()
+	case "cloud.share", "cloud.people":
+		var a struct {
+			Act, ID, Email string
+			On             bool
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, errors.New("Bad request")
+		}
+		if m == "cloud.share" {
+			return c.cloudShare(a.On)
+		}
+		return c.cloudPeople(a.Act, a.ID, a.Email, a.On)
 	case "connect.forget":
 		c.forget(hostID)
 		return true, nil

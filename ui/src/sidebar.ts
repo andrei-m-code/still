@@ -12,7 +12,7 @@ import { stopSharing } from './admin'
 import { bubble, face, lookers, ownerFace } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
-import { invite, isOnline, present, speakFor, whereabouts } from './connect'
+import { cloudHere, invite, isOnline, present, shareHere, speakFor, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
 import { messageItem, openTalk } from './talkpanel'
@@ -837,7 +837,7 @@ function projectMenu(p: Project): MenuItem[] {
   }
   return [
     ...newMenu(p), { sep: true },
-    ...(p.shared ? [...sharingMenu(p), { sep: true }] : []),
+    ...(p.shared ? [...sharingMenu(p), { sep: true }] : cloudHere() ? [{ label: tr('Share Through Still Cloud'), icon: 'cloud', run: () => void shareHere(p) }, { sep: true }] : []),
     { label: tr('Rename'), icon: 'pencil', run: () => beginProjectRename(p.id) },
     { label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
     { label: tr('Open in Terminal'), icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },

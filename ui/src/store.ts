@@ -424,6 +424,11 @@ export function isWorking(sid: string): boolean {
   return r.agent === 'working' || !!s?.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
 }
 
+/** The server this app runs beside itself, for whoever this computer is shared with (Link This Mac). What they
+ *  started there runs on this computer, and ends with Still. */
+export const beside = { host: '' }
+const elsewhere = (s: Session): boolean => !!s.host && s.host !== beside.host
+
 /** Whether closing Still and opening it again would cost nothing: every agent here is done and waits, with nothing
  *  of its own running behind it, no process runs, and nothing typed waits to be sent. `shells` gets the shells'
  *  programs, which may be running something. With `anyway`, only what is typed and what is just starting count:
@@ -431,10 +436,10 @@ export function isWorking(sid: string): boolean {
 export function atRest(shells: Record<string, number>, anyway = false): boolean {
   for (const id in ws.sessions) {
     const s = ws.sessions[id], r = rt(id)
-    if (s.host || !isLive(id)) continue
+    if (elsewhere(s) || !isLive(id)) continue
     if (r.state === 'starting' || r.draft) return false
     if (anyway) continue
-    if (s.kind === 'process') return false
+    if (s.host || s.kind === 'process') return false // someone else's doesn't come back with Still
     const child = s.runs[s.runs.length - 1]?.child
     if (s.kind === 'shell') { if (!child) return false; shells[id] = child }
     else if (r.agent === 'unknown' || r.agent === 'needs' || isWorking(id) || (r.attn && !r.attn.acked) || s.tasks?.some(t => t.state === 'running')) return false
@@ -445,36 +450,38 @@ export function atRest(shells: Record<string, number>, anyway = false): boolean 
 // The native side is told only when a value changes: this is called on every change of state. A page that has
 // just loaded has told it nothing, and the app may be older than the page (a reload): it could still be holding
 // the Mac awake for the page before, so the first word always goes out.
-let badgeSent = -1, busySent = -1, awakeSent = -1
-/** How many agents closing Still would cut off, with the words to ask about it in. */
-function sayBusy(n: number): void {
+let badgeSent = -1, busySent = -1, othersSent = 0, awakeSent = -1
+/** How many agents closing Still would cut off, `others` of them someone else's, with the words to ask about it in. */
+function sayBusy(n: number, others: number): void {
+  othersSent = others
   send('busy', { n: (busySent = n), words: n ? {
     title: tr('{n} {n#agent is|agents are} still working', { n }),
-    text: tr('Closing Still stops {n#it. It picks|them. They pick} up again when you open Still, but a command that is running now is cut off.', { n }),
+    text: others ? tr('Closing Still stops {n#it|them}, and what others are running on this {computer}.', { n }) : tr('Closing Still stops {n#it. It picks|them. They pick} up again when you open Still, but a command that is running now is cut off.', { n }),
     quit: pc ? tr('Close Still') : tr('Quit'), cancel: tr('Cancel'), again: tr('Don’t ask again'),
   } : undefined })
 }
 /** After a change of language. */
-export const sayAgain = (): void => { if (busySent > 0) sayBusy(busySent) }
+export const sayAgain = (): void => { if (busySent > 0) sayBusy(busySent, othersSent) }
 /** Whether the Mac is being kept awake right now: the toolbar's cup steams. */
 export const keptAwake = (): boolean => awakeSent > 0
 export function syncBadge(): void {
   const n = attention().filter(x => x.a.kind !== 'failed').length
   if (n !== badgeSent) send('badge', { n: (badgeSent = n) })
-  let busy = 0, working = false, changed = false
-  // What runs on a server needs nothing of this Mac: it is neither kept awake for it nor asked about it on quitting.
+  let busy = 0, others = 0, working = false, changed = false
+  // What runs on another computer's server needs nothing of this Mac: it is neither kept awake for it nor asked about it on quitting.
   // Closing Still cuts off an agent in the middle of a turn, working or asking: it asks first, and the run keeps
   // which it was, for the next launch.
-  for (const id in ws.sessions) if (isLive(id) && !ws.sessions[id].host) {
+  for (const id in ws.sessions) if (isLive(id) && !elsewhere(ws.sessions[id])) {
     const s = ws.sessions[id], r = rt(id), on = isWorking(id)
     const now = on ? 'working' : r.agent === 'needs' || (r.attn && !r.attn.acked && r.attn.kind !== 'failed') ? 'asking' : undefined
     working ||= on
     if (now) busy++
+    if (s.host) { if (now) others++; continue }
     // One just attached hasn't said yet where it is: what was last known stands.
     const rec = s.runs[s.runs.length - 1]
     if (rec && isAgent(s.kind) && r.state !== 'starting' && (now || r.agent !== 'unknown') && rec.busy !== now) { rec.busy = now; changed = true }
   }
-  if (busy !== busySent) sayBusy(busy)
+  if (busy !== busySent || others !== othersSent) sayBusy(busy, others)
   if (changed) save()
   // Work that ends lets go of the Mac a little later (`linger`); the switch does at once.
   // What is held, as bits: awake, the display too, with the lid closed too.

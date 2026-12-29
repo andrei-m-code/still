@@ -137,20 +137,15 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-way.in:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .cl-way svg.i, .cl-link svg.i { width: 13px; height: 13px; }
 .cl-pop { width: 300px; padding: 16px; gap: 14px; }
-.cl-pop small, .cl-price span, .cl-title span, .cl-none { color: var(--text2); font-size: 12px; line-height: 16px; }
+.cl-pop small, .cl-title span, .cl-none { color: var(--text2); font-size: 12px; line-height: 16px; }
 .cl-title { display: flex; flex-direction: column; gap: 4px; }
 .cl-title b { text-wrap: balance; font-size: 15px; line-height: 20px; font-weight: 600; }
 .cl-points { display: flex; flex-direction: column; gap: 11px; }
 .cl-point { display: flex; gap: 10px; }
 .cl-point svg.i { flex: none; width: 15px; height: 15px; margin-top: 1px; color: var(--accent); }
-.cl-point span, .cl-who > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cl-point span { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .cl-point .cl-link { align-self: flex-start; margin-top: 2px; color: var(--accent); }
-.cl-point b, .cl-price b { font-weight: 600; line-height: 16px; }
-.cl-price { display: flex; flex-direction: column; gap: 3px; padding: 10px 11px 11px; border-radius: 9px; background: var(--accent-soft); }
-.cl-price.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); }
-.cl-plan { display: flex; align-items: center; gap: 8px; }
-.cl-plan b { flex: 1; }
-.cl-plan .btn { height: 23px; font-size: 12px; }
+.cl-point b { font-weight: 600; line-height: 16px; }
 .cl-acts { display: flex; gap: 8px; }
 .cl-acts .btn { flex: 1; justify-content: center; height: 28px; }
 .cl-form { display: flex; flex-direction: column; gap: 8px; }
@@ -184,13 +179,30 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 /* A new version: where the system puts its notifications, clear of the prompt at the foot of a terminal. */
 .upop.update { top: 56px; right: 12px; width: 300px; transform-origin: top right; }
 .update .cl-title span { color: var(--text2); line-height: 16px; }
-.cl-who { display: flex; align-items: center; gap: 10px; }
-.cl-who b { font-size: 13px; font-weight: 600; }
-.cl-who b, .cl-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cl-comp { display: flex; align-items: center; gap: 8px; line-height: 18px; }
 .cl-comp svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
 .cl-comp.on svg.i, .cl-comp.on small { color: var(--ok); }
 .cl-comp .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-none.cost { margin-top: -4px; text-align: center; text-wrap: balance; }
+.cl-none.warn { color: var(--warn); }
+.cl-pop .upop-head .btn { height: 23px; font-size: 12px; margin: -3px 0; }
+.cl-this { display: flex; flex-direction: column; gap: 6px; }
+.cl-shares { display: flex; flex-direction: column; max-height: 190px; overflow-y: auto; margin: 0 -6px 0 16px; }
+.cl-this.off .cl-shares, .cl-this.off .cl-comp .name { opacity: .5; }
+.cl-hint { margin-left: 22px; color: var(--text3); }
+.cl-guest { display: flex; align-items: center; gap: 8px; line-height: 18px; }
+.cl-guest .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-guest .face { width: 18px; height: 18px; margin: 0 -2px; padding: 0; border-radius: 9px; }
+.cl-guest.out .face, .cl-guest.out .name, .cl-this.off + .upop-sec .face, .cl-this.off + .upop-sec .name { opacity: .5; }
+.cl-guest .ibtn { flex: none; width: 20px; height: 20px; margin: -1px -4px; opacity: .6; }
+.cl-guest .ibtn:hover { opacity: 1; }
+.cl-add { display: flex; align-items: center; gap: 8px; line-height: 18px; color: var(--text2); }
+.cl-add:hover { color: var(--text); }
+.cl-add svg.i { width: 14px; height: 14px; }
+.cl-share { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; line-height: 18px; }
+.cl-share:hover { background: var(--hover); }
+.cl-share input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.cl-share .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Usage limits above the footer, grouped under each agent's mark: a quiet line and a thin bar per limit. */
 .usage { flex: none; display: flex; flex-direction: column; padding: 4px 6px 0; border-top: 1px solid var(--sep); cursor: default; }
 .usage-group:hover .usage-label, .usage-group.open .usage-label { color: var(--text); }

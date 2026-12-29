@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/andrei-m-code/still/shared/runs"
@@ -167,7 +168,10 @@ func main() {
 	if err := ui.app.Run(); err != nil {
 		fail(err)
 	}
+	var left sync.WaitGroup // what others started on this computer ends at the same time
+	left.Go(func() { h.remote.server.leave(true) })
 	h.endSessions()
+	left.Wait()
 	h.remote.close()
 	h.windowClosed()
 	h.install()

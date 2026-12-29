@@ -6,14 +6,11 @@
 
 import { native, rpc, boot, mobile, windows } from './bridge'
 import { currentView, newGroup } from './layout'
-import {
-  type Host, type Kind, type Project, type Session,
-  afterRender, basename, fallbackCanvas, hidden, invalidate, mine, online, onSave, person, proj, rt, save, sess, syncBadge, uid, ws,
-} from './store'
-import { activate, dropProject, forget, settle, sharedMore } from './actions'
+import { type Host, type Kind, type Project, type Session, beside, afterRender, basename, fallbackCanvas, hidden, invalidate, mine, online, onSave, person, proj, rt, save, sess, syncBadge, uid, ws,  } from './store'
+import { activate, dropProject, forget, sayAway, settle, sharedMore } from './actions'
 import { face, popFaces } from './faces'
 import { terms } from './term'
-import { alert, toast } from './ui'
+import { alert, prompt, toast } from './ui'
 import { forgetTalk, loadTalk, peopleChanged, talkEvent } from './talk'
 import { hear } from './lang'
 import { tr, type Constant } from './words'
@@ -57,6 +54,10 @@ export function present(p: Project, sid?: string): string[] {
   for (const t of here.get(sh.host) ?? []) if ((t.person !== me || t.other) && t.project === sh.id && (!sid || t.session === sid)) out.add(t.person)
   return [...out]
 }
+
+/** Whether someone, or another device of yours, has a project of this computer in front now: Still doesn't restart by
+ *  itself then. A window that is out of sight says no project. */
+export const visited = (): boolean => (here.get(beside.host) ?? []).some(t => !!t.project && (t.person !== hosts()[beside.host]?.person || !!t.other))
 
 /** What another device of yours is, as it says itself. */
 export function deviceOf(host: string, me: string): 'phone' | 'computer' | undefined {
@@ -240,6 +241,7 @@ function gone(host: string): void {
 
 /** A link that makes an account for one new person on a server, with the whole of it. Its super admins give them. */
 export async function invite(host: string): Promise<void> {
+  if (cloud && hosts()[host]?.cloud) return inviteTo(host) // to a computer of the account, by their email
   try {
     const r = await rpc<{ link: string }>('invite.create', { host })
     await rpc('clip.write', { text: r.link })
@@ -258,8 +260,11 @@ export async function invite(host: string): Promise<void> {
 export const CLOUD = 'https://stilldesk.dev'
 
 export interface CloudAccount { id: string; name: string; email: string; standing: string; may: boolean; left: string }
-export interface CloudComputer { id: string; name: string; os?: string; online: boolean; summary: string }
-interface Listing { url: string; account: CloudAccount; computers: CloudComputer[] }
+/** Someone who was invited to a computer: `in` once they accepted, `late` when they didn't in time. */
+export interface Guest { id: string; email: string; name?: string; in?: boolean; late?: boolean; paused?: boolean }
+export interface CloudComputer { id: string; name: string; os?: string; online: boolean; summary: string; people?: Guest[] }
+interface Listing { url: string; account: CloudAccount; computers: CloudComputer[]; here?: Here }
+interface Here { computer: string; hand: string; on: boolean; shared: boolean }
 
 /** The account and its computers, as Still Cloud last said. */
 let cloud: Listing | undefined
@@ -274,11 +279,85 @@ const opened = new Set<string>()
 const away = new Map<string, string>()
 /** What the last try to reach a computer came to, while it is on and still being tried. */
 const tried = new Map<string, string>()
-let cloudTimer = 0, asking = false
+let cloudTimer = 0, asking: Promise<void> | undefined, comingOn = 0
 
 /** Whether a server is a computer this app reaches through its own sign-in to Still Cloud, and so connects to
  *  when Still Cloud says it is on. In a browser the page Still Cloud serves does that for itself (`web/src/cloud.ts`). */
 const followed = (h: Host | undefined): boolean => !!h?.cloud && !boot.web
+
+/** Which of the account's computers this one is, or nothing: linked by its button, or by hand with still-server. */
+export function cloudHere(): string {
+  const { computer = '', hand = '' } = cloud?.here ?? {}
+  return [computer, hand].find(id => id && cloud!.computers.some(c => c.id === id)) ?? ''
+}
+/** Whether this app linked this computer itself, and so can take it off the account again. */
+export const cloudMine = (): boolean => !!cloud?.here?.computer && cloudHere() === cloud.here.computer
+
+/** Whether this computer can be opened from elsewhere, or sharing it is switched off. */
+export const cloudShared = (): boolean => cloud?.here?.shared !== false
+
+/** Switches sharing this computer off for everyone, or on again. It stays linked, and nothing stops running. */
+export async function shareThis(on: boolean): Promise<void> {
+  try {
+    const now = await rpc<Here>('cloud.share', { on })
+    if (cloud) cloud.here = now
+  } catch (e) { toast(String((e as Error).message), true) }
+  comingOn = 0
+  invalidate('sidebar', 'headers')
+  await followCloud(true)
+}
+
+/** Invites someone to a computer of the account. What that lets them do is said where the email is asked for. */
+async function inviteTo(host: string): Promise<void> {
+  const v = await prompt(tr('Invite someone'), tr('They can open the projects you share on this computer and type in their sessions. It’s free for them.'), [{ label: tr('Email') }], tr('Invite'))
+  const email = v?.[0].trim()
+  if (!email) return
+  const r = await people('invite', { id: host, email })
+  if (!r) return
+  if (r.link) await rpc('clip.write', { text: r.link })
+  toast(r.link ? tr('Invite link copied. Send it to one person: it lets them in once, within a week.') : tr('Invitation sent to {email}.', { email }))
+}
+
+/** Keeps someone out for now, or lets them back in. They stay invited, and what they started runs on. */
+export const pauseGuest = (g: Guest): Promise<unknown> => people('pause', { id: g.id, on: !g.paused })
+export async function removeGuest(g: Guest): Promise<void> {
+  if (await alert(tr('Remove {name}?', { name: g.name || g.email }), tr('What they have open closes at once, and the sessions they started stop.'), [tr('Remove'), tr('Cancel')], 0) === 0) await people('remove', { id: g.id })
+}
+
+export async function people(act: 'invite' | 'pause' | 'remove', of: { id: string; email?: string; on?: boolean }): Promise<{ link?: string } | undefined> {
+  try {
+    const r = await rpc<{ link?: string }>('cloud.people', { act, ...of })
+    await followCloud(true)
+    return r
+  } catch (e) { toast(String((e as Error).message), true) }
+}
+
+/** Links this computer to the account: the native side fetches what connects it and runs it while Still is open.
+ *  Answers once it is online, or a few seconds later all the same. */
+export async function linkHere(): Promise<boolean> {
+  try { await rpc('cloud.link') } catch (e) { toast(String((e as Error).message), true); return false }
+  for (let i = 0; i < 10; i++) {
+    await followCloud()
+    const id = cloudHere()
+    if (id && online.has(id)) break
+    await new Promise(r => setTimeout(r, 700))
+  }
+  return true
+}
+
+export async function unlinkHere(ask = true): Promise<void> {
+  if (ask && await alert(tr('Unlink this {computer}?'), tr('Your other devices and the people you invited can’t reach it any more, and sessions they started on it end. Yours go on.'), [tr('Unlink'), tr('Cancel')], 0) !== 0) return
+  try { await rpc('cloud.unlink') } catch (e) { toast(String((e as Error).message), true); return }
+  await followCloud()
+}
+
+/** Shows a project of this computer to the account's other devices, and to whoever was invited to it. */
+export async function shareHere(p: Project): Promise<void> {
+  const host = cloudHere(), root = p.roots.find(r => !r.host)
+  if (!host || !root) return
+  if (!online.has(host)) { toast(tr('This {computer} isn’t connected to Still Cloud yet. Try again in a moment.'), true); return }
+  try { await rpc('project.add', { host, path: root.path, name: p.name }) } catch (e) { toast(String((e as Error).message), true) }
+}
 
 /** How it stands with Still Cloud, for whoever shows it. */
 export const cloudNow = (): { account?: CloudAccount; computers: CloudComputer[]; url: string; down: boolean; computer: (id: string) => CloudComputer | undefined; away: (id: string) => string | undefined } =>
@@ -295,8 +374,15 @@ export function cloudState(host: Host): { text: string; wait: boolean } {
   if (!cloud.account.may) return say(tr('Your Still Cloud plan has ended. Subscribe on your account page to reach it.'))
   if (why === 'direct') return say(tr('This {computer} has joined it by link as well, and uses that connection.'))
   if (why) return say(tr('It is on, but didn’t let this {computer} in: {why}', { why: hear(why) }))
+  if (c && c.id === cloudHere() && !cloudShared()) return say(tr('Sharing is off'))
   if (c && !c.online) return say(hear(c.summary) || tr('Offline.'))
   return cloudDown ? say(unreachable) : say(hear(tried.get(host.id)) || tr('Connecting…'), true)
+}
+
+/** What a terminal says while its server can't be reached: what Still Cloud knows of it, such as a paused access. */
+export function whyAway(host: string): string {
+  const c = hosts()[host]?.cloud ? cloud?.computers.find(x => x.id === host) : undefined
+  return c && !c.online && hear(c.summary) || tr('Waiting for the server…')
 }
 
 const STANDING: Record<string, Constant> = { active: 'Subscribed', past_due: 'Payment failed', comp: 'Free', ended: 'Trial ended', canceled: 'Canceled', suspended: 'Suspended' }
@@ -321,26 +407,31 @@ function twice(host: string): void {
 
 /** Asks which computers the account has and which of them are on, and brings the servers in line: one for each
  *  computer, connected to while it is on and the account may reach it. */
-export async function followCloud(): Promise<void> {
-  if (boot.web || asking) return
-  asking = true
+export async function followCloud(fresh = false): Promise<void> {
+  if (boot.web) return
+  // After a change, an answer that was asked for before it won't do.
+  while (asking) { if (!fresh) return; await asking }
   clearTimeout(cloudTimer)
   let now: Listing | null | undefined
-  try { now = await rpc<Listing | null>('cloud.computers') } catch { now = undefined }
-  asking = false
+  asking = rpc<Listing | null>('cloud.computers').then(x => { now = x }, () => {})
+  await asking
+  asking = undefined
   const before = JSON.stringify([cloud, cloudDown])
   if (now === undefined) {
-    // Still Cloud can't be reached. What is connected stays so; it is asked again in a while.
-    cloudDown = true
+    // Still Cloud can't be reached. What is connected stays so; it is asked again in a while. Only somebody who is
+    // signed in hears of it.
+    cloudDown = following = true
   } else if (!now) {
     // Nobody is signed in, or Still Cloud no longer takes the sign-in. The computers stay, out of reach.
     cloud = undefined
+    beside.host = ''
     cloudDown = false
     following = false
     for (const h of Object.values(hosts())) if (h.cloud) letGo(h.id)
   } else {
     const was = cloud
     cloud = now
+    beside.host = cloudMine() ? cloudHere() : ''
     cloudDown = false
     following = true
     let layout = false
@@ -371,8 +462,13 @@ export async function followCloud(): Promise<void> {
     }
     if (layout) { save(); changed() }
   }
-  if (JSON.stringify([cloud, cloudDown]) !== before) { invalidate('sidebar', 'headers'); watcher?.() }
-  if (following || Object.values(hosts()).some(h => h.cloud)) cloudTimer = window.setTimeout(() => void followCloud(), document.hidden ? 60_000 : 10_000)
+  if (JSON.stringify([cloud, cloudDown]) !== before) { invalidate('sidebar', 'headers'); watcher?.(); sayAway() }
+  if (following || Object.values(hosts()).some(h => h.cloud)) {
+    // This computer's own server starts with Still and is on a second later: asked about again soon, a few times.
+    const self = cloudHere(), soon = !!self && cloudShared() && !cloud?.computers.find(c => c.id === self)?.online && comingOn < 5
+    comingOn = soon ? comingOn + 1 : self && comingOn < 5 ? 0 : comingOn
+    cloudTimer = window.setTimeout(() => void followCloud(), soon ? 1500 : document.hidden ? 60_000 : 10_000)
+  }
 }
 
 /** Signs this app in to a Still Cloud account. Its computers come as servers, and stay through restarts. */
@@ -436,7 +532,8 @@ function apply(host: string, msg: StateMsg): void {
   if (msg.full) {
     h.people = {}
     for (const x of msg.full.people) h.people[x.id] = personOf(x)
-    h.self = !!msg.full.app && samePath(msg.full.app + '/runs', boot.runs) || undefined
+    // Through Still Cloud a server can't tell that this app is beside it. The native side knows which computer it linked.
+    h.self = (h.cloud ? host === cloudHere() : !!msg.full.app && samePath(msg.full.app + '/runs', boot.runs)) || undefined
     const projects = new Set(msg.full.projects.map(x => x.id)), sessions = new Set(msg.full.sessions.map(x => x.id))
     for (const p of [...ws.projects]) if (p.shared?.host === host && !projects.has(p.shared.id)) drop(p)
     for (const s of Object.values(ws.sessions)) if (s.host === host && !sessions.has(s.id)) forget(s.id)

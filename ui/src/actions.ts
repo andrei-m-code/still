@@ -9,7 +9,7 @@ import {
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
 import { addProjectHere } from './admin'
-import { speakFor } from './connect'
+import { speakFor, whyAway } from './connect'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onStatus, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
@@ -2012,9 +2012,13 @@ function unreachable(sid: string): void {
   if (r.state === 'unreachable') return
   r.state = 'unreachable'
   r.agent = 'unknown'
-  terms.get(sid)?.away()
+  terms.get(sid)?.away(whyAway(sess(sid)!.host!))
   invalidate('sidebar', 'headers')
   syncBadge()
+}
+/** Says it anew over those terminals, once more is known of why. */
+export function sayAway(): void {
+  for (const [sid, t] of terms) { const s = sess(sid); if (s?.host && rt(sid).state === 'unreachable') t.away(whyAway(s.host)) }
 }
 
 native.size = (id, cols, rows) => { const sid = runToSid.get(id); if (sid) terms.get(sid)?.sized(cols, rows) }
