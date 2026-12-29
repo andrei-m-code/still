@@ -12,7 +12,7 @@ let shut: (() => void) | null = null
 export async function chooseLaunch(s: Session, at: HTMLElement, then: () => void): Promise<void> {
   if (shut) { shut(); return }
   const had = { model: s.model ?? '', effort: s.effort ?? '' }, want = { ...had }
-  const r = at.getBoundingClientRect(), up = r.top > innerHeight / 2, def = await defaultModel(s.kind)
+  const r = at.getBoundingClientRect(), up = r.top > innerHeight / 2, def = s.appsOwn ? '' : await defaultModel(s.kind)
   if (shut) return
   const pop = h('div', { class: 'upop launch', role: 'dialog', 'aria-label': tr('Model and Effort') })
   Object.assign(pop.style, { right: `${Math.max(8, innerWidth - r.right - 8)}px`, transformOrigin: up ? 'bottom right' : 'top right' },
@@ -28,7 +28,7 @@ export async function chooseLaunch(s: Session, at: HTMLElement, then: () => void
     }, !!s.host)
     // What a running agent says it came to, when it was given no effort, holds for the model it runs on.
     const told = want.model === had.model && !effortOf(s) && isLive(s.id) && rt(s.id).effort
-    const effort = await effortSlider(s.kind, want.model || def, want.effort, told || await defaultEffort(s.kind, want.model || def), e => { want.effort = e; say() })
+    const effort = await effortSlider(s.kind, want.model || def, want.effort, told || (s.appsOwn ? '' : await defaultEffort(s.kind, want.model || def)), e => { want.effort = e; say() })
     pop.replaceChildren(
       h('div', { class: 'upop-head' }, icon(kindIcon(s.kind)), h('span', null, tr('Model'))),
       h('div', { class: 'launch-list', role: 'listbox', 'aria-label': tr('Model') }, ...list.filter(m => m.label).map(m =>

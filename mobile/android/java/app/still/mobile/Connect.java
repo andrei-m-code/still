@@ -291,6 +291,41 @@ final class Connect {
     });
   }
 
+  /** Account actions work from any phone; a computer need not be online to remove it. */
+  void cloudUnlink(String id, Reply reply) {
+    if (!id.matches("[A-Za-z0-9_-]{1,64}")) { reply.fail("Bad request"); return; }
+    cloudAction("/app/computers/" + id + "/remove", new JSONObject(), reply);
+  }
+
+  void cloudContacts(String email, Reply reply) {
+    if (email.isEmpty()) { cloudAction("/app/contacts", null, reply); return; }
+    try { cloudAction("/app/contacts/remove", new JSONObject().put("email", email), reply); }
+    catch (JSONException e) { reply.fail("Bad request"); }
+  }
+
+  void cloudPeople(String act, String id, String email, String name, boolean on, Reply reply) {
+    if (!id.matches("[A-Za-z0-9_-]{1,64}") || !java.util.Arrays.asList("invite", "rename", "pause", "remove").contains(act)) { reply.fail("Bad request"); return; }
+    boolean computer = act.equals("invite") || act.equals("rename");
+    try {
+      JSONObject body = new JSONObject();
+      if (act.equals("invite")) body.put("email", email);
+      else if (act.equals("rename")) body.put("name", name);
+      else body.put("on", on);
+      cloudAction("/app/" + (computer ? "computers/" : "people/") + id + "/" + act, body, reply);
+    } catch (JSONException e) { reply.fail("Bad request"); }
+  }
+
+  private void cloudAction(String path, JSONObject body, Reply reply) {
+    loop.execute(() -> {
+      Cloud at = signedIn();
+      if (at == null) { reply.fail("Sign in to Still Cloud first."); return; }
+      ask(at.url, at.token, path, body, (code, said) -> {
+        if (code == 200) reply.ok(said);
+        else { String error = text(said, "error"); reply.fail(error.isEmpty() ? "Still Cloud can’t be reached." : error); }
+      });
+    });
+  }
+
   void cloudSignOut(Reply reply) {
     loop.execute(() -> {
       Cloud at = signedIn();

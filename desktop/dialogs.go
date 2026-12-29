@@ -4,9 +4,8 @@ package main
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
-	"strings"
-	"unicode"
+
+	"github.com/andrei-m-code/still/shared/files"
 )
 
 const exportLimit = 10 << 20
@@ -66,19 +65,8 @@ func attach(raw json.RawMessage) map[string]any {
 		Name string
 		Data []byte
 	}](raw)
-	dir, err := os.MkdirTemp("", "still-")
+	path, err := files.Keep(a.Name, a.Data)
 	if err != nil {
-		return failed(err)
-	}
-	// Agents take a path off their prompt line: a name with nothing to quote is read the same by all of them.
-	name := strings.Map(func(r rune) rune {
-		if r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._-", r)) {
-			return r
-		}
-		return '-'
-	}, a.Name)
-	path := filepath.Join(dir, "a-"+name[max(0, len(name)-80):])
-	if err := os.WriteFile(path, a.Data, 0o600); err != nil {
 		return failed(err)
 	}
 	return map[string]any{"path": web(path)}

@@ -7,7 +7,7 @@
 import { effortName, effortNow, modelNow, promptText, resume, start } from './actions'
 import { boot, type Held, rpc, typed } from './bridge'
 import { type Chat, type Sent, asText, chat, place, told } from './chat'
-import { isOnline, through, typist, whyAway, write } from './connect'
+import { carry, isOnline, through, typist, whyAway, write } from './connect'
 import { writing } from './faces'
 import { chooseLaunch } from './launch'
 import { lines } from './lines'
@@ -21,7 +21,7 @@ import { tr } from './words'
 interface Out { text: string; pictures: Held[]; bubble: Sent; /** Whatever stands in the terminal. */ now?: boolean; /** Not tried again before. */ after?: number }
 
 const isPicture = (f: Held) => !f.dir && /\.(png|jpe?g|gif|webp)$/i.test(f.path)
-const picture = (f: Held) => h('img', { src: (boot.img ?? 'still-img://') + f.path.split('/').map(encodeURIComponent).join('/'), alt: '', draggable: 'false' })
+const picture = (f: Held) => h('img', { src: f.src ?? (boot.img ?? 'still-img://') + f.path.split('/').map(encodeURIComponent).join('/'), alt: '', draggable: 'false' })
 
 /** The mode an agent names under its prompt, but for the usual one: "auto mode on (shift+tab to cycle)" in Claude, "Plan mode
  *  (⇧tab to cycle)" in Codex, and "plan · Gemini Neon · high" at the right in Antigravity. */
@@ -47,6 +47,9 @@ export class Reader {
   private sentAt = 0
   /** Files that go with the next message. */
   private held: Held[] = []
+  /** The names of those still on their way to the session's computer, and whether the message goes once they are there. */
+  private coming: string[] = []
+  private eager = false
   private readonly files = h('div', { class: 'reader-files' })
   private readonly el: HTMLElement
   /** Which of the two shows, at the same place over both. */
@@ -128,7 +131,7 @@ export class Reader {
     // A press beside the words puts the keyboard in the box.
     const compose = h('div', { class: 'reader-box', onclick: (e: Event) => { if (!(e.target as Element).closest('button')) this.box.focus() } },
       this.files, h('div', { class: 'reader-text' }, this.shape, this.box),
-      h('div', { class: 'reader-tools' }, agent && !boot.web && !s?.host ? h('button', { class: 'reader-plus', title: tr('Add Files'), 'aria-label': tr('Add Files'), onclick: () => void this.choose() }, icon('plus')) : null, this.notes, this.launcher, this.go))
+      h('div', { class: 'reader-tools' }, agent && !boot.web ? h('button', { class: 'reader-plus', title: tr('Add Files'), 'aria-label': tr('Add Files'), onclick: () => void this.choose() }, icon('plus')) : null, this.notes, this.launcher, this.go))
     compose.hidden = s?.kind === 'process' // it reads no commands: what it does read is the terminal's
     this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, this.queue, compose, this.company))
   }
@@ -175,11 +178,25 @@ export class Reader {
   attach(files: Held[]): boolean {
     if (!this.agent) return false
     const s = sess(this.sid)
-    if (s?.host) toast(tr('Files can’t be sent to another computer yet.'))
+    if (s?.host) void this.carry(files)
     else this.held.push(...files.filter(f => !this.held.some(x => x.path === f.path)))
     this.showFiles()
     this.focus()
     return true
+  }
+
+  /** Takes files to the computer the session runs on, one after another. */
+  private async carry(files: (Held | File)[]): Promise<void> {
+    const name = (f: Held | File) => (f instanceof File ? f.name : f.path.split('/').pop()) || 'image'
+    this.coming.push(...files.map(name))
+    this.showFiles()
+    for (const f of files) {
+      const s = sess(this.sid)
+      try { if (s) this.held.push(await carry(s, f)) } catch (e) { this.eager = false; toast(String((e as Error).message ?? e), true) }
+      this.coming.splice(this.coming.indexOf(name(f)), 1)
+      this.showFiles()
+    }
+    if (this.eager && !this.coming.length) { this.eager = false; this.submit() }
   }
 
   private async choose(): Promise<void> {
@@ -189,7 +206,7 @@ export class Reader {
   }
 
   private async paste(files: File[]): Promise<void> {
-    if (sess(this.sid)?.host || boot.web) { this.attach([]); return }
+    if (sess(this.sid)?.host) { await this.carry(files); this.focus(); return }
     for (const f of files) {
       if (f.size > 20 << 20) { toast(tr('This picture is too large.')); continue }
       const data = await new Promise<string>((done, no) => { const r = new FileReader(); r.onload = () => done(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f) })
@@ -200,7 +217,7 @@ export class Reader {
   }
 
   private showFiles(): void {
-    this.files.replaceChildren(...this.held.map(f => {
+    this.files.replaceChildren(...this.coming.map(name => h('div', { class: 'reader-file', title: tr('Sending {name}', { name }) }, h('span', { class: 'spinner' }), h('span', null, name))), ...this.held.map(f => {
       const name = f.path.split('/').filter(Boolean).pop() ?? f.path
       return h('div', { class: isPicture(f) ? 'reader-file pic' : 'reader-file', title: name }, isPicture(f) ? picture(f) : [icon(f.dir ? 'folder' : 'file'), h('span', null, name)],
         h('button', { title: tr('Remove'), 'aria-label': tr('Remove'), onclick: () => { this.held = this.held.filter(x => x !== f); this.showFiles(); this.focus() } }, icon('close')))
@@ -354,13 +371,13 @@ export class Reader {
   private grow(): void {
     this.shape.textContent = this.box.value + '\u200b' // a last, empty line counts too
     if (this.box.selectionEnd === this.box.value.length) this.box.scrollTop = this.box.scrollHeight // what is put in by a script isn't followed
-    rt(this.sid).draft = !!this.box.value || !!this.held.length || this.out.length > 0 // Still doesn't restart for an update over it
+    rt(this.sid).draft = !!this.box.value || !!this.held.length || !!this.coming.length || this.out.length > 0 // Still doesn't restart for an update over it
     this.ready()
   }
 
   /** What the button does now: sends what is written, or stops the agent. */
   private ready(): void {
-    const some = !!this.box.value.trim() || !!this.held.length, s = sess(this.sid)
+    const some = !!this.box.value.trim() || !!this.held.length || !!this.coming.length, s = sess(this.sid)
     this.stops = this.agent && !some && !!s && isWorking(this.sid) && !this.asking.menu
     this.go.classList.toggle('ready', some)
     this.go.classList.toggle('stops', this.stops)
@@ -407,6 +424,7 @@ export class Reader {
   }
 
   private submit(): void {
+    if (this.coming.length) { this.eager = true; return } // it goes once its files are there
     const menu = this.asking.menu, held = menu ? [] : this.held, pictures = held.filter(isPicture)
     // Of a file that is no picture the agent gets the path, and reads it if it needs to.
     const text = this.agent ? [this.box.value.trim(), ...held.filter(f => !isPicture(f)).map(f => typed(f.path))].filter(Boolean).join('\n') : this.box.value

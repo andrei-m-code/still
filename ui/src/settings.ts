@@ -3,7 +3,7 @@
 import { boot, rpc, send, windows, pc } from './bridge'
 import { bindingOf, commands, conflicts, eventKey, keyLabel, prettyKey, resetTable } from './keymap'
 import { type Host, type Kind, type Settings, invalidate, isAdmin, save, sayAgain, setShown, shown, syncBadge, ws } from './store'
-import { cloudState, forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
+import { cloudNow, cloudState, forgetServer, removeComputer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
 import { showCloud } from './cloudpanel'
 import { accountHost, accountHosts, accountPage, chooseHost } from './account'
 import { addProject, projectsPage, usersPage } from './admin'
@@ -217,6 +217,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     const state = !on ? tr('Off. Still holds no connection to it, and its projects don’t show.')
       : host.cloud ? cloudState(host).text
       : up ? (me ? tr('Connected to {where} as {name}.', { where, name: me }) : tr('Connected to {where}.', { where })) : tr('Can’t reach {where}. Still keeps trying.', { where })
+    const computer = cloudNow().computer(host.id)
     const own = !host.cloud // joined by link or login: an account of its own there, and this app's to forget
     const projects = ws.projects.filter(p => p.shared?.host === host.id)
     const there = new Set(projects.flatMap(p => present(p)))
@@ -237,6 +238,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       on && up && !projects.length ? row(tr('No projects yet'), admin ? (own ? tr('A project is a workspace on the server.') : tr('A project is a workspace on the computer.')) : tr('A super admin adds them.'),
         admin ? button(tr('Add Project…'), () => void addProject(host.id)) : null) : null,
       ...(on && own && people.length ? [row(tr('People'), null, null, 'people'), ...people] : []),
+      computer && !computer.guest ? row(tr('Remove from Account…'), null, button(tr('Remove'), () => void removeComputer(computer))) : null,
       own ? row(tr('Forget this server'), tr('Takes it and its projects out of this Still. Nothing changes on the server.'), h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, tr('Forget…'))) : null)
   }
   // Windows and Linux can also sign in with a login, where there is no invite link to paste.

@@ -18,7 +18,7 @@ export interface Project {
   id: string; name: string; roots: Root[]; canvas: string; sessions: string[]; open: boolean; historyOpen?: boolean
   /** A project that lives on a server a team shares: the server, and its id there. Everyone with an account
    *  there has it. */
-  shared?: { host: string; id: string }
+  shared?: { host: string; id: string; /** For one of this computer's own: the name last agreed with its server. */ name?: string }
   /** A shared project that is this computer's own: its server runs here, its folders and its sessions are
    *  local, and only what others start there lives on the server. */
   own?: boolean
@@ -37,6 +37,8 @@ export interface Host {
   /** A computer of your Still Cloud account, reached through it: `id` is what Still Cloud calls the computer,
    *  there are no addresses, and `pin` is the key its server showed when last reached. */
   cloud?: boolean; pin?: string
+  /** Its server passes on to the app there what you ask for its own sessions (`session.ask`). */
+  asks?: boolean
 }
 export interface RunRec {
   id: string; started: number; ended?: number; code?: number; sig?: number; lost?: boolean
@@ -325,9 +327,9 @@ export const isAdmin = (host: string | undefined): boolean => {
   const h = host ? ws.hosts?.[host] : undefined
   return !!h?.people?.[h.person]?.admin
 }
-/** Whether a session can be started, renamed and removed from here: any but one that the Still app on the
- *  server's computer keeps. Stopping and typing into that one work like any other. */
-export const canRun = (s: Session | undefined): boolean => !!s && !s.appsOwn
+/** Whether a session can be started, renamed and removed from here: any but one that somebody else's Still app keeps on
+ *  the server's computer. Stopping and typing into that one work like any other. Your own app there is asked to do it. */
+export const canRun = (s: Session | undefined): boolean => !!s && (!s.appsOwn || (mine(s) && !!ws.hosts?.[s.host ?? '']?.asks))
 /** A person of a server, by name. */
 export const person = (host: string | undefined, id: string | undefined): string => (host && id && ws.hosts?.[host]?.people?.[id]?.name) || tr('Someone')
 export const lastRun = (s: Session): RunRec | undefined => s.runs[s.runs.length - 1]

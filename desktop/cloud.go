@@ -226,17 +226,40 @@ func (c *connector) cloudLink() (any, error) {
 	return c.server.here(), nil
 }
 
-// cloudUnlink takes this computer off the account, and its bill, and stops its server.
-func (c *connector) cloudUnlink() (any, error) {
-	at, id := c.signedIn(), c.server.computer()
+// cloudUnlink takes any owned computer off the account. A blank id means this computer.
+func (c *connector) cloudUnlink(id string) (any, error) {
+	at := c.signedIn()
+	if id == "" {
+		id = c.server.computer()
+	}
 	if at == nil || id == "" {
 		return nil, errors.New("Sign in to Still Cloud first.")
 	}
 	if code, _, err := askCloud(at.URL, at.Token, "/app/computers/"+url.PathEscape(id)+"/remove", struct{}{}); err != nil || code != http.StatusOK {
 		return nil, errCloudAway
 	}
-	c.server.forget()
+	if id == c.server.computer() {
+		c.server.forget()
+	}
 	return true, nil
+}
+
+// cloudContacts lists previous invitation addresses, or removes one suggestion without changing access.
+func (c *connector) cloudContacts(email string) (any, error) {
+	at := c.signedIn()
+	if at == nil {
+		return nil, errors.New("Sign in to Still Cloud first.")
+	}
+	path := "/app/contacts"
+	var body any
+	if email != "" {
+		path, body = path+"/remove", map[string]string{"email": email}
+	}
+	code, out, err := askCloud(at.URL, at.Token, path, body)
+	if err != nil || code != http.StatusOK {
+		return nil, errCloudAway
+	}
+	return out, nil
 }
 
 // cloudShare switches sharing this computer off, or on again.

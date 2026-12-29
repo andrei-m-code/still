@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/andrei-m-code/still/shared/proc"
@@ -191,6 +192,60 @@ func (f *Files) Read(path string, max int) Content {
 		}
 	}
 	return Content{Text: &text, Size: st.Size(), Trunc: cut, Mtime: millis(st), Lossy: lossy}
+}
+
+// Bytes is a file as it is, for a picture to show or a file to send to another computer.
+type Bytes struct {
+	Error string `json:"error,omitempty"`
+	Data  []byte `json:"data,omitempty"` // base64 in JSON
+	Size  int64  `json:"size"`
+	Big   bool   `json:"big,omitempty"` // over what was asked for, and so left where it is
+}
+
+// Bytes reads a whole file of at most max bytes.
+func (f *Files) Bytes(path string, max int64) Bytes {
+	st, err := os.Stat(path)
+	switch {
+	case err != nil:
+		return Bytes{Error: reason(err)}
+	case st.IsDir():
+		return Bytes{Error: "Is a folder"}
+	case special(st):
+		return Bytes{Error: "Not a file"}
+	case st.Size() > max:
+		return Bytes{Size: st.Size(), Big: true}
+	}
+	h, err := os.Open(path)
+	if err != nil {
+		return Bytes{Error: "Permission denied"}
+	}
+	defer h.Close()
+	d, err := io.ReadAll(io.LimitReader(h, max+1))
+	if err != nil {
+		return Bytes{Error: reason(err)}
+	}
+	if int64(len(d)) > max { // it grew meanwhile
+		return Bytes{Size: st.Size(), Big: true}
+	}
+	return Bytes{Data: d, Size: int64(len(d))}
+}
+
+// Keep writes a file that goes along with a message where the system clears up by itself, for an agent to read,
+// and returns where it is.
+func Keep(name string, data []byte) (string, error) {
+	dir, err := os.MkdirTemp("", "still-")
+	if err != nil {
+		return "", err
+	}
+	// Agents take a path off their prompt line: a name with nothing to quote is read the same by all of them.
+	name = strings.Map(func(r rune) rune {
+		if r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._-", r)) {
+			return r
+		}
+		return '-'
+	}, name)
+	path := filepath.Join(dir, "a-"+name[max(0, len(name)-80):])
+	return path, os.WriteFile(path, data, 0o600)
 }
 
 // Saved is the answer to a save.

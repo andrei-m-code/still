@@ -3,7 +3,7 @@
 
 import { settle } from '../../../ui/src/actions'
 import { boot, rpc } from '../../../ui/src/bridge'
-import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, isOnline, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
+import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, invite, removeComputer, isOnline, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
 import { LANGS, type Lang, speak } from '../../../ui/src/lang'
 import { type Host, type Project, attention, invalidate, isAgent, proj, save, sess, ws } from '../../../ui/src/store'
 import { terms } from '../../../ui/src/term'
@@ -216,11 +216,13 @@ export function settingsScreen(): Screen {
       ...(hosts.length ? [h('h3', { class: 'm-head' }, hosts.every(h => h.cloud) ? tr('Computers') : tr('Servers'))] : []),
       ...hosts.map(host => {
         const me = host.people?.[host.person]?.name
+        const computer = now.computer(host.id)
         const sw = h('button', { class: 'm-switch' + (host.off ? '' : ' on'), role: 'switch', 'aria-checked': String(!host.off), 'aria-label': tr('Use {name}', { name: host.name }), onclick: () => setServer(host.id, !!host.off) })
         const what = host.cloud ? cloudState(host).text : [host.addrs[0], me ? tr('as {name}', { name: me }) : ''].filter(Boolean).join(' · ')
         return h('div', { class: 'm-card m-set', 'data-id': host.id },
           h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, host.name || tr('Server')), h('small', null, what)), sw),
-          // A computer of the account is unlinked on the account's page, not forgotten here.
+          computer && !computer.guest ? h('button', { class: 'm-row', onclick: () => void invite(host.id) }, h('span', { class: 'm-text' }, h('b', null, tr('Invite Someone…')))) : null,
+          computer && !computer.guest ? h('button', { class: 'm-row danger', onclick: () => void removeComputer(computer) }, h('span', { class: 'm-text' }, h('b', null, tr('Remove from Account…')))) : null,
           host.cloud ? null : h('button', { class: 'm-row danger', onclick: () => void forgetServer(host.id) }, h('span', { class: 'm-text' }, h('b', null, tr('Forget This Server…')))))
       }),
       h('h3', { class: 'm-head' }, tr('Language')),

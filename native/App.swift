@@ -485,7 +485,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "cloud.computers": connect.cloudComputers(reply: reply, fail: fail)
     case "cloud.signout": connect.cloudSignOut(reply: reply)
     case "cloud.link": connect.cloudLink(reply: reply, fail: fail)
-    case "cloud.unlink": connect.cloudUnlink(reply: reply, fail: fail)
+    case "cloud.unlink": connect.cloudUnlink(id: s("id"), reply: reply, fail: fail)
+    case "cloud.contacts": connect.cloudContacts(email: s("email"), reply: reply, fail: fail)
     case "cloud.share": connect.cloudShare(a["on"] as? Bool ?? false, reply: reply, fail: fail)
     case "cloud.people": connect.cloudPeople(s("act"), id: s("id"), email: s("email"), name: s("name"), on: a["on"] as? Bool ?? false, reply: reply, fail: fail)
     case "connect.forget": connect.forget(host: s("host")); reply(true)
@@ -559,6 +560,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "fs.read":
       let p = s("path"), max = a["max"] as? Int ?? (2 << 20)
       bg { FS.read(p, max: max) }
+    case "fs.bytes": let p = s("path"), max = a["max"] as? Int ?? 0; bg { FS.bytes(p, max: max) }
     case "fs.stat": let p = s("path"); bg { FS.statInfo(p) }
     case "fs.write":
       guard let text = a["text"] as? String else { replyHandler(nil, "Bad request"); return }

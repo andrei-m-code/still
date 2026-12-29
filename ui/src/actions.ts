@@ -9,7 +9,7 @@ import {
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
 import { addProjectHere } from './admin'
-import { speakFor, whyAway, write } from './connect'
+import { type Wants, speakFor, whyAway, wish, write } from './connect'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onStatus, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
@@ -124,14 +124,14 @@ export const effortName = (e: string): string => {
 
 const setting = (k: Kind, key: 'Model' | 'Effort'): string => ws.settings[`${k === 'codex' || k === 'agy' ? k : 'claude'}${key}`] ?? ''
 /** The model a session starts with: its own, or the one set for its agent in Settings. Empty leaves it to the agent. */
-export const modelOf = (s: Session): string => s.model ?? setting(s.kind, 'Model')
-export const effortOf = (s: Session): string => s.effort ?? setting(s.kind, 'Effort')
+export const modelOf = (s: Session): string => s.model ?? (s.appsOwn ? '' : setting(s.kind, 'Model'))
+export const effortOf = (s: Session): string => s.effort ?? (s.appsOwn ? '' : setting(s.kind, 'Effort'))
 
 /** The effort a session runs at, as far as is known now: what its running agent reported, else its own or the one in
  *  Settings, else the agent's default for its model, which is read in the background and kept for a minute. */
 export function effortNow(s: Session): string {
   const r = rt(s.id), model = modelOf(s)
-  return (isLive(s.id) && !r.pendingModel && r.effort) || effortOf(s) || lately(`effort:${s.kind}:${model}`, () => defaultEffort(s.kind, model))
+  return (isLive(s.id) && !r.pendingModel && r.effort) || effortOf(s) || (s.appsOwn ? '' : lately(`effort:${s.kind}:${model}`, () => defaultEffort(s.kind, model)))
 }
 /** The name of the model a session runs on, known the same way. An agent on another computer has that one's default. */
 export function modelNow(s: Session): string {
@@ -204,11 +204,11 @@ export async function modelMenu(kind: Kind, cur: string, def: string, set: (mode
 
 /** A session's model and effort, for its menu: the model by name, with the others under it, and the effort slider. */
 export async function sessionLaunch(s: Session): Promise<MenuItem[]> {
-  const def = await defaultModel(s.kind), model = s.model || def
+  const def = s.appsOwn ? '' : await defaultModel(s.kind), model = s.model || def // an app elsewhere has defaults of its own
   return [
     { label: model ? tr('Model: {name}', { name: await modelName(s.kind, model) }) : tr('Model'), sub: await modelMenu(s.kind, s.model ?? '', def, m => setLaunch(s.id, { model: m }), !!s.host) },
     // A running session that was given no effort says itself what its default came to.
-    await effortSlider(s.kind, model, s.effort ?? '', (!effortOf(s) && isLive(s.id) && rt(s.id).effort) || await defaultEffort(s.kind, model), e => setLaunch(s.id, { effort: e })),
+    await effortSlider(s.kind, model, s.effort ?? '', (!effortOf(s) && isLive(s.id) && rt(s.id).effort) || (s.appsOwn ? '' : await defaultEffort(s.kind, model)), e => setLaunch(s.id, { effort: e })),
   ]
 }
 
@@ -285,13 +285,14 @@ function launchArgs(s: Session, extra: string[]): string[] {
 
 /** Sets a session's model or effort; empty follows Settings. A running agent takes them only when it starts
  *  (its own /model also rewrites the user's default), so it restarts into the same conversation once it's idle. */
-export async function setLaunch(sid: string, want: { model?: string; effort?: string }): Promise<void> {
+export async function setLaunch(sid: string, want: { model?: string; effort?: string }, sure = false): Promise<void> {
   const s = sess(sid)
   const news = (['model', 'effort'] as const).filter(k => want[k] !== undefined && want[k] !== (s?.[k] ?? ''))
   if (!s || !isAgent(s.kind) || !news.length) return
   const live = isLive(sid) && lastRun(s)?.mode !== 'bg'
   const tasks = live ? (s.tasks ?? []).filter(k => k.state === 'running').length : 0
-  if (tasks && await alert(news[0] === 'model' ? tr('Restart “{name}” to switch its model?', { name: s.name }) : tr('Restart “{name}” to switch its effort?', { name: s.name }), tr('The conversation resumes, but {n} background {n#task stops|tasks stop}.', { n: tasks }), [tr('Restart'), tr('Cancel')]) !== 0) return
+  if (tasks && !sure && await alert(news[0] === 'model' ? tr('Restart “{name}” to switch its model?', { name: s.name }) : tr('Restart “{name}” to switch its effort?', { name: s.name }), tr('The conversation resumes, but {n} background {n#task stops|tasks stop}.', { n: tasks }), [tr('Restart'), tr('Cancel')]) !== 0) return
+  if (s.appsOwn) { await wish(s, 'set', Object.fromEntries(news.map(k => [k, want[k]]))).catch(refused); return }
   for (const k of news) {
     if (want[k]) s[k] = want[k]
     else delete s[k]
@@ -755,10 +756,64 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
 export const sharedMore = (s: Session): Record<string, unknown> =>
   ({ command: s.command ?? null, claudeId: s.claudeId ?? null, claudeIds: s.claudeIds ?? null, model: s.model ?? null, effort: s.effort ?? null, named: s.named ?? null })
 
+/** Has the app on another computer of yours start a session it keeps, and waits until the run shows here. */
+async function startThere(s: Session, act: 'start' | 'resume' | 'new', quiet = false): Promise<boolean> {
+  if (isLive(s.id)) return true
+  if (!canRun(s)) { toast(tr('{name} runs this one in the Still app on that computer: it starts there.', { name: person(s.host, s.owner) }), true); return false }
+  const r = rt(s.id), was = r.state, rec = lastRun(s)
+  r.state = 'starting'
+  if (r.attn?.kind === 'failed') r.attn = undefined
+  terms.get(s.id)?.clearEnd()
+  invalidate('sidebar', 'headers')
+  try {
+    await wish(s, act)
+    for (let i = 0; i < 100 && lastRun(s) === rec && sess(s.id) === s; i++) await new Promise(done => setTimeout(done, 100))
+  } catch (e) { if (!quiet) refused(e) }
+  if (lastRun(s) !== rec) return true
+  if (rt(s.id).state === 'starting') { r.state = was; renderEnd(s.id); invalidate('sidebar', 'headers') }
+  return false
+}
+
+/** Does with one of this computer's own sessions what its person asked for on another device of theirs. Nobody may be
+ *  here to answer, so it asks nothing. Throws what stood in the way, in English. */
+export async function askedFor(s: Session, act: string, want: Wants): Promise<void> {
+  const sid = s.id, was = lastRun(s)
+  if (act === 'set') {
+    if (want.name) rename(sid, want.name)
+    if (want.command && s.kind === 'process') { s.command = want.command; save() }
+    if (want.model !== undefined || want.effort !== undefined) await setLaunch(sid, { model: want.model, effort: want.effort }, true)
+    return
+  }
+  if (act === 'remove') {
+    cancelRemove(sid)
+    for (let i = 0; i < 50 && isLive(sid); i++) await new Promise(done => setTimeout(done, 100)) // it was stopped a moment ago
+    if (isLive(sid)) throw new Error('It is still running. Stop it first.')
+    await finishRemove(sid)
+    return
+  }
+  if (isLive(sid)) return
+  const at = await rpc<any>('fs.stat', { path: s.cwd }).catch(() => null)
+  if (!at?.exists) throw new Error('Its workspace no longer exists on that computer.')
+  if (isAgent(s.kind)) {
+    historyShown.add(sid) // it draws its conversation itself
+    if (act === 'new' && was) await newConversation(sid)
+    else if (s.bg) await start(sid, 'bg')
+    else if (act !== 'resume' || !s.claudeId) await start(sid)
+    else if (await hasTranscript(s)) await start(sid, 'resume')
+    else throw new Error('It has no saved conversation to resume. Start a new one.')
+  } else {
+    historyShown.delete(sid)
+    ensureHistory(sid)
+    await start(sid)
+  }
+  const now = lastRun(s)
+  if (now === was || now?.error) throw new Error(now?.error || 'It didn’t start.')
+}
+
 export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'): Promise<boolean> {
   const s = sess(sid)
   if (!s || isLive(sid)) return !!s
-  if (!canRun(s)) { toast(tr('{name} runs this one in the Still app on that computer: it starts there.', { name: person(s.host, s.owner) }), true); return false }
+  if (s.appsOwn) return startThere(s, mode === 'new' ? 'start' : 'resume')
   if (s.host) speakFor(sid)
   // Starting from this moment: a second press while the launch is prepared does nothing, and the button says so.
   const r = rt(sid), was = r.state
@@ -940,6 +995,7 @@ async function resumeOnce(sid: string, quiet: boolean, found: boolean): Promise<
   const s = sess(sid)
   if (!s || isLive(sid)) return
   if (!isAgent(s.kind)) { await start(sid); return }
+  if (s.appsOwn) { await startThere(s, 'resume', quiet); return }
   if (!s.claudeId) { await start(sid, 'new'); return }
   const where = await rpc<any>('fs.stat', { path: s.cwd, ...at(s) }).catch(() => null)
   if (s.host && !where) { toast(tr('Not connected to {name}.', { name: ws.hosts?.[s.host]?.name || tr('Server') }), true); return }
@@ -963,6 +1019,7 @@ async function resumeOnce(sid: string, quiet: boolean, found: boolean): Promise<
 export async function newConversation(sid: string): Promise<void> {
   const s = sess(sid)
   if (!s || isLive(sid)) return
+  if (s.appsOwn) { await startThere(s, 'new'); return }
   if (s.claudeId) (s.claudeIds ??= []).push(s.claudeId)
   s.claudeId = s.kind === 'claude' ? uuid() : undefined // the others pick their own id and report it
   s.bg = undefined
@@ -1046,7 +1103,7 @@ async function finishRemove(sid: string): Promise<void> {
   const s = sess(sid)
   if (!s || isLive(sid)) { invalidate('sidebar', 'headers'); return }
   if (s.host) { // on a server it is removed for everyone
-    try { await rpc('session.remove', { id: sid, host: s.host }) } catch (e) { refused(e); invalidate('sidebar', 'headers'); return }
+    try { await (s.appsOwn ? wish(s, 'remove') : rpc('session.remove', { id: sid, host: s.host })) } catch (e) { refused(e); invalidate('sidebar', 'headers'); return }
     forget(sid)
     return
   }
@@ -1097,6 +1154,7 @@ export function rename(sid: string, name: string): void {
   name = name.replace(/\s+/g, ' ').trim()
   if (!s || !name || name === s.name) return
   if (!canRun(s)) { toast(tr('{name} runs this one in the Still app on that computer: rename it there.', { name: person(s.host, s.owner) }), true); return }
+  if (s.appsOwn) { void wish(s, 'set', { name }).catch(refused); return } // its app tells the agent
   s.name = name
   s.named = true
   if (s.host) speakFor(sid)
@@ -1105,6 +1163,14 @@ export function rename(sid: string, name: string): void {
   // A running agent learns the new name with /rename, typed when it's idle with an empty prompt.
   const rec = lastRun(s)
   if (isAgent(s.kind) && rec?.titled && !rec.ended) { rt(sid).pendingName = name; tellClaudeName(sid) }
+}
+
+/** Gives a process another command, for its next start. */
+export function setCommand(s: Session, command: string): void {
+  if (s.appsOwn) { void wish(s, 'set', { command }).catch(refused); return }
+  s.command = command
+  if (s.host) speakFor(s.id)
+  save()
 }
 
 function tellClaudeName(sid: string): void {
@@ -2108,7 +2174,8 @@ export function follow(sid: string): void {
   const s = sess(sid), rec = s && lastRun(s)
   if (!s || !rec || rec.ended) return
   const r = rt(sid), t = termFor(sid)
-  if (isLive(sid) && (r.state === 'starting' || (t.run === rec.id && t.live))) return // attached already, or being started here
+  // Attached already, or being started here. One that its app elsewhere was asked to start is that app's run.
+  if (isLive(sid) && ((r.state === 'starting' && !s.appsOwn) || (t.run === rec.id && t.live))) return
   r.state = 'starting'
   t.attach(rec.id, false)
   rpc('run.attach', { id: rec.id, host: s.host }).then(ok => { if (!ok) native.closed(rec.id) }, () => native.closed(rec.id, s.host ? 'offline' : undefined))

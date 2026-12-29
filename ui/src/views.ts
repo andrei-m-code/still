@@ -210,8 +210,16 @@ class FileView extends Base {
     this.editable = false // until the text is read again, whole
     const image = IMAGE.test(this.path) && !this.source
     this.el.classList.toggle('pic', image)
-    if (image && hostOf(this.root)) { this.note(tr('Image · {size}. Pictures on a server don’t show here yet.', { size: fmtSize(st.size) })); return }
-    if (image) { this.showImage(abs, st.size, st.mtime); return }
+    const host = image ? hostOf(this.root) : undefined
+    if (host) { // it comes whole, in one message
+      const type = this.path.split('.').pop()!.toLowerCase()
+      const r = await rpc<{ data?: string; big?: boolean; error?: string }>('fs.bytes', { path: abs, host }).catch(e => ({ error: String((e as Error).message ?? e) } as { data?: string; big?: boolean; error?: string }))
+      if (r.error) this.mtime = 0
+      if (r.data) this.showImage(`data:image/${type === 'svg' ? 'svg+xml' : type === 'jpg' ? 'jpeg' : type === 'ico' ? 'x-icon' : type};base64,${r.data}`, st.size)
+      else this.note(r.error ?? tr('Still can’t show this image · {size}', { size: fmtSize(st.size) }))
+      return
+    }
+    if (image) { this.showImage((boot.img ?? 'still-img://') + abs.split('/').map(encodeURIComponent).join('/') + '?m=' + st.mtime, st.size); return }
     const r = await rpc<any>('fs.read', { path: abs, max: 2 << 20, host: hostOf(this.root) }).catch((e: Error) => ({ error: e.message }))
     // What couldn't be read is read at the next look: a server that was away for a moment is back by then.
     if (r.error) { this.mtime = 0; this.note(r.error === 'Permission denied' ? tr('Still can’t read this file. Check its permissions.') : r.error); return }
@@ -308,8 +316,7 @@ class FileView extends Base {
   }
 
   // Fits the pane, never enlarged past its own size. Click for actual size; transparency shows on a soft checkerboard.
-  private showImage(abs: string, size: number, mtime: number): void {
-    const src = (boot.img ?? 'still-img://') + abs.split('/').map(encodeURIComponent).join('/') + '?m=' + mtime
+  private showImage(src: string, size: number): void {
     const img = h('img', { src, alt: basename(this.path), draggable: 'false' }) as HTMLImageElement
     const frame = h('div', { class: 'pic-frame', title: tr('Click to toggle actual size') }, img)
     frame.addEventListener('click', () => frame.classList.toggle('actual'))

@@ -113,6 +113,8 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 			max = 2 << 20
 		}
 		return h.files.Read(native(p.Path), max), nil
+	case "fs.bytes":
+		return h.files.Bytes(native(p.Path), arg[struct{ Max int64 }](raw).Max), nil
 	case "fs.stat":
 		return h.files.Stat(native(p.Path)), nil
 	case "fs.write":

@@ -3,7 +3,7 @@
 
 import { boot, rpc } from './bridge'
 import { stopSharing } from './admin'
-import { CLOUD, type CloudAccount, type CloudComputer, type Guest, cloudBrowser, cloudCallOff, cloudHere, cloudMine, cloudNow, cloudPlan, cloudShared, cloudSignIn, cloudSignOut, invite, isOnline, linkHere, pauseGuest, pauseProject, removeGuest, renameComputer, shareHere, shareThis, unlinkHere } from './connect'
+import { CLOUD, type CloudAccount, type CloudComputer, type Guest, cloudBrowser, cloudCallOff, cloudHere, cloudMine, cloudNow, cloudPlan, cloudShared, cloudSignIn, cloudSignOut, hereName, invite, isOnline, linkHere, pauseGuest, pauseProject, removeComputer, removeGuest, renameComputer, shareHere, shareThis, unlinkHere } from './connect'
 import { bubble } from './faces'
 import { button, field } from './form'
 import { hear } from './lang'
@@ -191,8 +191,8 @@ const paying = (a: CloudAccount): boolean => a.standing === 'active' || a.standi
 /** This computer is being linked: the program that connects it is on its way. */
 let linking = false
 
-/** The button that links this computer, over what that does and costs. */
-function linkThis(a: CloudAccount): HTMLElement[] {
+/** The card that links this computer, over what that does and costs. */
+function linkThis(a: CloudAccount): HTMLElement {
   const price = hear(a.price)
   const cost = a.standing === 'comp' ? '' : paying(a) ? price ? tr('It adds {price} to your plan.', { price }) : tr('It’s added to your plan.')
     : price ? tr('Free during your trial, then {price}.', { price }) : tr('Free during your trial.')
@@ -206,7 +206,13 @@ function linkThis(a: CloudAccount): HTMLElement[] {
     fill(false)
   }, true)
   go.disabled = linking
-  return [h('div', { class: 'cl-acts' }, go), h('span', { class: 'cl-none cost' }, `${tr('Open its sessions from anywhere.')} ${cost}`.trim())]
+  return h('div', { class: 'cl-card cl-link-card' },
+    h('div', { class: 'cl-link-head' },
+      h('span', { class: 'cl-link-tile' }, icon('computer')),
+      h('span', { class: 'cl-link-text' },
+        h('b', null, hereName() || tr('This {computer}')),
+        h('small', null, `${tr('Open its sessions from anywhere.')} ${cost}`.trim()))),
+    h('div', { class: 'cl-acts' }, go))
 }
 
 /** The computer whose name is being edited inline in the panel. */
@@ -262,11 +268,13 @@ function compName(c: CloudComputer, dbl = false): HTMLElement {
 const compMenu = (c: CloudComputer) => (e: MouseEvent) => {
   if (c.guest || renaming === c.id) return
   e.preventDefault()
-  void popup([{ label: tr('Rename'), icon: 'pencil', run: () => startRename(c) }], e.clientX, e.clientY)
+  void popup([{ label: tr('Rename'), icon: 'pencil', run: () => startRename(c) }, { sep: true }, { label: tr('Remove from Account…'), icon: 'trash', run: () => void removeComputer(c) }], e.clientX, e.clientY)
 }
 
+const compIcon = (c: CloudComputer) => icon(!c.os || c.os === 'darwin' || c.os === 'windows' ? 'computer' : 'server')
+
 /** Keeps a shared project from the others, or lets them have it again. You have it either way. */
-const hold = (p: Project, up: boolean): HTMLElement => h('span', { class: 'cl-hold' }, p.paused ? h('small', null, tr('Paused')) : null,
+const hold = (p: Project, up: boolean): HTMLElement => h('span', { class: 'cl-hold' }, p.paused ? h('span', { class: 'cl-pill' }, tr('Paused')) : null,
   up ? ibtn(p.paused ? 'play' : 'pause', p.paused ? tr('Share {name} with others again', { name: p.name }) : tr('Pause {name} for others', { name: p.name }), e => { e.preventDefault(); void pauseProject(p) }) : null)
 
 /** The other computer whose people and projects are in sight. */
@@ -275,21 +283,26 @@ let unfolded = ''
 /** Another computer: whether it is on, and for one of your own, on a press, what you share from it and with whom. That is
  *  yours to change from any device you are signed in on. Who may come in is kept at Still Cloud, so it holds while the
  *  computer is off too. */
-function otherOne(c: CloudComputer, down: boolean): HTMLElement[] {
+function otherOne(c: CloudComputer, down: boolean): HTMLElement {
   const up = c.online && !down, open = unfolded === c.id && !c.guest, edit = renaming === c.id
-  const state = h('small', null, down ? null : c.online ? tr('Online') : /^Offline/.test(c.summary) ? tr('Offline') : hear(c.summary))
+  const stateText = down ? '' : c.online ? tr('Online') : /^Offline/.test(c.summary) ? tr('Offline') : hear(c.summary)
+  const state = stateText ? h('span', { class: 'cl-state' + (up ? ' on' : '') }, h('i'), stateText) : null
   const row = h('div', { class: 'cl-comp' + (up ? ' on' : '') + (c.guest ? '' : ' folds') + (open ? ' open' : '') + (edit ? ' editing' : ''), 'data-comp': c.id, title: edit ? null : hear(c.summary), oncontextmenu: compMenu(c) },
-    icon('computer'), compName(c), edit ? null : state, c.guest ? null : icon('chev'))
-  if (c.guest) return [row]
-  row.addEventListener('click', () => { if (renaming === c.id) return; unfolded = open ? '' : c.id; fill(false) })
-  if (!open) return [row]
+    compIcon(c), compName(c), edit ? null : state, c.guest ? null : icon('chev'))
+  if (!c.guest) row.addEventListener('click', () => { if (renaming === c.id) return; unfolded = open ? '' : c.id; fill(false) })
+  if (!open) return h('div', { class: 'cl-card' }, row)
   const projects = ws.projects.filter(p => p.shared?.host === c.id && !p.own)
-  return [row, h('div', { class: 'cl-in' },
-    projects.length ? h('div', { class: 'cl-shares' }, ...projects.map(p => h('div', { class: 'cl-share' + (p.paused ? ' out' : ''), 'data-is': p.id }, icon('folder'), h('span', { class: 'name' }, p.name), hold(p, isOnline(c.id))))) : null,
-    ...guests(c))]
+  return h('div', { class: 'cl-card open' },
+    row,
+    projects.length ? h('div', { class: 'cl-band' },
+      h('div', { class: 'cl-shares' }, ...projects.map(p => h('div', { class: 'cl-share' + (p.paused ? ' out' : ''), 'data-is': p.id },
+        h('span', { class: 'cl-slot' }, icon('folder', 'cl-folder')), h('span', { class: 'name' }, p.name), hold(p, isOnline(c.id)))))) : null,
+    h('div', { class: 'cl-band cl-guests' }, ...guests(c)),
+    h('div', { class: 'cl-band cl-card-foot' },
+      h('button', { class: 'cl-danger', onclick: () => void removeComputer(c) }, icon('trash'), tr('Remove from Account…'))))
 }
 
-/** This computer: the switch that shares it, and a tick for each of its projects that opens elsewhere. */
+/** This computer: the switch that shares it, its shared workspaces, and who is invited. */
 function thisOne(c: CloudComputer, down: boolean): HTMLElement {
   const on = cloudShared(), up = c.online && !down, edit = renaming === c.id, projects = ws.projects.filter(p => !p.shared || p.own)
   const flip = h('button', { class: 'toggle' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': tr('Share this {computer}'), title: on ? tr('Stop sharing. Nobody can open it until you turn it on again.') : tr('Share this {computer}'), onclick: () => void shareThis(!on) })
@@ -304,13 +317,16 @@ function thisOne(c: CloudComputer, down: boolean): HTMLElement {
         window.setTimeout(() => { box.checked = !!p.own }, 400) // the server says so a moment later, or it was called off
       })
     })
-    return h('label', { class: 'cl-share' + (p.paused ? ' out' : ''), 'data-is': `${p.id} ${!!p.own} ${up}` }, box, h('span', { class: 'name' }, p.name), p.own && c.people?.length ? hold(p, up) : null)
+    return h('label', { class: 'cl-share' + (p.paused ? ' out' : ''), 'data-is': `${p.id} ${!!p.own} ${up}` },
+      h('span', { class: 'cl-slot' }, box), h('span', { class: 'name' }, p.name), p.own && c.people?.length ? hold(p, up) : null)
   }
-  return h('div', { class: 'cl-this' + (on ? '' : ' off') },
-    h('div', { class: 'cl-comp' + (up ? ' on' : '') + (edit ? ' editing' : ''), 'data-comp': c.id, oncontextmenu: compMenu(c) }, icon('computer'), compName(c, true),
-      !edit && on && !up ? h('small', null, down ? tr('Offline') : tr('Connecting…')) : null, cloudMine() ? flip : null),
-    projects.length ? h('div', { class: 'cl-shares' }, ...projects.map(tick)) : null,
-    on && up && !projects.some(p => p.own) ? h('span', { class: 'cl-none cl-hint' }, projects.length ? tr('Tick a project to share it.') : tr('Open a workspace to share it.')) : null)
+  const hint = on && up && !projects.some(p => p.own) ? h('span', { class: 'cl-hint' }, projects.length ? tr('Tick a project to share it.') : tr('Open a workspace to share it.')) : null
+  return h('div', { class: 'cl-card cl-this' + (on ? '' : ' off') },
+    h('div', { class: 'cl-comp' + (up ? ' on' : '') + (edit ? ' editing' : ''), 'data-comp': c.id, oncontextmenu: compMenu(c) }, compIcon(c), compName(c, true),
+      !edit && on && !up ? h('span', { class: 'cl-state' }, h('i'), down ? tr('Offline') : tr('Connecting…')) : null, cloudMine() ? flip : null),
+    projects.length || hint ? h('div', { class: 'cl-band' },
+      projects.length ? h('div', { class: 'cl-shares' }, ...projects.map(tick)) : null, hint) : null,
+    h('div', { class: 'cl-band cl-guests' }, ...guests(c)))
 }
 
 /** Whoever was invited to this computer: each can be kept out for a while, or removed. */
@@ -318,11 +334,12 @@ function guests(c: CloudComputer): HTMLElement[] {
   const one = (g: Guest) => {
     const name = g.name || g.email, state = g.paused ? tr('Paused') : g.in ? '' : g.late ? tr('Expired') : tr('Invited')
     return h('div', { class: 'cl-guest' + (g.paused || !g.in ? ' out' : ''), 'data-is': g.id, title: g.email }, bubble(name, g.id, undefined, ''),
-      h('span', { class: 'name' }, name), state ? h('small', null, state) : null,
-      g.in ? ibtn(g.paused ? 'play' : 'pause', g.paused ? tr('Let {name} back in', { name }) : tr('Pause {name}', { name }), () => void pauseGuest(g)) : null,
-      ibtn('close', tr('Remove {name}…', { name }), () => void removeGuest(g)))
+      h('span', { class: 'name' }, name), state ? h('span', { class: 'cl-pill' }, state) : null,
+      h('span', { class: 'cl-guest-acts' },
+        g.in ? ibtn(g.paused ? 'play' : 'pause', g.paused ? tr('Let {name} back in', { name }) : tr('Pause {name}', { name }), () => void pauseGuest(g)) : null,
+        ibtn('close', tr('Remove {name}…', { name }), () => void removeGuest(g))))
   }
-  return [...(c.people ?? []).map(one), h('button', { class: 'cl-add', onclick: () => void invite(c.id) }, icon('plus'), tr('Invite Someone…'))]
+  return [...(c.people ?? []).map(one), h('button', { class: 'cl-add', onclick: () => void invite(c.id) }, h('span', { class: 'cl-add-ic' }, icon('plus')), tr('Invite Someone…'))]
 }
 
 function account(a: CloudAccount): HTMLElement[] {
@@ -340,8 +357,8 @@ function account(a: CloudAccount): HTMLElement[] {
   return [
     h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud'), paid ? null : button(tr('Subscribe…'), web('/account#plan'), stopped(a)), ibtn('more', tr('More'), more)),
     ...(stopped(a) ? [h('span', { class: 'cl-none warn' }, tr('Subscribe to reach your computers again. Their sessions keep running.'))]
-      : here ? [thisOne(here, down), h('div', { class: 'upop-sec' }, ...guests(here))] : linkThis(a)),
-    ...(others.length ? [h('div', { class: 'upop-sec' }, ...others.flatMap(c => otherOne(c, down)))] : []),
+      : here ? [thisOne(here, down)] : [linkThis(a)]),
+    ...(others.length ? [h('div', { class: 'cl-list' }, ...others.map(c => otherOne(c, down)))] : []),
     ...(down && !here ? [h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))] : []),
     ...(telling ? howItWorks() : []),
     foot(a.email),

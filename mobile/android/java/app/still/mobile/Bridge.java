@@ -75,6 +75,12 @@ final class Bridge implements Connect.Output {
       case "cloud.computers":
         connect.cloudComputers(reply);
         return;
+      case "cloud.unlink":
+        connect.cloudUnlink(a.optString("id", ""), reply); return;
+      case "cloud.contacts":
+        connect.cloudContacts(a.optString("email", ""), reply); return;
+      case "cloud.people":
+        connect.cloudPeople(a.optString("act", ""), a.optString("id", ""), a.optString("email", ""), a.optString("name", ""), a.optBoolean("on"), reply); return;
       case "cloud.signout":
         connect.cloudSignOut(reply);
         return;

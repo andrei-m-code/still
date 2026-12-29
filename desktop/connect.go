@@ -136,8 +136,15 @@ func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 		return c.cloudSignOut()
 	case "cloud.link":
 		return c.cloudLink()
-	case "cloud.unlink":
-		return c.cloudUnlink()
+	case "cloud.unlink", "cloud.contacts":
+		var a struct{ ID, Email string }
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, errors.New("Bad request")
+		}
+		if m == "cloud.contacts" {
+			return c.cloudContacts(a.Email)
+		}
+		return c.cloudUnlink(a.ID)
 	case "cloud.share", "cloud.people":
 		var a struct {
 			Act, ID, Email, Name string

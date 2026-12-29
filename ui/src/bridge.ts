@@ -85,7 +85,7 @@ export function b64(s: string): Uint8Array {
 }
 
 /** A file or folder of this computer, dropped or chosen. */
-export interface Held { path: string; dir?: boolean }
+export interface Held { path: string; dir?: boolean; /** What shows of a picture that has gone to another computer. */ src?: string }
 /** A path as one would type it for a shell or an agent. */
 export function typed(path: string): string {
   if (!windows) return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`

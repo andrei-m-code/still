@@ -140,7 +140,7 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-way.in { background: var(--accent-soft); color: var(--accent); }
 .cl-way.in:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .cl-way svg.i, .cl-link svg.i { width: 13px; height: 13px; }
-.cl-pop { width: 300px; padding: 16px; gap: 14px; }
+.cl-pop { width: 304px; padding: 14px; gap: 10px; }
 .cl-pop small, .cl-title span, .cl-none { color: var(--text2); font-size: 12px; line-height: 16px; }
 .cl-title { display: flex; flex-direction: column; gap: 4px; }
 .cl-title b { text-wrap: balance; font-size: 15px; line-height: 20px; font-weight: 600; }
@@ -160,8 +160,8 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-links { display: flex; justify-content: space-between; gap: 8px; }
 .cl-link { color: var(--text2); font-size: 12px; white-space: nowrap; }
 /* The account's email and Sign Out, under a hairline at the foot of the panel. */
-.cl-out { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-top: 1px solid var(--sep); padding-top: 12px; }
-.cl-out small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-out { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-top: 1px solid var(--sep); padding-top: 10px; margin-top: 2px; }
+.cl-out small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text3); }
 .cl-link:hover { color: var(--text); text-decoration: underline; }
 .cl-link.info { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); }
 /* How Still Cloud works: the way from the computer to whoever opens its sessions. */
@@ -169,7 +169,7 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-cost { display: flex; flex-direction: column; gap: 1px; text-align: center; }
 .cl-cost b { font-weight: 600; line-height: 17px; }
 /* In a short window the rest scrolls behind the ways in. */
-.cl-acts.foot { position: sticky; bottom: -16px; margin: -6px -16px -16px; padding: 8px 16px 16px; background: var(--bg); }
+.cl-acts.foot { position: sticky; bottom: -14px; margin: -4px -14px -14px; padding: 8px 14px 14px; background: var(--bg); }
 .ci-map { display: flex; align-items: flex-start; padding: 14px 10px 12px; border-radius: 10px; background: var(--hover); box-shadow: inset 0 0 0 .5px var(--sep-strong); }
 .ci-place { flex: none; width: 114px; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .ci-tile { display: flex; padding: 11px; margin-bottom: 8px; border-radius: 13px; background: var(--seg-bg); color: var(--text2); }
@@ -186,51 +186,73 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 /* A new version: where the system puts its notifications, clear of the prompt at the foot of a terminal. */
 .upop.update { top: 56px; right: 12px; width: 300px; transform-origin: top right; }
 .update .cl-title span { color: var(--text2); line-height: 16px; }
-.cl-comp { display: flex; align-items: center; gap: 8px; line-height: 18px; }
-.cl-comp > svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
-.cl-comp.on > svg.i, .cl-comp.on small { color: var(--ok); }
-.cl-comp.folds { margin: -2px -6px; padding: 2px 6px; border-radius: 6px; }
+.cl-list { display: flex; flex-direction: column; gap: 8px; }
+.cl-card { display: flex; flex-direction: column; border-radius: 10px; background: color-mix(in srgb, var(--hover) 72%, transparent); box-shadow: inset 0 0 0 .5px var(--sep-strong); overflow: hidden; }
+.cl-link-card { padding: 11px 12px; gap: 10px; }
+.cl-link-head { display: flex; align-items: center; gap: 10px; }
+.cl-link-tile { flex: none; width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent); }
+.cl-link-tile svg.i { width: 16px; height: 16px; }
+.cl-link-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cl-link-text b { font-size: 12.5px; font-weight: 600; line-height: 16px; color: var(--text); }
+.cl-link-text small { font-size: 11.5px; line-height: 15px; color: var(--text2); }
+.cl-link-card .cl-acts .btn { height: 27px; font-size: 12px; font-weight: 560; }
+.cl-comp { display: flex; align-items: center; gap: 9px; padding: 9px 10px 9px 11.5px; line-height: 18px; }
+.cl-comp > svg.i { flex: none; width: 15px; height: 15px; color: var(--text3); }
+.cl-comp.on > svg.i { color: var(--ok); }
 .cl-comp.folds:hover { background: var(--hover); }
 .cl-comp.editing:hover { background: none; }
 .cl-comp .i-chev { width: 11px !important; height: 11px !important; color: var(--text3) !important; transition: transform .16s var(--ease); }
 .cl-comp.open .i-chev { transform: rotate(90deg); }
-.cl-in { display: flex; flex-direction: column; gap: 9px; margin: 0 0 6px 12px; }
-.cl-in .cl-shares { margin: -2px -6px; }
-.cl-comp > .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-comp > .name { flex: 1; min-width: 0; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cl-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 3px; }
-.cl-name .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-name .name { flex: 0 1 auto; min-width: 0; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-this .cl-name .name { font-weight: 600; }
+.cl-state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text3); }
+.cl-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--text3); opacity: .55; }
+.cl-state.on { color: var(--ok); }
+.cl-state.on i { background: var(--ok); opacity: 1; }
 .cl-edit { flex: none; width: 20px; height: 20px; margin: -1px 0; opacity: 0; color: var(--text3); transition: opacity .12s; }
 .cl-edit svg.i { width: 12px; height: 12px; }
 .cl-comp.open .cl-edit, .cl-this .cl-edit { opacity: .45; }
-.cl-comp:hover .cl-edit, .cl-comp:focus-within .cl-edit { opacity: .7; }
+.cl-comp:hover .cl-edit, .cl-comp:focus-within .cl-edit { opacity: .75; }
 .cl-edit:hover { opacity: 1 !important; color: var(--text); }
 @media (hover: none) { .cl-edit { opacity: .6; } }
-.cl-rename { flex: 1; min-width: 0; height: 22px; margin: -2px -4px; padding: 0 5px; border: 0; border-radius: 5px; outline: 2px solid var(--accent); background: var(--bg-raised); color: var(--text); font: inherit; line-height: 22px; }
-.cl-none.cost { margin-top: -4px; text-align: center; text-wrap: balance; }
+.cl-rename { flex: 1; min-width: 0; height: 22px; margin: -2px -4px; padding: 0 5px; border: 0; border-radius: 5px; outline: 2px solid var(--accent); background: var(--bg-raised); color: var(--text); font: inherit; font-weight: 550; line-height: 22px; }
+.cl-band { display: flex; flex-direction: column; gap: 2px; padding: 5px 4px; border-top: 1px solid var(--sep); }
 .cl-none.warn { color: var(--warn); }
 .cl-pop .upop-head .btn { height: 23px; font-size: 12px; margin: -3px 0; }
-.cl-this { display: flex; flex-direction: column; gap: 6px; }
-.cl-shares { display: flex; flex-direction: column; max-height: 190px; overflow-y: auto; margin: 0 -6px 0 16px; }
-.cl-this.off .cl-shares, .cl-this.off .cl-comp .name { opacity: .5; }
-.cl-hint { margin-left: 22px; color: var(--text3); }
-.cl-guest { display: flex; align-items: center; gap: 8px; line-height: 18px; }
-.cl-guest .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cl-guest .face { width: 18px; height: 18px; margin: 0 -2px; padding: 0; border-radius: 9px; }
-.cl-guest.out .face, .cl-guest.out .name, .cl-this.off + .upop-sec .face, .cl-this.off + .upop-sec .name { opacity: .5; }
-.cl-guest .ibtn { flex: none; width: 20px; height: 20px; margin: -1px -4px; opacity: .6; }
-.cl-guest .ibtn:hover { opacity: 1; }
-.cl-add { display: flex; align-items: center; gap: 8px; line-height: 18px; color: var(--text2); }
-.cl-add:hover { color: var(--text); }
-.cl-add svg.i { width: 14px; height: 14px; }
-.cl-share { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; line-height: 18px; }
+.cl-shares { display: flex; flex-direction: column; gap: 1px; max-height: 168px; overflow-y: auto; }
+.cl-this.off .cl-shares, .cl-this.off .cl-guests .face, .cl-this.off .cl-guests .name, .cl-this.off .cl-comp .name { opacity: .5; }
+.cl-hint { padding: 3px 6px; font-size: 11.5px; color: var(--text3); }
+.cl-slot { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
+.cl-slot input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.cl-folder { width: 14.5px; height: 14.5px; color: var(--accent); fill: color-mix(in srgb, currentColor 28%, transparent); }
+.cl-share { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 6px; border-radius: 6px; line-height: 18px; }
 .cl-share:hover { background: var(--hover); }
-.cl-share input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
-.cl-share > svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
 .cl-share.out .name { opacity: .5; }
-.cl-hold { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.cl-hold .ibtn { flex: none; width: 20px; height: 20px; margin: -1px -4px -1px -2px; opacity: .6; }
+.cl-share .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-hold { flex: none; display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.cl-hold .ibtn { flex: none; width: 22px; height: 22px; margin: -2px -3px -2px 0; opacity: .6; }
 .cl-hold .ibtn:hover { opacity: 1; }
-.cl-share .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-pill { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--seg-bg); color: var(--text3); font-size: 10.5px; font-weight: 500; line-height: 15px; }
+.cl-guest { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 3px 6px; border-radius: 6px; line-height: 18px; }
+.cl-guest:hover { background: var(--hover); }
+.cl-guest .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-guest .face { width: 18px; min-width: 18px; height: 18px; margin: 0; padding: 0; border-radius: 9px; font-size: 8.5px; }
+.cl-guest.out .face, .cl-guest.out .name { opacity: .55; }
+.cl-guest-acts { flex: none; display: inline-flex; align-items: center; gap: 1px; margin-right: -3px; }
+.cl-guest-acts .ibtn { flex: none; width: 22px; height: 22px; opacity: .55; }
+.cl-guest-acts .ibtn svg.i { width: 13px; height: 13px; }
+.cl-guest-acts .ibtn:hover { opacity: 1; }
+.cl-add { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 3px 6px; border-radius: 6px; line-height: 18px; color: var(--text2); text-align: left; }
+.cl-add:hover { background: var(--hover); color: var(--text); }
+.cl-add-ic { flex: none; width: 18px; height: 18px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: var(--seg-bg); color: var(--text2); }
+.cl-add:hover .cl-add-ic { background: var(--press); color: var(--text); }
+.cl-add-ic svg.i { width: 11px; height: 11px; }
+.cl-card-foot { padding: 4px; }
+.cl-danger { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 6px; border-radius: 6px; font-size: 11.5px; color: var(--text3); text-align: left; }
+.cl-danger svg.i { width: 13px; height: 13px; margin: 0 2.5px; }
+.cl-danger:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
 /* Usage limits above the footer, grouped under each agent's mark: a quiet line and a thin bar per limit. */
 .usage { flex: none; display: flex; flex-direction: column; padding: 4px 6px 0; border-top: 1px solid var(--sep); cursor: default; }
 .usage-group:hover .usage-label, .usage-group.open .usage-label { color: var(--text); }
@@ -1053,6 +1075,20 @@ button.talk-ref:hover { background: var(--press); }
 .sheet.transfer header { border-bottom: 0; }
 .sheet.transfer .set-body { min-height: 0; padding: 2px 20px 16px; }
 .sheet.transfer footer { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--sep); }
+
+/* Cloud invitations keep addresses on the account, with removal separate from revoking someone's access. */
+.sheet.invite-sheet { width: 420px; }
+.invite-body { overflow: auto; padding: 4px 20px 16px; min-height: 0; }
+.invite-body > input { width: 100%; height: 32px; margin: 14px 0 2px; border: 0; border-radius: 6px; padding: 0 8px; background: var(--seg-bg); outline: 0; }
+.invite-body > input:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
+.invite-body .foot { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--text2); }
+.invite-body .foot.warn { color: var(--warn); }
+.invite-list { max-height: 210px; overflow: auto; }
+.invite-contact { display: flex; align-items: center; gap: 8px; border-radius: 6px; }
+.invite-contact:hover { background: var(--hover); }
+.invite-pick { flex: 1; min-width: 0; padding: 7px 8px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.invite-contact .ibtn { flex: none; margin-right: 3px; }
+.invite-sheet footer { display: flex; flex: none; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--sep); }
 .sheet.transfer .btn:disabled { opacity: .45; }
 .sheet.transfer .set input[type=checkbox] { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
 .transfer-cmd label { display: flex; align-items: center; gap: 8px; }

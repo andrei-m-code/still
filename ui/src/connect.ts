@@ -4,16 +4,17 @@
 // change. This module keeps this Mac's copy current, passes on what changes here, and says who is around and
 // who types. The layout, the themes and what is open stay each person's own.
 
-import { native, rpc, boot, mobile, windows } from './bridge'
+import { type Held, native, rpc, boot, mobile, windows } from './bridge'
 import { currentView, newGroup } from './layout'
 import { type Host, type Kind, type Project, type Session, beside, afterRender, basename, fallbackCanvas, hidden, invalidate, mine, online, onSave, person, proj, rt, save, sess, syncBadge, uid, ws,  } from './store'
-import { activate, dropProject, forget, sayAway, settle, sharedMore } from './actions'
+import { activate, askedFor, dropProject, forget, sayAway, settle, sharedMore } from './actions'
 import { popFaces, writing as inWords } from './faces'
 import { terms } from './term'
 import { alert, prompt, toast } from './ui'
 import { forgetTalk, loadTalk, peopleChanged, talkEvent } from './talk'
 import { hear } from './lang'
 import { tr, type Constant } from './words'
+import { inviteDialog, type Contact } from './invite'
 
 interface SPerson { id: string; name: string; email?: string; avatar?: string; admin?: boolean }
 interface SProject { id: string; name: string; path: string; paused?: boolean }
@@ -26,6 +27,7 @@ interface SSession {
 }
 interface StateMsg {
   rev: number
+  asks?: boolean
   full?: { people: SPerson[]; projects: SProject[]; sessions: SSession[]; app?: string }
   changes?: { kind: 'person' | 'project' | 'session'; id: string; value: any }[]
 }
@@ -323,7 +325,7 @@ function gone(host: string): void {
 
 /** A link that makes an account for one new person on a server, with the whole of it. Its super admins give them. */
 export async function invite(host: string): Promise<void> {
-  if (cloud && hosts()[host]?.cloud) return inviteTo(host) // to a computer of the account, by their email
+  if ((cloud || boot.web) && hosts()[host]?.cloud) return inviteTo(host) // to a computer of the account, by their email
   try {
     const r = await rpc<{ link: string }>('invite.create', { host })
     await rpc('clip.write', { text: r.link })
@@ -394,13 +396,21 @@ export async function shareThis(on: boolean): Promise<void> {
 
 /** Invites someone to a computer of the account. What that lets them do is said where the email is asked for. */
 async function inviteTo(host: string): Promise<void> {
-  const v = await prompt(tr('Invite someone'), tr('They can open the projects you share on this computer and type in their sessions. It’s free for them.'), [{ label: tr('Email') }], tr('Invite'))
-  const email = v?.[0].trim()
-  if (!email) return
-  const r = await people('invite', { id: host, email })
-  if (!r) return
-  if (r.link) await rpc('clip.write', { text: r.link })
-  toast(r.link ? tr('Invite link copied. Send it to one person: it lets them in once, within a week.') : tr('Invitation sent to {email}.', { email }))
+  inviteDialog(async email => (await rpc<{ contacts: Contact[] }>('cloud.contacts', { email })).contacts, async email => {
+    const r = await people('invite', { id: host, email })
+    if (!r) return false
+    if (r.link) await rpc('clip.write', { text: r.link })
+    toast(r.link ? tr('Invite link copied. Send it to one person: it lets them in once, within a week.') : tr('Invitation sent to {email}.', { email }))
+    return true
+  })
+}
+
+/** Removes an owned computer from the cloud account on every device, even while that computer is offline. */
+export async function removeComputer(c: CloudComputer): Promise<void> {
+  if (c.guest) return
+  if (await alert(tr('Remove {name} from Still Cloud?', { name: c.name }), tr('All devices lose access through Still Cloud. Your sessions keep running; sessions started by guests end. You can link it again later.'), [tr('Remove'), tr('Cancel')], 0) !== 0) return
+  try { await rpc('cloud.unlink', { id: c.id }) } catch (e) { toast((e as Error).message, true); return }
+  await followCloud(true)
 }
 
 /** Keeps someone out for now, or lets them back in. They stay invited, and what they started runs on. */
@@ -541,7 +551,11 @@ function twice(host: string): void {
 /** Asks which computers the account has and which of them are on, and brings the servers in line: one for each
  *  computer, connected to while it is on and the account may reach it. */
 export async function followCloud(fresh = false): Promise<void> {
-  if (boot.web) return
+  if (boot.web) {
+    // The browser owns its connections, but the shared UI needs the account's ownership and invitation data.
+    try { cloud = await rpc<Listing>('cloud.computers'); cloudDown = false; invalidate('sidebar'); watcher?.() } catch { /* its page handles going offline */ }
+    return
+  }
   // After a change, an answer that was asked for before it won't do.
   while (asking) { if (!fresh) return; await asking }
   clearTimeout(cloudTimer)
@@ -656,7 +670,15 @@ async function sync(host: string): Promise<void> {
   const h = hosts()[host]
   if (!h) return
   // The first time since Still opened it is read whole: what the server holds stands over what was saved here.
-  try { apply(host, await rpc<StateMsg>('state.sync', { host, rev: synced.has(host) ? h.rev ?? 0 : 0 })); synced.add(host) } catch { /* it comes again when the server is back */ }
+  try {
+    const msg = await rpc<StateMsg>('state.sync', { host, rev: synced.has(host) ? h.rev ?? 0 : 0 })
+    h.asks = msg.asks || undefined
+    apply(host, msg)
+    synced.add(host)
+  } catch { return /* it comes again when the server is back */ }
+  if (!h.self) return
+  void rpc('app.here', { host }).catch(() => {}) // this app does what its person asks of its sessions from elsewhere
+  for (const p of ws.projects) if (p.own && p.shared?.host === host) oneName(p)
 }
 
 const personOf = (x: SPerson) => ({ name: x.name, email: x.email, avatar: x.avatar, admin: x.admin })
@@ -716,11 +738,13 @@ function putProject(h: Host, x: SProject): void {
     if (p) { p.own = true; p.shared = { host: h.id, id: x.id } }
   }
   if (p) p.paused = x.paused || undefined
-  if (p?.own) return // its name and folders are this computer's
+  if (p?.own) { oneName(p, x.name); return } // its folders are this computer's
   if (!p) {
     const cid = uid(), g = newGroup()
     p = { id: uid(), name: x.name, canvas: cid, sessions: [], open: true, shared: { host: h.id, id: x.id }, roots: [{ id: uid(), path: x.path, name: basename(x.path), host: h.id }] }
     p.paused = x.paused || undefined
+    // Opened on this computer from another one: it is this app's, as if it had been opened here.
+    if (h.self) { p.own = true; p.shared!.name = x.name; delete p.roots[0].host }
     ws.projects.push(p)
     ws.canvases[cid] = { id: cid, name: p.name, project: p.id, tree: g, focus: g.id }
     ws.active ??= cid
@@ -731,8 +755,85 @@ function putProject(h: Host, x: SProject): void {
   if (root.path !== x.path) { root.path = x.path; root.name = basename(x.path) }
   if (root.git === undefined) {
     root.git = null
-    void rpc<any>('git.info', { path: x.path, host: h.id }).then(i => { root.git = i?.git ? { top: i.top, branch: i.branch, worktree: i.worktree } : null; save(); invalidate('sidebar', 'toolbar', 'changes') }).catch(() => { root.git = undefined })
+    void rpc<any>('git.info', { path: x.path, host: root.host }).then(i => { root.git = i?.git ? { top: i.top, branch: i.branch, worktree: i.worktree } : null; save(); invalidate('sidebar', 'toolbar', 'changes') }).catch(() => { root.git = undefined })
   }
+}
+
+/** A project of this computer goes by one name here and on the server that shows it: the one it was given last, there
+ *  (`theirs`) or here, also while the two weren't connected. */
+export function oneName(p: Project, theirs?: string): void {
+  const sh = p.shared!
+  if (theirs !== undefined) {
+    if (sh.name !== undefined && theirs !== sh.name) {
+      p.name = theirs
+      if (ws.canvases[p.canvas]) ws.canvases[p.canvas].name = theirs
+    }
+    sh.name = theirs
+  }
+  // Once the server has it, it tells everyone, this app too, and the two agree.
+  if (p.name !== sh.name && online.has(sh.host)) void rpc('project.update', { host: sh.host, id: sh.id, name: p.name }).catch(() => {})
+}
+
+/** What you asked the app on another computer to make of its session. It shows here at once, and stands until that
+ *  computer has said the same, or for a few seconds. */
+const wished = new Map<string, { want: Wants; until: number }>()
+export interface Wants { name?: string; command?: string; model?: string; effort?: string }
+
+/** Has the app that keeps a session on another computer of yours start it, remove it or change it (`appsOwn`). */
+export async function wish(s: Session, act: 'start' | 'resume' | 'new' | 'remove' | 'set', want: Wants = {}): Promise<void> {
+  const was: Wants = { name: s.name, command: s.command ?? '', model: s.model ?? '', effort: s.effort ?? '' }, mark = { want: { ...wished.get(s.id)?.want, ...want }, until: Date.now() + 30_000 }
+  if (act === 'set') { wished.set(s.id, mark); become(s, want) }
+  try {
+    await rpc('session.ask', { host: s.host, id: s.id, do: act, ...want })
+    mark.until = Date.now() + 5000 // it is saved there, and read from there, a moment later
+  } catch (e) {
+    if (wished.get(s.id) === mark) { wished.delete(s.id); become(s, Object.fromEntries(Object.keys(want).map(k => [k, was[k as keyof Wants]]))) }
+    throw e
+  }
+}
+function become(s: Session, want: Wants): void {
+  if (want.name) { s.name = want.name; s.named = true }
+  if (want.command) s.command = want.command
+  for (const k of ['model', 'effort'] as const) if (want[k] !== undefined) { if (want[k]) s[k] = want[k]; else delete s[k] }
+  save()
+  invalidate('sidebar', 'headers', 'toolbar')
+}
+
+/** Another device of yours asks this app for something of a session it runs. */
+async function asked(host: string, a: Wants & { n: number; session: string; do: string }): Promise<void> {
+  const s = sess(a.session)
+  let error = ''
+  try {
+    if (!hosts()[host]?.self || !s || s.host) throw new Error('This session is gone.')
+    await askedFor(s, a.do, a)
+    await save(true) // the server reads it from there
+  } catch (e) { error = String((e as { said?: string }).said || (e as Error)?.message || e) }
+  void rpc('app.done', { host, n: a.n, error }).catch(() => {})
+}
+
+/** The largest file that goes to another computer: it goes in one message. */
+export const CARRY = 10 << 20
+/** Takes a file to the computer a session runs on, for its agent to read, and says where it is there. */
+export async function carry(s: Session, f: Held | File): Promise<Held> {
+  const own = f instanceof File ? undefined : f, name = f instanceof File ? f.name || `image.${f.type.slice(6)}` : basename(f.path)
+  if (own?.dir) throw new Error(tr('“{name}” is a folder. Only files can be sent to another computer.', { name }))
+  const large = () => new Error(tr('“{name}” is too large to send to another computer. Files of up to 10 MB can go.', { name }))
+  let data = '', src = ''
+  if (f instanceof File) {
+    if (f.size > CARRY) throw large()
+    src = await new Promise<string>((done, no) => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(f) })
+    data = src.slice(src.indexOf(',') + 1)
+  } else {
+    const r = await rpc<{ data?: string; big?: boolean; error?: string }>('fs.bytes', { path: f.path, max: CARRY })
+    if (r.big) throw large()
+    if (r.error) throw new Error(r.error)
+    data = r.data ?? ''
+    src = (boot.img ?? 'still-img://') + f.path.split('/').map(encodeURIComponent).join('/')
+  }
+  const kept = await rpc<{ path: string }>('attach', { host: s.host, session: s.id, name, data }).catch(e => {
+    throw /doesn.t know/.test(String((e as { said?: string }).said)) ? new Error(tr('Update Still on that computer first.')) : e
+  })
+  return { path: kept.path, src }
 }
 
 /** What of a session was last agreed with its server, to tell what changed here since. */
@@ -755,7 +856,8 @@ function putSession(h: Host, x: SSession, fresh: Session[]): void {
     p.sessions.push(x.id)
   }
   // What changed here and hasn't reached the server yet stands: it is on its way there.
-  const unsent = agreed.has(s.id) && agreed.get(s.id) !== shape(s)
+  // One that its app keeps is as that app says, but for what was asked of it a moment ago (`wish`).
+  const unsent = !x.local && agreed.has(s.id) && agreed.get(s.id) !== shape(s)
   s.owner = x.owner
   s.appsOwn = x.local || undefined
   s.rev = x.rev
@@ -770,6 +872,11 @@ function putSession(h: Host, x: SSession, fresh: Session[]): void {
     s.effort = m.effort ?? undefined
     s.named = m.named ?? undefined
     agreed.set(s.id, shape(s))
+  }
+  const w = x.local ? wished.get(s.id) : undefined
+  if (w) {
+    if (w.until < Date.now() || (Object.keys(w.want) as (keyof Wants)[]).every(k => (s![k] ?? '') === w.want[k])) wished.delete(s.id)
+    else become(s, w.want)
   }
   const before = s.runs.length
   for (const r of x.runs ?? []) if (!s.runs.some(y => y.id === r.id)) s.runs.push({ id: r.id, started: r.started, mode: s.runs.length ? 'resume' : 'new', titled: s.kind === 'codex' || s.kind === 'agy' || undefined })
@@ -845,6 +952,7 @@ native.remote = (host, name, data) => {
       }
       break
     case 'state': apply(host, data); break
+    case 'ask': void asked(host, data); break
     case 'talk': talkEvent(host, data); break
     case 'presence':
       here.set(host, moved(host, data))

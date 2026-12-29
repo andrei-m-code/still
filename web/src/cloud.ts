@@ -110,6 +110,14 @@ async function signOut(): Promise<void> {
   leave('/')
 }
 
+/** Account changes go to Still Cloud itself, including while the named computer is offline. */
+async function cloudRequest(path: string, body?: object): Promise<any> {
+  const res = await fetch('/app/' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
+  const got = await res.json()
+  if (!res.ok) throw new Error(got.error || 'Still Cloud can’t be reached.')
+  return got
+}
+
 async function answer(m: string, a: any): Promise<unknown> {
   switch (m) {
     case 'connect.open': {
@@ -124,6 +132,18 @@ async function answer(m: string, a: any): Promise<unknown> {
         for (const f of waited) f()
       })
       return describe(p)
+    }
+    case 'cloud.computers': return { ...await listing(), url: location.origin }
+    case 'cloud.contacts': return cloudRequest(a.email ? 'contacts/remove' : 'contacts', a.email ? { email: a.email } : undefined)
+    case 'cloud.unlink': {
+      const result = await cloudRequest(`computers/${encodeURIComponent(a.id)}/remove`, {})
+      void look()
+      return result
+    }
+    case 'cloud.people': {
+      if (!['invite', 'rename', 'pause', 'remove'].includes(a.act)) throw new Error('Bad request')
+      const computer = a.act === 'invite' || a.act === 'rename'
+      return cloudRequest(`${computer ? 'computers' : 'people'}/${encodeURIComponent(a.id)}/${a.act}`, a.act === 'invite' ? { email: a.email } : a.act === 'rename' ? { name: a.name } : { on: a.on })
     }
     case 'connect.forget': return true
     case 'connect.join': throw new Error('Link a computer on your Still Cloud account page.')

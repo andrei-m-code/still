@@ -10,7 +10,8 @@ import { b64, boot, type Held, mobile, mod, pc, rpc, send, typed, windows } from
 import { type Reader } from './reader'
 import { type Session, isAgent, mine, sess, ws } from './store'
 import { cssVars, termColors, themeById } from './themes'
-import { h, icon } from './ui'
+import { carry } from './connect'
+import { h, icon, toast } from './ui'
 import { tr } from './words'
 
 export const MONO = '"Berkeley Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace'
@@ -282,7 +283,14 @@ export class TermView {
   /** Puts words where one writes in this session, as a file dropped on it does with its path. */
   insert(text: string): void { if (this.front?.on) this.front.insert(text); else { this.term.paste(text); this.term.focus() } }
   /** Takes files that were dropped here: with the next message to an agent, else as their paths. */
-  take(files: Held[]): void { if (!this.front?.on || !this.front.attach(files)) this.insert(files.map(f => typed(f.path)).join(' ') + ' ') }
+  take(files: Held[]): void {
+    if (this.front?.on && this.front.attach(files)) return
+    const put = (list: Held[]) => { if (list.length) this.insert(list.map(f => typed(f.path)).join(' ') + ' ') }
+    const s = sess(this.sid)
+    if (!s?.host) { put(files); return }
+    // Its computer has none of them: they go there first.
+    void (async () => { const there: Held[] = []; for (const f of files) there.push(await carry(s, f)); return there })().then(put, e => toast(String((e as Error).message ?? e), true))
+  }
 
   /** The program has asked for mouse reports, so the wheel goes to it rather than to the scrollback. One that draws the
    *  whole screen without them would get arrow keys, which in somebody else's session it doesn't (`wheel`). */

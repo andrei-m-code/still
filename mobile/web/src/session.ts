@@ -148,7 +148,7 @@ export function sessionScreen(sid: string): Screen {
       return [h('div', { class: 'm-ask' }, h('b', null, r.attn?.msg || tr('Waiting for your answer')), h('button', { class: 'm-choice', onclick: () => read(false) }, tr('Answer in Terminal')))]
     }
     if (!isLive(sid)) {
-      return [line(s.appsOwn ? tr('Not running. Start it on your computer.') : tr('Not running')),
+      return [line(s.appsOwn && !canRun(s) ? tr('Not running. Start it on your computer.') : tr('Not running')),
         ...(canRun(s) ? [h('button', { class: 'm-choice', onclick: () => void resume(sid) }, tr('Resume'))] : [])]
     }
     if (say(s) !== tr('Working')) return []

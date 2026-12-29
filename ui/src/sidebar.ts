@@ -4,7 +4,7 @@ import {
   acknowledge, activate, archive, envInfo, focusActive, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince,
   backfillCodexUsage, refreshAgyUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
   changeFolder, dropProject,
-  unwake, wake,
+  unwake, wake, setCommand,
 } from './actions'
 import { boot, rpc } from './bridge'
 import { accountHost } from './account'
@@ -12,7 +12,7 @@ import { addProjectHere, stopSharing } from './admin'
 import { bubble, ownFace, placed, sessionFaces, stack } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
-import { cloudHere, cloudState, front, invite, isOnline, pauseProject, present, shareHere, speakFor, whereabouts } from './connect'
+import { cloudHere, cloudNow, cloudState, front, invite, isOnline, oneName, pauseProject, removeComputer, present, shareHere, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
 import { hereName, renameHere } from './connect'
@@ -513,7 +513,7 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   if (s.kind === 'process' && can) {
     items.push({ label: tr('Edit Command…'), run: async () => {
       const v = await prompt(tr('Edit command'), tr('Runs in {path}. The change applies on the next start.', { path: tildify(s.cwd) }), [{ label: tr('Command'), value: s.command, mono: true }], tr('Save'))
-      if (v && v[0].trim()) { s.command = v[0].trim(); speakFor(s.id); save() }
+      if (v && v[0].trim()) setCommand(s, v[0].trim())
     } })
   }
   if (isAgent(s.kind) && can) items.push({ sep: true }, ...await sessionLaunch(s))
@@ -579,6 +579,7 @@ function renameProject(p: Project, name: string): void {
   if (!name || name === p.name) return
   if (p.shared && !p.own) void rpc('project.update', { host: p.shared.host, id: p.shared.id, name }).catch((e: Error) => toast(e.message, true))
   p.name = name
+  if (p.own && p.shared) oneName(p)
   const c = ws.canvases[p.canvas]
   if (c) c.name = name
   save()
@@ -840,13 +841,15 @@ function deviceRow(d: Device, n: number): HTMLElement {
 
 function deviceMenu(host: string): MenuItem[] {
   if (!host) return boot.web ? [] : [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void openFolder() }, { label: tr('Rename…'), icon: 'pencil', run: () => void renameHere() }]
-  const admin = isAdmin(host), says = deviceSays(host)
+  const admin = isAdmin(host), says = deviceSays(host), computer = cloudNow().computer(host)
   return [
     ...(says ? [{ header: true, label: says }] : []),
+    ...(admin && isOnline(host) ? [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void addProjectHere(host) }, { sep: true }] : []),
     { label: tr('Chat'), icon: 'bubble.left', run: () => openTalk(host) },
     { label: tr('Activity…'), icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host); openSettings('activity') } },
     ...(admin ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
     ...(admin ? [{ label: tr('People…'), run: () => openSettings(boot.web || boot.os ? 'users' : 'connect') }] : []),
+    ...(computer && !computer.guest ? [{ sep: true }, { label: tr('Remove from Account…'), icon: 'trash', run: () => void removeComputer(computer) }] : []),
   ]
 }
 

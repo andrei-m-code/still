@@ -186,6 +186,49 @@ final class Connect {
     }
   }
 
+  /// Removes any owned computer, including an offline one. Only this Mac's own server is stopped locally.
+  func cloudUnlink(id requested: String = "", reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    var id = requested
+    #if os(macOS)
+    if id.isEmpty { id = server.computer }
+    #endif
+    guard let c = cloud else { fail("Sign in to Still Cloud first."); return }
+    guard !id.isEmpty, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { fail("Bad request"); return }
+    ask((c.url, c.token), "app/computers/\(id)/remove", post: [:]) { [weak self] res in
+      guard let self, let (code, o) = res else { fail("Still Cloud can’t be reached."); return }
+      guard code == 200 else { fail(o["error"] as? String ?? "Still Cloud can’t be reached."); return }
+      #if os(macOS)
+      if id == self.server.computer {
+        DispatchQueue.global().async { self.server.forget(); DispatchQueue.main.async { reply(true) } }
+        return
+      }
+      #endif
+      reply(true)
+    }
+  }
+
+  /// Previous invitation addresses, or the list after removing one suggestion. Memberships are untouched.
+  func cloudContacts(email: String, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    guard let c = cloud else { fail("Sign in to Still Cloud first."); return }
+    ask((c.url, c.token), email.isEmpty ? "app/contacts" : "app/contacts/remove", post: email.isEmpty ? nil : ["email": email]) { res in
+      guard let (code, o) = res else { fail("Still Cloud can’t be reached."); return }
+      if code == 200 { reply(o) } else { fail(o["error"] as? String ?? "Still Cloud can’t be reached.") }
+    }
+  }
+
+  /// Who may open a computer of the account: `invite` someone by `email` to the computer `id`, or `pause` (`on`) or
+  /// `remove` the person `id`. And what that computer is called (`rename`).
+  func cloudPeople(_ act: String, id: String, email: String, name: String, on: Bool, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    let named = !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    guard let c = cloud else { fail("Sign in to Still Cloud first."); return }
+    guard ["invite", "rename", "pause", "remove"].contains(act), named else { fail("Bad request"); return }
+    let path = "app/\(act == "invite" || act == "rename" ? "computers" : "people")/\(id)/\(act)"
+    ask((c.url, c.token), path, post: act == "invite" ? ["email": email] : act == "rename" ? ["name": name] : ["on": on]) { res in
+      guard let (code, o) = res else { fail("Still Cloud can’t be reached."); return }
+      if code == 200 { reply(o) } else { fail(o["error"] as? String ?? "Still Cloud can’t be reached.") }
+    }
+  }
+
   #if os(macOS)
   /// This Mac as one of the account's computers.
   let server = Server()
@@ -210,34 +253,11 @@ final class Connect {
     }
   }
 
-  /// Takes this Mac off the account, and its bill, and stops its server.
-  func cloudUnlink(reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
-    let id = server.computer
-    guard let c = cloud, !id.isEmpty else { fail("Sign in to Still Cloud first."); return }
-    ask((c.url, c.token), "app/computers/\(id)/remove", post: [:]) { [weak self] res in
-      guard let self, res?.0 == 200 else { fail("Still Cloud can’t be reached."); return }
-      DispatchQueue.global().async { self.server.forget(); DispatchQueue.main.async { reply(true) } }
-    }
-  }
-
   /// Switches sharing this Mac off, or on again.
   func cloudShare(_ on: Bool, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
     guard let c = cloud, !server.computer.isEmpty else { fail("Sign in to Still Cloud first."); return }
     server.share(on, from: c.url)
     reply(server.here)
-  }
-
-  /// Who may open a computer of the account: `invite` someone by `email` to the computer `id`, or `pause` (`on`) or
-  /// `remove` the person `id`. And what that computer is called (`rename`).
-  func cloudPeople(_ act: String, id: String, email: String, name: String, on: Bool, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
-    let named = !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
-    guard let c = cloud else { fail("Sign in to Still Cloud first."); return }
-    guard ["invite", "rename", "pause", "remove"].contains(act), named else { fail("Bad request"); return }
-    let path = "app/\(act == "invite" || act == "rename" ? "computers" : "people")/\(id)/\(act)"
-    ask((c.url, c.token), path, post: act == "invite" ? ["email": email] : act == "rename" ? ["name": name] : ["on": on]) { res in
-      guard let (code, o) = res else { fail("Still Cloud can’t be reached."); return }
-      if code == 200 { reply(o) } else { fail(o["error"] as? String ?? "Still Cloud can’t be reached.") }
-    }
   }
 
   /// The wait for the browser's answer.

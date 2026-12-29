@@ -240,6 +240,17 @@ enum FS {
     return ["text": text, "size": size, "trunc": size > max, "mtime": mtime, "lossy": strict == nil]
   }
 
+  /// A whole file as it is, to send to another computer: one over `max` stays where it is.
+  static func bytes(_ path: String, max: Int) -> [String: Any] {
+    var st = stat()
+    guard stat(path, &st) == 0 else { return ["error": String(cString: strerror(errno))] }
+    if (st.st_mode & S_IFMT) == S_IFDIR { return ["error": "Is a folder"] }
+    if (st.st_mode & S_IFMT) != S_IFREG { return ["error": "Not a file"] }
+    if Int(st.st_size) > max { return ["size": Int(st.st_size), "big": true] }
+    guard let d = FileManager.default.contents(atPath: path) else { return ["error": "Permission denied"] }
+    return ["data": d.base64EncodedString(), "size": d.count]
+  }
+
   /// Saves an edited file in place, keeping its mode and links. With `mtime`, only if the file hasn't changed
   /// on disk since it was read. Not by writing a file beside it and renaming that: a hard link, a file mounted
   /// into a container and whoever has it open would be left with the old one.

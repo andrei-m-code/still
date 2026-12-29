@@ -6,6 +6,15 @@ import { HEARD } from './heard'
 import { type Lang, type Plain, type Row, lang, teach, teachHeard } from './lang'
 
 const table = {
+  "Previous contacts": ["Contactos anteriores", "Contacts précédents", "以前的联系人", "Предыдущие контакты"],
+  "Remove {email} from suggestions": ["Quitar a {email} de las sugerencias", "Retirer {email} des suggestions", "从建议中移除 {email}", "Убрать {email} из предложений"],
+  "Removing a suggestion keeps their existing access.": ["Quitar una sugerencia no cambia su acceso actual.", "Retirer une suggestion conserve son accès actuel.", "移除建议不会改变其现有访问权限。", "Удаление из предложений не меняет существующий доступ."],
+  "Previous contacts couldn’t be loaded.": ["No se pudieron cargar los contactos anteriores.", "Impossible de charger les contacts précédents.", "无法加载以前的联系人。", "Не удалось загрузить предыдущие контакты."],
+  "Try Again": ["Reintentar", "Réessayer", "重试", "Повторить"],
+  "Remove from Account…": ["Quitar de la cuenta…", "Retirer du compte…", "从账户中移除…", "Убрать из аккаунта…"],
+  "Remove {name} from Still Cloud?": ["¿Quitar {name} de Still Cloud?", "Retirer {name} de Still Cloud ?", "要从 Still Cloud 中移除“{name}”吗？", "Убрать {name} из Still Cloud?"],
+  "All devices lose access through Still Cloud. Your sessions keep running; sessions started by guests end. You can link it again later.": ["Todos los dispositivos pierden el acceso a través de Still Cloud. Tus sesiones siguen ejecutándose; las iniciadas por invitados terminan. Puedes volver a vincularlo más adelante.", "Tous les appareils perdent l’accès via Still Cloud. Vos sessions continuent ; celles lancées par les invités s’arrêtent. Vous pourrez le lier à nouveau plus tard.", "所有设备都将无法通过 Still Cloud 访问。你的会话会继续运行，访客启动的会话将结束。你可以稍后重新关联。", "Все устройства потеряют доступ через Still Cloud. Ваши сессии продолжат работу, а сессии гостей завершатся. Позже компьютер можно будет привязать снова."],
+
   'Loading…': ['Cargando…', 'Chargement…', '正在载入…', 'Загрузка…'],
   'As your team sees you': ['Como te ve tu equipo', 'Tel que votre équipe vous voit', '你的团队看到的名字', 'Как вас видит команда'],
   'Optional': ['Opcional', 'Facultatif', '可选', 'Необязательно'],
@@ -954,7 +963,9 @@ const table = {
   'Attach the session or file in front': ['Adjuntar la sesión o el archivo que tienes delante', 'Joindre la session ou le fichier au premier plan', '附上当前显示的会话或文件', 'Прикрепить открытую сессию или файл'],
   'Add Files': ['Añadir archivos', 'Ajouter des fichiers', '添加文件', 'Добавить файлы'],
   'Choose files to send': ['Elige los archivos que quieres enviar', 'Choisissez les fichiers à envoyer', '选择要发送的文件', 'Выберите файлы для отправки'],
-  'Files can’t be sent to another computer yet.': ['Todavía no se pueden enviar archivos a otro ordenador.', 'L’envoi de fichiers vers un autre ordinateur n’est pas encore possible.', '暂时无法向另一台电脑发送文件。', 'Отправлять файлы на другой компьютер пока нельзя.'],
+  'Sending {name}': ['Enviando {name}', 'Envoi de {name}', '正在发送 {name}', 'Отправка: {name}'],
+  '“{name}” is a folder. Only files can be sent to another computer.': ['“{name}” es una carpeta. Solo se pueden enviar archivos a otro ordenador.', '« {name} » est un dossier. Seuls des fichiers peuvent être envoyés vers un autre ordinateur.', '“{name}”是文件夹。只能向另一台电脑发送文件。', '«{name}» — это папка. На другой компьютер можно отправлять только файлы.'],
+  '“{name}” is too large to send to another computer. Files of up to 10 MB can go.': ['“{name}” es demasiado grande para enviarlo a otro ordenador. El límite es de 10 MB por archivo.', '« {name} » est trop volumineux pour être envoyé vers un autre ordinateur. La limite est de 10 Mo par fichier.', '“{name}”太大，无法发送到另一台电脑。每个文件不能超过 10 MB。', '«{name}» слишком большой для отправки на другой компьютер. Можно отправлять файлы до 10 МБ.'],
   'This picture is too large.': ['Esta imagen es demasiado grande.', 'Cette image est trop volumineuse.', '这张图片太大了。', 'Это изображение слишком большое.'],
   '{n} {n#picture|pictures}': ['{n} {n#imagen|imágenes}', '{n} {n#image|images}', '{n} 张图片', '{n} {n#изображение|изображения|изображений}'],
   'Send': ['Enviar', 'Envoyer', '发送', 'Отправить'],
@@ -1026,7 +1037,6 @@ const table = {
   '{n} found': ['{n} {n#resultado|resultados}', '{n} {n#trouvé|trouvés}', '找到 {n} 个', 'Найдено: {n}'],
   'Deleted from disk. Showing its last content.': ['Se eliminó del disco. Se muestra su último contenido.', 'Supprimé du disque. Dernier contenu connu affiché.', '已从磁盘删除。正在显示其最后的内容。', 'Удалён с диска. Показано последнее содержимое.'],
   'This file no longer exists.': ['Este archivo ya no existe.', 'Ce fichier n’existe plus.', '此文件已不存在。', 'Этого файла больше нет.'],
-  'Image · {size}. Pictures on a server don’t show here yet.': ['Imagen · {size}. Las imágenes de un servidor aún no se muestran aquí.', 'Image · {size}. Les images d’un serveur ne s’affichent pas encore ici.', '图像 · {size}。暂不支持在这里显示服务器上的图片。', 'Изображение · {size}. Картинки с сервера здесь пока не показываются.'],
   'Still can’t read this file. Check its permissions.': ['Still no puede leer este archivo. Comprueba sus permisos.', 'Still ne peut pas lire ce fichier. Vérifiez ses autorisations.', 'Still 无法读取此文件。请检查其权限。', 'Still не может прочитать этот файл. Проверьте права доступа.'],
   'Binary file · {size}. Open it in another app to view it.': ['Archivo binario · {size}. Ábrelo en otra app para verlo.', 'Fichier binaire · {size}. Ouvrez-le dans une autre app pour le voir.', '二进制文件 · {size}。请用其他 App 打开查看。', 'Двоичный файл · {size}. Откройте его в другом приложении.'],
   'Worktree {name}': ['Worktree {name}', 'Worktree {name}', '工作树 {name}', 'Worktree {name}'],
