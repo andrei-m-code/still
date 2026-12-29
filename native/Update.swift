@@ -3,17 +3,25 @@ import CryptoKit
 
 /// New versions of Still. A release's SHA256SUMS names its files, and so its version, and says what each must hash
 /// to: it is all that is read to look for one. The new app is fetched and checked while this one runs, and takes
-/// its place once this one has ended its sessions and is on its way out: until then this app's own files (the
-/// page, the worker every session starts with) stay as they are. desktop/update.go is the same for Windows and Linux.
+/// its place whenever this one quits, once its sessions have ended: until then this app's own files (the page, the
+/// worker every session starts with) stay as they are. desktop/update.go is the same for Windows and Linux.
 enum Update {
   /// STILL_RELEASES is another place to look, for tests, as in scripts/install.sh.
   static let releases = ProcessInfo.processInfo.environment["STILL_RELEASES"] ?? "https://github.com/andrei-m-code/still/releases/latest/download"
   static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 
   struct Release { let version, file, hash: String }
+  /// A new version that is here and checked. `reopen`: Still is quitting for it, and opens again, `behind` what is
+  /// in front when it does so by itself.
+  struct Ready { let version: String, app: URL; var reopen = false, behind = false }
+  /// Fetching goes one at a time.
+  static let queue = DispatchQueue(label: "still.update", qos: .utility)
+  private static let folder = Paths.support.appendingPathComponent("update")
 
   /// The latest release, if it is newer than this app.
   static func newer() throws -> Release? {
+    // A test copy that replaced itself would replace what was built to be tested.
+    if hidden && ProcessInfo.processInfo.environment["STILL_RELEASES"] == nil { return nil }
     for line in String(decoding: try get("SHA256SUMS"), as: UTF8.self).split(separator: "\n") {
       let part = line.split(separator: " ")
       guard part.count == 2, let m = part[1].wholeMatch(of: #/Still-([0-9.]+)\.zip/#) else { continue }
@@ -38,46 +46,56 @@ enum Update {
     return got
   }
 
-  /// Fetches the new app and leaves it, checked, in a folder of its own on the disk this one is on.
-  static func fetch() throws -> URL {
+  /// Fetches the new app and leaves it, checked, in the data folder, where it can wait for weeks: the system clears
+  /// its temporary folders. `held` is one that is here already, and stays when it is still the newest.
+  static func fetch(_ held: Ready?) throws -> Ready {
     guard let r = try newer() else { throw Fail("There is no newer version of Still.") }
+    if let held, held.version == r.version { return held }
     let app = Bundle.main.bundleURL, fm = FileManager.default
     // An app opened from a disk image or straight from Downloads runs from a place that can't be written.
-    guard fm.isWritableFile(atPath: app.path), fm.isWritableFile(atPath: app.deletingLastPathComponent().path),
-          let dir = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
+    guard fm.isWritableFile(atPath: app.path), fm.isWritableFile(atPath: app.deletingLastPathComponent().path)
     else { throw Fail("Still can’t replace itself where it is.") }
+    let data = try get(r.file)
+    guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == r.hash else { throw Fail("The download doesn’t match its checksum.") }
+    let dir = folder.appendingPathComponent(r.version) // never where an older one waits, which may go in meanwhile
     do {
-      let data = try get(r.file)
-      guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == r.hash else { throw Fail("The download doesn’t match its checksum.") }
+      try? fm.removeItem(at: dir)
+      try fm.createDirectory(at: dir, withIntermediateDirectories: true)
       let zip = dir.appendingPathComponent("new.zip"), new = dir.appendingPathComponent("Still.app")
       try data.write(to: zip)
-      guard run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path], timeout: 60).code == 0,
-            run("/usr/bin/codesign", ["--verify", "--deep", "--strict", new.path], timeout: 60).code == 0,
+      guard run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path], timeout: 60).code == 0, whole(new),
             let info = NSDictionary(contentsOf: new.appendingPathComponent("Contents/Info.plist")),
             info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier, info["CFBundleShortVersionString"] as? String == r.version
       else { throw Fail("The download is damaged.") }
-      return new
+      try? fm.removeItem(at: zip)
+      return Ready(version: r.version, app: new)
     } catch {
       try? fm.removeItem(at: dir)
       throw error
     }
   }
 
-  static func drop(_ new: URL) { try? FileManager.default.removeItem(at: new.deletingLastPathComponent()) }
+  private static func whole(_ app: URL) -> Bool { run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path], timeout: 60).code == 0 }
 
-  /// Puts the new app where this one is, and opens whichever is there once this one is gone. The old one is moved
-  /// aside first and comes back if the new one can't take its place.
-  static func install(_ new: URL) {
-    let app = Bundle.main.bundleURL, old = new.deletingLastPathComponent().appendingPathComponent("old.app"), fm = FileManager.default
+  /// Puts the new app where this one is, and when it is to reopen, opens whichever is there once this one is gone.
+  /// The old one is moved aside first and comes back if the new one can't take its place.
+  static func install(_ new: Ready) {
+    let app = Bundle.main.bundleURL, old = folder.appendingPathComponent("old.app"), fm = FileManager.default
     do {
+      guard whole(new.app) else { throw Fail("it is no longer whole") }
+      try? fm.removeItem(at: old)
       try fm.moveItem(at: app, to: old)
-      do { try fm.moveItem(at: new, to: app) } catch { try fm.moveItem(at: old, to: app); throw error }
+      do { try fm.moveItem(at: new.app, to: app) } catch {
+        try? fm.removeItem(at: app) // half of it, from another disk
+        try fm.moveItem(at: old, to: app)
+        throw error
+      }
     } catch { NSLog("Still couldn’t be replaced: \(error)") }
-    if fm.fileExists(atPath: app.path) { drop(new) }
-    if hidden { return } // a test copy would come back on the screen, with the user's own data
+    if fm.fileExists(atPath: app.path) { try? fm.removeItem(at: folder) }
+    if hidden || !new.reopen { return } // a test copy would come back on the screen, with the user's own data
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/bin/sh")
-    p.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.1; done; exec open -n \"$1\"", String(getpid()), app.path]
+    p.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.1; done; exec open -n \"$@\"", String(getpid())] + (new.behind ? ["-g", app.path] : [app.path])
     try? p.run()
   }
 }

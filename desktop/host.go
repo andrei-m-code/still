@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -38,8 +40,9 @@ type host struct {
 	saves   chan saving   // workspaces for keepSaving to write
 	flushed chan struct{} // the page's last save is on disk: see leave
 
-	remote *connector // servers this computer has joined
-	update string     // the folder of a new version, fetched and checked, that is put in place on the way out
+	remote   *connector            // servers this computer has joined
+	fetching sync.Mutex            // new versions are fetched one at a time
+	update   atomic.Pointer[ready] // one that is here and checked, put in place on the way out
 }
 
 func newHost(out *outbox) (*host, error) {

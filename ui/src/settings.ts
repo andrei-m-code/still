@@ -317,7 +317,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         ])),
         row(tr('Notifications'), tr('When an agent needs you, while Still is in the background.'), toggle(() => st.notifications, v => (st.notifications = v))),
         permission(),
-        boot.web ? null : row(tr('Look for updates'), tr('You have Still {version}. A newer one is looked for on GitHub, and installed only when you say so.', { version: boot.version }),
+        boot.web ? null : row(tr('Update automatically'), tr('You have Still {version}. A new version is downloaded from GitHub by itself and put in place when Still closes, or when nothing runs in it and you’re away: it then restarts by itself.', { version: boot.version }),
           toggle(() => st.updates !== false, v => { st.updates = v ? undefined : false }))),
       !keepsAwake ? null : card(tr('Keep awake'),
         row(tr('Keep {computer} awake'), tr('Holds off sleep while Still is open: always, or only while an agent works.'),

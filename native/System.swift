@@ -431,15 +431,28 @@ enum Git {
 // MARK: - Listening ports per process tree
 
 enum Ports {
-  /// Listening TCP ports per process tree. Ids in `skipRoot` ignore the root's own sockets (Claude's internal port).
-  static func scan(_ pids: [String: Int], skipRoot: Set<String> = []) -> [String: [Int]] {
-    guard !pids.isEmpty else { return [:] }
+  /// Which processes each one started.
+  private static func kids() -> [Int: [Int]] {
     let ps = run("/bin/ps", ["-axo", "pid=,ppid="], timeout: 5)
     var kids: [Int: [Int]] = [:]
     for line in ps.text.split(separator: "\n") {
       let f = line.split(separator: " ", omittingEmptySubsequences: true)
       if f.count == 2, let p = Int(f[0]), let pp = Int(f[1]) { kids[pp, default: []].append(p) }
     }
+    return kids
+  }
+
+  /// Whether any of these shells is running something.
+  static func busy(_ shells: [Int]) -> Bool {
+    if shells.isEmpty { return false }
+    let kids = kids()
+    return kids.isEmpty || shells.contains { kids[$0] != nil } // with no answer, it may be
+  }
+
+  /// Listening TCP ports per process tree. Ids in `skipRoot` ignore the root's own sockets (Claude's internal port).
+  static func scan(_ pids: [String: Int], skipRoot: Set<String> = []) -> [String: [Int]] {
+    guard !pids.isEmpty else { return [:] }
+    let kids = kids()
     let lsof = run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], timeout: 8)
     var byPid: [Int: Set<Int>] = [:]
     var cur = 0

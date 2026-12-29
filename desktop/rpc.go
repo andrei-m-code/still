@@ -146,18 +146,20 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 		return h.transcript(arg[struct{ ID string }](raw).ID), nil
 
 	case "update.check":
-		r, err := newer()
+		r, err := h.newer()
 		if r == nil || err != nil {
 			return nil, err
 		}
 		return map[string]string{"version": r.version}, nil
-	case "update.install": // answered once the new version is here; then Still quits, which may still ask
-		dir, err := fetchUpdate()
+	case "update.fetch", "update.install": // answered once the new version is here; to install it, Still then quits, which may still ask
+		v, err := h.prepare()
 		if err != nil {
 			return nil, err
 		}
-		go h.quitInto(dir)
-		return true, nil
+		if m == "update.install" {
+			go h.quitInto()
+		}
+		return map[string]string{"version": v}, nil
 	case "notify":
 		return h.notify(ui, raw)
 	case "appearance":

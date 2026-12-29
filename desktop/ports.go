@@ -3,6 +3,23 @@ package main
 
 import "slices"
 
+// shellsBusy says whether any of these shells is running something. With no answer, it may be.
+func shellsBusy(pids map[string]int) bool {
+	if len(pids) == 0 {
+		return false
+	}
+	kids := processKids()
+	if len(kids) == 0 {
+		return true
+	}
+	for _, p := range pids {
+		if len(kids[p]) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // scanPorts goes through each process tree. Ids in skipRoot leave out the root's own sockets (Claude's internal
 // port).
 func scanPorts(pids map[string]int, skipRoot []string) map[string][]int {

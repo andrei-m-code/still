@@ -20,8 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   var pendingOpen: String?
   /// An invite link opened before the page could take it.
   var pendingJoin: String?
-  /// The new version, fetched and checked, that takes this app's place as it quits.
-  var update: URL?
+  /// The new version, fetched and checked, that takes this app's place when it quits.
+  var update: Update.Ready?
 
   // MARK: lifecycle
 
@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       a.showsSuppressionButton = true
       if let again = busyWords["again"] { a.suppressionButton?.title = again }
       if a.runModal() != .alertFirstButtonReturn {
-        if let new = update { update = nil; Update.drop(new) }
+        update?.reopen = false
         return .terminateCancel
       }
       if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: "quitUnasked") }
@@ -570,6 +570,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       let pids = a["pids"] as? [String: Int] ?? [:]
       let skip = Set(a["skipRoot"] as? [String] ?? [])
       bg { Ports.scan(pids, skipRoot: skip) }
+    case "shells.busy": let pids = a["pids"] as? [String: Int] ?? [:]; bg { Ports.busy(Array(pids.values)) }
     case "claude.agents":
       Env.shared.whenReady {
         bg {
@@ -590,12 +591,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return NSNull() as Any
       }
     case "update.check": bg { try Update.newer().map { ["version": $0.version] } ?? NSNull() as Any }
-    case "update.install": // answered once the new version is here; then Still quits, which may still ask
-      work.addOperation {
+    case "update.fetch", "update.install": // answered once the new version is here; to install it, Still then quits, which may still ask
+      Update.queue.async {
         do {
-          let new = try Update.fetch()
-          reply(true)
-          DispatchQueue.main.async { self.update = new; NSApp.terminate(nil) }
+          var new = try Update.fetch(DispatchQueue.main.sync { self.update })
+          new.reopen = k == "update.install"
+          new.behind = a["behind"] as? Bool ?? false
+          reply(["version": new.version])
+          DispatchQueue.main.async { self.update = new; if new.reopen { NSApp.terminate(nil) } }
         } catch { fail("\(error)") }
       }
     case "dialog.folder":

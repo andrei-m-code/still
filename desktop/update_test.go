@@ -127,26 +127,36 @@ func TestFetchUpdate(t *testing.T) {
 	defer s.Close()
 	t.Setenv("STILL_RELEASES", s.URL)
 
-	dir, err := fetchUpdate()
-	if err != nil {
-		t.Fatal(err)
+	h := &host{hidden: true}
+	if v, err := h.prepare(); err != nil || v != "99.0.0" {
+		t.Fatal(v, err)
 	}
+	first := h.update.Load()
+	dir := first.dir
 	defer os.RemoveAll(dir)
+	if _, err := h.prepare(); err != nil || h.update.Load() != first {
+		t.Errorf("what is here already was fetched again: %v", err)
+	}
 	for n, want := range files {
 		if got, _ := os.ReadFile(filepath.Join(dir, n)); string(got) != want {
 			t.Errorf("%s is %q", n, got)
 		}
 	}
 
+	h.update.Store(nil)
 	sums = strings.Repeat("0", 64) + "  " + name + "\n"
-	if _, err := fetchUpdate(); err == nil {
+	if _, err := h.prepare(); err == nil || h.update.Load() != nil {
 		t.Error("a download with another checksum was taken")
 	}
 	if _, err := os.Stat(dir); err == nil {
 		t.Error("a refused download was left behind")
 	}
 	s.Close()
-	if _, err := fetchUpdate(); err != errNoReach {
+	if _, err := h.prepare(); err != errNoReach {
 		t.Errorf("with nothing there: %v", err)
+	}
+	t.Setenv("STILL_RELEASES", "")
+	if r, err := h.newer(); r != nil || err != nil {
+		t.Errorf("a hidden copy looked for a release: %v, %v", r, err)
 	}
 }

@@ -1,6 +1,6 @@
 // New versions of Still, as native/Update.swift has them on the Mac: a release's SHA256SUMS names its files and says
 // what each must hash to. The new files are fetched and checked while Still runs, into a folder beside its own, and
-// take their place once it has ended its sessions and is on its way out.
+// take their place whenever it closes, once its sessions have ended.
 package main
 
 import (
@@ -22,10 +22,17 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 type release struct{ version, file, hash string }
+
+// ready is a new version that is here and checked, in dir. reopen: Still is quitting for it, and opens again.
+type ready struct {
+	version, dir string
+	reopen       atomic.Bool
+}
 
 var (
 	errNoReach   = errors.New("Still’s downloads can’t be reached.")
@@ -46,7 +53,11 @@ func releaseFile() *regexp.Regexp {
 }
 
 // newer is the latest release if it is newer than this app, else nil.
-func newer() (*release, error) {
+func (h *host) newer() (*release, error) {
+	// A test copy that replaced itself would replace what was built to be tested.
+	if h.hidden && os.Getenv("STILL_RELEASES") == "" {
+		return nil, nil
+	}
 	sums, err := download("SHA256SUMS")
 	if err != nil {
 		return nil, err
@@ -116,14 +127,23 @@ func home() string {
 	return filepath.Dir(exe)
 }
 
-// fetchUpdate leaves the new version's files, checked, in a folder inside the app's own.
-func fetchUpdate() (string, error) {
-	r, err := newer()
+// prepare has the newest version here, checked, in a folder inside the app's own, and says which that is. One that
+// is here already stays when it is still the newest.
+func (h *host) prepare() (string, error) {
+	h.fetching.Lock()
+	defer h.fetching.Unlock()
+	r, err := h.newer()
 	if err != nil {
 		return "", err
 	}
 	if r == nil {
 		return "", errNotNewer
+	}
+	if u := h.update.Load(); u != nil && u.version == r.version {
+		return u.version, nil
+	}
+	if u := h.update.Swap(nil); u != nil {
+		os.RemoveAll(u.dir)
 	}
 	dir := filepath.Join(home(), ".update")
 	os.RemoveAll(dir)
@@ -158,7 +178,8 @@ func fetchUpdate() (string, error) {
 		os.RemoveAll(dir)
 		return "", err
 	}
-	return dir, nil
+	h.update.Store(&ready{version: r.version, dir: dir})
+	return r.version, nil
 }
 
 func appFile() string {
@@ -218,24 +239,33 @@ func unpack(data []byte, dir string) error {
 	}
 }
 
-// quitInto quits for the new version in dir. Whoever is asked about a working agent may say no: then nothing changes.
-func (h *host) quitInto(dir string) {
-	h.update = dir
+// quitInto quits for the new version and has it open again. Whoever is asked about a working agent may say no: then
+// it goes in when Still next closes.
+func (h *host) quitInto() {
+	u := h.update.Load()
+	if u == nil {
+		return
+	}
+	u.reopen.Store(true)
 	h.quit()
 	if !desk.left.Load() {
-		h.update = ""
-		os.RemoveAll(dir)
+		u.reopen.Store(false)
 	}
 }
 
-// install is the last thing Still does: it puts the new files in place and opens the app that is there then.
+// install is the last thing Still does: it puts a new version's files in place, if one is here, and opens the app
+// again when it closed for that.
 func (h *host) install() {
-	to := filepath.Dir(h.update)
-	if err := replace(h.update, to); err != nil {
+	u := h.update.Swap(nil)
+	if u == nil {
+		return
+	}
+	to := filepath.Dir(u.dir)
+	if err := replace(u.dir, to); err != nil {
 		log.Println("Still couldn’t be replaced:", err)
 	}
-	os.RemoveAll(h.update)
-	if h.hidden { // a test copy would come back on the screen
+	os.RemoveAll(u.dir)
+	if h.hidden || !u.reopen.Load() { // a test copy would come back on the screen
 		return
 	}
 	if err := exec.Command(filepath.Join(to, appFile())).Start(); err != nil {

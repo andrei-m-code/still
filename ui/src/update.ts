@@ -1,73 +1,97 @@
-// A new version of Still: looked for when Still opens and a few times a day, and offered in a card at the top right.
-// The card takes no keys and no focus: whoever is typing into a terminal would answer a dialog with their Return.
+// New versions of Still: looked for when Still opens and a few times a day, fetched, and put in place when it closes.
+// Still closes for one by itself, and opens again, once that costs nothing: nothing runs in it, nothing is half
+// written and nobody has touched it for a while. Until then a card at the top right says the version is here and can
+// restart into it. The card takes no keys and no focus: whoever is typing into a terminal would answer a dialog
+// with their Return.
 
 import { boot, rpc } from './bridge'
 import { button } from './form'
-import { save, ws } from './store'
+import { atRest, ws } from './store'
 import { alert, h, setKids } from './ui'
+import { unsaved } from './views'
 import { tr } from './words'
 
-const EVERY = 6 * 3600e3, LATER = 24 * 3600e3
+const EVERY = 6 * 3600e3, IDLE = 3 * 60e3
 const NEWEST = 'https://github.com/andrei-m-code/still/releases/latest'
 
 let card: HTMLElement | null = null
-let looked = 0, quietUntil = 0
-let fetching = false
+let looked = 0, touched = Date.now()
+/** The version whose card was put away with Later. */
+let quiet = ''
+let installing = false
+/** The version that is here, checked, and waits to be put in place. */
+let waiting = ''
 
 export function startUpdates(): void {
   if (boot.web) return
-  const look = () => { if (ws.settings.updates !== false && !fetching && Date.now() - looked > EVERY) void find().catch(() => {}) }
+  const look = () => { if (ws.settings.updates !== false && !installing && Date.now() - looked > EVERY) void find().catch(() => {}) }
   setTimeout(look, 5000) // sessions come back first
-  setInterval(look, 10 * 60e3)
+  setInterval(() => { look(); void slipIn() }, 60e3)
+  for (const e of ['keydown', 'pointerdown', 'pointermove', 'wheel']) window.addEventListener(e, () => { touched = Date.now() }, { capture: true, passive: true })
 }
 
-/** Offers a newer version, unless it was put off or skipped and nobody `asked`. Says whether there is one. */
+/** Restarts into the version that waits, when nobody would notice. */
+async function slipIn(): Promise<void> {
+  const shells: Record<string, number> = {}
+  const quietly = () => !!waiting && !installing && ws.settings.updates !== false && Date.now() - touched > IDLE && atRest(shells) && !unsaved()
+    && !document.body.classList.contains('fullscreen') // it would come back out of full screen
+    && !document.querySelector('#overlay > *, .upop:not(.update), input.rename')
+    && ![...document.querySelectorAll('textarea')].some(t => t.value && !t.classList.contains('xterm-helper-textarea'))
+  if (!quietly() || await rpc<boolean>('shells.busy', { pids: shells }).catch(() => true) || !quietly()) return
+  installing = true
+  waiting = '' // once is enough: should it not work out, the card is still there
+  await rpc('update.install', { behind: !document.hasFocus() }).catch(() => {})
+  installing = false
+}
+
+/** Fetches a newer version and says so, unless its card was put away and nobody `asked`. Says whether there is one. */
 async function find(asked = false): Promise<boolean> {
   looked = Date.now()
   const r = await rpc<{ version: string } | null>('update.check')
-  if (r && (asked || (r.version !== ws.settings.skipUpdate && Date.now() > quietUntil))) offer(r.version)
-  return !!r
+  if (!r) return false
+  // One that can't be fetched or put in place is offered all the same: pressing the button then says why.
+  const ready = ws.settings.updates !== false && await rpc('update.fetch').then(() => true, () => false)
+  waiting = ready ? r.version : ''
+  if (!installing && (asked || r.version !== quiet)) show(r.version, ready)
+  return true
 }
 
 /** Check for Updates, from the menu or the palette: it answers whatever it finds. */
 export async function checkUpdates(): Promise<void> {
-  if (fetching) return
+  if (installing) return
   try {
     if (!await find(true)) void alert(tr('Still is up to date'), tr('You have {version}, the newest version.', { version: boot.version }))
   } catch (e) { void alert(tr('Couldn’t check for updates'), (e as Error).message) }
 }
 
-function close(): void { card?.remove(); card = null }
-
-function offer(version: string): void {
+function show(version: string, ready: boolean): void {
   if (!card) {
     card = h('div', { class: 'upop update', role: 'dialog', onmousedown: (e: MouseEvent) => e.preventDefault() }) // the terminal keeps the keyboard
     document.body.append(card)
   }
-  const title = tr('Still {version} is available', { version })
+  const title = ready ? tr('Still {version} is ready', { version }) : tr('Still {version} is available', { version })
   card.setAttribute('aria-label', title)
-  const go = button(fetching ? tr('Downloading…') : tr('Update and Restart'), () => void install(version), true)
-  const later = button(tr('Later'), () => { quietUntil = Date.now() + LATER; close() })
-  go.disabled = later.disabled = fetching
-  const link = (text: string, run: () => void) => h('button', { class: 'cl-link', onclick: run }, text)
+  const go = button(ready ? tr('Restart Now') : installing ? tr('Downloading…') : tr('Update and Restart'), () => void install(version, ready), true)
+  const later = button(tr('Later'), () => { quiet = version; card?.remove(); card = null })
+  go.disabled = later.disabled = installing
   setKids(card, [
     h('div', { class: 'cl-title' }, h('b', null, title),
-      h('span', null, tr('You have {version}. Still restarts to update, and your sessions come back.', { version: boot.version }))),
+      h('span', null, ready ? tr('It’s there the next time you open Still. Restart now to have it at once: your sessions come back.')
+        : tr('You have {version}. Still restarts to update, and your sessions come back.', { version: boot.version }))),
     h('div', { class: 'cl-acts' }, go, later),
-    ...(fetching ? [] : [h('div', { class: 'cl-links' }, link(tr('What’s New'), openNewest),
-      link(tr('Skip This Version'), () => { ws.settings.skipUpdate = version; save(); close() }))]),
+    h('div', { class: 'cl-links' }, h('button', { class: 'cl-link', onclick: openNewest }, tr('What’s New'))),
   ])
 }
 
 const openNewest = (): void => { void rpc('open.url', { url: NEWEST }) }
 
 /** Answered once the new version is here: then Still quits. It may still ask about a working agent, and stay. */
-async function install(version: string): Promise<void> {
-  fetching = true
-  offer(version)
+async function install(version: string, ready: boolean): Promise<void> {
+  installing = true
+  show(version, ready)
   let why = ''
   try { await rpc('update.install') } catch (e) { why = (e as Error).message }
-  fetching = false
-  offer(version)
+  installing = false
+  show(version, ready || !why)
   if (why && await alert(tr('Still couldn’t update'), why, [tr('Open Download Page'), tr('Cancel')]) === 0) openNewest()
 }

@@ -1130,6 +1130,9 @@ function promptEmpty(t: TermView): boolean {
 onInput((sid, d) => {
   const r = rt(sid), asks = r.attn && r.attn.kind !== 'failed' ? r.attn : undefined
   if (d.includes('\r')) r.turn = true
+  // Keys that write nothing come as escape sequences, and so does a paste, which writes.
+  if (d.startsWith('\x1b[200~') || d >= ' ') r.draft = !d.endsWith('\r')
+  else if (/^[\r\x03\x15]/.test(d)) r.draft = false // sent, interrupted or wiped
   if (!asks) return
   const fresh = !asks.acked
   if (r.agent === 'needs' && (sess(sid)?.kind === 'codex' ? fresh : asks.kind === 'input' && /^[1-9\r]$/.test(d))) {

@@ -50,6 +50,9 @@ export async function mayClose(key: string): Promise<boolean> {
   return await alert(tr('Discard your changes to {label}?', { label: d.label() }), tr('They haven’t been saved.'), [tr('Discard'), tr('Cancel')], 0) === 0
 }
 
+/** Whether a document has edits that aren't saved. */
+export const unsaved = (): boolean => [...docs.values()].some(d => d.dirty)
+
 export function refreshDocs(): void {
   for (const d of docs.values()) if (d.el.isConnected) d.refresh()
 }

@@ -106,8 +106,8 @@ export interface Settings {
   /** Pieces turned off in Settings: the sidebar's `btn.<agent>`, `usage.<agent>.session`, `usage.<agent>.week`
    *  and `git.changes` (the count of uncommitted files), and the toolbar's `btn.awake`. */
   hide?: string[]
-  /** Off: Still doesn't look for new versions of itself. `skipUpdate` is one not to be offered again. */
-  updates?: false; skipUpdate?: string
+  /** Off: Still doesn't update by itself, nor look for new versions. */
+  updates?: false
   /** How the Sessions list shows projects: as headings over their sessions, or (`tree`) as rows with their sessions indented. */
   projects?: 'tree'
   /** How fine the grid is that windows snap to in a custom layout. Unset is medium. */
@@ -334,6 +334,8 @@ export interface Rt {
   /** The limits this run's status line last reported, to tell news from a figure said again. Empty for a run
    *  started here that has reported none yet; not set for one that was already going, whose first may be old. */
   limits?: string
+  /** Something typed or pasted into its terminal hasn't been sent with Return. */
+  draft?: boolean
   /** Antigravity's last word on where it is (OSC 7501), and since when. Unset until it has said something. */
   said?: { state: string; at: number }
 }
@@ -418,6 +420,21 @@ export function isWorking(sid: string): boolean {
   const s = sess(sid), r = rt(sid)
   if (!isAgent(s?.kind) || !isLive(sid) || r.state === 'starting' || r.agent === 'needs' || (r.attn && !r.attn.acked)) return false
   return r.agent === 'working' || !!s?.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
+}
+
+/** Whether closing Still and opening it again would cost nothing: every agent here is done and waits, with nothing
+ *  of its own running behind it, no process runs, and nothing typed waits to be sent. `shells` gets the shells'
+ *  programs, which may be running something. */
+export function atRest(shells: Record<string, number>): boolean {
+  for (const id in ws.sessions) {
+    const s = ws.sessions[id], r = rt(id)
+    if (s.host || !isLive(id)) continue
+    if (r.state === 'starting' || r.draft || s.kind === 'process') return false
+    const child = s.runs[s.runs.length - 1]?.child
+    if (s.kind === 'shell') { if (!child) return false; shells[id] = child }
+    else if (r.agent === 'unknown' || r.agent === 'needs' || isWorking(id) || (r.attn && !r.attn.acked) || s.tasks?.some(t => t.state === 'running')) return false
+  }
+  return true
 }
 
 // The native side is told only when a value changes: this is called on every change of state. A page that has
