@@ -46,8 +46,120 @@ var (
 
 // absent is the saved workspace in the hands of a Still with no window.
 type absent struct {
-	h  *host
-	ws map[string]any
+	h   *host
+	ws  map[string]any
+	was *order // how the page wrote it
+}
+
+// order is the order of a JSON document's keys, which a map loses. The page lists some of what it saves in the
+// order it is saved in (canvases, archived sessions), so what is written back keeps it.
+type order struct {
+	keys  []string
+	kids  map[string]*order
+	items []*order
+}
+
+func orderOf(dec *json.Decoder) (*order, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	o := &order{}
+	switch tok {
+	case json.Delim('{'):
+		o.kids = map[string]*order{}
+		for dec.More() {
+			k, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			key, _ := k.(string)
+			kid, err := orderOf(dec)
+			if err != nil {
+				return nil, err
+			}
+			if _, twice := o.kids[key]; !twice {
+				o.keys = append(o.keys, key)
+			}
+			o.kids[key] = kid
+		}
+	case json.Delim('['):
+		for dec.More() {
+			kid, err := orderOf(dec)
+			if err != nil {
+				return nil, err
+			}
+			o.items = append(o.items, kid)
+		}
+	default:
+		return nil, nil
+	}
+	_, err = dec.Token() // what closes it
+	return o, err
+}
+
+// write is v as JSON, its keys in the order they had: new ones come after, by name.
+func write(out *bytes.Buffer, v any, was *order) error {
+	switch x := v.(type) {
+	case map[string]any:
+		keys, seen := make([]string, 0, len(x)), make(map[string]bool, len(x))
+		if was != nil {
+			for _, k := range was.keys {
+				if _, ok := x[k]; ok {
+					keys, seen[k] = append(keys, k), true
+				}
+			}
+		}
+		had := len(keys)
+		for k := range x {
+			if !seen[k] {
+				keys = append(keys, k)
+			}
+		}
+		sort.Strings(keys[had:])
+		out.WriteByte('{')
+		for i, k := range keys {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			if err := write(out, k, nil); err != nil {
+				return err
+			}
+			out.WriteByte(':')
+			var kid *order
+			if was != nil {
+				kid = was.kids[k]
+			}
+			if err := write(out, x[k], kid); err != nil {
+				return err
+			}
+		}
+		out.WriteByte('}')
+	case []any:
+		out.WriteByte('[')
+		for i, item := range x {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			var kid *order
+			if was != nil && i < len(was.items) {
+				kid = was.items[i]
+			}
+			if err := write(out, item, kid); err != nil {
+				return err
+			}
+		}
+		out.WriteByte(']')
+	default:
+		var one bytes.Buffer
+		enc := json.NewEncoder(&one)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(x); err != nil {
+			return err
+		}
+		out.Write(bytes.TrimSuffix(one.Bytes(), []byte("\n")))
+	}
+	return nil
 }
 
 // inWorkspace does something with the workspace as it is saved now, unless a Still with a window has it.
@@ -71,17 +183,19 @@ func (h *host) inWorkspace(do func(k *absent) error) error {
 	if err := dec.Decode(&ws); err != nil || fmt.Sprint(ws["v"]) != "1" {
 		return errUnread // and it is never written over
 	}
-	return do(&absent{h: h, ws: ws})
+	was, err := orderOf(json.NewDecoder(bytes.NewReader(raw)))
+	if err != nil {
+		return errUnread
+	}
+	return do(&absent{h: h, ws: ws, was: was})
 }
 
 func (k *absent) save() error {
 	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(k.ws); err != nil {
+	if err := write(&out, k.ws, k.was); err != nil {
 		return err
 	}
-	return k.h.save(strings.TrimSuffix(out.String(), "\n"))
+	return k.h.save(out.String())
 }
 
 // own are this computer's sessions by id: one with a host is on a server, and that server's.

@@ -165,8 +165,11 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 	if rec := lastRun(n.session("claudework01")); rec["titled"] != true || rec["dark"] != nil || rec["busy"] != nil || rec["child"] == nil {
 		t.Errorf("its run is saved as %v", rec)
 	}
-	// What the page saved and this doesn't know of is as it was written.
-	if raw := n.raw(); !strings.Contains(raw, `"big":12345678901234567890`) || !strings.Contains(raw, `"a":1.50`) || !strings.Contains(raw, `"b":"<&>"`) {
+	// What the page saved and this doesn't know of is as it was written, and everything in the order it was in:
+	// the page lists some things in that order.
+	if raw := n.raw(); !strings.HasPrefix(raw, `{"v":1,"big":12345678901234567890,"keep":{"a":1.50,"b":"<&>"},"settings":{"theme":"system","hide":[`) ||
+		!strings.Contains(raw, `"sessions":{"shellcutoff1":{"kind":"shell","name":"sh","cwd":`) || !strings.Contains(raw, `"started":1,"busy":"working","titled":true,"ended":`) ||
+		strings.Index(raw, `"stopped00001"`) > strings.Index(raw, `"archived0001"`) {
 		t.Errorf("the rest of the workspace changed: %s", raw)
 	}
 
