@@ -16,7 +16,7 @@ import { hear } from './lang'
 import { tr, type Constant } from './words'
 
 interface SPerson { id: string; name: string; email?: string; avatar?: string; admin?: boolean }
-interface SProject { id: string; name: string; path: string }
+interface SProject { id: string; name: string; path: string; paused?: boolean }
 interface SSession {
   id: string; project: string; owner: string; kind: Kind; name: string; cwd: string
   runs?: { id: string; by: string; started: number }[]; created: number; rev: number
@@ -68,6 +68,10 @@ export function deviceOf(host: string, me: string): 'phone' | 'computer' | undef
 
 /** The server a session is shared through: the one it lives on, or the one that shows it from this computer. */
 export const sharedOn = (s: Session | undefined): string | undefined => s?.host ?? proj(s?.project)?.shared?.host
+
+/** The server to ask about a session and to send its messages through: the one it lives on, or for one of this computer's
+ *  own that is shared, the one that shows it to the others. That one knows who wrote what, and keeps two who write apart. */
+export const through = (s: Session): string | undefined => s.host ?? (isOnline(sharedOn(s)) ? sharedOn(s) : undefined)
 
 /** Who types in a session now, if it is someone else. */
 export function typist(sid: string): string | undefined {
@@ -307,7 +311,7 @@ export const CLOUD = 'https://stilldesk.dev'
 export interface CloudAccount { id: string; name: string; email: string; standing: string; may: boolean; left: string; price?: string }
 /** Someone who was invited to a computer: `in` once they accepted, `late` when they didn't in time. */
 export interface Guest { id: string; email: string; name?: string; in?: boolean; late?: boolean; paused?: boolean }
-export interface CloudComputer { id: string; name: string; os?: string; online: boolean; summary: string; people?: Guest[] }
+export interface CloudComputer { id: string; name: string; os?: string; online: boolean; summary: string; people?: Guest[]; /** Somebody else's, who invited you to it. */ guest?: boolean }
 interface Listing { url: string; account: CloudAccount; computers: CloudComputer[]; here?: Here }
 interface Here { computer: string; hand: string; on: boolean; shared: boolean }
 
@@ -372,7 +376,23 @@ export async function removeGuest(g: Guest): Promise<void> {
   if (await alert(tr('Remove {name}?', { name: g.name || g.email }), tr('What they have open closes at once, and the sessions they started stop.'), [tr('Remove'), tr('Cancel')], 0) === 0) await people('remove', { id: g.id })
 }
 
-export async function people(act: 'invite' | 'pause' | 'remove', of: { id: string; email?: string; on?: boolean }): Promise<{ link?: string } | undefined> {
+/** Calls a computer of the account something else, for everyone who opens it. */
+export async function renameComputer(c: CloudComputer): Promise<void> {
+  const v = await prompt(tr('Rename computer'), tr('Everyone who can open it sees this name.'), [{ value: c.name }], tr('Rename'))
+  const name = v?.[0].trim()
+  if (name && name !== c.name) await people('rename', { id: c.id, name })
+}
+
+/** Keeps a project from everyone but you, or shares it with them again. What runs in it runs on. */
+export async function pauseProject(p: Project): Promise<void> {
+  const { host, id } = p.shared!
+  try { await rpc('project.update', { host, id, paused: !p.paused }) } catch (e) {
+    const old = /needs a name/.test(String((e as { said?: string }).said)) // from before it could
+    toast(old ? tr('Update Still on that computer first.') : String((e as Error).message), true)
+  }
+}
+
+export async function people(act: 'invite' | 'rename' | 'pause' | 'remove', of: { id: string; email?: string; name?: string; on?: boolean }): Promise<{ link?: string } | undefined> {
   try {
     const r = await rpc<{ link?: string }>('cloud.people', { act, ...of })
     await followCloud(true)
@@ -619,6 +639,7 @@ function drop(p: Project): void {
   for (const sid of [...p.sessions]) if (sess(sid)?.host) forget(sid)
   delete p.shared
   delete p.own
+  delete p.paused
 }
 
 function putProject(h: Host, x: SProject): void {
@@ -628,10 +649,12 @@ function putProject(h: Host, x: SProject): void {
     p = ws.projects.find(q => !q.shared && q.roots.some(r => !r.host && samePath(r.path, x.path)))
     if (p) { p.own = true; p.shared = { host: h.id, id: x.id } }
   }
+  if (p) p.paused = x.paused || undefined
   if (p?.own) return // its name and folders are this computer's
   if (!p) {
     const cid = uid(), g = newGroup()
     p = { id: uid(), name: x.name, canvas: cid, sessions: [], open: true, shared: { host: h.id, id: x.id }, roots: [{ id: uid(), path: x.path, name: basename(x.path), host: h.id }] }
+    p.paused = x.paused || undefined
     ws.projects.push(p)
     ws.canvases[cid] = { id: cid, name: p.name, project: p.id, tree: g, focus: g.id }
     ws.active ??= cid

@@ -4,8 +4,10 @@ import {
   focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, setAwake, setWindows, stop,
 } from './actions'
 import { cycleTab, focusDir, moveActive, stepGridSize } from './canvas'
+import { asText } from './chat'
 import { activeView, currentView, focusedGroup, groups, redoLayout, undoLayout, vkey } from './layout'
 import { openPalette } from './palette'
+import { turnSession } from './reader'
 import { openSettings } from './settings'
 import { setMode, toggleSidebar } from './sidebar'
 import { talkShortcut } from './talkpanel'
@@ -104,6 +106,7 @@ export function runCommand(id: string): void {
       break
     }
     case 'clearTerminal': if (sid) terms.get(sid)?.term.clear(); break
+    case 'toggleText': if (sid) turnSession(sid, asText(sess(sid))); break
     case 'stopSession': if (sid) void stop(sid); break
     case 'resumeSession': if (sid) void resume(sid); break
     case 'renameSession': {

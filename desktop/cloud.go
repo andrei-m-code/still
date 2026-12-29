@@ -252,8 +252,8 @@ func (c *connector) cloudShare(on bool) (any, error) {
 }
 
 // cloudPeople changes who may open a computer of the account: invite someone by email to the computer id, or pause
-// (on) or remove the person id.
-func (c *connector) cloudPeople(act, id, email string, on bool) (any, error) {
+// (on) or remove the person id. And what that computer is called (rename).
+func (c *connector) cloudPeople(act, id, email, name string, on bool) (any, error) {
 	at := c.signedIn()
 	if at == nil {
 		return nil, errors.New("Sign in to Still Cloud first.")
@@ -263,6 +263,8 @@ func (c *connector) cloudPeople(act, id, email string, on bool) (any, error) {
 	switch act {
 	case "invite":
 		path, body = "/app/computers/"+url.PathEscape(id)+"/invite", map[string]string{"email": email}
+	case "rename":
+		path, body = "/app/computers/"+url.PathEscape(id)+"/rename", map[string]string{"name": name}
 	case "pause", "remove":
 		path = "/app/people/" + url.PathEscape(id) + "/" + act
 	default:

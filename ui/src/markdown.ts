@@ -29,10 +29,12 @@ export const task = (status: string, words: (Node | string)[], attrs: Record<str
 
 const link = (url: string, label: string) => h('a', { onclick: () => void rpc('open.url', { url }) }, label)
 
-function inline(s: string): (Node | string)[] {
+/** The parts of a line. In `plain` text only its addresses are more than text. */
+export function inline(s: string, plain = false): (Node | string)[] {
   const out: (Node | string)[] = []
   let at = 0
   for (const m of s.matchAll(TOKEN)) {
+    if (plain && m[5] === undefined) continue
     out.push(s.slice(at, m.index))
     at = m.index + m[0].length
     if (m[1] !== undefined) out.push(h('code', null, m[1]))

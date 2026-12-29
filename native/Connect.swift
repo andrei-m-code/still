@@ -228,13 +228,13 @@ final class Connect {
   }
 
   /// Who may open a computer of the account: `invite` someone by `email` to the computer `id`, or `pause` (`on`) or
-  /// `remove` the person `id`.
-  func cloudPeople(_ act: String, id: String, email: String, on: Bool, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+  /// `remove` the person `id`. And what that computer is called (`rename`).
+  func cloudPeople(_ act: String, id: String, email: String, name: String, on: Bool, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
     let named = !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
     guard let c = cloud else { fail("Sign in to Still Cloud first."); return }
-    guard ["invite", "pause", "remove"].contains(act), named else { fail("Bad request"); return }
-    let path = act == "invite" ? "app/computers/\(id)/invite" : "app/people/\(id)/\(act)"
-    ask((c.url, c.token), path, post: act == "invite" ? ["email": email] : ["on": on]) { res in
+    guard ["invite", "rename", "pause", "remove"].contains(act), named else { fail("Bad request"); return }
+    let path = "app/\(act == "invite" || act == "rename" ? "computers" : "people")/\(id)/\(act)"
+    ask((c.url, c.token), path, post: act == "invite" ? ["email": email] : act == "rename" ? ["name": name] : ["on": on]) { res in
       guard let (code, o) = res else { fail("Still Cloud can’t be reached."); return }
       if code == 200 { reply(o) } else { fail(o["error"] as? String ?? "Still Cloud can’t be reached.") }
     }

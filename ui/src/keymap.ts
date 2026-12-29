@@ -53,6 +53,7 @@ const ALL: Named[] = [
   { id: 'redoLayout', label: 'Redo Layout Change', key: 'Cmd+Shift+Z', win: 'Ctrl+Shift+Y', group: 'Canvas' },
   { id: 'returnToTerminal', label: 'Return to Terminal', key: 'Cmd+Escape', win: 'Ctrl+`', group: 'Canvas' },
   { id: 'find', label: 'Find in Pane', key: 'Cmd+F', win: 'Ctrl+Shift+F', group: 'Pane' },
+  { id: 'toggleText', label: 'Switch Between Terminal and Text', key: 'Cmd+Shift+C', win: 'Ctrl+Shift+U', group: 'Pane' },
   { id: 'editFile', label: 'Edit File', key: 'Cmd+E', win: 'Ctrl+E', group: 'Pane' },
   { id: 'openInEditor', label: 'Open File in Editor', key: 'Cmd+Shift+E', win: 'Ctrl+Shift+E', group: 'Pane' },
   { id: 'clearTerminal', label: 'Clear Scrollback', group: 'Pane' },

@@ -1,4 +1,5 @@
-// Package chat reads an agent's conversation, Claude's or Antigravity's, from its transcript: what a reader needs of it, and no more.
+// Package chat reads an agent's conversation from its transcript: what a reader needs of it, and no more. The Mac app
+// does the same in native/Chat.swift: a change to one goes into both.
 package chat
 
 import (
@@ -12,6 +13,17 @@ import (
 
 // window is the most of a transcript one read takes.
 const window = 32 << 20
+
+// Of reads the conversation of an agent, by the kind of its session, the way that agent writes it down.
+func Of(kind, path string, from, tail int) map[string]any {
+	switch kind {
+	case "agy":
+		return ReadAntigravity(path, from, tail)
+	case "codex":
+		return ReadCodex(path, from, tail)
+	}
+	return Read(path, from, tail)
+}
 
 // Read returns the conversation in the transcript (JSONL) at path from byte offset from: prompts, replies,
 // tool calls (with what an edit took out and put in, the questions asked and the plans and tasks made) and
@@ -259,8 +271,7 @@ func clean(s string) string {
 func toolArg(input map[string]any) string {
 	for _, k := range []string{"description", "command", "file_path", "path", "pattern", "url", "query", "skill", "task_id", "prompt"} {
 		if v := text(input[k]); v != "" {
-			first, _, _ := strings.Cut(strings.TrimLeft(v, "\r\n"), "\n")
-			return cut(strings.TrimRight(first, "\r"), 240)
+			return firstLine(v)
 		}
 	}
 	for _, q := range array(input["questions"]) { // what AskUserQuestion asks

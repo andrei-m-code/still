@@ -34,6 +34,8 @@ function said(e: Entry, who: Node): (Node | string)[] {
       case 'user.remove': return [tr('{who} removed the account {what}', v), detail]
       case 'project.add': return [tr('{who} added the project {what}', v), project]
       case 'project.rename': return [tr('{who} renamed a project to {what}', v), project]
+      case 'project.pause': return [tr('{who} paused {what} for others', v), project]
+      case 'project.resume': return [tr('{who} shared {what} with others again', v), project]
       case 'project.remove': return [tr('{who} stopped sharing {what}', v), project]
       case 'session.start': return [tr('{who} started {what}', v), session]
       case 'session.stop': return [tr('{who} stopped {what}', v), session]

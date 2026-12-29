@@ -29,6 +29,12 @@ func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, er
 			From int
 		}](raw)
 		return chat.Read(native(a.Path), a.From, 0), true, nil
+	case "session.chat": // of a session here; one on a server is asked of that server
+		a := arg[struct {
+			Kind, ID   string
+			From, Tail int
+		}](raw)
+		return h.conversation(a.Kind, a.ID, a.From, min(a.Tail, 8<<20)), true, nil
 	case "agent.defaults":
 		switch arg[pathArg](raw).Kind {
 		case "codex":

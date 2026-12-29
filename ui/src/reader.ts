@@ -1,17 +1,18 @@
-// A session that runs on another computer, read as its conversation. A terminal has one size, one place it is
-// scrolled to and one line to type on, for everyone who has it open. The conversation is drawn here from what the
-// agent wrote down: it wraps to this window, scrolls by itself, and what is written under it stays this person's
-// until it is sent, whole (`session.say`). The terminal goes on beneath it, a click away, for what only it shows.
-// Codex, whose conversation isn't read yet, and shells have their terminal alone.
+// A session as text of one's own. A terminal has one size, one place it is scrolled to and one line to type on, for
+// everyone who has it open. An agent's conversation is drawn here from what the agent wrote down (chat.ts), and what
+// a shell or a process printed from the terminal's own lines (lines.ts): it wraps to this window, scrolls by itself,
+// and what is written under it stays this person's until it is sent, whole. The terminal goes on beneath it, a click
+// away, for what only it shows. Which of the two shows is each person's choice, for each session.
 
-import { promptEmpty, resume } from './actions'
+import { promptEmpty, resume, start } from './actions'
 import { rpc } from './bridge'
-import { type Chat, type Sent, chat, told } from './chat'
-import { isOnline, typist, whyAway, write } from './connect'
+import { type Chat, type Sent, asText, chat, told } from './chat'
+import { isOnline, through, typist, whyAway, write } from './connect'
 import { writing } from './faces'
+import { lines } from './lines'
 import { Asking, menuCard, takesWords } from './menu'
 import { type Session, afterRender, agentName, canRun, isLive, isWorking, lastRun, person, rt, save, sess } from './store'
-import { type TermView, termFor } from './term'
+import { type TermView, termFor, terms } from './term'
 import { h, icon, kindIcon, setKids, toast } from './ui'
 import { tr } from './words'
 
@@ -26,9 +27,12 @@ export class Reader {
   private readonly go = h('button', { class: 'reader-go', title: tr('Send'), 'aria-label': tr('Send'), onclick: () => { this.submit(); this.focus() } }, icon('arrowUp'))
   private readonly el: HTMLElement
   /** Which of the two shows, at the same place over both. */
-  private readonly flip = h('div', { class: 'seg reader-flip' },
-    h('button', { title: tr('The conversation: it scrolls and wraps for you alone'), 'aria-label': tr('Conversation'), onclick: () => this.turn(false) }, icon('chat')),
-    h('button', { title: tr('The terminal: everyone shares it'), 'aria-label': tr('Terminal'), onclick: () => this.turn(true) }, icon('shell')))
+  private readonly flip: HTMLElement
+  /** The way to one's own place in the text, for who tried to scroll a screen that is somebody else's. */
+  private readonly apart = h('button', { class: 'reader-apart', onclick: () => this.turn(false) }, icon('chat'), tr('Scroll in the Conversation'))
+  private apartTimer = 0
+  /** An agent's conversation can be read. What anything else shows is what its terminal printed. */
+  private readonly agent: boolean
   /** Back to the newest, once you have scrolled away from it. */
   private readonly latest = h('button', { class: 'reader-latest', onclick: () => this.talk.toEnd() }, icon('arrowDown'), h('span', null, tr('New messages')))
   private readonly company = h('div', { class: 'reader-with' })
@@ -42,13 +46,20 @@ export class Reader {
   private old = false
 
   constructor(private readonly sid: string, private readonly t: TermView) {
-    this.talk = chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, {
-      empty: this.greeting,
-      away: (on, news) => { this.latest.classList.toggle('on', on); this.latest.classList.toggle('news', news) },
-    })
+    const s = sess(sid), agent = this.agent = told(s)
+    const away = (on: boolean, news: boolean) => { this.latest.classList.toggle('on', on); this.latest.classList.toggle('news', news && agent) }
+    this.talk = agent
+      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away })
+      : lines(t, { away }, () => this.turn(true))
+    const show = (glyph: string, name: string, title: string, terminal: boolean) => h('button', { title, 'aria-label': name, onclick: () => this.turn(terminal) }, icon(glyph))
+    this.flip = h('div', { class: 'seg reader-flip' },
+      agent ? show('chat', tr('Conversation'), tr('The conversation: it scrolls and wraps for you alone'), false) : show('lines', tr('Text'), tr('The text: it scrolls and wraps for you alone'), false),
+      show('shell', tr('Terminal'), s && through(s) ? tr('The terminal: everyone shares it') : tr('Terminal'), true))
     this.asking = new Asking(sid, d => this.type(d), () => this.watch())
     this.box.addEventListener('input', () => { this.grow(); write(sid, !!this.box.value.trim()) })
     this.box.addEventListener('keydown', e => {
+      // Ctrl+C stops what a shell runs, as in the terminal, but where text is marked for copying.
+      if (!agent && e.ctrlKey && e.code === 'KeyC' && !e.metaKey && !e.altKey && this.box.selectionStart === this.box.selectionEnd && getSelection()?.isCollapsed) { e.preventDefault(); this.type('\x03') }
       if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.submit() }
       // With nothing written, a choice's number takes it, and the page keys turn the pages above.
@@ -62,11 +73,12 @@ export class Reader {
     })
     // A press beside the words puts the keyboard in the box.
     const compose = h('div', { class: 'reader-box', onclick: () => this.box.focus() }, this.box, this.go)
-    this.el = h('div', { class: 'reader' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, compose, this.company))
+    compose.hidden = s?.kind === 'process' // it reads no commands: what it does read is the terminal's
+    this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, compose, this.company))
   }
 
-  /** Whether the conversation is what shows, and has the keyboard. */
-  get on(): boolean { return !!this.body && !this.old && !sess(this.sid)?.asTerminal }
+  /** Whether the text is what shows, and has the keyboard. */
+  get on(): boolean { return !!this.body && !this.old && asText(sess(this.sid)) }
 
   mount(body: HTMLElement): void {
     this.body = body
@@ -82,7 +94,24 @@ export class Reader {
     this.closeFind()
     this.el.remove()
     this.flip.remove()
+    this.apart.remove()
     this.body = undefined
+  }
+
+  /** Someone scrolls the terminal of a session that isn't theirs, which would move it for everyone: their own place is
+   *  in the text. Says so for a moment. */
+  aside(): void {
+    if (!this.body || this.old || !this.agent) return
+    if (!this.apart.isConnected) this.body.append(this.apart)
+    clearTimeout(this.apartTimer)
+    this.apartTimer = window.setTimeout(() => this.apart.remove(), 3500)
+  }
+
+  /** Puts words where one writes, such as the paths of files dropped here. */
+  insert(text: string): void {
+    this.box.setRangeText(text, this.box.selectionStart, this.box.selectionEnd, 'end')
+    this.grow()
+    this.focus()
   }
 
   focus(): void {
@@ -104,10 +133,12 @@ export class Reader {
     this.focus()
   }
 
-  private turn(terminal: boolean): void {
+  turn(terminal: boolean): void {
+    this.apart.remove()
     const s = sess(this.sid)
     if (!s) return
-    s.asTerminal = terminal || undefined
+    s.asTerminal = undefined
+    if (asText(s) === terminal) s.asTerminal = terminal
     save()
     this.paint()
     this.t.focus()
@@ -119,10 +150,11 @@ export class Reader {
     this.el.hidden = !on
     this.flip.hidden = this.old
     this.flip.classList.toggle('over', !on)
+    this.flip.classList.toggle('own', !s?.host) // over a terminal of one's own it waits for the pointer
     ;[...this.flip.children].forEach((b, i) => b.classList.toggle('on', on === !i))
     const agent = agentName(s?.kind ?? 'claude')
-    this.greeting.replaceChildren(icon(kindIcon(s?.kind ?? 'claude')), h('b', null, s?.name ?? ''), h('p', null, tr('Write to {agent} below. Only you see it until you send it.', { agent })))
-    this.box.placeholder = tr('Message {agent}', { agent })
+    this.greeting.replaceChildren(icon(kindIcon(s?.kind ?? 'claude')), h('b', null, s?.name ?? ''), h('p', null, s && through(s) ? tr('Write to {agent} below. Only you see it until you send it.', { agent }) : tr('Write to {agent} below.', { agent })))
+    this.box.placeholder = this.agent ? tr('Message {agent}', { agent }) : tr('Type a command')
     this.box.setAttribute('aria-label', this.box.placeholder)
     // A pane is put together before it is in the page, where nothing scrolls yet.
     if (on) afterRender(() => { if (this.on) this.talk.start() })
@@ -137,12 +169,12 @@ export class Reader {
     if (!this.on) return
     const s = sess(this.sid)
     if (!s) return
-    this.asking.look()
+    if (this.agent) this.asking.look()
     const theme = this.t.el.style.cssText // of its own, when the session has one
     if (this.el.style.cssText !== theme) this.el.style.cssText = theme
     setKids(this.company, writing(this.sid) as HTMLElement[])
     const r = rt(this.sid)
-    const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), r.state, isLive(this.sid), isWorking(this.sid), isOnline(s.host), whyAway(s.host!), r.attn?.msg])
+    const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), r.state, isLive(this.sid), isWorking(this.sid), s.host && [isOnline(s.host), whyAway(s.host)], r.attn?.msg])
     if (key !== this.seen) { this.seen = key; this.talk.foot(...this.standing(s)) }
     void this.pump()
   }
@@ -150,8 +182,9 @@ export class Reader {
   /** What stands under the conversation: that the agent works, waits for an answer, or has ended. */
   private standing(s: Session): Node[] {
     const line = (...kids: (Node | string)[]) => h('div', { class: 'm-state' }, ...kids)
-    if (rt(this.sid).state === 'unreachable' || !isOnline(s.host)) return [line(whyAway(s.host!))]
-    if (!isLive(this.sid)) return [line(tr('Not running'), canRun(s) ? h('button', { class: 'btn', onclick: () => void resume(this.sid) }, tr('Resume')) : '')]
+    if (s.host && (rt(this.sid).state === 'unreachable' || !isOnline(s.host))) return [line(whyAway(s.host))]
+    if (!isLive(this.sid)) return [line(tr('Not running'), canRun(s) ? h('button', { class: 'btn', onclick: () => void (this.agent ? resume : start)(this.sid) }, this.agent ? tr('Resume') : tr('Start')) : '')]
+    if (!this.agent) return []
     if (this.asking.menu) return [menuCard(this.asking.menu, { press: this.asking.press, words: () => this.box.focus() }, this.asking.waits())]
     if (this.asking.unread()) {
       return [h('div', { class: 'm-ask' }, h('b', null, rt(this.sid).attn?.msg || tr('Waiting for your answer')), h('button', { class: 'btn', onclick: () => this.turn(true) }, tr('Answer in Terminal')))]
@@ -178,7 +211,7 @@ export class Reader {
   }
 
   private submit(): void {
-    const text = this.box.value.trim(), menu = this.asking.menu
+    const text = this.agent ? this.box.value.trim() : this.box.value, menu = this.asking.menu
     if (!text) return
     if (!isLive(this.sid)) { toast(tr('Not running')); return }
     // Return at a dialog takes the choice its cursor is on: only words for a choice that asks for them go to one.
@@ -200,8 +233,8 @@ export class Reader {
     if (!m || !run || this.sending || Date.now() < (m.after ?? 0)) return
     const back = h('button', { onclick: () => this.takeBack(m) }, tr('Take Back'))
     if (!isLive(this.sid)) return m.bubble.say(tr('Not running'), back)
-    if (!isOnline(s.host) || !t.live || t.replaying) return m.bubble.say(tr('Waits for the connection'), back)
-    if (!m.now) {
+    if (s.host && !isOnline(s.host) || !t.live || t.replaying) return m.bubble.say(tr('Waits for the connection'), back)
+    if (!m.now && this.agent) {
       if (this.asking.menu || this.asking.unread()) return m.bubble.say(tr('Waits for the question to be answered'), back)
       // Sent now, it would take along what somebody has half written there.
       if (!promptEmpty(t)) return m.bubble.say(tr('Waits: there is unsent text in the terminal'), h('button', { onclick: () => { m.now = true; void this.pump() } }, tr('Send Now')), back)
@@ -210,19 +243,28 @@ export class Reader {
     this.sending = true
     try {
       m.bubble.say()
-      const r = await rpc<{ held?: string }>('session.say', { host: s.host, session: this.sid, run: run.id, text: m.text })
-      if (r.held) return held(r.held)
-    } catch (e) {
-      if (!/doesn.t know/.test(String((e as { said?: string }).said))) {
-        m.after = Date.now() + 3000
-        return m.bubble.say(String((e as Error).message ?? e), back)
+      const host = this.agent ? through(s) : undefined
+      let sent = false
+      if (host) {
+        try {
+          const r = await rpc<{ held?: string }>('session.say', { host, session: this.sid, run: run.id, text: m.text })
+          if (r.held) return held(r.held)
+          sent = true
+        } catch (e) {
+          // This computer's own needs no server, and one from before it could takes a paste.
+          if (s.host && !/doesn.t know/.test(String((e as { said?: string }).said))) {
+            m.after = Date.now() + 3000
+            return m.bubble.say(String((e as Error).message ?? e), back)
+          }
+        }
       }
-      // A server from before it could: as a paste of one's own, then Return once that has landed.
-      const other = typist(this.sid)
-      if (other) return held(other)
-      t.term.paste(m.text)
-      await new Promise(done => setTimeout(done, 150))
-      t.term.input('\r', true)
+      if (!sent) { // as a paste of one's own, then Return once that has landed
+        const other = typist(this.sid)
+        if (other) return held(other)
+        t.term.paste(m.text)
+        await new Promise(done => setTimeout(done, 150))
+        t.term.input('\r', true)
+      }
     } finally {
       this.sending = false
     }
@@ -267,7 +309,7 @@ class Find {
   /** Every place that has the words, in what shows. They may run across bold or code, but not from one paragraph into the next. */
   private places(q: string): Range[] {
     const out: Range[] = []
-    for (const block of this.body.querySelectorAll<HTMLElement>('.m-reply > *, .m-reply .m-li > p, .m-reply td, .m-code > pre, .m-say, .m-did-line, .m-asked, .m-plan > .m-reply > *')) {
+    for (const block of this.body.querySelectorAll<HTMLElement>('.m-reply > *, .m-reply .m-li > p, .m-reply td, .m-code > pre, .m-say, .m-did-line, .m-asked, .m-plan > .m-reply > *, .t-line')) {
       if (!block.offsetParent || block.matches('.m-li, .m-code, .m-table, .m-copy, .m-from')) continue
       const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), nodes: [Text, number][] = []
       let text = ''
@@ -309,11 +351,16 @@ class Find {
   }
 }
 
-/** Puts a session into a pane: its terminal, and before it its conversation where that can be read. */
+/** Turns a session to its terminal, or to its text. */
+export function turnSession(sid: string, terminal: boolean): void {
+  const s = sess(sid)
+  if (s) (terms.get(sid)?.front ?? (termFor(sid).front = new Reader(sid, termFor(sid)))).turn(terminal)
+}
+
+/** Puts a session into a pane: its terminal, and before it its text. */
 export function showSession(sid: string, body: HTMLElement): { unmount(): void } {
-  const s = sess(sid), t = termFor(sid)
+  const t = termFor(sid)
   t.mount(body)
-  if (!s?.host || !told(s)) return t
   const r = (t.front ??= new Reader(sid, t))
   r.mount(body)
   return { unmount: () => { r.unmount(); t.unmount() } }

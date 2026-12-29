@@ -199,7 +199,7 @@ native.drop = (items, x, y) => {
   const sid = win ?? (v?.t === 's' ? v.sid : undefined)
   const t = sid && store.isLive(sid) ? terms.get(sid) : undefined
   if (t && win) actions.openView({ t: 's', sid: win })
-  if (t) { t.term.paste(items.map(i => typed(i.path)).join(' ') + ' '); t.term.focus(); return }
+  if (t) { t.insert(items.map(i => typed(i.path)).join(' ') + ' '); return }
   const folder = items.find(i => i.dir)
   if (folder) void actions.openFolder(folder.path)
 }

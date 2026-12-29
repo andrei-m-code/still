@@ -8,7 +8,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { b64, boot, mobile, mod, pc, rpc, send, windows } from './bridge'
 import { type Reader } from './reader'
-import { type Session, isAgent, sess, ws } from './store'
+import { type Session, isAgent, mine, sess, ws } from './store'
 import { cssVars, termColors, themeById } from './themes'
 import { h, icon } from './ui'
 import { tr } from './words'
@@ -88,6 +88,9 @@ function openLink(e: MouseEvent, uri: string, away = false): void {
 const GL_IDLE = 6, GL_MAX = 12
 const glIdle: TermView[] = []
 let glCount = 0
+
+/** The keys that page an agent's screen up and down. */
+const PAGES = /^\x1b\[(?:[56](?:;\d+)?~|1;[2-8][HF])$/
 
 /** What a terminal sends unasked by its user: its kind, where the cursor is, a mode, its colors, its size, and
  *  that it took or lost the keyboard. */
@@ -180,6 +183,7 @@ export class TermView {
 
     this.term.onData(d => {
       if (!this.run || !this.live || this.replaying) return
+      if (PAGES.test(d) && this.theirs() && isAgent(sess(this.sid)?.kind)) { this.front?.aside(); return }
       // What the terminal says by itself is an answer to the program, not typing. On a server the two part ways:
       // every copy of a shared terminal answers, and the program must hear one.
       const answer = ANSWER.test(d)
@@ -275,8 +279,16 @@ export class TermView {
 
   focus(): void { if (this.front?.on) this.front.focus(); else if (this.opened) this.term.focus() }
 
-  /** The program has asked for mouse reports, so the wheel goes to it rather than to the scrollback. */
-  readsMouse(): boolean { return this.opened && this.term.modes.mouseTrackingMode !== 'none' }
+  /** Puts words where one writes in this session, as a file dropped on it does with its path. */
+  insert(text: string): void { if (this.front?.on) this.front.insert(text); else { this.term.paste(text); this.term.focus() } }
+
+  /** The program has asked for mouse reports, so the wheel goes to it rather than to the scrollback. One that draws the
+   *  whole screen without them would get arrow keys, which in somebody else's session it doesn't (`wheel`). */
+  takesWheel(): boolean { return this.opened && (this.term.modes.mouseTrackingMode !== 'none' || this.theirs() && this.term.buffer.active.type === 'alternate') }
+
+  /** Whether the session is somebody else's. There is one screen for everyone who looks, so whoever started it is the
+   *  one to scroll it: the others would move it for all. Their server sees to that too. */
+  private theirs(): boolean { const s = sess(this.sid); return !!s?.host && !mine(s) }
 
   private wheelRest = 0
   /** Scrolls by a wheel event over this terminal, focused or not: a mouse-reporting app (Claude's full
@@ -291,6 +303,7 @@ export class TermView {
     const lines = Math.trunc(this.wheelRest / cellH)
     this.wheelRest -= lines * cellH
     if (!lines) return true
+    if (this.theirs() && this.takesWheel()) { this.front?.aside(); return true }
     if (this.term.modes.mouseTrackingMode !== 'none') {
       if (!this.run || !this.live || this.replaying) return true
       const col = Math.min(this.term.cols, Math.max(1, Math.ceil((e.clientX - r.left) / (r.width / this.term.cols))))

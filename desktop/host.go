@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/andrei-m-code/still/shared/chat"
 	"github.com/andrei-m-code/still/shared/files"
 	"github.com/andrei-m-code/still/shared/git"
 	"github.com/andrei-m-code/still/shared/runs"
@@ -232,6 +233,29 @@ func (h *host) claudeTheme() any {
 		return nil
 	}
 	return cfg.Theme
+}
+
+// conversation is what was said in an agent's session here, as a server answers session.chat.
+func (h *host) conversation(kind, id string, from, tail int) any {
+	var file string
+	switch kind {
+	case "codex":
+		if found, ok := h.codexSession(id).(map[string]any); ok {
+			file = native(found["path"].(string))
+		}
+	case "agy":
+		if len(id) >= 8 && !strings.ContainsAny(id, `/\.`) {
+			file = filepath.Join(h.home, ".gemini", "antigravity-cli", "brain", id, ".system_generated", "logs", "transcript.jsonl")
+		}
+	default:
+		if found, ok := h.transcript(id).(string); ok {
+			file = native(found)
+		}
+	}
+	if file == "" {
+		return map[string]any{"error": "missing"}
+	}
+	return chat.Of(kind, file, from, tail)
 }
 
 func (h *host) transcript(id string) any {

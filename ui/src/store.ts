@@ -22,6 +22,8 @@ export interface Project {
   /** A shared project that is this computer's own: its server runs here, its folders and its sessions are
    *  local, and only what others start there lives on the server. */
   own?: boolean
+  /** A shared one that is kept from everyone but the super admins of its server, for now. */
+  paused?: boolean
 }
 /** A server this Mac has joined. `id` is its key's pin, `rev` the number of the last change of its state seen here.
  *  Switched `off` (Settings › Connect), Still holds no connection to it and shows nothing of its projects. */
@@ -64,7 +66,7 @@ export interface Session {
   host?: string; owner?: string; rev?: number
   /** On a server, one that the Still app on that computer keeps: it shows here, and is run there. */
   appsOwn?: boolean
-  /** On a server, an agent's that shows as its terminal here, not as its conversation (reader.ts). */
+  /** Whether it shows here as its terminal, or as text of one's own (reader.ts). Unset, as `asText` says. */
   asTerminal?: boolean
 }
 export interface BgTask {

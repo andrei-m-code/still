@@ -140,8 +140,8 @@ func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 		return c.cloudUnlink()
 	case "cloud.share", "cloud.people":
 		var a struct {
-			Act, ID, Email string
-			On             bool
+			Act, ID, Email, Name string
+			On                   bool
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, errors.New("Bad request")
@@ -149,7 +149,7 @@ func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 		if m == "cloud.share" {
 			return c.cloudShare(a.On)
 		}
-		return c.cloudPeople(a.Act, a.ID, a.Email, a.On)
+		return c.cloudPeople(a.Act, a.ID, a.Email, a.Name, a.On)
 	case "connect.forget":
 		c.forget(hostID)
 		return true, nil

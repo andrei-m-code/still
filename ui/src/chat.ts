@@ -1,10 +1,10 @@
-// An agent's conversation as text that fits the window and scrolls as any page does, on a phone and for a session
-// that runs on another computer (reader.ts). A terminal has one width for everyone who looks, so this is read
-// from the conversation itself.
+// An agent's conversation as text that fits the window and scrolls as any page does, on a phone and in a pane
+// (reader.ts). A terminal has one width for everyone who looks, so this is read from the conversation itself.
 
 import { mobile, rpc } from './bridge'
 import { face } from './faces'
-import { type Session, person, sess, ws } from './store'
+import { through } from './connect'
+import { type Session, isAgent, person, sess, ws } from './store'
 import { terms } from './term'
 import { h, icon, setKids } from './ui'
 import { type ChatEntry } from './views'
@@ -26,8 +26,12 @@ type Entry = ChatEntry & {
 }
 interface Reply { entries?: Entry[]; next?: number; reset?: boolean; more?: boolean; model?: string; error?: string }
 
-/** Whether a session's conversation can be read: Claude's and Antigravity's. Codex has its terminal alone. */
-export const told = (s: Session | undefined): boolean => s?.kind === 'claude' || s?.kind === 'agy'
+/** Whether a session has a conversation to read: an agent's. A shell and a process have what they print (lines.ts). */
+export const told = (s: Session | undefined): boolean => isAgent(s?.kind)
+
+/** Whether a session shows here as text of one's own rather than as its terminal. That is each person's to choose
+ *  (`turn` in reader.ts). Until they do, an agent on another computer is its conversation, and the rest a terminal. */
+export const asText = (s: Session | undefined): boolean => !!s && (s.asTerminal === undefined ? !!s.host && told(s) : !s.asTerminal)
 
 /** A pause long enough to say when it went on. */
 const PAUSE = 10 * 60_000
@@ -92,14 +96,45 @@ function diff([a, b]: [string[], string[]]): HTMLElement | null {
   return h('div', { class: 'm-diff' }, ...lines(a, 'out'), ...lines(b, 'in'), far ? h('small', null, tr('{n} more {n#line|lines}', { n: far })) : null)
 }
 
+/** Keeps a page that grows at its end with its newest, until you scroll up from it. */
+export function follow(el: HTMLElement, away?: Around['away']) {
+  let stick = true, news = false, said = ''
+  let stood = 0 // where it was scrolled to: taken out of the page and put back, it starts at the top
+  const tell = () => { if (stick) news = false; const now = `${!stick}${news}`; if (now !== said) { said = now; away?.(!stick, news) } }
+  /** To the end: gliding there when it is near, and at once from afar. */
+  const bottom = (glide = false) => {
+    const far = el.scrollHeight - el.scrollTop - el.clientHeight
+    if (glide && !mobile && far < el.clientHeight) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    else el.scrollTop = el.scrollHeight
+  }
+  el.addEventListener('scroll', () => {
+    if (!el.clientHeight) return
+    // On its way to the end it is still with it: only going up leaves it.
+    stick = el.scrollHeight - el.scrollTop - el.clientHeight < 48 || (stick && el.scrollTop >= stood)
+    stood = el.scrollTop
+    tell()
+  }, { passive: true })
+  const settle = () => { if (stick) bottom() }
+  new ResizeObserver(settle).observe(el) // the keyboard came or went
+  return {
+    stuck: () => stick,
+    /** Stays with the end, if it was there. */
+    settle,
+    /** Something came at the end, `fresh` when it is worth saying to who is elsewhere. */
+    grew: (glide: boolean, fresh: boolean) => { if (stick) bottom(glide); else if (fresh) news = true; tell() },
+    toEnd: () => { stick = true; bottom(true); tell() },
+    back: () => { if (stick) bottom(); else el.scrollTop = stood },
+  }
+}
+
 export function chat(sid: string, failed: (why: string) => void, around: Around = {}): Chat {
   let next = 0, tail = FIRST, conversation = '', timer = 0, busy = false, on = false, readAt = -Infinity
-  let stick = true, keep = 0 // at the bottom; or how far from it to stay while earlier messages come in
+  let keep = 0 // how far from the end to stay while earlier messages come in
   let last = 0, model = '' // when the last entry was written, and who answered
   const calls = new Map<string, (result: Entry) => void>() // what a call's result changes, by the call's id
   const tasks = new Map<string, { subject: string; status: string }>()
   let board: HTMLElement | null = null // the checklist, which stands where it last changed
-  let begun = false, news = false // the first of it is drawn; something came while its end was out of sight
+  let begun = false // the first of it is drawn
 
   const earlier = h('button', { class: 'm-earlier', hidden: true, onclick: () => { keep = el.scrollHeight - el.scrollTop; tail = Math.min(tail * 4, MOST); clear(); void read() } }, tr('Show earlier messages'))
   const list = h('div', { class: 'm-talk' })
@@ -109,23 +144,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   empty.hidden = true
   const loading = h('div', { class: 'm-loading', 'aria-label': tr('Reading the conversation') }, h('i'), h('i'), h('i'), h('i'))
   const el = h('div', { class: 'm-chat' }, earlier, empty, loading, list, waiting, now)
-  /** To the end: gliding there when it is near, and at once from afar. */
-  const bottom = (glide = false) => {
-    const far = el.scrollHeight - el.scrollTop - el.clientHeight
-    if (glide && !mobile && far < el.clientHeight) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-    else el.scrollTop = el.scrollHeight
-  }
-  let said = ''
-  const tell = () => { if (stick) news = false; const now = `${!stick}${news}`; if (now !== said) { said = now; around.away?.(!stick, news) } }
-  let stood = 0 // where it was scrolled to: taken out of the page and put back, it starts at the top
-  el.addEventListener('scroll', () => {
-    if (!el.clientHeight) return
-    // On its way to the end it is still with it: only going up leaves it.
-    stick = el.scrollHeight - el.scrollTop - el.clientHeight < 48 || (stick && el.scrollTop >= stood)
-    stood = el.scrollTop
-    tell()
-  }, { passive: true })
-  new ResizeObserver(() => { if (stick) bottom() }).observe(el) // the keyboard came or went
+  const end = follow(el, around.away)
 
   const clear = () => { next = 0; last = 0; begun = false; calls.clear(); tasks.clear(); board = null; list.replaceChildren() }
   const at = (): string => {
@@ -140,7 +159,12 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     busy = true
     const from = next, asked = conversation, size = tail
     try {
-      const r = await rpc<Reply>('session.chat', { host: s.host, session: sid, from, tail: size })
+      const ask = (host?: string) => rpc<Reply>('session.chat', { host, session: sid, kind: s.kind, id: s.claudeId, from, tail: size })
+      const server = through(s)
+      let r = await ask(server).catch(e => { if (s.host) throw e; return { error: 'missing' } as Reply })
+      if (r.error && server && !s.host) r = await ask() // this computer's own, which it can read by itself
+      // A server from before it could read Codex's says of each that it isn't there. A newer one says there is none yet.
+      if (r.error === 'missing' && s.host && s.kind === 'codex') failed('doesn’t know')
       if (from !== next || asked !== conversation || size !== tail) return // started over while reading
       if (!r.error) {
         if (r.reset) clear()
@@ -161,19 +185,17 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
 
   function add(entries: Entry[]): void {
     if (!entries.length) return
-    const follow = stick, before = list.childElementCount
+    const before = list.childElementCount
     for (const e of entries) {
       // What a tool was given is the agent's own writing: one that isn't as expected is left out, not the rest.
       try { entry(e) } catch (x) { console.error(x) }
     }
     const what = now.querySelector('.m-what')
     if (what) what.textContent = at() || tr('Working')
-    if (keep) { el.scrollTop = el.scrollHeight - keep; keep = 0 } else if (follow) bottom(begun)
-    else if (entries.some(e => e.r !== 'res')) news = true
+    if (keep) { el.scrollTop = el.scrollHeight - keep; keep = 0 } else end.grew(begun, entries.some(e => e.r !== 'res'))
     // What comes while you look rises into place; a conversation just opened is simply there.
     if (begun) for (const e of [...list.children].slice(before)) e.classList.add('new')
     begun = true
-    tell()
   }
 
   function entry(e: Entry): void {
@@ -303,7 +325,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   return {
     el,
     start: () => {
-      if (stick) bottom(); else el.scrollTop = stood
+      end.back()
       if (!on) { on = true; readAt = -Infinity; tick() }
     },
     stop: () => { on = false; clearTimeout(timer) },
@@ -319,14 +341,12 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       waiting.append(bubble)
       say()
       empty.hidden = true
-      stick = true
-      bottom(true)
-      tell()
+      end.toEnd()
       return { say, drop: () => { clearTimeout(late); bubble.remove() } }
     },
-    foot: (...nodes) => { setKids(now, nodes); if (stick) bottom() },
+    foot: (...nodes) => { setKids(now, nodes); end.settle() },
     at,
-    toEnd: () => { stick = true; bottom(true); tell() },
+    toEnd: end.toEnd,
     model: () => model,
   }
 }

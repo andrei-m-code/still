@@ -12,14 +12,16 @@ import { stopSharing } from './admin'
 import { bubble, face, ownFace, sessionFaces, stack } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
-import { cloudHere, front, invite, isOnline, present, shareHere, speakFor, whereabouts } from './connect'
+import { cloudHere, front, invite, isOnline, pauseProject, present, shareHere, speakFor, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
 import { openTalk } from './talkpanel'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { SESSION, WEEK, clampPct, heat, lower, passed, resetsText, usageBar, usageRow, weekTime } from './usage'
+import { asText } from './chat'
 import { activeView, focusedGroup, locate } from './layout'
+import { turnSession } from './reader'
 import { GROUPS, nearest } from './agy'
 import {
   type Agent, type BgTask, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
@@ -512,7 +514,8 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
     } })
   }
   if (isAgent(s.kind) && can) items.push({ sep: true }, ...await sessionLaunch(s))
-  items.push({ sep: true }, sessionTheme(s))
+  const text = asText(s)
+  items.push({ sep: true }, { label: text ? tr('Show Terminal') : isAgent(s.kind) ? tr('Show Conversation') : tr('Show Text'), run: () => { openFromList(s.id); turnSession(s.id, text) } }, sessionTheme(s))
   // Listening ports are looked up only when the menu opens.
   // Not for Codex or Antigravity: each listens on a port of its own, which is no page to open.
   const child = live && (!isAgent(s.kind) || s.kind === 'claude') && !s.host ? lastRun(s)?.child : undefined
@@ -803,7 +806,7 @@ function newMenu(p: Project): MenuItem[] {
 /** Where a shared project is, for its menu and its mark. */
 function sharedFrom(p: Project): string {
   const host = p.shared!.host, name = ws.hosts?.[host]?.name
-  return [p.own ? tr('Shared from this computer') : name ? tr('On {name}', { name }) : tr('On a server'), isOnline(host) ? '' : tr('not connected')].filter(Boolean).join(' · ')
+  return [p.own ? tr('Shared from this computer') : name ? tr('On {name}', { name }) : tr('On a server'), isOnline(host) ? '' : tr('not connected'), p.paused ? tr('paused for others') : ''].filter(Boolean).join(' · ')
 }
 
 /** Who a shared project is shared with: where it is, who is here, and who is in it. */
@@ -818,6 +821,7 @@ function sharingMenu(p: Project): MenuItem[] {
     { label: tr('Activity…'), icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host, id); openSettings('activity') } },
     // A link makes an account, so it is the super admins' to give.
     ...(admin ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
+    ...(admin && isOnline(host) ? [{ label: tr('Pause for Others'), icon: 'pause', checked: !!p.paused, run: () => void pauseProject(p) }] : []),
     // The Mac has people under Connect; a browser and the other desktops have a page of their own.
     ...(admin ? [{ label: tr('People…'), run: () => openSettings(boot.web || boot.os ? 'users' : 'connect') }] : []),
   ]

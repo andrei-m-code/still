@@ -248,7 +248,7 @@ function routeWheel(e: WheelEvent): void {
     e.preventDefault(); e.stopPropagation()
     const selected = !!el!.closest('.win.focused')
     if (!selected || !t.wheel(e)) board!.scrollBy({ left: e.deltaX, top: e.deltaY })
-  } else if (t.readsMouse()) {
+  } else if (t.takesWheel()) {
     e.preventDefault(); e.stopPropagation()
     t.wheel(e)
   }

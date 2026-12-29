@@ -30,7 +30,7 @@ const KEYS = /esc to (cancel|reject|exit|go back)|enter to (select|confirm|submi
 export function readMenu(term: Terminal): Menu | null {
   const b = term.buffer.active, lines: string[] = []
   for (let i = b.baseY; i < b.baseY + term.rows; i++) lines.push(b.getLine(i)?.translateToString(true) ?? '')
-  // A dialog stands under the last rule across the screen.
+  // A dialog stands under the last rule across the screen. Codex draws none: what it wrote before goes on into it.
   let from = lines.length - 1
   while (from >= 0 && !RULE.test(lines[from])) from--
   const block = lines.slice(from + 1)
@@ -50,6 +50,7 @@ export function readMenu(term: Terminal): Menu | null {
   }
   // A tenth choice has no key of its own: such a dialog is answered in the terminal.
   if (options.length < 2 || options.length > 9 || !at || !keys) return null
+  if (from < 0) return codexMenu(block.slice(0, first), { options, at, next })
 
   const above = block.slice(0, first).filter(l => !DASHES.test(l)).map(l => l.trim()).filter(Boolean)
   let head = '', steps: Menu['steps'] = []
@@ -65,6 +66,21 @@ export function readMenu(term: Terminal): Menu | null {
   if (counted) { title = counted[2]; head ||= counted[1].replace(/ 1\/1$/, '') }
   head = head.replace(/:$/, '')
   return { head, title, body: above, options, at, steps, next }
+}
+
+/** Codex asks first and says what about under it. The keys it names behind a choice, and what it says of one in a column
+ *  beside it, are no part of the choice. */
+function codexMenu(above: string[], m: Pick<Menu, 'options' | 'at' | 'next'>): Menu {
+  const lines = above.map(l => l.trim())
+  while (lines.length && !lines[lines.length - 1]) lines.pop()
+  let ask = lines.findLastIndex(l => /\?$/.test(l) && !/^(Reason|\$)/.test(l))
+  if (ask < 0) ask = lines.length - 1
+  for (const o of m.options) {
+    const [label, ...note] = o.label.replace(/ \((?:[a-z]|esc)\)$/, '').split(/\s{2,}/)
+    o.label = label
+    if (note.length) o.note = [...note, o.note].filter(Boolean).join(' ')
+  }
+  return { ...m, head: '', title: lines[ask] ?? '', body: lines.slice(ask + 1).filter(l => l && !/^Environment: local$/.test(l)), steps: [] }
 }
 
 export interface Answer {

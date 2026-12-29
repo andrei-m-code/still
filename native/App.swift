@@ -480,7 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "cloud.link": connect.cloudLink(reply: reply, fail: fail)
     case "cloud.unlink": connect.cloudUnlink(reply: reply, fail: fail)
     case "cloud.share": connect.cloudShare(a["on"] as? Bool ?? false, reply: reply, fail: fail)
-    case "cloud.people": connect.cloudPeople(s("act"), id: s("id"), email: s("email"), on: a["on"] as? Bool ?? false, reply: reply, fail: fail)
+    case "cloud.people": connect.cloudPeople(s("act"), id: s("id"), email: s("email"), name: s("name"), on: a["on"] as? Bool ?? false, reply: reply, fail: fail)
     case "connect.forget": connect.forget(host: s("host")); reply(true)
     case "ws.save":
       let json = s("json")
@@ -558,6 +558,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       let p = s("path"), mtime = a["mtime"] as? Double
       bg { FS.write(p, text: text, mtime: mtime) }
     case "claude.chat": let p = s("path"), from = a["from"] as? Int ?? 0; bg { Chat.read(p, from: from) }
+    case "session.chat": // of a session here; one on a server is asked of that server
+      let kind = s("kind"), id = s("id"), from = a["from"] as? Int ?? 0, tail = a["tail"] as? Int ?? 0
+      Env.shared.whenReady { bg { Chat.session(kind: kind, id: id, from: from, tail: min(tail, 8 << 20)) } }
     case "claude.usage": bg { ClaudeUsage.cached() }
     case "claude.usage.refresh": Env.shared.whenReady { bg { ClaudeUsage.fetch() } }
     case "codex.usage": Env.shared.whenReady { bg { Codex.usage() } }
@@ -589,16 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
           return parsed ?? ([] as [Any])
         }
       }
-    case "claude.transcript":
-      let sid = s("id")
-      bg {
-        let dir = "\(NSHomeDirectory())/.claude/projects"
-        for p in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] {
-          let f = "\(dir)/\(p)/\(sid).jsonl"
-          if FileManager.default.fileExists(atPath: f) { return f as Any }
-        }
-        return NSNull() as Any
-      }
+    case "claude.transcript": let id = s("id"); bg { Chat.claude(id) ?? NSNull() as Any }
     case "login.get": bg { Login.state }
     case "login.set": bg { try Login.set(a["on"] as? Bool ?? false) }
     case "update.check": bg { try Update.newer().map { ["version": $0.version] } ?? NSNull() as Any }

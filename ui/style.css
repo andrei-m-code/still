@@ -182,6 +182,12 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-comp { display: flex; align-items: center; gap: 8px; line-height: 18px; }
 .cl-comp svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
 .cl-comp.on svg.i, .cl-comp.on small { color: var(--ok); }
+.cl-comp.folds { margin: -2px -6px; padding: 2px 6px; border-radius: 6px; }
+.cl-comp.folds:hover { background: var(--hover); }
+.cl-comp .i-chev { width: 11px !important; height: 11px !important; color: var(--text3) !important; transition: transform .16s var(--ease); }
+.cl-comp.open .i-chev { transform: rotate(90deg); }
+.cl-in { display: flex; flex-direction: column; gap: 9px; margin: 0 0 6px 22px; }
+.cl-in .cl-shares { margin: -2px -6px; }
 .cl-comp .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cl-none.cost { margin-top: -4px; text-align: center; text-wrap: balance; }
 .cl-none.warn { color: var(--warn); }
@@ -202,6 +208,11 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-share { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; line-height: 18px; }
 .cl-share:hover { background: var(--hover); }
 .cl-share input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.cl-share > svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
+.cl-share.out .name { opacity: .5; }
+.cl-hold { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.cl-hold .ibtn { flex: none; width: 20px; height: 20px; margin: -1px -4px -1px -2px; opacity: .6; }
+.cl-hold .ibtn:hover { opacity: 1; }
 .cl-share .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Usage limits above the footer, grouped under each agent's mark: a quiet line and a thin bar per limit. */
 .usage { flex: none; display: flex; flex-direction: column; padding: 4px 6px 0; border-top: 1px solid var(--sep); cursor: default; }
@@ -1319,6 +1330,27 @@ button.talk-ref:hover { background: var(--press); }
 .reader-flip svg.i { width: 14px; height: 14px; }
 .reader-flip button.on { background: var(--seg-bg); box-shadow: none; }
 .reader-flip.over:not(:hover, :focus-within) { opacity: .55; }
+/* Over a terminal of one's own there is seldom a need for it: it comes with the pointer. */
+.reader-flip.over.own:not(:focus-within) { opacity: 0; }
+:hover > .reader-flip.over.own { opacity: .4; }
+:hover > .reader-flip.over.own:hover { opacity: 1; }
+/* The way to a place of one's own, for who tried to scroll a screen that everyone shares. */
+.reader-apart { position: absolute; left: 50%; bottom: 18px; z-index: 5; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 14px 0 11px; border-radius: 15px; background: var(--glass); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); font-size: 12.5px; font-weight: 500; color: var(--accent); transform: translateX(-50%); animation: apart .2s var(--ease); }
+.reader-apart:hover { color: var(--text); }
+.reader-apart svg.i { width: 14px; height: 14px; }
+@keyframes apart { from { opacity: 0; transform: translate(-50%, 6px); } }
+
+/* What a shell or a process printed, wrapped to the window. */
+.reader .t-lines { --side: 18px; padding-top: 14px; padding-bottom: 18px; font: var(--term-size, 12.5px)/1.5 var(--mono); letter-spacing: 0; }
+.t-line { min-height: 1.5em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.t-line a { color: inherit; text-decoration: underline; text-decoration-color: var(--text3); text-underline-offset: 2px; cursor: pointer; }
+.t-line a:hover { color: var(--accent); }
+.t-lines .m-state, .t-lines .m-say, .t-lines .reader-empty { font-family: var(--ui); }
+.t-lines .reader-empty { gap: 12px; }
+.reader.plain .reader-foot { padding-left: 14px; padding-right: 14px; padding-bottom: 26px; }
+.reader.plain .reader-with { left: 22px; }
+.reader.plain .reader-box textarea { font: 12.5px/20px var(--mono); letter-spacing: 0; }
+.reader-box[hidden] { display: none; }
 .reader .findbar { top: 42px; right: 14px; }
 ::highlight(found) { background: color-mix(in srgb, #f0c75e 45%, transparent); }
 ::highlight(found-now) { background: #f0b429; color: #1c1a12; }
