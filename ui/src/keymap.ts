@@ -1,6 +1,6 @@
 // Remappable shortcuts, with defaults for macOS and for Windows; every binding can be changed in Settings.
 
-import { boot, keepsAwake, pc } from './bridge'
+import { boot, pc } from './bridge'
 import { ws } from './store'
 import { tr, type Constant } from './words'
 
@@ -65,7 +65,7 @@ const ALL: Named[] = [
 
 /** What there is nothing to do for in a browser, which has no computer of its own behind it. */
 const NOT_IN_A_BROWSER = ['exportProjects', 'importProjects', 'joinShared', 'openInEditor', 'checkUpdates']
-const all: Named[] = !boot.web ? ALL.filter(c => keepsAwake || c.id !== 'toggleAwake')
+const all: Named[] = !boot.web ? ALL
   : ALL.filter(c => c.id !== 'toggleAwake' && !NOT_IN_A_BROWSER.includes(c.id)).map(c => (c.id === 'openFolder' ? { ...c, label: 'Add Project' } : c))
 /** Named in the language of the moment, whenever they are read. */
 export const commands: Cmd[] = all.map(c => ({ ...c, get label(): string { return tr(c.label) }, get group(): string { return tr(c.group) } }))

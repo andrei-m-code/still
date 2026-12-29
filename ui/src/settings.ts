@@ -1,6 +1,6 @@
 // Settings sheet.
 
-import { boot, keepsAwake, rpc, send, windows, pc } from './bridge'
+import { boot, rpc, send, windows, pc } from './bridge'
 import { bindingOf, commands, conflicts, eventKey, keyLabel, prettyKey, resetTable } from './keymap'
 import { type Host, type Kind, type Settings, invalidate, isAdmin, save, sayAgain, setShown, shown, syncBadge, ws } from './store'
 import { cloudState, forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
@@ -335,7 +335,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         boot.web ? null : row(tr('Update automatically'), tr('You have Still {version}. A new version is downloaded from GitHub by itself and put in place when Still closes, or while you’re away: it then restarts by itself, within a day even if something runs in it.', { version: boot.version }),
           toggle(() => st.updates !== false, v => { st.updates = v ? undefined : false })),
         atLogin()),
-      !keepsAwake ? null : card(tr('Keep awake'),
+      boot.web ? null : card(tr('Keep awake'),
         row(tr('Keep {computer} awake'), tr('Holds off sleep while Still is open: always, or only while an agent works.'),
           choice<'working' | 'always' | undefined>([[undefined, tr('Never')], ['working', tr('While Working')], ['always', tr('Always')]],
             () => (st.awake ? st.awakeWhen ?? 'working' : undefined), v => setAwake(!!v, v ? v === 'always' : undefined))),

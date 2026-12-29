@@ -28,9 +28,6 @@ func setLoginItem(exe string, on bool) error {
 	return setAutostart(dir, exe, on)
 }
 
-// holdAwake is not there yet for this system.
-func holdAwake(system, display bool) {}
-
 func windowsBuild() uint32 { return 0 }
 
 func explorerSelect(string) *syscall.SysProcAttr { return nil }

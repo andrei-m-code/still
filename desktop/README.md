@@ -64,7 +64,10 @@ and the headers of GTK 4.14 or later and WebKitGTK 6.0 (Debian and Ubuntu: `libg
 The page treats it as it does Windows: Ctrl for ⌘, and none of the Mac's own wording. What differs:
 
 - Ctrl+C and Ctrl+V belong to the program in the terminal. Ctrl+Shift+C copies and Ctrl+Shift+V pastes.
-- No Keep Awake (`keepsAwake` in `ui/src/bridge.ts`), badge or menu bar, and closing doesn't ask first.
+- Keep Awake asks the desktop's own service (`awake_linux.go`): the session manager of GNOME, Cinnamon and MATE, the
+  power manager and screen saver of KDE and Xfce, and systemd's login service where there is neither. The portal in
+  front of them isn't used: it says yes before it has asked. What a closed lid does is left to the system.
+- No badge or menu bar, and closing doesn't ask first.
 - Dropping files on a terminal relies on a call only WebView2 has.
 
 ## Packages
