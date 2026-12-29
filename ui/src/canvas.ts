@@ -2,7 +2,7 @@
 
 import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, newSession, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
-  effortName, effortNow, muteItem, sessionLaunch, sessionTheme, spin, start, stop, wake, windowSessions,
+  effortName, effortNow, modelNow, muteItem, sessionLaunch, sessionTheme, spin, start, stop, wake, windowSessions,
 } from './actions'
 import { accountHost } from './account'
 import { readerFaces } from './explorer'
@@ -278,10 +278,11 @@ function fillBar(bar: HTMLElement, s: Session): void {
   acts.addEventListener('dblclick', e => e.stopPropagation())
   bar.parentElement?.classList.toggle('needs', needsYou(s.id)) // the window glows while it waits for you,
   bar.parentElement?.classList.toggle('done', !needsYou(s.id) && doneUnseen(s.id)) // and after it finished, until you look
-  const effort = isAgent(s.kind) ? effortNow(s) : ''
+  const model = isAgent(s.kind) ? modelNow(s) : '', effort = isAgent(s.kind) ? effortNow(s) : ''
   setKids(bar, [h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name' }, s.name),
     ownerFace(s, 'own'), ...lookers(s.id),
-    effort && h('span', { class: 'win-effort', title: tr('Effort') }, effortName(effort)), statusMark(s.id), acts].filter((x): x is HTMLElement => !!x))
+    model && h('span', { class: 'win-model', title: tr('Model') }, model), effort && h('span', { class: 'win-effort', title: tr('Effort') }, effortName(effort)),
+    statusMark(s.id), acts].filter((x): x is HTMLElement => !!x))
 }
 
 /** Whoever else is reading this file, or looking at these changes. */
