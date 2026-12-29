@@ -163,13 +163,21 @@ export function readers(p: Project | undefined, path: string, diff = false): str
   const sh = p?.shared
   if (!sh) return []
   const me = hosts()[sh.host]?.person
-  const under = path.endsWith('/')
   const out = new Set<string>()
   for (const t of here.get(sh.host) ?? []) {
     if ((t.person === me && !t.other) || t.project !== sh.id || !t.file) continue
-    if (under ? t.file.startsWith(path) : t.file === path && !!t.diff === diff) out.add(t.person)
+    if (reads(t.file, !!t.diff, path, diff)) out.add(t.person)
   }
   return [...out]
+}
+
+const reads = (file: string, changes: boolean, path: string, diff: boolean): boolean =>
+  path.endsWith('/') ? file.startsWith(path) : file === path && changes === diff
+
+/** Whether that file, or something under that folder, is what you have in front yourself. */
+export function reading(p: Project | undefined, path: string, diff = false): boolean {
+  const f = front()
+  return !!p && f.p === p && !!f.file && reads(f.file.path, f.file.diff, path, diff)
 }
 
 /** Joins with a link and the name to go by. */
@@ -782,21 +790,27 @@ function moved(host: string, data: { you?: number; here?: There[]; set?: There[]
 // ------------------------------------------------------------ saying where you are
 
 /** A file or diff that is read on a screen the layout doesn't know of, as a phone's is. */
-let reading: { path: string; diff: boolean } | undefined
-export function looking(at?: { path: string; diff: boolean }): void { reading = at; tell() }
+let onScreen: { path: string; diff: boolean } | undefined
+export function looking(at?: { path: string; diff: boolean }): void { onScreen = at; tell() }
 
-/** Tells each server which of its projects, sessions and files is in front here, when that changes. */
-export function tell(): void {
+/** What is in front here, as others hear of it: a project, and in it a session, or a file or its changes. */
+export function front(): { p?: Project; sid: string; file?: { path: string; diff: boolean } } {
   // A window that is out of sight, or a phone in a pocket, has nothing in front.
   const c = ws.active && !document.hidden ? ws.canvases[ws.active] : undefined
   const p = c?.project ? proj(c.project) : undefined
   const v = c && currentView(c)
-  const s = v?.t === 's' && !reading ? sess(v.sid) : undefined
-  const file = document.hidden ? undefined : reading ?? (v && v.t !== 's' ? { path: v.path, diff: v.t === 'd' } : undefined)
-  const sid = s && sharedOn(s) === p?.shared?.host ? s.id : ''
+  const s = v?.t === 's' && !onScreen ? sess(v.sid) : undefined
+  const file = document.hidden ? undefined : onScreen ?? (v && v.t !== 's' ? { path: v.path, diff: v.t === 'd' } : undefined)
+  return { p, sid: s && sharedOn(s) === p?.shared?.host ? s.id : '', file }
+}
+
+/** Tells each server which of its projects, sessions and files is in front here, when that changes. */
+export function tell(): void {
+  const { p, sid, file } = front()
   const now = `${p?.shared?.host ?? ''} ${p?.shared?.id ?? ''} ${sid} ${file?.diff ?? ''}${file?.path ?? ''} ${[...online].join(',')}`
   if (now === told) return
   told = now
+  if (online.size) invalidate('sidebar', 'headers', 'presence') // your own face goes along
   for (const host of online) {
     const mineHere = p?.shared?.host === host
     void rpc('presence.set', { host, project: mineHere ? p!.shared!.id : '', session: mineHere ? sid : '', file: mineHere ? file?.path ?? '' : '', diff: mineHere && !!file?.diff, active: Date.now(), on: mobile ? 'phone' : 'computer', deltas: true }).catch(() => {})

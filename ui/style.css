@@ -410,6 +410,10 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 /* The faces of a row in the Sessions list stand together as one stack: round, all of a size, a hair apart. Overlapping
    them hid half of somebody's initials. On a project's heading they are whoever is on no row below, and go there. */
 .faces { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.tab .face + .face { margin-left: -5px; }
+.tr .face + .face { margin-left: -3px; }
+.ch-row .face + .face { margin-left: -6px; }
+.win-bar .face + .face { margin-left: -5px; }
 .faces .face { box-sizing: border-box; width: 18px; min-width: 18px; height: 18px; margin: 0; padding: 0; border-radius: 9px; font-size: 8px; letter-spacing: 0; }
 .faces .face.more { width: auto; padding: 0 5px; }
 .faces .face.me svg.i { width: 11px; height: 11px; }

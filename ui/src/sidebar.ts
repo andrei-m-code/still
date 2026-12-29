@@ -9,10 +9,10 @@ import {
 import { boot, rpc } from './bridge'
 import { accountHost } from './account'
 import { stopSharing } from './admin'
-import { bubble, face, sessionFaces, stack } from './faces'
+import { bubble, face, ownFace, sessionFaces, stack } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
-import { cloudHere, invite, isOnline, present, shareHere, speakFor, whereabouts } from './connect'
+import { cloudHere, front, invite, isOnline, present, shareHere, speakFor, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
 import { openTalk } from './talkpanel'
@@ -918,6 +918,7 @@ function renderSessions(): void {
     // when no row below is theirs (they read a file, their session is under History, or the project is folded).
     const onRow = new Set(!p.open ? [] : [...active, ...(p.historyOpen ? history : [])].map(s => s.id))
     const elsewhere = p.shared ? whereabouts(p).filter(w => !w.sid || !onRow.has(w.sid)) : []
+    const at = front(), own = at.p === p && !onRow.has(at.sid) ? ownFace(p) : null
     // The name, then the arrow that folds it: after the name on hover or while folded, or before it in the Tree layout.
     const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (activeProject === p.id ? ' cur' : ''), title: root ? tildify(root.path) : '' },
       renamingProject === p.id
@@ -925,12 +926,12 @@ function renderSessions(): void {
         : h('span', { class: 'name' }, p.name),
       p.shared ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: sharedFrom(p) }, icon('people')) : null,
       // A click on one goes where they are. Where that is shows in the bubble, since a row that looks the same keeps its handlers.
-      stack(elsewhere.slice(0, 4).map(w => {
+      stack([own, ...elsewhere.slice(0, 4).map(w => {
         const f = face(p.shared!.host, w.id, tr('{name} is {what}', { name: w.name, what: w.what }))
         f.dataset.go = w.sid ?? ''
         f.onclick = () => { if (w.sid) openView({ t: 's', sid: w.sid }) }
         return f
-      }), elsewhere.slice(4).map(w => tr('{name} is {what}', { name: w.name, what: w.what })), p.id),
+      })], elsewhere.slice(4).map(w => tr('{name} is {what}', { name: w.name, what: w.what })), p.id),
       loose ? h('span', { class: 'proj-changes', title: `${tr('{n} uncommitted {n#file|files}', { n: loose })}\n${tr('Click to show Changes')}`,
         onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
       h('span', { class: 'glyph', title: p.open ? tr('Fold') : tr('Unfold'), onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),

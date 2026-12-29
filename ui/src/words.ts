@@ -1081,6 +1081,7 @@ const table = {
   '{n} {n#step|steps}': ['{n} {n#paso|pasos}', '{n} {n#étape|étapes}', '{n} 个步骤', '{n} {n#шаг|шага|шагов}'],
   '{name} and {other} are typing': ['{name} y {other} están escribiendo', '{name} et {other} écrivent', '{name} 和 {other} 正在输入', '{name} и {other} печатают'],
   '{n} people are typing': ['{n} personas están escribiendo', '{n} personnes écrivent', '{n} 人正在输入', '{n} {n#человек печатает|человека печатают|человек печатают}'],
+  'You are here': ['Estás aquí', 'Vous êtes ici', '你在这里', 'Вы здесь'],
 } satisfies Record<string, Row>
 
 export type Word = keyof typeof table
