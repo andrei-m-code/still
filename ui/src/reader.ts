@@ -37,7 +37,7 @@ export class Reader {
   private body?: HTMLElement
   private readonly talk: Chat
   private readonly asking: Asking
-  private readonly box = h('textarea', { rows: '1' }) as HTMLTextAreaElement
+  private readonly box = h('textarea', { rows: '1', autocorrect: 'off', autocapitalize: 'off', autocomplete: 'off' }) as HTMLTextAreaElement
   /** What stands in the box, out of sight and as tall as it is: the box takes its height, and never has to shrink to be
    *  measured, which would pull the conversation along at every key. */
   private readonly shape = h('div', { class: 'reader-shape', 'aria-hidden': 'true' })
@@ -63,6 +63,9 @@ export class Reader {
   private find?: Find
   private out: Out[] = []
   private sending = false
+  /** Sent, and not yet seen in the conversation; and since when the agent has been at rest with nothing on its prompt. */
+  private gone: Sent[] = []
+  private restAt = 0
   private timer = 0
   private seen = ''
   /** The server is too old to tell a conversation. */
@@ -263,6 +266,11 @@ export class Reader {
     const r = rt(this.sid)
     const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), this.hidden(), r.state, isLive(this.sid), isWorking(this.sid), s.host && [isOnline(s.host), whyAway(s.host)], r.attn?.msg])
     if (key !== this.seen) { this.seen = key; this.talk.foot(...this.standing(s)) }
+    // At rest, with nothing on its prompt, an agent keeps no message back: one that is written down in other words than
+    // it was sent in would wait here for good.
+    if (!this.gone.length || this.prompt !== '' || !isLive(this.sid) || isWorking(this.sid) || this.asking.menu) this.restAt = 0
+    else if (!this.restAt) this.restAt = Date.now()
+    else if (Date.now() - this.restAt > 8000) { for (const b of this.gone) b.drop(); this.gone = [] }
     void this.pump()
   }
 
@@ -432,6 +440,8 @@ export class Reader {
       this.sending = false
     }
     this.out.shift()
+    this.gone.push(m.bubble)
+    this.restAt = 0
     // A command of the agent's own is not always written into the conversation, so nothing would take its place there.
     if (this.agent && /^\/[\w:.-]+(\s|$)/.test(m.text)) setTimeout(() => m.bubble.drop(), 1500)
     rt(this.sid).turn = true

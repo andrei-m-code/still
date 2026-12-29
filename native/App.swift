@@ -163,6 +163,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     ucc.addScriptMessageHandler(self, contentWorld: .page, name: "rpc")
     ucc.add(self, name: "still")
     ucc.addUserScript(WKUserScript(source: bootScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    // What is typed stays as typed, whatever System Settings says for other apps: a word corrected, a capital put in, a --
+    // made a dash or a quote curled breaks a command. For this process alone, so nothing is written down.
+    var said = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+    for k in ["WebAutomaticSpellingCorrection", "WebAutomaticDashSubstitution", "WebAutomaticQuoteSubstitution", "NSAutomaticCapitalization", "NSAutomaticPeriodSubstitution"] { said[k + "Enabled"] = false }
+    UserDefaults.standard.setVolatileDomain(said, forName: UserDefaults.argumentDomain)
     let cfg = WKWebViewConfiguration()
     cfg.userContentController = ucc
     cfg.setURLSchemeHandler(ImageScheme(), forURLScheme: "still-img")
