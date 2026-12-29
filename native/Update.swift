@@ -18,8 +18,8 @@ enum Update {
 
   struct Release { let version, file, hash: String }
   /// A new version that is here and checked. `reopen`: Still is quitting for it, and opens again, `behind` what is
-  /// in front when it does so by itself.
-  struct Ready { let version: String, app: URL; var reopen = false, behind = false }
+  /// in front and `unasked` about working agents when it does so by itself.
+  struct Ready { let version: String, app: URL; var reopen = false, behind = false, unasked = false }
   /// Fetching goes one at a time.
   static let queue = DispatchQueue(label: "still.update", qos: .utility)
   private static let folder = Paths.support.appendingPathComponent("update")

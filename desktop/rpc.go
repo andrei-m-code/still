@@ -157,7 +157,7 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 		if m == "update.install" {
-			go h.quitInto()
+			go h.quitInto(arg[struct{ Unasked bool }](raw).Unasked)
 		}
 		return map[string]string{"version": v}, nil
 	case "notify":

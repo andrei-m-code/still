@@ -169,6 +169,8 @@ export interface Workspace {
   explorer: Record<string, ExplorerState>
   settings: Settings
   hiddenRecent: string[]
+  /** The version Still last restarted for. One that is still newer at the next launch couldn't be put in place. */
+  tried?: string
 }
 
 export const defaultSettings: Settings = {
@@ -424,12 +426,15 @@ export function isWorking(sid: string): boolean {
 
 /** Whether closing Still and opening it again would cost nothing: every agent here is done and waits, with nothing
  *  of its own running behind it, no process runs, and nothing typed waits to be sent. `shells` gets the shells'
- *  programs, which may be running something. */
-export function atRest(shells: Record<string, number>): boolean {
+ *  programs, which may be running something. With `anyway`, only what is typed and what is just starting count:
+ *  the rest is cut off and brought back, as on any quit. */
+export function atRest(shells: Record<string, number>, anyway = false): boolean {
   for (const id in ws.sessions) {
     const s = ws.sessions[id], r = rt(id)
     if (s.host || !isLive(id)) continue
-    if (r.state === 'starting' || r.draft || s.kind === 'process') return false
+    if (r.state === 'starting' || r.draft) return false
+    if (anyway) continue
+    if (s.kind === 'process') return false
     const child = s.runs[s.runs.length - 1]?.child
     if (s.kind === 'shell') { if (!child) return false; shells[id] = child }
     else if (r.agent === 'unknown' || r.agent === 'needs' || isWorking(id) || (r.attn && !r.attn.acked) || s.tasks?.some(t => t.state === 'running')) return false

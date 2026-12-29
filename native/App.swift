@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     // Quitting ends what Still runs on this Mac, and the next launch brings it back. An agent in the middle of
     // something is what loses by that, so it is what is asked about.
-    if !hidden && busyCount > 0 && !UserDefaults.standard.bool(forKey: "quitUnasked") {
+    if !hidden && busyCount > 0 && update?.unasked != true && !UserDefaults.standard.bool(forKey: "quitUnasked") {
       let a = NSAlert()
       a.messageText = busyWords["title"] ?? ""
       a.informativeText = busyWords["text"] ?? ""
@@ -597,6 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
           var new = try Update.fetch(DispatchQueue.main.sync { self.update })
           new.reopen = k == "update.install"
           new.behind = a["behind"] as? Bool ?? false
+          new.unasked = a["unasked"] as? Bool ?? false
           reply(["version": new.version])
           DispatchQueue.main.async { self.update = new; if new.reopen { NSApp.terminate(nil) } }
         } catch { fail("\(error)") }

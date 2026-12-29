@@ -271,13 +271,17 @@ func unpack(data []byte, dir string) error {
 }
 
 // quitInto quits for the new version and has it open again. Whoever is asked about a working agent may say no: then
-// it goes in when Still next closes.
-func (h *host) quitInto() {
+// it goes in when Still next closes. unasked: Still does so by itself, with nobody there to answer.
+func (h *host) quitInto(unasked bool) {
 	u := h.update.Load()
 	if u == nil {
 		return
 	}
 	u.reopen.Store(true)
+	if unasked {
+		h.leave()
+		return
+	}
 	h.quit()
 	if !desk.left.Load() {
 		u.reopen.Store(false)
