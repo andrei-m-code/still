@@ -169,7 +169,7 @@ function account(a: CloudAccount): HTMLElement[] {
   return [
     h('div', { class: 'cl-who' }, bubble(a.name || a.email, a.id, undefined, '', 'big'), h('span', null, h('b', null, a.name || a.email), a.name ? h('small', null, a.email) : null)),
     h('div', { class: 'cl-price' + (stopped(a) ? ' warn' : '') },
-      h('div', { class: 'cl-plan' }, h('b', null, cloudPlan(a)), a.standing === 'comp' ? null : button(paid ? tr('Manage…') : tr('Subscribe…'), web('/account#plan'), !paid)),
+      h('div', { class: 'cl-plan' }, h('b', null, cloudPlan(a)), a.standing === 'comp' ? null : button(paid ? tr('Manage…') : tr('Subscribe…'), web(paid ? '/account/billing' : '/account#plan'), !paid)),
       paid ? null : h('span', null, stopped(a) ? tr('Subscribe to reach your computers again. Their sessions keep running.') : tr('Then {price} a month for each computer you link.', { price: PRICE }))),
     h('div', { class: 'upop-sec' }, h('div', { class: 'upop-sec-h' }, h('span', null, tr('Computers'))),
       ...(computers.length ? computers.map(c => h('div', { class: 'cl-comp' + (c.online ? ' on' : '') }, icon('computer'), h('span', { class: 'name' }, c.name), h('small', null, c.online ? tr('Online') : hear(c.summary) || tr('Offline.'))))
