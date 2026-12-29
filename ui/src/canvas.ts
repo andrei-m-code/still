@@ -13,7 +13,8 @@ import {
   type Canvas, type Group, type Kind, type Node, type Session, type Side, type Split, type View,
   afterRender, basename, canRun, cv, invalidate, isAdmin, isAgent, isLive, lastRun, on, proj, rootById, rt, save, sess, tildify, ws, local,
 } from './store'
-import { terms, termFor } from './term'
+import { showSession } from './reader'
+import { terms } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup, setKids } from './ui'
 import { absPath, copyPath, docFor, dropDoc, mayClose } from './views'
 import { sessionMenu } from './sidebar'
@@ -190,9 +191,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
       mounted.set(key, d)
       return
     }
-    const t = termFor(id)
-    t.mount(body)
-    mounted.set(key, t)
+    mounted.set(key, showSession(id, body))
     ensureHistory(id)
     renderEnd(id)
   })
@@ -517,9 +516,7 @@ function renderGroup(c: Canvas, g: Group, visible: Set<string>): HTMLElement {
         h('p', null, tr('Its view stayed on this canvas.')), h('button', { class: 'btn', onclick: () => hideView(key, c) }, tr('Remove Placeholder')))))
       return el
     }
-    const t = termFor(v.sid)
-    t.mount(body)
-    mounted.set(key, t)
+    mounted.set(key, showSession(v.sid, body))
     ensureHistory(v.sid)
     renderEnd(v.sid)
   } else {

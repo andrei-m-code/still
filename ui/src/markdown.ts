@@ -1,15 +1,26 @@
 // Markdown as far as an agent's replies use it, built as nodes: nothing of the text is ever read as HTML.
 
-import { rpc } from '../../../ui/src/bridge'
-import { h, icon, toast } from '../../../ui/src/ui'
+import { rpc } from './bridge'
+import { highlight } from './highlight'
+import { h, icon, toast } from './ui'
 import { tr } from './words'
 
 const TOKEN = /`([^`\n]+)`|\*\*([^\n]+?)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()"'`]*[^\s<>()"'`.,;:!?])/g
 
+/** What a language is called after ```, as the ending its files have, where the two differ. */
+const ENDS: Record<string, string> = {
+  javascript: 'js', typescript: 'ts', python: 'py', ruby: 'rb', shell: 'sh', console: 'sh', golang: 'go', rust: 'rs', csharp: 'cs', 'c++': 'cpp',
+  kotlin: 'kt', perl: 'pl', markdown: 'md', objc: 'm', powershell: 'ps1', dockerfile: 'sh', make: 'mk', makefile: 'mk',
+}
+
+export const copy = (text: string): void => void rpc('clip.write', { text }).catch(() => navigator.clipboard.writeText(text)).then(() => toast(tr('Copied')))
+
 /** A block of code under its language, with a button that copies it whole. */
-const block = (lang: string, code: string) => h('div', { class: 'm-code' },
-  h('div', null, h('span', null, lang || 'code'), h('button', { onclick: () => void navigator.clipboard.writeText(code).then(() => toast(tr('Copied'))) }, tr('Copy'))),
-  h('pre', null, code))
+function block(lang: string, code: string): HTMLElement {
+  const pre = h('pre'), name = lang.toLowerCase()
+  pre.innerHTML = highlight(code, `code.${ENDS[name] ?? name}`).join('\n') // it escapes what it is given
+  return h('div', { class: 'm-code' }, h('div', null, h('span', null, lang || 'code'), h('button', { onclick: () => copy(code) }, tr('Copy'))), pre)
+}
 
 /** A line of a checklist: to do, under way, or done. The status is a conversation's own word, and only one of
  *  those three becomes a class. */

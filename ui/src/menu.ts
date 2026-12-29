@@ -1,8 +1,10 @@
 // A dialog an agent's terminal holds open (a permission, a question, a plan to approve), read off the screen so
-// a phone can offer its choices as buttons. A button sends the key a person would press.
+// a conversation can offer its choices as buttons. A button sends the key a person would press.
 
 import { type Terminal } from '@xterm/xterm'
-import { h, icon } from '../../../ui/src/ui'
+import { h, icon, toast } from './ui'
+import { isLive, mine, rt, sess } from './store'
+import { terms } from './term'
 import { tr } from './words'
 
 export interface Menu {
@@ -109,4 +111,39 @@ export function menuCard(m: Menu, answer?: Answer, sent = false): HTMLElement {
     !answer ? null : h('div', { class: 'm-ask-foot' },
       m.options.some(o => /^(no\b|cancel)/i.test(o.label)) ? null : h('button', { onclick: () => answer.press('\x1b', true) }, tr('Cancel')),
       multi ? h('button', { class: 'm-next', onclick: () => answer.press(m.next, true) }, tr('Continue')) : null))
+}
+
+/** The dialog a session's terminal holds open, looked at again and again, and answered once from its card.
+ *  `type` presses keys in the terminal, and says whether they went; `watch` looks and draws anew. */
+export class Asking {
+  menu: Menu | null = null
+  /** What was answered from the card, and when: the card waits until the terminal has moved on, or for a few
+   *  seconds with the dialog still there, when the key didn't take. */
+  private pressed: { menu: Menu; at: number } | null = null
+  constructor(private readonly sid: string, private readonly type: (keys: string) => boolean, private readonly watch: () => void) {}
+
+  look(): void {
+    const t = terms.get(this.sid)
+    this.menu = t && isLive(this.sid) && t.live && !t.replaying ? readMenu(t.term) : null
+  }
+
+  waits(): boolean { return !!this.pressed && sameMenu(this.menu, this.pressed.menu) && Date.now() - this.pressed.at < 3000 }
+
+  /** Whether the agent says it waits for an answer, which it may do in a dialog that can't be read off the screen. */
+  unread(): boolean {
+    const s = sess(this.sid), r = rt(this.sid)
+    return !!s && !this.menu && (!!(r.attn && !r.attn.acked && r.attn.kind !== 'failed' && mine(s)) || r.agent === 'needs')
+  }
+
+  /** A choice of the card: its keys go to the dialog the card shows, and to no other. The card says what the
+   *  screen held a moment ago; answered since, by somebody else, the same keys would answer what the agent asks
+   *  next, unseen. `closes` when the dialog goes with them. */
+  press = (keys: string, closes: boolean): void => {
+    const shown = this.menu
+    this.watch()
+    if (!shown || !sameMenu(this.menu, shown)) { toast(tr('The terminal has moved on. Look again.')); return }
+    if (this.waits() || !this.type(keys) || !closes) return
+    this.pressed = { menu: shown, at: Date.now() }
+    this.watch()
+  }
 }

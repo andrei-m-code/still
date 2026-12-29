@@ -7,6 +7,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { b64, boot, mobile, mod, pc, rpc, send, windows } from './bridge'
+import { type Reader } from './reader'
 import { type Session, isAgent, sess, ws } from './store'
 import { cssVars, termColors, themeById } from './themes'
 import { h, icon } from './ui'
@@ -125,7 +126,6 @@ export class TermView {
   private holding = false
   private sizeTimer = 0
   private chip?: HTMLElement
-  private chipTimer = 0
   /** When the program last drew, and since when and until when it last kept drawing by itself: with nobody
    *  having just typed, scrolled or resized (`poked`), and no pause longer than `PAUSE`. A screen that keeps
    *  moving by itself is a program at work (`pulse` in actions). */
@@ -270,7 +270,10 @@ export class TermView {
     glCount--
   }
 
-  focus(): void { if (this.opened) this.term.focus() }
+  /** The session as its conversation, which stands before the terminal and takes the keyboard while it shows. */
+  front?: Reader
+
+  focus(): void { if (this.front?.on) this.front.focus(); else if (this.opened) this.term.focus() }
 
   /** The program has asked for mouse reports, so the wheel goes to it rather than to the scrollback. */
   readsMouse(): boolean { return this.opened && this.term.modes.mouseTrackingMode !== 'none' }
@@ -376,17 +379,15 @@ export class TermView {
     this.showVeil(why)
   }
 
-  /** Says who types in a shared terminal, for as long as it is theirs. `who` is their face. */
-  typing(name?: string, until = 0, face?: HTMLElement): void {
-    clearTimeout(this.chipTimer)
+  /** Says over the terminal who else writes in the session. */
+  typing(who: Node[] = []): void {
     this.chip?.remove()
-    this.chip = undefined
-    if (!name || until <= Date.now()) return
-    this.poked = performance.now() + until - Date.now() // what they type is drawn here too
-    this.chip = h('div', { class: 'term-typing' }, face ?? null, tr('{name} is typing', { name }))
-    this.el.append(this.chip)
-    this.chipTimer = window.setTimeout(() => this.typing(), until - Date.now())
+    this.chip = who.length ? h('div', { class: 'term-typing' }, ...who) : undefined
+    if (this.chip) this.el.append(this.chip)
   }
+
+  /** Until then, what is drawn may be somebody's typing. */
+  touched(until: number): void { this.poked = performance.now() + until - Date.now() }
 
   size(): { cols: number; rows: number } {
     if (this.mounted && this.opened) {
@@ -636,6 +637,7 @@ export class TermView {
   }
 
   openFind(): void {
+    if (this.front?.on) { this.front.openFind(); return }
     if (this.findbar) { this.findbar.querySelector('input')!.select(); return }
     const input = h('input', { type: 'text', placeholder: tr('Find'), spellcheck: 'false' }) as HTMLInputElement
     const cnt = h('span', { class: 'cnt' })

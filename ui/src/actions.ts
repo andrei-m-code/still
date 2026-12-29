@@ -9,7 +9,7 @@ import {
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
 import { addProjectHere } from './admin'
-import { speakFor, whyAway } from './connect'
+import { speakFor, whyAway, write } from './connect'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onStatus, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
@@ -1107,7 +1107,7 @@ function tellClaudeName(sid: string): void {
 
 /** Whether the agent's prompt line (❯ in Claude, › in Codex, > in Antigravity) holds no typed text. Placeholder hints don't
  *  count: they are dim, or a plain gray. */
-function promptEmpty(t: TermView): boolean {
+export function promptEmpty(t: TermView): boolean {
   const b = t.term.buffer.active, mark = sess(t.sid)?.kind === 'agy' ? /^>/ : /^[❯›]/
   for (let y = b.length - 1; y >= Math.max(0, b.length - 60); y--) {
     const line = b.getLine(y)
@@ -1133,6 +1133,7 @@ onInput((sid, d) => {
   // Keys that write nothing come as escape sequences, and so does a paste, which writes.
   if (d.startsWith('\x1b[200~') || d >= ' ') r.draft = !d.endsWith('\r')
   else if (/^[\r\x03\x15]/.test(d)) r.draft = false // sent, interrupted or wiped
+  if (!sess(sid)?.host) write(sid, !!r.draft, true) // a server hears of its own sessions' keys by itself
   if (!asks) return
   const fresh = !asks.acked
   if (r.agent === 'needs' && (sess(sid)?.kind === 'codex' ? fresh : asks.kind === 'input' && /^[1-9\r]$/.test(d))) {

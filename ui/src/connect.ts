@@ -8,7 +8,7 @@ import { native, rpc, boot, mobile, windows } from './bridge'
 import { currentView, newGroup } from './layout'
 import { type Host, type Kind, type Project, type Session, beside, afterRender, basename, fallbackCanvas, hidden, invalidate, mine, online, onSave, person, proj, rt, save, sess, syncBadge, uid, ws,  } from './store'
 import { activate, dropProject, forget, sayAway, settle, sharedMore } from './actions'
-import { face, popFaces } from './faces'
+import { popFaces, writing as inWords } from './faces'
 import { terms } from './term'
 import { alert, prompt, toast } from './ui'
 import { forgetTalk, loadTalk, peopleChanged, talkEvent } from './talk'
@@ -40,6 +40,7 @@ const synced = new Set<string>()
 const here = new Map<string, There[]>()
 const conns = new Map<string, number>() // which of a server's connections is this one
 const typing = new Map<string, { person: string; until: number }>()
+const writing = new Map<string, Map<string, number>>() // who writes in a session, each until when that is believed
 let told = ''
 
 /** Whether a server answers right now. */
@@ -66,13 +67,49 @@ export function deviceOf(host: string, me: string): 'phone' | 'computer' | undef
 }
 
 /** The server a session is shared through: the one it lives on, or the one that shows it from this computer. */
-const sharedOn = (s: Session | undefined): string | undefined => s?.host ?? proj(s?.project)?.shared?.host
+export const sharedOn = (s: Session | undefined): string | undefined => s?.host ?? proj(s?.project)?.shared?.host
 
 /** Who types in a session now, if it is someone else. */
 export function typist(sid: string): string | undefined {
   const t = typing.get(sid), on = sharedOn(sess(sid))
   if (!t || !on || t.until <= Date.now() || t.person === hosts()[on]?.person) return
   return t.person
+}
+
+/** Everyone else who writes in a session now: in its terminal, or in a box of their own (`Reader`). */
+export function writers(sid: string): string[] {
+  const now = Date.now(), t = typist(sid), me = hosts()[sharedOn(sess(sid)) ?? '']?.person
+  return [...new Set([...(t ? [t] : []), ...[...writing.get(sid) ?? []].filter(([id, until]) => until > now && id !== me).map(([id]) => id)])]
+}
+
+const shownWriters = new Map<string, string>(), ends = new Map<string, number>()
+
+/** Shows who writes in a session where it shows, when that has changed, and looks again when the first of it runs out. */
+function wrote(sid: string): void {
+  const now = Date.now(), who = writers(sid).join()
+  clearTimeout(ends.get(sid))
+  const next = [typing.get(sid)?.until ?? 0, ...writing.get(sid)?.values() ?? []].filter(t => t > now)
+  if (next.length) ends.set(sid, window.setTimeout(() => wrote(sid), Math.min(...next) - now + 20))
+  if (who === (shownWriters.get(sid) ?? '')) return
+  shownWriters.set(sid, who)
+  terms.get(sid)?.typing(inWords(sid))
+  changed(false)
+}
+
+/** Others hear every so often that you write, and believe it for twice that. */
+const WRITES = 2500
+const said = new Map<string, number>()
+
+/** Tells whoever shares a session that you write in it, or that you have stopped: never what. A server says by itself
+ *  who types in its terminal, so this is for a box of one's own, and for the app's own terminal, whose keys (`keys`)
+ *  don't pass the server. */
+export function write(sid: string, on: boolean, keys = false): void {
+  const host = sharedOn(sess(sid)), last = said.get(sid) ?? 0, now = Date.now()
+  if (!host || !online.has(host) || (on ? now - last < WRITES : !last)) return
+  if (on) said.set(sid, now)
+  else said.delete(sid)
+  if (!(here.get(host) ?? []).some(t => t.person !== hosts()[host]?.person)) return // nobody to tell
+  void rpc('session.writing', { host, session: sid, on, keys }).catch(() => {}) // a server from before it
 }
 
 /** Who else is in a project, and what each of them is doing. */
@@ -84,7 +121,7 @@ export function whereabouts(p: Project): { id: string; name: string; what: strin
   for (const t of here.get(sh.host) ?? []) {
     if ((t.person === me && !t.other) || t.project !== sh.id) continue
     const s = t.session ? sess(t.session) : undefined
-    const what = s ? (typist(s.id) === t.person ? tr('typing in {name}', { name: s.name }) : tr('in {name}', { name: s.name }))
+    const what = s ? (writers(s.id).includes(t.person) ? tr('typing in {name}', { name: s.name }) : tr('in {name}', { name: s.name }))
       : t.file ? (t.diff ? tr('looking at changes to {file}', { file: basename(t.file) }) : tr('reading {file}', { file: basename(t.file) })) : tr('in the project')
     // Of several devices, the one with something in front speaks for them.
     const rank = s ? 2 : t.file ? 1 : 0
@@ -715,8 +752,17 @@ native.remote = (host, name, data) => {
       // Counted from when it was heard, on this Mac's clock: the server's may be set differently.
       const until = Date.now() + (data.hold ?? 3000)
       typing.set(s.id, { person: data.person, until })
-      const who = typist(s.id)
-      terms.get(s.id)?.typing(who && person(host, who), until, who ? face(host, who, '') : undefined)
+      if (typist(s.id)) terms.get(s.id)?.touched(until) // what they type is drawn here too
+      wrote(s.id)
+      break
+    }
+    case 'writing': {
+      const s = sess(data?.session)
+      if (!s || sharedOn(s) !== host || data.person === h.person) break
+      const until = data.on ? Date.now() + 2 * WRITES : 0
+      if (data.keys) terms.get(s.id)?.touched(until)
+      writing.set(s.id, (writing.get(s.id) ?? new Map()).set(data.person, until))
+      wrote(s.id)
       break
     }
   }

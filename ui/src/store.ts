@@ -64,6 +64,8 @@ export interface Session {
   host?: string; owner?: string; rev?: number
   /** On a server, one that the Still app on that computer keeps: it shows here, and is run there. */
   appsOwn?: boolean
+  /** On a server, an agent's that shows as its terminal here, not as its conversation (reader.ts). */
+  asTerminal?: boolean
 }
 export interface BgTask {
   id: string; kind: 'shell' | 'agent'; label: string; detail?: string; out?: string; note?: string

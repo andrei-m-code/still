@@ -4,7 +4,9 @@
 import { rpc } from '../../../ui/src/bridge'
 import { isOnline } from '../../../ui/src/connect'
 import { type Session, isWorking, ws } from '../../../ui/src/store'
-import { tr } from './words'
+import { told } from '../../../ui/src/chat'
+
+export { doing, told } from '../../../ui/src/chat'
 
 export interface Glance {
   state?: 'working' | 'asking'
@@ -14,9 +16,6 @@ export interface Glance {
   at?: number
   model?: string
 }
-
-/** Whether a session's conversation can be read: Claude's and Antigravity's. Codex has its terminal alone. */
-export const told = (s: Session | undefined): boolean => s?.kind === 'claude' || s?.kind === 'agy'
 
 const known = new Map<string, Glance>()
 /** Servers too old to tell. */
@@ -61,25 +60,4 @@ async function readGlances(list: Session[]): Promise<boolean> {
     }
   }))
   return news
-}
-
-const short = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
-
-/** A tool call in words: its icon, what is being done, what was done, and to what. */
-export function doing(tool: string, arg: string): { icon: string; now: string; did: string; what: string } {
-  const say = (icon: string, now: string, did: string, what = arg) => ({ icon, now, did, what })
-  switch (tool) {
-    // A command that came with a description ("Run the tests") is said in those words alone.
-    case 'Bash': case 'PowerShell': return /^[A-Z][a-z]+ /.test(arg) ? say('shell', arg, arg, '') : say('shell', tr('Running~do'), tr('Ran'))
-    case 'Read': return say('file', tr('Reading'), tr('Read~done'), short(arg))
-    case 'Edit': case 'MultiEdit': case 'NotebookEdit': return say('pencil', tr('Editing'), tr('Edited~done'), short(arg))
-    case 'Write': return say('pencil', tr('Writing'), tr('Wrote'), short(arg))
-    case 'Grep': case 'Glob': return say('search', tr('Searching for'), tr('Searched for'))
-    case 'WebFetch': case 'WebSearch': return say('open', tr('Looking up'), tr('Looked up'))
-    case 'Task': case 'Agent': return say('agent', tr('Delegating'), tr('Delegated'))
-    case 'AskUserQuestion': return say('people', tr('Asking:'), tr('Asked:'))
-    case 'ExitPlanMode': return say('file', tr('Proposing a plan'), tr('Proposed a plan'), '')
-    case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': return say('check', tr('Planning'), tr('Updated the tasks'), '')
-    default: return say('gear', tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' '), tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' '))
-  }
 }

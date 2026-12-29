@@ -1,0 +1,320 @@
+// A session that runs on another computer, read as its conversation. A terminal has one size, one place it is
+// scrolled to and one line to type on, for everyone who has it open. The conversation is drawn here from what the
+// agent wrote down: it wraps to this window, scrolls by itself, and what is written under it stays this person's
+// until it is sent, whole (`session.say`). The terminal goes on beneath it, a click away, for what only it shows.
+// Codex, whose conversation isn't read yet, and shells have their terminal alone.
+
+import { promptEmpty, resume } from './actions'
+import { rpc } from './bridge'
+import { type Chat, type Sent, chat, told } from './chat'
+import { isOnline, typist, whyAway, write } from './connect'
+import { writing } from './faces'
+import { Asking, menuCard, takesWords } from './menu'
+import { type Session, afterRender, agentName, canRun, isLive, isWorking, lastRun, person, rt, save, sess } from './store'
+import { type TermView, termFor } from './term'
+import { h, icon, kindIcon, setKids, toast } from './ui'
+import { tr } from './words'
+
+/** A message on its way: sent once the ones before it are, with nobody typing and no unsent text in the terminal. */
+interface Out { text: string; bubble: Sent; /** Whatever stands in the terminal. */ now?: boolean; /** Not tried again before. */ after?: number }
+
+export class Reader {
+  private body?: HTMLElement
+  private readonly talk: Chat
+  private readonly asking: Asking
+  private readonly box = h('textarea', { rows: '1' }) as HTMLTextAreaElement
+  private readonly go = h('button', { class: 'reader-go', title: tr('Send'), 'aria-label': tr('Send'), onclick: () => { this.submit(); this.focus() } }, icon('arrowUp'))
+  private readonly el: HTMLElement
+  /** Which of the two shows, at the same place over both. */
+  private readonly flip = h('div', { class: 'seg reader-flip' },
+    h('button', { title: tr('The conversation: it scrolls and wraps for you alone'), 'aria-label': tr('Conversation'), onclick: () => this.turn(false) }, icon('chat')),
+    h('button', { title: tr('The terminal: everyone shares it'), 'aria-label': tr('Terminal'), onclick: () => this.turn(true) }, icon('shell')))
+  /** Back to the newest, once you have scrolled away from it. */
+  private readonly latest = h('button', { class: 'reader-latest', onclick: () => this.talk.toEnd() }, icon('arrowDown'), h('span', null, tr('New messages')))
+  private readonly company = h('div', { class: 'reader-with' })
+  private readonly greeting = h('div', { class: 'reader-empty' })
+  private find?: Find
+  private out: Out[] = []
+  private sending = false
+  private timer = 0
+  private seen = ''
+  /** The server is too old to tell a conversation. */
+  private old = false
+
+  constructor(private readonly sid: string, private readonly t: TermView) {
+    this.talk = chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, {
+      empty: this.greeting,
+      away: (on, news) => { this.latest.classList.toggle('on', on); this.latest.classList.toggle('news', news) },
+    })
+    this.asking = new Asking(sid, d => this.type(d), () => this.watch())
+    this.box.addEventListener('input', () => { this.grow(); write(sid, !!this.box.value.trim()) })
+    this.box.addEventListener('keydown', e => {
+      if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.submit() }
+      // With nothing written, a choice's number takes it, and the page keys turn the pages above.
+      else if (!this.box.value && /^[1-9]$/.test(e.key) && !e.shiftKey) {
+        const pick = this.talk.el.querySelectorAll<HTMLButtonElement>('.m-ask:not(.sent) .m-option')[Number(e.key) - 1]
+        if (pick) { e.preventDefault(); pick.click() }
+      } else if (e.key === 'PageUp' || e.key === 'PageDown') {
+        e.preventDefault()
+        this.talk.el.scrollBy({ top: (e.key === 'PageUp' ? -.85 : .85) * this.talk.el.clientHeight, behavior: 'smooth' })
+      }
+    })
+    // A press beside the words puts the keyboard in the box.
+    const compose = h('div', { class: 'reader-box', onclick: () => this.box.focus() }, this.box, this.go)
+    this.el = h('div', { class: 'reader' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, compose, this.company))
+  }
+
+  /** Whether the conversation is what shows, and has the keyboard. */
+  get on(): boolean { return !!this.body && !this.old && !sess(this.sid)?.asTerminal }
+
+  mount(body: HTMLElement): void {
+    this.body = body
+    body.append(this.el, this.flip)
+    this.paint()
+    clearInterval(this.timer)
+    this.timer = window.setInterval(() => this.watch(), 400)
+  }
+
+  unmount(): void {
+    this.talk.stop()
+    clearInterval(this.timer)
+    this.closeFind()
+    this.el.remove()
+    this.flip.remove()
+    this.body = undefined
+  }
+
+  focus(): void {
+    const sel = getSelection()
+    if (sel && !sel.isCollapsed && this.el.contains(sel.anchorNode)) return // a text being copied
+    this.box.focus({ preventScroll: true })
+  }
+
+  openFind(): void {
+    if (this.find) this.find.focus()
+    else this.el.append((this.find = new Find(this.talk.el, () => this.closeFind())).el)
+    this.find.focus()
+  }
+
+  private closeFind(): void {
+    if (!this.find) return
+    this.find.close()
+    this.find = undefined
+    this.focus()
+  }
+
+  private turn(terminal: boolean): void {
+    const s = sess(this.sid)
+    if (!s) return
+    s.asTerminal = terminal || undefined
+    save()
+    this.paint()
+    this.t.focus()
+  }
+
+  private paint(): void {
+    const on = this.on, s = sess(this.sid)
+    this.body?.classList.toggle('reading', on)
+    this.el.hidden = !on
+    this.flip.hidden = this.old
+    this.flip.classList.toggle('over', !on)
+    ;[...this.flip.children].forEach((b, i) => b.classList.toggle('on', on === !i))
+    const agent = agentName(s?.kind ?? 'claude')
+    this.greeting.replaceChildren(icon(kindIcon(s?.kind ?? 'claude')), h('b', null, s?.name ?? ''), h('p', null, tr('Write to {agent} below. Only you see it until you send it.', { agent })))
+    this.box.placeholder = tr('Message {agent}', { agent })
+    this.box.setAttribute('aria-label', this.box.placeholder)
+    // A pane is put together before it is in the page, where nothing scrolls yet.
+    if (on) afterRender(() => { if (this.on) this.talk.start() })
+    else this.talk.stop()
+    this.seen = ''
+    this.watch()
+    this.grow()
+  }
+
+  /** The terminal is looked at while the conversation shows: a dialog that opens or closes, an agent that comes to rest. */
+  private watch(): void {
+    if (!this.on) return
+    const s = sess(this.sid)
+    if (!s) return
+    this.asking.look()
+    const theme = this.t.el.style.cssText // of its own, when the session has one
+    if (this.el.style.cssText !== theme) this.el.style.cssText = theme
+    setKids(this.company, writing(this.sid) as HTMLElement[])
+    const r = rt(this.sid)
+    const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), r.state, isLive(this.sid), isWorking(this.sid), isOnline(s.host), whyAway(s.host!), r.attn?.msg])
+    if (key !== this.seen) { this.seen = key; this.talk.foot(...this.standing(s)) }
+    void this.pump()
+  }
+
+  /** What stands under the conversation: that the agent works, waits for an answer, or has ended. */
+  private standing(s: Session): Node[] {
+    const line = (...kids: (Node | string)[]) => h('div', { class: 'm-state' }, ...kids)
+    if (rt(this.sid).state === 'unreachable' || !isOnline(s.host)) return [line(whyAway(s.host!))]
+    if (!isLive(this.sid)) return [line(tr('Not running'), canRun(s) ? h('button', { class: 'btn', onclick: () => void resume(this.sid) }, tr('Resume')) : '')]
+    if (this.asking.menu) return [menuCard(this.asking.menu, { press: this.asking.press, words: () => this.box.focus() }, this.asking.waits())]
+    if (this.asking.unread()) {
+      return [h('div', { class: 'm-ask' }, h('b', null, rt(this.sid).attn?.msg || tr('Waiting for your answer')), h('button', { class: 'btn', onclick: () => this.turn(true) }, tr('Answer in Terminal')))]
+    }
+    if (!isWorking(this.sid)) return []
+    return [line(h('span', { class: 'm-spark' }, icon(kindIcon(s.kind))), h('span', null, tr('Working')),
+      h('button', { class: 'reader-stop', onclick: () => this.type('\x1b') }, tr('Interrupt')))]
+  }
+
+  /** Presses keys in the terminal, unless they wouldn't get there. */
+  private type(keys: string): boolean {
+    const other = typist(this.sid)
+    if (other) { toast(tr('{name} is typing. Try again in a moment.', { name: person(sess(this.sid)?.host, other) })); return false }
+    if (!isLive(this.sid) || !this.t.live || this.t.replaying) return false
+    this.t.term.input(keys, true)
+    return true
+  }
+
+  private grow(): void {
+    this.box.style.height = 'auto'
+    if (this.box.scrollHeight) this.box.style.height = Math.min(this.box.scrollHeight, 160) + 'px'
+    this.go.classList.toggle('ready', !!this.box.value.trim())
+    rt(this.sid).draft = !!this.box.value || this.out.length > 0 // Still doesn't restart for an update over it
+  }
+
+  private submit(): void {
+    const text = this.box.value.trim(), menu = this.asking.menu
+    if (!text) return
+    if (!isLive(this.sid)) { toast(tr('Not running')); return }
+    // Return at a dialog takes the choice its cursor is on: only words for a choice that asks for them go to one.
+    const words = !!menu && takesWords(menu)
+    if ((menu || this.asking.unread()) && !words) {
+      toast(menu ? tr('Choose one of the answers above first.') : tr('Answer in the terminal first.'))
+      return
+    }
+    this.box.value = ''
+    write(this.sid, false)
+    this.out.push({ text, bubble: this.talk.sent(text), now: words })
+    this.grow()
+    void this.pump()
+  }
+
+  /** Sends what was written, one message after another, each once it would get there whole. */
+  private async pump(): Promise<void> {
+    const m = this.out[0], s = sess(this.sid), run = s && lastRun(s), t = this.t
+    if (!m || !run || this.sending || Date.now() < (m.after ?? 0)) return
+    const back = h('button', { onclick: () => this.takeBack(m) }, tr('Take Back'))
+    if (!isLive(this.sid)) return m.bubble.say(tr('Not running'), back)
+    if (!isOnline(s.host) || !t.live || t.replaying) return m.bubble.say(tr('Waits for the connection'), back)
+    if (!m.now) {
+      if (this.asking.menu || this.asking.unread()) return m.bubble.say(tr('Waits for the question to be answered'), back)
+      // Sent now, it would take along what somebody has half written there.
+      if (!promptEmpty(t)) return m.bubble.say(tr('Waits: there is unsent text in the terminal'), h('button', { onclick: () => { m.now = true; void this.pump() } }, tr('Send Now')), back)
+    }
+    const held = (who: string) => { m.after = Date.now() + 500; m.bubble.say(tr('Waits while {name} types', { name: person(s.host, who) }), back) }
+    this.sending = true
+    try {
+      m.bubble.say()
+      const r = await rpc<{ held?: string }>('session.say', { host: s.host, session: this.sid, run: run.id, text: m.text })
+      if (r.held) return held(r.held)
+    } catch (e) {
+      if (!/doesn.t know/.test(String((e as { said?: string }).said))) {
+        m.after = Date.now() + 3000
+        return m.bubble.say(String((e as Error).message ?? e), back)
+      }
+      // A server from before it could: as a paste of one's own, then Return once that has landed.
+      const other = typist(this.sid)
+      if (other) return held(other)
+      t.term.paste(m.text)
+      await new Promise(done => setTimeout(done, 150))
+      t.term.input('\r', true)
+    } finally {
+      this.sending = false
+    }
+    this.out.shift()
+    rt(this.sid).turn = true
+    this.grow()
+  }
+
+  private takeBack(m: Out): void {
+    if (this.sending && this.out[0] === m) return
+    this.out = this.out.filter(x => x !== m)
+    m.bubble.drop()
+    this.box.value = [m.text, this.box.value].filter(Boolean).join('\n')
+    this.grow()
+    this.box.focus()
+  }
+}
+
+/** Finds words in a conversation, one place after another. */
+class Find {
+  readonly el: HTMLElement
+  private readonly input = h('input', { type: 'text', placeholder: tr('Find'), spellcheck: 'false' }) as HTMLInputElement
+  private readonly count = h('span', { class: 'cnt' })
+  private at = -1
+  private asked = ''
+
+  constructor(private readonly body: HTMLElement, close: () => void) {
+    this.input.addEventListener('input', () => { this.at = -1; this.next(true) })
+    this.input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); this.next(!e.shiftKey) }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
+    })
+    this.el = h('div', { class: 'findbar' }, this.input, this.count,
+      h('button', { class: 'ibtn', title: tr('Previous'), onclick: () => this.next(false) }, icon('back')),
+      h('button', { class: 'ibtn', title: tr('Close'), onclick: close }, icon('close')))
+  }
+
+  focus(): void { this.input.focus(); this.input.select() }
+
+  close(): void { this.mark([]); this.el.remove() }
+
+  /** Every place that has the words, in what shows. They may run across bold or code, but not from one paragraph into the next. */
+  private places(q: string): Range[] {
+    const out: Range[] = []
+    for (const block of this.body.querySelectorAll<HTMLElement>('.m-reply > *, .m-reply .m-li > p, .m-reply td, .m-code > pre, .m-say, .m-did-line, .m-asked, .m-plan > .m-reply > *')) {
+      if (!block.offsetParent || block.matches('.m-li, .m-code, .m-table, .m-copy, .m-from')) continue
+      const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), nodes: [Text, number][] = []
+      let text = ''
+      for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) { nodes.push([n, text.length]); text += n.data }
+      const all = text.toLowerCase()
+      if (all.length !== text.length) continue // a letter that grows in lower case: places would be off
+      const spot = (i: number): [Text, number] => { let k = nodes.length - 1; while (nodes[k][1] > i) k--; return [nodes[k][0], i - nodes[k][1]] }
+      for (let i = all.indexOf(q); i >= 0; i = all.indexOf(q, i + q.length)) {
+        const r = document.createRange(), [a, from] = spot(i), [b, to] = spot(i + q.length - 1)
+        r.setStart(a, from)
+        r.setEnd(b, to + 1)
+        out.push(r)
+      }
+    }
+    return out
+  }
+
+  private next(on: boolean): void {
+    const q = this.input.value.toLowerCase(), found = q ? this.places(q) : []
+    if (q !== this.asked) { this.asked = q; this.at = on ? -1 : 0 }
+    // The newest is looked at first, as it is what shows: from the end up, and Return goes on upwards.
+    const n = found.length
+    this.at = n ? (this.at < 0 ? n - 1 : (this.at + (on ? -1 : 1) + n) % n) : -1
+    this.count.textContent = n ? tr('{i} of {n}', { i: this.at + 1, n }) : q ? tr('No results') : ''
+    this.mark(found)
+    const box = found[this.at]?.getBoundingClientRect(), view = this.body.getBoundingClientRect()
+    if (box && (box.top < view.top + 50 || box.bottom > view.bottom - 40)) this.body.scrollTop += box.top - view.top - view.height / 3
+  }
+
+  /** Marks the places without touching the text (the CSS Custom Highlight API; a system from before it scrolls only). */
+  private mark(found: Range[]): void {
+    const marks = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights, Highlight = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
+    if (!marks || !Highlight) return
+    marks.delete('found')
+    marks.delete('found-now')
+    if (!found.length) return
+    marks.set('found', new Highlight(...found.filter((_, i) => i !== this.at)))
+    marks.set('found-now', new Highlight(found[this.at]))
+  }
+}
+
+/** Puts a session into a pane: its terminal, and before it its conversation where that can be read. */
+export function showSession(sid: string, body: HTMLElement): { unmount(): void } {
+  const s = sess(sid), t = termFor(sid)
+  t.mount(body)
+  if (!s?.host || !told(s)) return t
+  const r = (t.front ??= new Reader(sid, t))
+  r.mount(body)
+  return { unmount: () => { r.unmount(); t.unmount() } }
+}

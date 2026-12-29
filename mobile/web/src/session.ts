@@ -3,13 +3,12 @@
 import {
   acknowledge, archive, ensureHistory, follow, hideView, muteItem, openView, removeSession, rename, renderEnd, resume, stop, stopAndRemove,
 } from '../../../ui/src/actions'
+import { chat, told } from '../../../ui/src/chat'
 import { deviceOf, present, typist } from '../../../ui/src/connect'
+import { Asking, menuCard, takesWords } from '../../../ui/src/menu'
 import { type Session, agentName, canRun, isLive, mine, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
 import { type TermView, termFor, terms } from '../../../ui/src/term'
 import { alert, h, icon, kindIcon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
-import { chat } from './chat'
-import { told } from './glance'
-import { type Menu, menuCard, readMenu, sameMenu, takesWords } from './menu'
 import { type Screen, bar, barButton, face, glyph, pop, push, redraw, say, screen, serverUp, top } from './nav'
 import { tr } from './words'
 
@@ -134,31 +133,18 @@ export function sessionScreen(sid: string): Screen {
     draw()
   }
 
-  /** The dialog the terminal holds open, read off its screen. */
-  let menu: Menu | null = null
-  const dialog = (): Menu | null => {
-    const t = view()
-    return t && isLive(sid) && t.live && !t.replaying ? readMenu(t.term) : null
-  }
-  /** Whether the agent says it waits for an answer, which it may do in a dialog that can't be read off the screen. */
-  const asks = (s: Session): boolean => {
-    const r = rt(sid)
-    return !!(r.attn && !r.attn.acked && r.attn.kind !== 'failed' && mine(s)) || r.agent === 'needs'
-  }
-  /** The dialog that was answered from its card, and when: the card waits, so that it is answered once, until the
-   *  terminal has moved on, or for a few seconds with the dialog still there, when the key didn't take. */
-  let pressed: { menu: Menu; at: number } | null = null
-  const waits = (): boolean => !!pressed && sameMenu(menu, pressed.menu) && Date.now() - pressed.at < 3000
+  /** The dialog the terminal holds open, while the conversation shows. */
+  const asking = new Asking(sid, d => type(d), () => watch())
 
   /** What stands under the conversation: whether the agent works or waits, as the terminal would show it. */
   const standing = (s: Session): Node[] => {
     const r = rt(sid), line = (...kids: (Node | string)[]) => h('div', { class: 'm-state' }, ...kids)
     if (!serverUp(s.host)) return [line(tr('The server can’t be reached.'))]
-    if (menu && isLive(sid)) {
-      return [menuCard(menu, { press: answer, words: () => compose.focus() }, waits()),
+    if (asking.menu && isLive(sid)) {
+      return [menuCard(asking.menu, { press: asking.press, words: () => compose.focus() }, asking.waits()),
         h('p', { class: 'm-ask-note' }, tr('These press the same keys in the terminal, which everyone watching sees.'))]
     }
-    if (asks(s)) {
+    if (asking.unread()) {
       return [h('div', { class: 'm-ask' }, h('b', null, r.attn?.msg || tr('Waiting for your answer')), h('button', { class: 'm-choice', onclick: () => read(false) }, tr('Answer in Terminal')))]
     }
     if (!isLive(sid)) {
@@ -181,17 +167,6 @@ export function sessionScreen(sid: string): Screen {
     view()!.term.input(d, true)
     return true
   }
-  /** A choice of the card: its keys go to the dialog the card shows, and to no other. The card says what the
-   *  screen held a moment ago; answered since, from a computer, the same keys would answer what the agent asks
-   *  next, unseen. `closes` when the dialog goes with them. */
-  const answer = (keys: string, closes: boolean) => {
-    const shown = menu
-    watch()
-    if (!sameMenu(menu, shown)) { toast(tr('The terminal has moved on. Look again.')); return }
-    if (waits() || !type(keys) || !closes) return
-    pressed = { menu: shown!, at: Date.now() }
-    watch()
-  }
   const arrow = (c: string) => () => type((view()?.term.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[') + c)
 
   const grow = () => { compose.style.height = 'auto'; compose.style.height = Math.min(compose.scrollHeight, 130) + 'px'; send.classList.toggle('idle', !compose.value) }
@@ -202,7 +177,8 @@ export function sessionScreen(sid: string): Screen {
     // words press whatever keys they happen to hold: so only words for a choice that asks for them go to one.
     if (reading && s) {
       watch()
-      if ((menu || asks(s)) && !(text && menu && takesWords(menu))) {
+      const menu = asking.menu
+      if ((menu || asking.unread()) && !(text && menu && takesWords(menu))) {
         toast(menu ? tr('Choose one of the answers above first.') : tr('Answer in the terminal first.'))
         return
       }
@@ -212,7 +188,7 @@ export function sessionScreen(sid: string): Screen {
     if (!text) { type('\r'); return }
     view()!.term.paste(text)
     setTimeout(() => type('\r'), 150) // Return on its own, after the paste has landed
-    if (reading) talk.sent(text)
+    if (reading && text.length > 2) talk.sent(text) // shorter is an answer to a menu, not a message
   }
   compose.addEventListener('input', grow)
 
@@ -266,8 +242,9 @@ export function sessionScreen(sid: string): Screen {
   /** The screen is looked at while the conversation shows, for a dialog that opens or closes. */
   let watching = 0, seen = ''
   const watch = () => {
-    menu = reading ? dialog() : null
-    const key = JSON.stringify([menu, typist(sid), waits()])
+    if (reading) asking.look()
+    else asking.menu = null
+    const key = JSON.stringify([asking.menu, typist(sid), asking.waits()])
     if (key === seen) return
     seen = key
     draw()
@@ -287,7 +264,7 @@ export function sessionScreen(sid: string): Screen {
     foot.classList.toggle('reading', reading)
     talk.foot(...(reading ? standing(s) : []))
     foot.hidden = !live
-    compose.placeholder = reading && menu && !takesWords(menu) ? tr('Choose an answer above') : tr('Message {agent}', { agent: agentName(s.kind) })
+    compose.placeholder = reading && asking.menu && !takesWords(asking.menu) ? tr('Choose an answer above') : tr('Message {agent}', { agent: agentName(s.kind) })
     // What an ended run printed is megabytes to fetch and play: not while the conversation covers the terminal.
     if (!reading || isLive(sid)) ensureHistory(sid)
     renderEnd(sid)

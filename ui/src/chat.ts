@@ -1,20 +1,23 @@
-// An agent's conversation as a phone reads it: text that fits the screen and scrolls as any page does. A
-// terminal has one width for everyone who looks, so this is read from the conversation itself.
+// An agent's conversation as text that fits the window and scrolls as any page does, on a phone and for a session
+// that runs on another computer (reader.ts). A terminal has one width for everyone who looks, so this is read
+// from the conversation itself.
 
-import { rpc } from '../../../ui/src/bridge'
-import { sess } from '../../../ui/src/store'
-import { terms } from '../../../ui/src/term'
-import { h, icon, setKids } from '../../../ui/src/ui'
-import { type ChatEntry } from '../../../ui/src/views'
-import { doing } from './glance'
-import { markdown, task } from './markdown'
-import { locale } from '../../../ui/src/lang'
+import { mobile, rpc } from './bridge'
+import { face } from './faces'
+import { type Session, person, sess, ws } from './store'
+import { terms } from './term'
+import { h, icon, setKids } from './ui'
+import { type ChatEntry } from './views'
+import { copy, markdown, task } from './markdown'
+import { locale } from './lang'
 import { tr } from './words'
 
 /** With when it was written, and for a call that changes a file what it took out and put in, or what it
  *  asks: questions, a plan, a list of tasks. */
 type Entry = ChatEntry & {
   at?: number; was?: string; is?: string; id?: string
+  /** Who sent it, where the server knows: a message written under a conversation. */
+  by?: string
   q?: { question: string; header?: string; options?: { label: string; description?: string }[] }[]
   answers?: Record<string, string>
   plan?: string
@@ -22,6 +25,9 @@ type Entry = ChatEntry & {
   task?: { id?: string; subject?: string; status?: string }
 }
 interface Reply { entries?: Entry[]; next?: number; reset?: boolean; more?: boolean; model?: string; error?: string }
+
+/** Whether a session's conversation can be read: Claude's and Antigravity's. Codex has its terminal alone. */
+export const told = (s: Session | undefined): boolean => s?.kind === 'claude' || s?.kind === 'agy'
 
 /** A pause long enough to say when it went on. */
 const PAUSE = 10 * 60_000
@@ -33,19 +39,36 @@ const FIRST = 384 << 10, MOST = 8 << 20
  *  then while it rests. An agent that writes to its conversation draws on its screen too. */
 const EVERY = 1200, MOVED = 3000, RESTING = 6000
 
+/** A message on its way. */
+export interface Sent {
+  /** Says under it what it waits for; with nothing, that it is being sent. */
+  say(...what: (Node | string)[]): void
+  drop(): void
+}
+
 export interface Chat {
   el: HTMLElement
   /** Reads and follows while it shows. */
   start(): void
   stop(): void
   /** What was just sent from here, shown until the conversation has it. */
-  sent(text: string): void
+  sent(text: string): Sent
   /** Puts what stands under the conversation: working, waiting for you, ended. */
   foot(...nodes: Node[]): void
   /** What the agent is at while a call of its runs, such as "Running npm test". */
   at(): string
   /** The model that answered last. */
   model(): string
+  /** Goes to the newest, and stays with it. */
+  toEnd(): void
+}
+
+/** What the screen around a conversation has of its own. */
+export interface Around {
+  /** Stands there while nothing has been said. */
+  empty?: HTMLElement
+  /** Whether what is newest is out of sight, and whether any of it came meanwhile. */
+  away?(on: boolean, news: boolean): void
 }
 
 function when(t: number): string {
@@ -53,38 +76,58 @@ function when(t: number): string {
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(locale(), { month: 'short', day: 'numeric' })}, ${time}`
 }
 
-/** The lines a call takes out of a file and puts in, the first few in sight. */
-function diff(was = '', is = ''): HTMLElement | null {
+/** What a call takes out of a file and puts in, without what both have at their ends, which says nothing about it. */
+function change(was = '', is = ''): [string[], string[]] {
   const a = was ? was.replace(/\n$/, '').split('\n') : [], b = is ? is.replace(/\n$/, '').split('\n') : []
-  // What both have at their ends says nothing about the change.
   while (a.length && b.length && a[0] === b[0]) { a.shift(); b.shift() }
   while (a.length && b.length && a[a.length - 1] === b[b.length - 1]) { a.pop(); b.pop() }
+  return [a, b]
+}
+
+/** The lines of a change, the first few in sight. */
+function diff([a, b]: [string[], string[]]): HTMLElement | null {
   if (!a.length && !b.length) return null
   const lines = (from: string[], cls: string) => from.map((t, i) => h('div', { class: i < 4 ? cls : cls + ' far' }, t || ' '))
   const far = Math.max(0, a.length - 4) + Math.max(0, b.length - 4)
   return h('div', { class: 'm-diff' }, ...lines(a, 'out'), ...lines(b, 'in'), far ? h('small', null, tr('{n} more {n#line|lines}', { n: far })) : null)
 }
 
-export function chat(sid: string, failed: (why: string) => void): Chat {
+export function chat(sid: string, failed: (why: string) => void, around: Around = {}): Chat {
   let next = 0, tail = FIRST, conversation = '', timer = 0, busy = false, on = false, readAt = -Infinity
   let stick = true, keep = 0 // at the bottom; or how far from it to stay while earlier messages come in
   let last = 0, model = '' // when the last entry was written, and who answered
   const calls = new Map<string, (result: Entry) => void>() // what a call's result changes, by the call's id
   const tasks = new Map<string, { subject: string; status: string }>()
   let board: HTMLElement | null = null // the checklist, which stands where it last changed
+  let begun = false, news = false // the first of it is drawn; something came while its end was out of sight
 
   const earlier = h('button', { class: 'm-earlier', hidden: true, onclick: () => { keep = el.scrollHeight - el.scrollTop; tail = Math.min(tail * 4, MOST); clear(); void read() } }, tr('Show earlier messages'))
   const list = h('div', { class: 'm-talk' })
   const waiting = h('div', { class: 'm-pending' })
   const now = h('div', { class: 'm-now' })
-  const empty = h('p', { class: 'm-note', hidden: true }, tr('The conversation shows here once the agent has been sent a message.'))
+  const empty = around.empty ?? h('p', { class: 'm-note' }, tr('The conversation shows here once the agent has been sent a message.'))
+  empty.hidden = true
   const loading = h('div', { class: 'm-loading', 'aria-label': tr('Reading the conversation') }, h('i'), h('i'), h('i'), h('i'))
   const el = h('div', { class: 'm-chat' }, earlier, empty, loading, list, waiting, now)
-  const bottom = () => { el.scrollTop = el.scrollHeight }
-  el.addEventListener('scroll', () => { stick = el.scrollHeight - el.scrollTop - el.clientHeight < 48 }, { passive: true })
+  /** To the end: gliding there when it is near, and at once from afar. */
+  const bottom = (glide = false) => {
+    const far = el.scrollHeight - el.scrollTop - el.clientHeight
+    if (glide && !mobile && far < el.clientHeight) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    else el.scrollTop = el.scrollHeight
+  }
+  let said = ''
+  const tell = () => { if (stick) news = false; const now = `${!stick}${news}`; if (now !== said) { said = now; around.away?.(!stick, news) } }
+  let stood = 0 // where it was scrolled to: taken out of the page and put back, it starts at the top
+  el.addEventListener('scroll', () => {
+    if (!el.clientHeight) return
+    // On its way to the end it is still with it: only going up leaves it.
+    stick = el.scrollHeight - el.scrollTop - el.clientHeight < 48 || (stick && el.scrollTop >= stood)
+    stood = el.scrollTop
+    tell()
+  }, { passive: true })
   new ResizeObserver(() => { if (stick) bottom() }).observe(el) // the keyboard came or went
 
-  const clear = () => { next = 0; last = 0; calls.clear(); tasks.clear(); board = null; list.replaceChildren() }
+  const clear = () => { next = 0; last = 0; begun = false; calls.clear(); tasks.clear(); board = null; list.replaceChildren() }
   const at = (): string => {
     const running = list.lastElementChild?.classList.contains('m-steps') ? [...list.lastElementChild.querySelectorAll<HTMLElement>('.m-did:not(.done)')] : []
     return running[running.length - 1]?.dataset.now ?? ''
@@ -118,14 +161,19 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
 
   function add(entries: Entry[]): void {
     if (!entries.length) return
-    const follow = stick
+    const follow = stick, before = list.childElementCount
     for (const e of entries) {
       // What a tool was given is the agent's own writing: one that isn't as expected is left out, not the rest.
       try { entry(e) } catch (x) { console.error(x) }
     }
     const what = now.querySelector('.m-what')
     if (what) what.textContent = at() || tr('Working')
-    if (keep) { el.scrollTop = el.scrollHeight - keep; keep = 0 } else if (follow) bottom()
+    if (keep) { el.scrollTop = el.scrollHeight - keep; keep = 0 } else if (follow) bottom(begun)
+    else if (entries.some(e => e.r !== 'res')) news = true
+    // What comes while you look rises into place; a conversation just opened is simply there.
+    if (begun) for (const e of [...list.children].slice(before)) e.classList.add('new')
+    begun = true
+    tell()
   }
 
   function entry(e: Entry): void {
@@ -133,11 +181,22 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
       if (!last || (e.r === 'u' && e.at - last > PAUSE)) list.append(h('div', { class: 'm-mark' }, when(e.at)))
       last = e.at
     }
+    // The work is over once something is said after it: it folds into a line.
+    if (e.r === 'a' || e.r === 'u') { const g = list.lastElementChild; if (g?.classList.contains('m-steps')) g.classList.add('past') }
     if (e.r === 'res') { calls.get(e.id ?? '')?.(e); calls.delete(e.id ?? '') }
     else if (e.r === 'tool') call(e)
     else if (e.r === 'mark') list.append(h('div', { class: 'm-mark' }, e.t ?? ''))
-    else if (e.r === 'u') { list.append(h('div', { class: 'm-say' }, e.t ?? '')); heard(e.t ?? '') }
-    else list.append(h('div', { class: 'm-reply' }, ...markdown(e.t ?? '')))
+    else if (e.r === 'u') list.append(prompt(e, heard(e.t ?? '')))
+    else list.append(h('div', { class: 'm-reply' }, ...markdown(e.t ?? ''), h('button', { class: 'm-copy', title: tr('Copy'), 'aria-label': tr('Copy'), onclick: () => copy(e.t ?? '') }, icon('copy'))))
+  }
+
+  /** What a person said, and who, when that is somebody else. One typed into the terminal has no name: it isn't
+   *  known whose it is, only that a session of somebody else's was hardly you. `own` was sent from here just now. */
+  function prompt(e: Entry, own: boolean): HTMLElement {
+    const s = sess(sid), host = s?.host, me = ws.hosts?.[host ?? '']?.person
+    if (!host || (e.by ? e.by === me : own || s.owner === me)) return h('div', { class: 'm-say' }, e.t ?? '')
+    const words = h('div', { class: 'm-say other' }, e.t ?? '')
+    return e.by ? h('div', { class: 'm-from' }, h('small', { class: 'm-by' }, face(host, e.by, ''), person(host, e.by)), words) : words
   }
 
   /** A call of a tool: questions, a plan and tasks each have a card; the rest are lines of work. */
@@ -198,13 +257,15 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
   function step(e: Entry): void {
     let group = list.lastElementChild as HTMLElement | null
     if (!group?.classList.contains('m-steps')) {
-      const made = h('div', { class: 'm-steps' }, h('button', { class: 'm-more', hidden: true, onclick: () => made.classList.add('all') }))
+      const made = h('div', { class: 'm-steps' }, h('button', { class: 'm-more', hidden: true, onclick: () => made.classList.add('all') }),
+        h('button', { class: 'm-sum', onclick: () => made.classList.toggle('all') }))
       list.append(group = made)
     }
-    const said = doing(e.n ?? tr('Tool'), e.a ?? '')
+    const said = doing(e.n ?? tr('Tool'), e.a ?? ''), changed = change(e.was, e.is), [out, put] = changed
     const row: HTMLElement = h('div', { class: 'm-did', 'data-now': `${said.now} ${said.what}`.trim(), onclick: () => row.classList.toggle('open') },
-      h('div', { class: 'm-did-line' }, icon(said.icon), h('b', null, said.now), h('span', null, said.what), h('i')),
-      diff(e.was, e.is))
+      h('div', { class: 'm-did-line' }, icon(said.icon), h('b', null, said.now), h('span', null, said.what),
+        put.length ? h('em', { class: 'put' }, `+${put.length}`) : null, out.length ? h('em', { class: 'out' }, `−${out.length}`) : null, h('i')),
+      diff(changed))
     group.append(row)
     calls.set(e.id ?? '', r => {
       row.classList.add('done')
@@ -217,12 +278,18 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
     more.hidden = !hidden
     more.textContent = tr('{n} earlier {n#step|steps}', { n: hidden })
     rows.forEach((r, i) => r.classList.toggle('old', i < hidden))
+    const kinds = [...new Set([...group.querySelectorAll('.m-did-line > svg')].map(x => x.outerHTML))].slice(0, 5)
+    const sum = group.querySelector('.m-sum')!
+    sum.innerHTML = kinds.join('') // icons of our own
+    sum.append(tr('{n} {n#step|steps}', { n: rows.length }), icon('chev'))
   }
 
   const plain = (t: string) => t.replace(/\s+/g, ' ').trim()
-  function heard(text: string): void {
+  /** The agent has read it: it no longer waits here. Says whether it did. */
+  function heard(text: string): boolean {
     const found = [...waiting.children].find(x => plain(x.firstChild!.textContent ?? '') === plain(text))
     found?.remove()
+    return !!found
   }
 
   const tick = () => {
@@ -235,20 +302,52 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
 
   return {
     el,
-    start: () => { if (!on) { on = true; readAt = -Infinity; tick() } },
+    start: () => {
+      if (stick) bottom(); else el.scrollTop = stood
+      if (!on) { on = true; readAt = -Infinity; tick() }
+    },
     stop: () => { on = false; clearTimeout(timer) },
     sent: text => {
-      if (text.length < 3) return // an answer to a menu, not a message
-      const note = h('small', null, tr('Sending…'))
+      const note = h('small')
+      let late = 0
+      const say = (...what: (Node | string)[]) => {
+        clearTimeout(late)
+        note.replaceChildren(...(what.length ? what : [tr('Sending…')]))
+        if (!what.length) late = window.setTimeout(() => { note.textContent = tr('Queued: read when the agent is ready') }, 5000)
+      }
       const bubble = h('div', { class: 'm-say queued' }, h('span', null, text), note)
       waiting.append(bubble)
-      setTimeout(() => { note.textContent = tr('Queued: read when the agent is ready') }, 5000)
+      say()
       empty.hidden = true
       stick = true
-      bottom()
+      bottom(true)
+      tell()
+      return { say, drop: () => { clearTimeout(late); bubble.remove() } }
     },
     foot: (...nodes) => { setKids(now, nodes); if (stick) bottom() },
     at,
+    toEnd: () => { stick = true; bottom(true); tell() },
     model: () => model,
+  }
+}
+
+const short = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
+
+/** A tool call in words: its icon, what is being done, what was done, and to what. */
+export function doing(tool: string, arg: string): { icon: string; now: string; did: string; what: string } {
+  const say = (icon: string, now: string, did: string, what = arg) => ({ icon, now, did, what })
+  switch (tool) {
+    // A command that came with a description ("Run the tests") is said in those words alone.
+    case 'Bash': case 'PowerShell': return /^[A-Z][a-z]+ /.test(arg) ? say('shell', arg, arg, '') : say('shell', tr('Running~do'), tr('Ran'))
+    case 'Read': return say('file', tr('Reading'), tr('Read~done'), short(arg))
+    case 'Edit': case 'MultiEdit': case 'NotebookEdit': return say('pencil', tr('Editing'), tr('Edited~done'), short(arg))
+    case 'Write': return say('pencil', tr('Writing'), tr('Wrote'), short(arg))
+    case 'Grep': case 'Glob': return say('search', tr('Searching for'), tr('Searched for'))
+    case 'WebFetch': case 'WebSearch': return say('open', tr('Looking up'), tr('Looked up'))
+    case 'Task': case 'Agent': return say('agent', tr('Delegating'), tr('Delegated'))
+    case 'AskUserQuestion': return say('people', tr('Asking:'), tr('Asked:'))
+    case 'ExitPlanMode': return say('file', tr('Proposing a plan'), tr('Proposed a plan'), '')
+    case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': return say('check', tr('Planning'), tr('Updated the tasks'), '')
+    default: return say('gear', tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' '), tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' '))
   }
 }

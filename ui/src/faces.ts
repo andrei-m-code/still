@@ -1,6 +1,6 @@
 // People as bubbles: their picture, or their initials on a color of their own, wherever they are.
 
-import { deviceOf, present } from './connect'
+import { deviceOf, present, sharedOn, writers } from './connect'
 import { type Session, mine, person, proj, sess, ws } from './store'
 import { h, icon } from './ui'
 import { tr } from './words'
@@ -31,13 +31,26 @@ export function face(host: string, id: string | undefined, title: string, cls = 
 /** The faces of whoever else has a session in front, for its row, its tab and its window. */
 export function lookers(sid: string): HTMLElement[] {
   const p = proj(sess(sid)?.project)
-  return p?.shared ? present(p, sid).slice(0, 3).map(id => face(p.shared!.host, id, tr('{name} is here', { name: person(p.shared!.host, id) }))) : []
+  if (!p?.shared) return []
+  const host = p.shared.host, who = writers(sid)
+  const faces = [...new Set([...present(p, sid), ...who])].slice(0, 3).map(id => face(host, id, tr('{name} is here', { name: person(host, id) })))
+  return who.length ? [...faces, h('span', { class: 'dots', title: typingWords(host, who, who.length) }, h('i'), h('i'), h('i'))] : faces
+}
+
+const typingWords = (host: string, [a, b, c]: string[], n = 0): string => c ? tr('{n} people are typing', { n })
+  : b ? tr('{name} and {other} are typing', { name: person(host, a), other: person(host, b) }) : tr('{name} is typing', { name: person(host, a) })
+
+/** Who else writes in a session now: their faces, their names, and dots that move for as long as they do. */
+export function writing(sid: string): Node[] {
+  const host = sharedOn(sess(sid)), who = writers(sid)
+  if (!host || !who.length) return []
+  return [...who.slice(0, 3).map(id => face(host, id, '')), h('span', null, typingWords(host, who, who.length)), h('span', { class: 'dots' }, h('i'), h('i'), h('i'))]
 }
 
 /** Whose session it is, when that is someone else: unless they are looking at it, and their bubble is there already. */
 export function ownerFace(s: Session, cls = ''): HTMLElement | null {
   const p = proj(s.project)
-  if (!s.host || mine(s) || (p && present(p, s.id).includes(s.owner ?? ''))) return null
+  if (!s.host || mine(s) || (p && [...present(p, s.id), ...writers(s.id)].includes(s.owner ?? ''))) return null
   return face(s.host, s.owner, tr('{name}’s session', { name: person(s.host, s.owner) }), cls)
 }
 
