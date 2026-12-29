@@ -185,7 +185,7 @@ enum FS {
     }
     if top != nil, !dirsForIgnore.isEmpty, let git = Env.shared.which("git") {
       let input = Data(dirsForIgnore.joined(separator: "\0").utf8 + [0])
-      let r = run(git, ["-c", "core.fsmonitor=false", "check-ignore", "-z", "--stdin"], cwd: dir, input: input, timeout: 5)
+      let r = run(git, Git.look + ["check-ignore", "-z", "--stdin"], cwd: dir, env: Git.env, input: input, timeout: 5)
       let ignored = Set(r.out.split(separator: 0).map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "/")) })
       if !ignored.isEmpty { for i in out.indices where ignored.contains(out[i]["n"] as! String) { out[i]["ig"] = true } }
     }
@@ -261,7 +261,7 @@ enum FS {
   /// All files under a root, for quick open. Uses Git's view when available.
   static func walk(_ root: String, limit: Int = 60000) -> [String] {
     if let git = Env.shared.which("git") {
-      let r = run(git, ["-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z"], cwd: root, timeout: 10)
+      let r = run(git, Git.look + ["ls-files", "-co", "--exclude-standard", "-z"], cwd: root, env: Git.env, timeout: 10)
       if r.code == 0 { return r.out.split(separator: 0).prefix(limit).map { String(decoding: $0, as: UTF8.self) } }
     }
     var out: [String] = []
@@ -283,35 +283,69 @@ enum FS {
 
 enum Git {
   static var exe: String? { Env.shared.which("git") }
+  /// Before the command wherever Still calls git by itself, to read. A repository's own config and hooks can name
+  /// programs for git to run, and a folder that is only looked at must not run any: no file system monitor, no
+  /// hooks, and no repository that merely lies among the files, which a clone can bring along. (`shared/git` in Go.)
+  static let look = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "safe.bareRepository=explicit"]
   /// A file's name is that file, never a pattern: `app/[id]/page.tsx` would match `app/i/page.tsx` too.
-  static let safe = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "color.ui=false"]
+  static let safe = look + ["--literal-pathspecs", "-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "log.showSignature=false"]
+  /// The environment of those calls. An object that is missing stays missing: git would fetch it with the program
+  /// the repository names.
+  static var env: [String: String] { Env.shared.full.merging(["GIT_NO_LAZY_FETCH": "1"]) { $1 } }
+
+  /// Git for what reads the files of a checkout, which git puts through filters first. A filter is a program: the
+  /// user's own run, as Git LFS does, and those of the repository's config don't, nor do the extensions it names
+  /// for Git LFS. They are set over in the environment, since `-c` splits a name at its first "=".
+  private static func runFiles(_ git: String, _ args: [String], cwd: String, maxOut: Int = 32 << 20) -> Output {
+    var env = Git.env
+    let r = run(git, safe + ["config", "--show-scope", "--includes", "-z", "--get-regexp", #"^(filter|lfs\.extension)\."#], cwd: cwd, env: env, timeout: 5)
+    guard r.code == 0 || r.code == 1 else { return r } // 1: there are none
+    var mine: [String: String] = [:], theirs = Set<String>()
+    let l = r.out.split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+    for i in stride(from: 0, to: l.count - 1, by: 2) { // the scope, then the key and its value on a line each
+      let kv = l[i + 1].split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+      if l[i] == "local" || l[i] == "worktree" { theirs.insert(kv[0]) } else { mine[kv[0]] = kv.count > 1 ? kv[1] : "true" }
+    }
+    var n = Int(env["GIT_CONFIG_COUNT"] ?? "") ?? 0
+    for key in theirs {
+      let lfs = key.hasPrefix("lfs.")
+      if lfs, mine[key] == nil, !key.hasSuffix(".clean"), !key.hasSuffix(".smudge") { continue }
+      env["GIT_CONFIG_KEY_\(n)"] = key
+      env["GIT_CONFIG_VALUE_\(n)"] = mine[key] ?? (lfs ? "cat" : "") // with no program at all Git LFS fails, and the status with it
+      n += 1
+    }
+    env["GIT_CONFIG_COUNT"] = String(n)
+    return run(git, safe + args, cwd: cwd, env: env, timeout: 20, maxOut: maxOut)
+  }
 
   static func info(_ path: String) -> [String: Any] {
     guard let git = exe else { return ["git": false] }
-    let r = run(git, safe + ["rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir"], cwd: path, timeout: 5)
+    let r = run(git, safe + ["rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir"], cwd: path, env: env, timeout: 5)
     guard r.code == 0 else { return ["git": false] }
     let l = r.text.split(separator: "\n").map(String.init)
     guard l.count >= 3 else { return ["git": false] }
     func abs(_ s: String) -> String { s.hasPrefix("/") ? s : FS.real((path as NSString).appendingPathComponent(s)) }
-    let b = run(git, safe + ["symbolic-ref", "--short", "-q", "HEAD"], cwd: path, timeout: 5)
+    let b = run(git, safe + ["symbolic-ref", "--short", "-q", "HEAD"], cwd: path, env: env, timeout: 5)
     var branch = b.text.trimmingCharacters(in: .whitespacesAndNewlines)
     if branch.isEmpty {
-      let h = run(git, safe + ["rev-parse", "--short", "HEAD"], cwd: path, timeout: 5)
+      let h = run(git, safe + ["rev-parse", "--short", "HEAD"], cwd: path, env: env, timeout: 5)
       branch = h.code == 0 ? "@" + h.text.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
     return ["git": true, "top": l[0], "worktree": abs(l[1]) != abs(l[2]), "branch": branch]
   }
 
+  /// A submodule shows when it is on another commit, not for its edited files: to find those, git would run what
+  /// the submodule's own config names.
   static func status(_ root: String) -> [String: Any] {
     guard let git = exe else { return ["error": "Git is not installed"] }
-    let r = run(git, safe + ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], cwd: root, timeout: 20)
+    let r = runFiles(git, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--ignore-submodules=dirty"], cwd: root)
     if r.code != 0 { return ["error": r.err.trimmingCharacters(in: .whitespacesAndNewlines)] }
     return ["raw": r.text]
   }
 
   static func diff(_ root: String, _ path: String, _ kind: String) -> [String: Any] {
     guard let git = exe else { return ["error": "Git is not installed"] }
-    let common = ["--no-color", "--no-ext-diff", "--no-textconv"]
+    let common = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty"]
     let args: [String]
     switch kind {
     case "untracked": args = ["diff", "--no-index"] + common + ["--", "/dev/null", path]
@@ -320,7 +354,10 @@ enum Git {
       guard !kind.hasPrefix("-") else { return ["error": "Not a revision."] }
       args = ["show", "--format=", "-M"] + common + [kind, "--", path]
     }
-    let r = run(git, safe + args, cwd: root, timeout: 20, maxOut: 8 << 20)
+    let r = runFiles(git, args, cwd: root, maxOut: 8 << 20)
+    if r.code > 1, r.err.contains("lazy fetching disabled") {
+      return ["error": "This file’s contents aren’t on this computer: the repository is a partial clone."]
+    }
     if r.code > 1 { return ["error": r.err.trimmingCharacters(in: .whitespacesAndNewlines)] }
     return ["text": r.text]
   }
@@ -334,8 +371,11 @@ enum Git {
     env["GIT_TERMINAL_PROMPT"] = "0" // no terminal to ask in: fail instead of waiting
     env["GIT_EDITOR"] = "true"
     env["GIT_MERGE_AUTOEDIT"] = "no"
+    // What changes the checkout is the user's own doing, and runs the repository's hooks and filters as git does.
+    let reads = ["message", "branches", "log", "files"].contains(op)
     func g(_ args: [String], timeout: TimeInterval = 30, input: Data? = nil) -> Output {
-      run(git, ["--literal-pathspecs", "-c", "core.quotepath=off", "-c", "color.ui=false"] + args, cwd: root, env: env, input: input, timeout: timeout)
+      reads ? run(git, safe + args, cwd: root, env: Git.env, timeout: timeout)
+        : run(git, ["--literal-pathspecs", "-c", "core.quotepath=off", "-c", "color.ui=false"] + args, cwd: root, env: env, input: input, timeout: timeout)
     }
     func done(_ r: Output) -> [String: Any] {
       let err = r.err.trimmingCharacters(in: .whitespacesAndNewlines), out = r.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -380,7 +420,9 @@ enum Git {
       return ["text": r.text, "ahead": up.code == 0 ? up.text : ""]
     case "files":
       guard plain(name) else { return ["error": "Not a revision."] }
-      return done(g(["show", "--format=", "--name-status", "-M", "--relative", name, "--"]))
+      let r = g(["show", "--format=", "--name-status", "-M", "--relative", name, "--"])
+      // Telling a renamed file takes its contents, which a partial clone may not have.
+      return done(r.code == 0 ? r : g(["show", "--format=", "--name-status", "--no-renames", "--relative", name, "--"]))
     default: return ["error": "Unknown Git action."]
     }
   }

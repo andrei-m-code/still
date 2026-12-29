@@ -19,6 +19,7 @@ export const HEARD: Record<string, Row> = {
   'Git failed ({code}).': ['Git falló ({code}).', 'Échec de Git ({code}).', 'Git 操作失败（{code}）。', 'Ошибка Git ({code}).'],
   'Not a branch name.': ['No es un nombre de rama.', 'Ce n’est pas un nom de branche.', '不是有效的分支名称。', 'Недопустимое имя ветки.'],
   'Not a revision.': ['No es una revisión.', 'Ce n’est pas une révision.', '不是有效的版本。', 'Это не ревизия.'],
+  'This file’s contents aren’t on this computer: the repository is a partial clone.': ['El contenido de este archivo no está en este ordenador: el repositorio es un clon parcial.', 'Le contenu de ce fichier n’est pas sur cet ordinateur : le dépôt est un clone partiel.', '此文件的内容不在这台电脑上：该仓库是部分克隆。', 'Содержимого этого файла нет на этом компьютере: репозиторий склонирован частично.'],
   'Unknown Git action.': ['Acción de Git desconocida.', 'Action Git inconnue.', '未知的 Git 操作。', 'Неизвестное действие Git.'],
   'This repository has no remote to push to.': ['Este repositorio no tiene un remoto al que hacer push.', 'Ce dépôt n’a pas de dépôt distant pour le push.', '此仓库没有可推送到的远程仓库。', 'У этого репозитория нет удалённого (remote), куда можно сделать Push.'],
   'Is a folder': ['Es una carpeta', 'C’est un dossier', '是文件夹', 'Это папка'],

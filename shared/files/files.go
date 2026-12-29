@@ -79,8 +79,8 @@ func (f *Files) List(dir, top string) []Entry {
 		}
 	}
 	if top != "" && len(ask) > 0 && f.Git != "" {
-		r := proc.Run(f.Git, []string{"-c", "core.fsmonitor=false", "check-ignore", "-z", "--stdin"},
-			proc.Options{Dir: dir, Env: f.Env, Input: []byte(strings.Join(ask, "\x00") + "\x00"), Timeout: 5 * time.Second})
+		r := proc.Run(f.Git, append(GitArgs(), "check-ignore", "-z", "--stdin"),
+			proc.Options{Dir: dir, Env: GitEnv(f.Env), Input: []byte(strings.Join(ask, "\x00") + "\x00"), Timeout: 5 * time.Second})
 		ignored := map[string]bool{}
 		for _, n := range bytes.Split(r.Out, []byte{0}) {
 			if len(n) > 0 {
@@ -266,13 +266,24 @@ func (f *Files) Stat(path string) Info {
 	return Info{Exists: true, Dir: st.IsDir(), Size: st.Size(), Mtime: millis(st), Dev: dev, Ino: ino}
 }
 
+// GitArgs come before the command wherever Still calls git by itself, to read. A repository's own config and hooks
+// can name programs for git to run, and a folder that is only looked at must not run any: no file system monitor,
+// no hooks, and no repository that merely lies among the files, which a clone can bring along.
+func GitArgs() []string {
+	return []string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "safe.bareRepository=explicit"}
+}
+
+// GitEnv is env for those calls. An object that is missing stays missing: git would fetch it with the program
+// the repository names.
+func GitEnv(env []string) []string { return append(append([]string{}, env...), "GIT_NO_LAZY_FETCH=1") }
+
 // skipped are folders nobody wants in quick open, when Git isn't there to say what is ignored.
 var skipped = map[string]bool{"node_modules": true, ".git": true, "build": true, "dist": true, ".next": true, "target": true, "DerivedData": true, ".venv": true}
 
 // Walk lists every file under root, for quick open, by paths from root. It takes Git's view when it can.
 func (f *Files) Walk(root string, limit int) []string {
 	if f.Git != "" {
-		r := proc.Run(f.Git, []string{"-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z"}, proc.Options{Dir: root, Env: f.Env, Timeout: 10 * time.Second})
+		r := proc.Run(f.Git, append(GitArgs(), "ls-files", "-co", "--exclude-standard", "-z"), proc.Options{Dir: root, Env: GitEnv(f.Env), Timeout: 10 * time.Second})
 		if r.Code == 0 {
 			out := []string{}
 			for _, p := range bytes.Split(r.Out, []byte{0}) {

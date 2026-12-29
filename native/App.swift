@@ -617,15 +617,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       reply(true)
     case "open.file":
       let u = URL(fileURLWithPath: s("path"))
-      // The editor named in Settings; with none named, a code editor that is installed, before the system's
-      // choice for the file's type (which is often Xcode).
+      // The editor named in Settings, else a code editor that is installed, else TextEdit. Never what the system
+      // would do with its type: that runs a script and launches an app, and a link in a terminal can lead to either.
       let named = (a["app"] as? String).flatMap { $0.isEmpty ? nil : $0 }
       let editor = named.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) ?? appURL(named: $0) }
-        ?? (named == nil ? ["Visual Studio Code", "Cursor", "Zed", "Sublime Text"].lazy.compactMap { self.appURL(named: $0) }.first : nil)
+        ?? ["Visual Studio Code", "Cursor", "Zed", "Sublime Text", "TextEdit"].lazy.compactMap { self.appURL(named: $0) }.first
       if let au = editor {
         NSWorkspace.shared.open([u], withApplicationAt: au, configuration: NSWorkspace.OpenConfiguration())
-      } else {
-        NSWorkspace.shared.open(u)
       }
       reply(true)
     case "reveal":

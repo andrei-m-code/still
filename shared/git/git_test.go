@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/andrei-m-code/still/shared/files"
 )
 
 // repo makes a checkout with one commit and returns it with a Git that works on it.
@@ -191,5 +194,224 @@ func TestActs(t *testing.T) {
 		if (Act{Op: op}).Reads() != reads {
 			t.Errorf("Reads(%q) = %v", op, !reads)
 		}
+	}
+}
+
+// marker is a command for a config that leaves a file behind when it runs, and a check that it didn't.
+func marker(t *testing.T) (cmd string, ran func(what string)) {
+	t.Helper()
+	at := filepath.ToSlash(filepath.Join(t.TempDir(), "ran"))
+	return "touch '" + at + "'; cat", func(what string) {
+		t.Helper()
+		if os.Remove(at) == nil {
+			t.Errorf("%s ran a program the repository names", what)
+		}
+	}
+}
+
+// look reads all that Still reads by itself or when a file is opened.
+func look(g *Git, dir string) {
+	g.Info(dir)
+	g.Status(dir)
+	for _, kind := range []string{"unstaged", "staged", "untracked"} {
+		g.Diff(dir, "a.txt", kind)
+	}
+	if l := g.Act(dir, Act{Op: "log"}); l.Text != nil && len(*l.Text) > 40 {
+		head := strings.SplitN(*l.Text, "\t", 2)[0]
+		g.Diff(dir, "a.txt", head)
+		g.Diff(dir, "sub", head)
+		g.Act(dir, Act{Op: "files", Name: head})
+	}
+	g.Diff(dir, "sub", "unstaged")
+	g.Act(dir, Act{Op: "message"})
+	g.Act(dir, Act{Op: "branches"})
+	f := files.Files{Git: g.Exe, Env: g.Env}
+	f.List(dir, dir)
+	f.Walk(dir, 100)
+}
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A folder that is only looked at runs nothing its repository names, wherever it names it.
+func TestReadingRunsNothing(t *testing.T) {
+	cases := map[string]func(t *testing.T, g *Git, dir, cmd string){
+		"clean": func(t *testing.T, g *Git, dir, cmd string) { git(t, g, dir, "config", "filter.x.clean", cmd) },
+		"process": func(t *testing.T, g *Git, dir, cmd string) {
+			git(t, g, dir, "config", "filter.x.process", cmd)
+			git(t, g, dir, "config", "filter.x.required", "true")
+		},
+		"a name with =": func(t *testing.T, g *Git, dir, cmd string) {
+			write(t, filepath.Join(dir, ".gitattributes"), "*.txt filter=a=b\n")
+			git(t, g, dir, "config", "filter.a=b.clean", cmd)
+		},
+		"include": func(t *testing.T, g *Git, dir, cmd string) {
+			write(t, filepath.Join(dir, ".git", "more"), "[filter \"x\"]\n\tclean = \""+cmd+"\"\n")
+			git(t, g, dir, "config", "include.path", "more")
+		},
+		"worktree config": func(t *testing.T, g *Git, dir, cmd string) {
+			git(t, g, dir, "config", "extensions.worktreeConfig", "true")
+			git(t, g, dir, "config", "--worktree", "filter.x.clean", cmd)
+		},
+		"fsmonitor": func(t *testing.T, g *Git, dir, cmd string) { git(t, g, dir, "config", "core.fsmonitor", cmd) },
+		"hook": func(t *testing.T, g *Git, dir, cmd string) {
+			write(t, filepath.Join(dir, ".git", "hooks", "post-index-change"), "#!/bin/sh\n"+cmd+"\n")
+			write(t, filepath.Join(dir, "a.txt"), "one\n") // the same again, at another time: git writes that down
+			os.Chtimes(filepath.Join(dir, "a.txt"), time.Unix(1e9, 0), time.Unix(1e9, 0))
+		},
+		"signature": func(t *testing.T, g *Git, dir, cmd string) {
+			prog := filepath.Join(dir, ".git", "gpg")
+			write(t, prog, "#!/bin/sh\n"+cmd+"\n")
+			signed := "tree " + out(t, g, dir, "rev-parse", "HEAD^{tree}") + "\nauthor A <a@b> 1 +0000\ncommitter A <a@b> 1 +0000\n" +
+				"gpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\nSigned\n"
+			write(t, filepath.Join(dir, ".git", "c"), signed)
+			git(t, g, dir, "update-ref", "HEAD", out(t, g, dir, "hash-object", "-t", "commit", "-w", ".git/c"))
+			git(t, g, dir, "config", "gpg.program", filepath.ToSlash(prog))
+			git(t, g, dir, "config", "log.showSignature", "true")
+		},
+		"lazy fetch": func(t *testing.T, g *Git, dir, cmd string) {
+			for k, v := range map[string]string{"core.repositoryformatversion": "1", "extensions.partialClone": "origin",
+				"remote.origin.url": dir, "remote.origin.promisor": "true", "remote.origin.uploadpack": cmd + "; false"} {
+				git(t, g, dir, "config", k, v)
+			}
+			for _, rev := range []string{"HEAD:a.txt", "HEAD^{tree}"} {
+				h := out(t, g, dir, "rev-parse", rev)
+				os.Remove(filepath.Join(dir, ".git", "objects", h[:2], h[2:]))
+			}
+		},
+		"submodule": func(t *testing.T, g *Git, dir, cmd string) {
+			from, _ := repo(t)
+			write(t, filepath.Join(from, ".gitattributes"), "*.txt filter=x diff=y\n")
+			git(t, g, from, "add", "-A")
+			git(t, g, from, "commit", "-qm", "Attributes")
+			git(t, g, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", from, "sub")
+			sub := filepath.Join(dir, "sub")
+			write(t, filepath.Join(sub, "a.txt"), "two\n")
+			git(t, g, sub, "commit", "-qam", "Two")
+			git(t, g, dir, "commit", "-qam", "Sub")
+			write(t, filepath.Join(sub, "a.txt"), "six\n")
+			git(t, g, sub, "commit", "-qam", "Six")
+			write(t, filepath.Join(sub, "a.txt"), "ten\n")
+			git(t, g, sub, "config", "filter.x.clean", cmd)
+			git(t, g, sub, "config", "diff.y.command", cmd)
+			git(t, g, dir, "config", "diff.submodule", "diff")
+		},
+	}
+	for name, set := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir, g := repo(t)
+			write(t, filepath.Join(dir, ".gitattributes"), "*.txt filter=x\n")
+			git(t, g, dir, "add", "-A")
+			git(t, g, dir, "commit", "-qm", "Attributes")
+			write(t, filepath.Join(dir, "a.txt"), "two\n")
+			cmd, ran := marker(t)
+			set(t, g, dir, cmd)
+			ran("nothing yet, but the test") // what the setup itself set off
+			look(g, dir)
+			ran("reading")
+		})
+	}
+}
+
+func out(t *testing.T, g *Git, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(g.Exe, args...)
+	cmd.Dir, cmd.Env = dir, g.Env
+	b, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// A clone can bring a repository along among its files, with a config of its own.
+func TestRepositoryAmongTheFiles(t *testing.T) {
+	dir, g := repo(t)
+	inner := filepath.Join(dir, "docs")
+	git(t, g, dir, "clone", "-q", "--bare", dir, inner)
+	cmd, ran := marker(t)
+	write(t, filepath.Join(inner, "work", ".gitattributes"), "*.txt filter=x\n")
+	write(t, filepath.Join(inner, "work", "a.txt"), "two\n")
+	git(t, g, inner, "config", "core.bare", "false")
+	git(t, g, inner, "config", "core.worktree", "work")
+	git(t, g, inner, "read-tree", "HEAD")
+	git(t, g, inner, "config", "filter.x.clean", cmd)
+	if i := g.Info(inner); i.Git {
+		t.Errorf("info: %+v", i)
+	}
+	look(g, inner)
+	ran("reading")
+	// One that is bare on purpose, with its worktrees beside it, still works.
+	bare := filepath.Join(t.TempDir(), "b.git")
+	git(t, g, dir, "clone", "-q", "--bare", dir, bare)
+	tree := filepath.Join(t.TempDir(), "tree")
+	git(t, g, bare, "worktree", "add", "-q", "-b", "side", tree)
+	if i := g.Info(tree); !i.Git || !i.Worktree || i.Branch != "side" {
+		t.Errorf("a worktree of a bare repository: %+v", i)
+	}
+}
+
+// The user's own filters run, also where the repository names one of the same name.
+func TestOwnFiltersRun(t *testing.T) {
+	dir, g := repo(t)
+	cfg := filepath.Join(t.TempDir(), "config")
+	write(t, cfg, "[filter \"x\"]\n\tclean = tr a-z A-Z\n")
+	g.Env = append(g.Env, "GIT_CONFIG_GLOBAL="+cfg, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.abbrev", "GIT_CONFIG_VALUE_0=12")
+	write(t, filepath.Join(dir, ".gitattributes"), "*.txt filter=x\n")
+	cmd, ran := marker(t)
+	git(t, g, dir, "config", "filter.x.clean", cmd)
+	git(t, g, dir, "config", "lfs.extension.e.clean", cmd)
+	write(t, filepath.Join(dir, "a.txt"), "two\n")
+	d := g.Diff(dir, "a.txt", "unstaged")
+	ran("a diff")
+	if d.Text == nil || !strings.Contains(*d.Text, "+TWO") {
+		t.Errorf("without the user's filter: %+v", d)
+	} else if line := strings.SplitN(*d.Text, "\n", 3)[1]; !strings.HasPrefix(line, "index ") || strings.Index(line, "..") != len("index ")+12 {
+		t.Errorf("without the config of the environment: %s", line)
+	}
+	r := g.runFiles(dir, 1<<20, "config", "--get", "lfs.extension.e.clean")
+	if strings.TrimSpace(r.Text()) != "cat" {
+		t.Errorf("Git LFS extension: %q", r.Text())
+	}
+}
+
+// What changes the checkout runs the repository's hooks, as git does.
+func TestCommitRunsHooks(t *testing.T) {
+	dir, g := repo(t)
+	at := filepath.Join(dir, ".git", "ran")
+	write(t, filepath.Join(dir, ".git", "hooks", "pre-commit"), "#!/bin/sh\ntouch .git/ran\n")
+	write(t, filepath.Join(dir, "a.txt"), "two\n")
+	if r := g.Act(dir, Act{Op: "commit", All: true, Message: "Two"}); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	if _, err := os.Stat(at); err != nil {
+		t.Error("the hook didn't run")
+	}
+}
+
+// A commit whose files were never fetched still lists them, and says why it can't show one.
+func TestPartialClone(t *testing.T) {
+	from, g := repo(t)
+	git(t, g, from, "mv", "a.txt", "b.txt")
+	git(t, g, from, "commit", "-qm", "Rename")
+	write(t, filepath.Join(from, "b.txt"), "one\ntwo\n")
+	git(t, g, from, "commit", "-qam", "Two")
+	git(t, g, from, "config", "uploadpack.allowFilter", "true")
+	dir := filepath.Join(t.TempDir(), "partial")
+	git(t, g, from, "clone", "-q", "--filter=blob:none", "file://"+filepath.ToSlash(from), dir)
+	if s := g.Status(dir); s.Error != "" {
+		t.Errorf("status: %s", s.Error)
+	}
+	head := out(t, g, dir, "rev-parse", "HEAD")
+	if f := g.Act(dir, Act{Op: "files", Name: head}); f.Text == nil || !strings.Contains(*f.Text, "b.txt") {
+		t.Errorf("files: %+v", f)
+	}
+	if d := g.Diff(dir, "b.txt", head); !strings.Contains(d.Error, "partial clone") {
+		t.Errorf("diff: %+v", d)
 	}
 }

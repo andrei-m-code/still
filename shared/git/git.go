@@ -4,6 +4,7 @@
 package git
 
 import (
+	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,12 +20,58 @@ type Git struct {
 	Env []string // the environment it runs in
 }
 
-var safe = []string{"--no-optional-locks", "--literal-pathspecs", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "color.ui=false"}
-
 const missing = "Git is not installed"
 
+// run is git for reading, which runs nothing the repository names (files.GitArgs).
 func (g *Git) run(dir string, timeout time.Duration, args ...string) proc.Output {
-	return proc.Run(g.Exe, append(append([]string{}, safe...), args...), proc.Options{Dir: dir, Env: g.Env, Timeout: timeout})
+	return g.read(proc.Options{Dir: dir, Env: files.GitEnv(g.Env), Timeout: timeout}, args)
+}
+
+func (g *Git) read(o proc.Options, args []string) proc.Output {
+	head := append(files.GitArgs(), "--literal-pathspecs", "-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "log.showSignature=false")
+	return proc.Run(g.Exe, append(head, args...), o)
+}
+
+// runFiles is run for what reads the files of a checkout, which git puts through filters first. A filter is a
+// program: the user's own run, as Git LFS does, and those of the repository's config don't, nor do the
+// extensions it names for Git LFS. They are set over in the environment, since "-c" splits a name at its first "=".
+func (g *Git) runFiles(dir string, maxOut int, args ...string) proc.Output {
+	r := g.run(dir, 5*time.Second, "config", "--show-scope", "--includes", "-z", "--get-regexp", `^(filter|lfs\.extension)\.`)
+	if r.Code != 0 && r.Code != 1 { // 1: there are none
+		return r
+	}
+	env := files.GitEnv(g.Env)
+	n := 0
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "GIT_CONFIG_COUNT="); ok {
+			n, _ = strconv.Atoi(v)
+		}
+	}
+	mine, theirs := map[string]string{}, map[string]bool{}
+	l := strings.Split(r.Text(), "\x00") // scope, then the key and its value on a line each
+	for i := 0; i+1 < len(l); i += 2 {
+		key, value, ok := strings.Cut(l[i+1], "\n")
+		if !ok {
+			value = "true"
+		}
+		if l[i] == "local" || l[i] == "worktree" {
+			theirs[key] = true
+		} else {
+			mine[key] = value
+		}
+	}
+	for key := range theirs {
+		value, ok := mine[key]
+		if !ok && strings.HasPrefix(key, "lfs.") {
+			if !strings.HasSuffix(key, ".clean") && !strings.HasSuffix(key, ".smudge") {
+				continue
+			}
+			value = "cat" // with no program at all Git LFS fails, and the status with it
+		}
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n, key), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n, value))
+		n++
+	}
+	return g.read(proc.Options{Dir: dir, Env: append(env, fmt.Sprintf("GIT_CONFIG_COUNT=%d", n)), Timeout: 20 * time.Second, MaxOut: maxOut}, args)
 }
 
 // Info says whether a folder is in a checkout, and of which branch.
@@ -78,12 +125,13 @@ type Text struct {
 func failed(msg string) Text { return Text{Error: msg} }
 func text(s string) Text     { return Text{Text: &s} }
 
-// Status is the checkout's status in git's porcelain v2 form, which the page parses.
+// Status is the checkout's status in git's porcelain v2 form, which the page parses. A submodule shows when it
+// is on another commit, not for its edited files: to find those, git would run what the submodule's config names.
 func (g *Git) Status(root string) Text {
 	if g.Exe == "" {
 		return failed(missing)
 	}
-	r := g.run(root, 20*time.Second, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
+	r := g.runFiles(root, 32<<20, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--ignore-submodules=dirty")
 	if r.Code != 0 {
 		return failed(strings.TrimSpace(r.Err))
 	}
@@ -96,7 +144,7 @@ func (g *Git) Diff(root, path, kind string) Text {
 	if g.Exe == "" {
 		return failed(missing)
 	}
-	common := []string{"--no-color", "--no-ext-diff", "--no-textconv"}
+	common := []string{"--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty"}
 	var args []string
 	switch kind {
 	case "untracked":
@@ -111,8 +159,11 @@ func (g *Git) Diff(root, path, kind string) Text {
 		}
 		args = append(append([]string{"show", "--format=", "-M"}, common...), kind, "--", path)
 	}
-	r := proc.Run(g.Exe, append(append([]string{}, safe...), args...), proc.Options{Dir: root, Env: g.Env, Timeout: 20 * time.Second, MaxOut: 8 << 20})
+	r := g.runFiles(root, 8<<20, args...)
 	if r.Code > 1 || r.Code < 0 {
+		if strings.Contains(r.Err, "lazy fetching disabled") {
+			return failed("This file’s contents aren’t on this computer: the repository is a partial clone.")
+		}
 		return failed(strings.TrimSpace(r.Err))
 	}
 	return text(r.Text())
@@ -153,7 +204,11 @@ func (g *Git) Act(root string, a Act) Text {
 	}
 	env := append(append([]string{}, g.Env...), "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true", "GIT_MERGE_AUTOEDIT=no")
 	// A path is a file's name and never a pattern: "app/[id]/page.tsx" would stage, or discard, "app/i/page.tsx" too.
+	// What changes the checkout is the user's own doing, and runs the repository's hooks and filters as git does.
 	run := func(timeout time.Duration, input []byte, args ...string) proc.Output {
+		if a.Reads() {
+			return g.run(root, timeout, args...)
+		}
 		return proc.Run(g.Exe, append([]string{"--literal-pathspecs", "-c", "core.quotepath=off", "-c", "color.ui=false"}, args...),
 			proc.Options{Dir: root, Env: env, Input: input, Timeout: timeout})
 	}
@@ -267,7 +322,11 @@ func (g *Git) Act(root string, a Act) Text {
 		if !hash(a.Name) {
 			return failed("Not a revision.")
 		}
-		return done(quick("show", "--format=", "--name-status", "-M", "--relative", a.Name, "--"))
+		r := quick("show", "--format=", "--name-status", "-M", "--relative", a.Name, "--")
+		if r.Code != 0 { // telling a renamed file takes its contents, which a partial clone may not have
+			r = quick("show", "--format=", "--name-status", "--no-renames", "--relative", a.Name, "--")
+		}
+		return done(r)
 	}
 	return failed("Unknown Git action.")
 }

@@ -362,7 +362,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         boot.web ? null : row(tr('External editor'), windows
           ? tr('A program’s name or the full path of its .exe, for Open in Editor. Empty picks Visual Studio Code, Cursor or Sublime Text, else Notepad.')
           : pc ? tr('A program’s name or full path, for Open in Editor. Empty takes the system default.')
-          : tr('App name or bundle ID for Open in Editor. Empty picks Visual Studio Code, Cursor, Zed or Sublime Text, else the system default.'), text(() => st.editor, v => (st.editor = v), tr('Automatic'))),
+          : tr('App name or bundle ID for Open in Editor. Empty picks Visual Studio Code, Cursor, Zed or Sublime Text, else TextEdit.'), text(() => st.editor, v => (st.editor = v), tr('Automatic'))),
         row(tr('Show hidden files'), tr('Files whose names start with a dot.'), toggle(() => st.showHidden, v => (st.showHidden = v))),
         row(tr('Show ignored files'), tr('Files matched by .gitignore.'), toggle(() => st.showIgnored, v => (st.showIgnored = v)))),
       boot.web ? null : data()),
