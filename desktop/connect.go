@@ -106,7 +106,7 @@ func newConnector(data string, out *outbox) *connector {
 }
 
 // call answers connect.join, connect.probe, connect.signin, connect.open, connect.forget and Still Cloud's
-// cloud.signin, cloud.browser, cloud.calloff, cloud.computers, cloud.link, cloud.unlink, cloud.share, cloud.people and cloud.signout, and any request that names a server (hostID), with the shape the same request has on this computer. It may take as long as
+// cloud.signin, cloud.browser, cloud.calloff, cloud.offer, cloud.computers, cloud.link, cloud.unlink, cloud.share, cloud.people and cloud.signout, and any request that names a server (hostID), with the shape the same request has on this computer. It may take as long as
 // the server does.
 func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 	switch m {
@@ -128,6 +128,8 @@ func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 	case "cloud.calloff":
 		c.waitFor(nil)
 		return true, nil
+	case "cloud.offer":
+		return c.cloudOffer(raw)
 	case "cloud.computers":
 		return c.cloudComputers()
 	case "cloud.signout":

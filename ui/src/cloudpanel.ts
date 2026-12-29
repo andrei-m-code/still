@@ -11,8 +11,15 @@ import { type Project, invalidate, save, setShown, shown, ws } from './store'
 import { alert, h, ibtn, icon, menuAt, popup, setKids } from './ui'
 import { tr } from './words'
 
-/** What it costs, for someone who has no account yet. Still Cloud says the same on its website. */
-const PRICE = '$2'
+/** What Still Cloud offers someone who has no account yet, as it says itself: how long it is free ('7 days') and what
+ *  a computer costs then ('$2 a month'). Neither is written here, so a change there needs no new version of Still. */
+let terms: { trial?: string; price?: string } = {}
+async function learnTerms(): Promise<void> {
+  const t = await rpc<typeof terms>('cloud.offer', { url: cloudNow().url || CLOUD }).catch(() => undefined)
+  if (!t || JSON.stringify(t) === JSON.stringify(terms)) return
+  terms = t
+  if (pop && !signing && !cloudNow().account) fill(true)
+}
 
 const web = (path: string) => () => { void rpc('open.url', { url: (cloudNow().url || CLOUD) + path }) }
 
@@ -81,6 +88,7 @@ export function showCloud(): void {
   const r = line.getBoundingClientRect()
   pop = h('div', { class: 'upop cl-pop', role: 'dialog', 'aria-label': 'Still Cloud', style: { left: '8px', bottom: `${innerHeight - r.top + 6}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } })
   fill(true)
+  if (!cloudNow().account) void learnTerms()
   document.body.append(pop)
   line.querySelector('.cl-row')?.classList.add('open')
   document.addEventListener('mousedown', outside, true)
@@ -106,7 +114,8 @@ function offer(): HTMLElement[] {
   return [
     h('div', { class: 'upop-head' }, h('span', null, tr('Your sessions, anywhere, with anyone')), ibtn('close', tr('Close'), closeCloud)),
     ...howItWorks(),
-    h('div', { class: 'cl-cost' }, h('b', null, tr('Free for 3 days, no card needed')), h('small', null, tr('Then {price} a month for each computer you link.', { price: PRICE }))),
+    h('div', { class: 'cl-cost' }, h('b', null, terms.trial ? tr('Free for {trial}, no card needed', { trial: hear(terms.trial) }) : tr('Free trial, no card needed')),
+      terms.price ? h('small', null, tr('Then {price} for each computer you link.', { price: hear(terms.price) })) : null),
     h('div', { class: 'cl-acts foot' }, start, have),
   ]
 }
@@ -173,7 +182,9 @@ let linking = false
 
 /** The button that links this computer, over what that does and costs. */
 function linkThis(a: CloudAccount): HTMLElement[] {
-  const cost = a.standing === 'comp' ? '' : paying(a) ? tr('It adds {price} a month to your plan.', { price: PRICE }) : tr('Free during your trial, then {price} a month.', { price: PRICE })
+  const price = hear(a.price)
+  const cost = a.standing === 'comp' ? '' : paying(a) ? price ? tr('It adds {price} to your plan.', { price }) : tr('It’s added to your plan.')
+    : price ? tr('Free during your trial, then {price}.', { price }) : tr('Free during your trial.')
   const go = button(linking ? tr('Linking…') : boot.os === 'linux' ? tr('Link This Computer') : tr('Link This {computer}'), async () => {
     // It goes on the bill of someone who pays already, so they are asked first.
     if (linking || paying(a) && cost && await alert(tr('Link this {computer} to Still Cloud?'), cost, [tr('Link'), tr('Cancel')]) !== 0) return

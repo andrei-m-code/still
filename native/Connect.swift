@@ -163,6 +163,15 @@ final class Connect {
     enter(u, "app/signin", ["email": email, "password": password, "device": Connect.deviceName], reply: reply, fail: fail)
   }
 
+  /// How long Still Cloud is free and what it costs then, as it says to anyone: nobody has to be signed in.
+  func cloudOffer(url: String, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    guard let u = Connect.cloudURL(url) else { fail("Still Cloud’s address starts with https://"); return }
+    ask((u, nil), "app/offer") { res in
+      guard let (code, o) = res, code == 200 else { fail("Still Cloud can’t be reached."); return }
+      reply(["trial": o["trial"] as? String ?? "", "price": o["price"] as? String ?? ""])
+    }
+  }
+
   /// Takes what proves who someone is to Still Cloud, and keeps the token it gives.
   private func enter(_ u: URL, _ path: String, _ proof: [String: Any], reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
     ask((u, nil), path, post: proof) { [weak self] res in

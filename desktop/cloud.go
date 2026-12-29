@@ -123,6 +123,22 @@ func (c *connector) cloudSignIn(raw json.RawMessage) (any, error) {
 	return c.enter(u, "/app/signin", map[string]string{"email": a.Email, "password": a.Password, "device": computerName()})
 }
 
+// cloudOffer is how long Still Cloud is free and what it costs then, as it says to anyone: nobody has to be signed in.
+func (c *connector) cloudOffer(raw json.RawMessage) (any, error) {
+	u, err := cloudURL(arg[struct{ URL string }](raw).URL)
+	if err != nil {
+		return nil, err
+	}
+	code, out, err := askCloud(u.String(), "", "/app/offer", nil)
+	if err != nil || code != http.StatusOK {
+		return nil, errCloudAway
+	}
+	var trial, price string
+	_ = json.Unmarshal(out["trial"], &trial)
+	_ = json.Unmarshal(out["price"], &price)
+	return map[string]any{"trial": trial, "price": price}, nil
+}
+
 // enter takes what proves who someone is to Still Cloud, and keeps the token it gives.
 func (c *connector) enter(u *url.URL, path string, proof map[string]string) (any, error) {
 	code, out, err := askCloud(u.String(), "", path, proof)

@@ -54,6 +54,8 @@ func (f *fakeCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	account := map[string]any{"id": "a1", "name": "Ann", "email": "ann@example.com", "standing": "trial", "may": true, "left": 3}
 	switch r.Method + " " + r.URL.Path {
+	case "GET /app/offer":
+		say(http.StatusOK, map[string]string{"trial": "7 days", "price": "$2 a month"})
 	case "POST /app/signin":
 		var in struct{ Email, Password, Device string }
 		json.NewDecoder(r.Body).Decode(&in)
@@ -209,6 +211,12 @@ func TestStillCloud(t *testing.T) {
 		t.Fatalf("signed out, computers are %v", got)
 	}
 	refused(c, fakeComputer, "connect.open", map[string]any{"cloud": true}, "Sign in to Still Cloud first")
+
+	// What it offers is said to anyone.
+	if got := must(c, "", "cloud.offer", map[string]any{"url": web.URL}); got["trial"] != "7 days" || got["price"] != "$2 a month" {
+		t.Fatalf("the offer is %v", got)
+	}
+	refused(c, "", "cloud.offer", map[string]any{"url": "http://example.com"}, "starts with https://")
 
 	// Signing in: the address has to be safe to send a password to, and what Still Cloud says is passed on.
 	refused(c, "", "cloud.signin", map[string]any{"url": "http://example.com", "email": "a", "password": "b"}, "starts with https://")

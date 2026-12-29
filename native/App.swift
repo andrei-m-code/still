@@ -473,6 +473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       connect.cloudBrowser(url: s("url"), open: { u in if hidden { NSLog("open %@", u.absoluteString) } else { NSWorkspace.shared.open(u) } },
                            reply: { r in if !hidden { NSApp.activate(ignoringOtherApps: true) }; reply(r) }, fail: fail)
     case "cloud.calloff": connect.cloudCallOff(); reply(true)
+    case "cloud.offer": connect.cloudOffer(url: s("url"), reply: reply, fail: fail)
     case "cloud.computers": connect.cloudComputers(reply: reply, fail: fail)
     case "cloud.signout": connect.cloudSignOut(reply: reply)
     case "cloud.link": connect.cloudLink(reply: reply, fail: fail)
