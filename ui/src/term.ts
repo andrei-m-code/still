@@ -228,7 +228,8 @@ export class TermView {
       this.opened = true
     }
     this.glBusy()
-    if (!this.gl) {
+    // WebKitGTK (Linux) doesn't always show a WebGL canvas until the next frame, so the screen trails typing by a key.
+    if (!this.gl && boot.os !== 'linux') {
       while (glCount >= GL_MAX && glIdle.length) glIdle.shift()!.dropGl()
       try {
         const gl = new WebglAddon()
