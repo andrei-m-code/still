@@ -326,11 +326,6 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .row.sel { background: var(--sel); }
 .sess-list { position: relative; }
 .row .glyph { color: var(--text2); display: flex; }
-.row.sess:not(.off) .glyph:has(> .i-codex) { color: color-mix(in srgb, var(--text) 70%, var(--text2)); }
-/* Finished while you were away: a small accent dot on the session's spark. */
-.row .glyph.done { position: relative; }
-.row .glyph.done::after { content: ''; position: absolute; top: -2px; right: -3px; width: 7px; height: 7px; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 0 1.5px var(--bg); }
 .row .name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .row.sel .name { font-weight: 590; }
 .row .meta { font-size: 12px; color: var(--text3); display: flex; align-items: center; gap: 6px; flex: none; }
@@ -344,7 +339,7 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .ibtn:disabled { opacity: .35; background: none; color: var(--text2); }
 
 /* Removing: the row fades and a ring fills over the countdown; the × in it cancels. */
-.row.removing > .glyph, .row.removing > .name { opacity: .4; }
+.row.removing > .name { opacity: .4; }
 .row.removing .acts { display: flex; }
 .ring svg circle { fill: none; stroke-width: 1.6; }
 .ring .track { stroke: var(--sep-strong); }
@@ -352,7 +347,15 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .ring svg path { stroke: var(--text2); stroke-width: 1.4; }
 .ring:hover svg path { stroke: var(--text); }
 @keyframes ring-fill { to { stroke-dashoffset: 0; } }
-/* Working: the session's spark turns, in Claude's color. */
+/* Working, in the Sessions list: a ring that turns at the right of the row, where a session also says that it asks
+   for you or has finished. It is an HTML element that only rotates, so the compositor turns it alone, and it keeps
+   the sparks' clock (`syncSpin`), so every ring in the list points the same way. */
+.spinner { flex: none; width: 12px; height: 12px; border-radius: 50%; color: var(--text2);
+  background: conic-gradient(from 0deg, transparent 10%, currentColor);
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 1.75px), #000 calc(100% - 1.25px));
+  mask: radial-gradient(closest-side, transparent calc(100% - 1.75px), #000 calc(100% - 1.25px));
+  animation: spark-turn .9s linear infinite; }
+/* Working, on a tab and a window's title bar: the session's spark turns, in Claude's color. */
 @keyframes spark-turn { to { transform: rotate(360deg); } }
 @keyframes spark-breathe { 50% { opacity: .4; } }
 @keyframes spark-axis { to { transform: rotateY(360deg); } }
@@ -363,11 +366,11 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .working > .glyph svg.i-agy, .settling > .glyph svg.i-agy { animation-name: spark-axis; }
 /* The Linux app paints it on the CPU: twelve ticks a turn cost a fraction of a repaint every frame. */
 @media (prefers-reduced-motion: no-preference) {
-  .gtk .working > .glyph svg { animation-timing-function: steps(12); }
+  .gtk .working > .glyph svg, .gtk .spinner { animation-timing-function: steps(12); }
   .gtk .settling > .glyph svg { animation-timing-function: steps(12, end); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .working > .glyph svg, .working > .glyph svg.i-agy { animation: spark-breathe 1.8s ease-in-out infinite; }
+  .working > .glyph svg, .working > .glyph svg.i-agy, .spinner { animation: spark-breathe 1.8s ease-in-out infinite; }
   .settling > .glyph svg, .settling > .glyph svg.i-agy { animation: none; }
 }
 svg.i.i-agent { fill: #d97757; stroke: none; }
@@ -384,9 +387,8 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row .disc.open svg { transform: rotate(90deg); }
 .row .disc:hover { color: var(--text); }
 .tasks { position: relative; }
-.tasks::before { content: ''; position: absolute; left: 15.5px; top: 0; bottom: 13px; width: 1px; background: var(--sep-strong); }
-.row.task { height: 26px; padding-left: 30px; font-size: 12px; }
-.row.task .glyph svg { width: 13px; height: 13px; }
+.tasks::before { content: ''; position: absolute; left: 11.5px; top: 0; bottom: 13px; width: 1px; background: var(--sep-strong); }
+.row.task { height: 26px; padding-left: 22px; font-size: 12px; }
 .row input.rename { flex: 1; min-width: 0; height: 22px; margin: 0 -4px; padding: 0 4px; border: 0; border-radius: 4px; outline: 2px solid var(--accent); background: var(--bg-raised); }
 
 /* A project is a heading, as in Finder's sidebar: small, quiet, with air above it. The one in front is brighter. */
@@ -485,12 +487,12 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .sess-list.tree .row.proj .acts { margin-left: 0; opacity: 1; }
 .sess-list.tree .row.proj .acts .ibtn svg { width: 16px; height: 16px; }
 .sess-list.tree .row.proj input.rename { font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
-.sess-list.tree .row.sess { padding-left: 26px; }
-.sess-list.tree .row.sess.nest { padding-left: 38px; }
+.sess-list.tree .row.sess { padding-left: 38px; }
+.sess-list.tree .row.sess.nest { padding-left: 50px; }
 .sess-list.tree .row.sess:has(> .disc) > .name { flex: 1; }
 .sess-list.tree .row .disc { position: absolute; left: 8px; top: 0; bottom: 0; width: 16px; height: auto; margin: 0; }
-.sess-list.tree .tasks::before { left: 33.5px; }
-.sess-list.tree .row.task { padding-left: 48px; }
+.sess-list.tree .tasks::before { left: 41.5px; }
+.sess-list.tree .row.task { padding-left: 52px; }
 .row.proj.lifting { opacity: .45; }
 .proj-drop { position: absolute; left: 10px; right: 10px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 3; }
 .proj .chev { width: 12px; height: 12px; color: var(--text3); transition: transform .15s var(--ease); }

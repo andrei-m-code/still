@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, envInfo, focusActive, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince, spin,
+  acknowledge, activate, archive, envInfo, focusActive, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince,
   backfillCodexUsage, refreshAgyUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
   changeFolder, dropProject,
   unwake, wake,
@@ -24,7 +24,7 @@ import { activeView, focusedGroup, locate } from './layout'
 import { turnSession } from './reader'
 import { GROUPS, nearest } from './agy'
 import {
-  type Agent, type BgTask, type Device, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, cv, devices, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
+  type Agent, type BgTask, type Device, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, agentName, cv, devices, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
   isAdmin,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo, toast } from './ui'
@@ -483,9 +483,11 @@ function statusText(s: Session): HTMLElement | null {
     if (s.host && !isOnline(s.host)) { const p = proj(s.project); return h('span', { class: 'st dead', title: p?.shared ? sharedFrom(p) : null }, tr('Offline')) }
     return h('span', { class: 'st dead', title: tr('Its worker did not answer. It may still be running.') }, tr('Unknown'))
   }
-  // What runs says nothing: only what stopped, failed or can't be reached does. An agent's spark turns while it works,
-  // and wears a dot when it finished unseen.
-  if (isLive(s.id)) return null
+  // What runs says nothing in words: a ring turns while it works, and a dot stays when an agent finished unseen.
+  if (isLive(s.id)) {
+    if (isWorking(s.id)) return h('span', { class: 'spinner', title: tr('Working') })
+    return isAgent(s.kind) && r.unseen ? h('span', { class: 'st unseen', title: tr('Finished while you were away') }, h('i')) : null
+  }
   const rec = lastRun(s)
   if (!rec) return null
   if (rec.error) return h('span', { class: 'st failed' }, tr('Failed'))
@@ -604,7 +606,8 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const live = isLive(s.id)
   const row = h('div', {
     class: 'row sess' + (nest ? ' nest' : '') + (s.id === sel ? ' sel' : '') + (!live && !onCanvasAnywhere(s.id) ? ' off' : ''),
-    role: 'option', 'data-sid': s.id, 'aria-selected': String(s.id === sel), title: `${s.name} · ${tildify(s.cwd)}${s.command ? '\n' + s.command : ''}`,
+    role: 'option', 'data-sid': s.id, 'aria-selected': String(s.id === sel),
+    title: `${s.name} · ${isAgent(s.kind) ? agentName(s.kind) : s.kind === 'shell' ? tr('Shell') : tr('Process')} · ${tildify(s.cwd)}${s.command ? '\n' + s.command : ''}`,
   })
   const name = renaming === s.id
     ? nameField(s.name, (v, how) => {
@@ -617,16 +620,12 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
         then?.(v != null)
       })
     : h('span', { class: 'name' }, s.name)
-  const sp = spin(s.id)
-  if (sp.cls) row.classList.add(sp.cls)
-  if (sp.until) row.dataset.until = String(sp.until)
-  if (sp.cls === 'working') row.title = tr('Working')
   const since = removingSince(s.id)
   if (since !== undefined) {
     // The ring fills over the countdown, picking up where it was if the list re-renders.
     row.classList.add('removing')
     row.title = tr('Removing · click the ring to cancel')
-    row.append(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), name, h('span', { class: 'acts' }, removeRing(s.id, since)))
+    row.append(name, h('span', { class: 'acts' }, removeRing(s.id, since)))
     return row
   }
   const acts = h('span', { class: 'acts' })
@@ -638,10 +637,9 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const st = statusText(s)
   const tasks = nest ? [] : runningTasks(s)
   const open = s.tasksOpen === true
-  const r = rt(s.id)
-  const done = isAgent(s.kind) && isLive(s.id) && !!r.unseen && !isWorking(s.id) && !(r.attn && !r.attn.acked)
-  row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? tr('Finished while you were away') : null }, icon(kindIcon(s.kind))),
-    name, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
+  // The name, then at the right what it is doing, which is where it asks for you too. What kind of session it is
+  // shows on its tab and its window, and in the row's tooltip.
+  row.append(name, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
   // Whose it is and whoever has it in front right now, as one stack.
   const who = sessionFaces(s)
   if (who) name.after(who)
@@ -673,15 +671,15 @@ function taskRows(s: Session): HTMLElement | null {
 }
 
 function taskRow(s: Session, t: BgTask): HTMLElement {
-  const chat = t.kind === 'agent' // its spark turns; a shell is listed only while it runs, and needs no word for it
+  const chat = t.kind === 'agent' // it has the ring; a shell is listed only while it runs, and needs no word for it
   const when = new Date(t.started).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
   const title = [
     t.label, t.detail && t.detail !== t.label ? t.detail : '',
     `${chat ? tr('Subagent') : tr('Background shell')} · ${tr('started {when}', { when })}`,
   ].filter(Boolean).join('\n')
   const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat }) }
-  const row = h('div', { class: 'row task' + (chat ? ' working' : ''), title },
-    h('span', { class: 'glyph' }, icon(t.kind === 'agent' ? 'agent' : 'shell')), h('span', { class: 'name' }, t.label))
+  const row = h('div', { class: 'row task', title },
+    h('span', { class: 'name' }, t.label), chat ? h('span', { class: 'meta' }, h('span', { class: 'spinner', title: tr('Working') })) : null)
   row.addEventListener('click', () => { if (t.out) showOutput(); else openFromList(s.id) })
   row.addEventListener('contextmenu', e => {
     e.preventDefault()
