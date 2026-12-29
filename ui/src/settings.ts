@@ -410,7 +410,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row(tr('Minimum contrast'), tr('Raises faint colors. 1 leaves colors as programs send them.'), num(() => st.minContrast, v => (st.minContrast = v), 1, 7, 0.5))),
       pc ? null : card(tr('Keyboard'),
         row(tr('Use Option as Meta'), tr('Option-arrows move by word and Option-Return adds a line in an agent’s prompt. Turn off to type accented characters with Option.'), toggle(() => st.optionMeta, v => (st.optionMeta = v))),
-        boot.web ? null : row(tr('Focus the terminal you click'), tr('When a click brings Still forward from another app, you can type in the terminal you clicked at once. Off, that click only brings Still forward.'), toggle(() => st.clickFocus !== false, v => { st.clickFocus = v ? undefined : false })))),
+        boot.web ? null : row(tr('Focus what you click'), tr('When a click brings Still forward from another app, it also opens the session you clicked in the list, or puts you in the terminal you clicked. Off, that click only brings Still forward.'), toggle(() => st.clickFocus !== false, v => { st.clickFocus = v ? undefined : false })))),
     claude: () => h('div', null,
       launch('claude', 'Claude', { model: () => st.claudeModel ?? '', effort: () => st.claudeEffort ?? '', args: () => st.claudeArgs },
         { model: v => (st.claudeModel = v), effort: v => (st.claudeEffort = v), args: v => (st.claudeArgs = v) },

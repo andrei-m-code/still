@@ -10,7 +10,7 @@ import * as connect from './connect'
 import { explorer } from './explorer'
 import { placed } from './faces'
 import { commandFor, keyLabel, leftToTerminal } from './keymap'
-import { buildSidebar, toggleSidebar } from './sidebar'
+import { buildSidebar, clickedRow, toggleSidebar } from './sidebar'
 import { applyTheme, openSettings, sayTitles, setTheme } from './settings'
 import * as store from './store'
 import { cv, invalidate, on, proj, rootById, tildify, ws } from './store'
@@ -215,11 +215,12 @@ native.over = (x, y) => {
   for (const b of document.querySelectorAll('.reader-box.over')) if (b !== box) b.classList.remove('over')
   box?.classList.add('over')
 }
-// Back from another app by a click on a pane or a window: it is selected as by any click, and has the keyboard.
+// Back from another app by a click on a pane or a window: it is selected as by any click, and has the keyboard. One
+// on a session in the list goes to that session.
 native.clicked = (x, y) => {
   if (store.ws.settings.clickFocus === false) return
-  const pane = document.elementFromPoint(x, y)?.closest('.group, .win')
-  if (!pane) return
+  const at = document.elementFromPoint(x, y), pane = at?.closest('.group, .win')
+  if (!at || clickedRow(at) || !pane) return
   pane.dispatchEvent(new PointerEvent('pointerdown')) // to the pane alone: what lies in it isn't pressed
   if (!pane.contains(document.activeElement)) actions.focusActive()
 }

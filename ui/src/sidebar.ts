@@ -610,6 +610,22 @@ function openFromList(sid: string): void {
   afterRender(() => { if (!renaming) focusActive() })
 }
 
+/** Any click on a row: an agent that isn't running is taken up again too. */
+function takeRow(sid: string): void {
+  openFromList(sid)
+  wake(sid)
+}
+
+/** The click that brought Still forward fell here: on a session, or a task under it, it goes there as any other does.
+ *  What else a row has to press waits for a click of its own. */
+export function clickedRow(at: Element): boolean {
+  const row = at.closest<HTMLElement>('.row.sess, .row.task')
+  if (!row || at.closest('.acts, .tchip, input')) return false
+  if (row.dataset.sid) takeRow(row.dataset.sid)
+  else row.click()
+  return true
+}
+
 function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElement {
   const live = isLive(s.id)
   const row = h('div', {
@@ -666,7 +682,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   if (renaming !== s.id) {
     row.addEventListener('pointerdown', e => {
       if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .tchip')) return
-      dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => { openFromList(s.id); wake(s.id) }, reorder(s, row))
+      dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => takeRow(s.id), reorder(s, row))
     })
     row.addEventListener('dblclick', e => { if (canRun(s) && !(e.target as HTMLElement).closest('.acts, .tchip')) { unwake(s.id); beginRename(s.id) } })
   }
