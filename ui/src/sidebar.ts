@@ -12,9 +12,10 @@ import { addProjectHere, stopSharing } from './admin'
 import { bubble, ownFace, placed, sessionFaces, stack } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
-import { cloudHere, cloudNow, cloudState, front, invite, isOnline, oneName, pauseProject, removeComputer, present, shareHere, whereabouts } from './connect'
+import { cloudHere, cloudState, front, invite, isOnline, oneName, pauseProject, present, shareHere, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
+import { managing, peopleOf } from './computers'
 import { hereName, renameHere } from './connect'
 import { openTalk } from './talkpanel'
 import { explorer } from './explorer'
@@ -863,15 +864,12 @@ function deviceRow(d: Device, n: number): HTMLElement {
 
 function deviceMenu(host: string): MenuItem[] {
   if (!host) return boot.web ? [] : [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void openFolder() }, { label: tr('Rename…'), icon: 'pencil', run: () => void renameHere() }]
-  const admin = isAdmin(host), says = deviceSays(host), computer = cloudNow().computer(host)
+  const admin = isAdmin(host), says = deviceSays(host)
   return [
     ...(says ? [{ header: true, label: says }] : []),
     ...(admin && isOnline(host) ? [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void addProjectHere(host) }, { sep: true }] : []),
     { label: tr('Chat'), icon: 'bubble.left', run: () => openTalk(host) },
-    { label: tr('Activity…'), icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host); openSettings('activity') } },
-    ...(admin ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
-    ...(admin ? [{ label: tr('People…'), run: () => openSettings(boot.web || boot.os ? 'users' : 'connect') }] : []),
-    ...(computer && !computer.guest ? [{ sep: true }, { label: tr('Remove from Account…'), icon: 'trash', run: () => void removeComputer(computer) }] : []),
+    ...managing(host),
   ]
 }
 
@@ -894,8 +892,7 @@ function sharingMenu(p: Project): MenuItem[] {
     // A link makes an account, so it is the super admins' to give.
     ...(admin ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
     ...(admin && isOnline(host) ? [{ label: tr('Pause for Others'), icon: 'pause', checked: !!p.paused, run: () => void pauseProject(p) }] : []),
-    // The Mac has people under Connect; a browser and the other desktops have a page of their own.
-    ...(admin ? [{ label: tr('People…'), run: () => openSettings(boot.web || boot.os ? 'users' : 'connect') }] : []),
+    ...(admin ? peopleOf(host) : []),
   ]
 }
 

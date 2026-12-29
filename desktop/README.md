@@ -48,7 +48,7 @@ while a terminal has the keyboard. All can be changed in Settings.
 - External editor takes a program's name or the path of its `.exe`, never a batch file.
 - Claude and Codex installed through npm are started as the program or script their `.cmd` launcher names,
   without `cmd.exe`. Other batch files are refused.
-- `still://` links aren't registered. Join a shared project by pasting the link into Settings › Connect.
+- `still://` links aren't registered. Join a shared project with File › Join Shared Project…, where the link is pasted.
 
 ## Not ported yet
 

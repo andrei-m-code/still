@@ -21,7 +21,8 @@ async function learnTerms(): Promise<void> {
   if (pop && !signing && !cloudNow().account) fill(true)
 }
 
-const web = (path: string) => () => { void rpc('open.url', { url: (cloudNow().url || CLOUD) + path }) }
+/** A page of Still Cloud's, in the browser. */
+export const web = (path: string) => () => { void rpc('open.url', { url: (cloudNow().url || CLOUD) + path }) }
 
 let line: HTMLElement
 let pop: HTMLElement | null = null
@@ -87,9 +88,11 @@ function closeCloud(): void {
   document.removeEventListener('keydown', escape, true)
 }
 
-/** Opens the panel over the line. It stays while another app is in front: a password may have to come from there. */
-export function showCloud(): void {
-  if (pop) return
+/** Opens the panel over the line, with one of the account's other computers unfolded if it is named. It stays while
+ *  another app is in front: a password may have to come from there. */
+export function showCloud(computer?: string): void {
+  if (computer) unfolded = computer
+  if (pop) { if (computer) fill(false); return }
   if (!shown('cloud')) { setShown('cloud', true); save(); renderCloud() }
   if (ws.sidebar.hidden) { ws.sidebar.hidden = false; document.body.classList.remove('sb-hidden'); save(); invalidate('toolbar', 'explorer') }
   if (signing !== 'browser') signing = '' // one that waits for the browser goes on while the panel is closed

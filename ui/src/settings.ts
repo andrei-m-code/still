@@ -2,14 +2,12 @@
 
 import { boot, rpc, send, windows, pc } from './bridge'
 import { bindingOf, commands, conflicts, eventKey, keyLabel, prettyKey, resetTable } from './keymap'
-import { type Host, type Kind, type Settings, invalidate, isAdmin, save, sayAgain, setShown, shown, syncBadge, ws } from './store'
-import { cloudNow, cloudState, forgetServer, removeComputer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
-import { showCloud } from './cloudpanel'
+import { type Kind, type Settings, invalidate, isAdmin, save, sayAgain, setShown, shown, syncBadge, ws } from './store'
+import { computersPage } from './computers'
 import { accountHost, accountHosts, accountPage, chooseHost } from './account'
-import { addProject, projectsPage, usersPage } from './admin'
+import { projectsPage, usersPage } from './admin'
 import { activityPage } from './activity'
-import { bubble } from './faces'
-import { button, card, fact, field, note, picker, row, sub } from './form'
+import { button, card, fact, note, picker, row } from './form'
 import { refreshTermThemes, terms } from './term'
 import { type MenuItem, h, ibtn, icon, menuAt, toast } from './ui'
 import { fmtSize } from './views'
@@ -63,7 +61,7 @@ const SECTIONS: { id: Section; label: Constant; icon: string }[] = [
   { id: 'claude', label: 'Claude Code', icon: 'agent' },
   { id: 'codex', label: 'Codex', icon: 'codex' },
   { id: 'agy', label: 'Antigravity', icon: 'agy' },
-  { id: 'connect', label: 'Connect', icon: 'people' },
+  { id: 'connect', label: 'Connect', icon: 'computer' },
   { id: 'account', label: 'Account', icon: 'person' },
   { id: 'users', label: 'Users', icon: 'people' },
   { id: 'projects', label: 'Projects', icon: 'folder' },
@@ -209,53 +207,6 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       row(tr('Saved terminal history'), tr('Kept on this {computer}, readable only by your user, not encrypted. Deleting a session’s history removes it.'), size),
       row(tr('Data folder'), null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, tr('Show in {fileManager}'))))
   }
-  // Still Connect: the servers this Mac has joined. Each is switched on or off here, and with none on, nothing
-  // of this shows anywhere else in Still.
-  const server = (host: Host): HTMLElement => {
-    const on = !host.off, up = isOnline(host.id), me = host.people?.[host.person]?.name
-    const where = host.addrs[0] ?? ''
-    const state = !on ? tr('Off. Still holds no connection to it, and its projects don’t show.')
-      : host.cloud ? cloudState(host).text
-      : up ? (me ? tr('Connected to {where} as {name}.', { where, name: me }) : tr('Connected to {where}.', { where })) : tr('Can’t reach {where}. Still keeps trying.', { where })
-    const computer = cloudNow().computer(host.id)
-    const own = !host.cloud // joined by link or login: an account of its own there, and this app's to forget
-    const projects = ws.projects.filter(p => p.shared?.host === host.id)
-    const there = new Set(projects.flatMap(p => present(p)))
-    const admin = isAdmin(host.id)
-    const to = (section: Section) => () => { chooseHost(host.id); openSettings(section) }
-    // Everyone with an account there has all of it.
-    const people = Object.entries(host.people ?? {}).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, who]) =>
-      sub(row(id === host.person ? tr('{name} (you)', { name: who.name }) : who.name, [who.admin ? tr('Super admin') : '', who.email, there.has(id) ? tr('here now') : ''].filter(Boolean).join(' · ') || null,
-        null, bubble(who.name, id, who.avatar, ''))))
-    return card(host.name || tr('Server'),
-      row(own ? tr('Use this server') : tr('Use this computer'), state, toggle(() => !host.off, v => setServer(host.id, v))),
-      pc && up && own ? row(tr('Your account'), tr('Your picture, name, password and other devices.'), button(tr('Open…'), to('account'))) : null,
-      pc && up && admin ? row(own ? tr('Manage server') : tr('Shared workspaces'), own ? tr('Who has an account, and which workspaces are shared.') : tr('The workspaces of this computer that show as projects.'),
-        h('span', { class: 'set-acts' }, own ? button(tr('Users…'), to('users')) : null, button(tr('Projects…'), to('projects')))) : null,
-      up ? row(tr('Activity'), own ? tr('What has been done on this server, and by whom.') : tr('What has been done on this computer, and by whom.'), button(tr('Open…'), to('activity'))) : null,
-      up && admin && own ? row(tr('Invite link'), tr('Adds one person to the server, with all its projects. It works once, within a week.'), button(tr('Copy Link'), () => void invite(host.id))) : null,
-      ...(on ? projects.map(p => row(p.name, p.roots[0]?.path ?? '', null, 'folder')) : []),
-      on && up && !projects.length ? row(tr('No projects yet'), admin ? (own ? tr('A project is a workspace on the server.') : tr('A project is a workspace on the computer.')) : tr('A super admin adds them.'),
-        admin ? button(tr('Add Project…'), () => void addProject(host.id)) : null) : null,
-      ...(on && own && people.length ? [row(tr('People'), null, null, 'people'), ...people] : []),
-      computer && !computer.guest ? row(tr('Remove from Account…'), null, button(tr('Remove'), () => void removeComputer(computer))) : null,
-      own ? row(tr('Forget this server'), tr('Takes it and its projects out of this Still. Nothing changes on the server.'), h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, tr('Forget…'))) : null)
-  }
-  // Windows and Linux can also sign in with a login, where there is no invite link to paste.
-  const login = () => {
-    const addr = field('still.example.com:7455', '', true), name = field(tr('Your login')), password = field(tr('Password'), '', false, 'password')
-    const go = button(tr('Sign In'), async () => {
-      go.disabled = true
-      if (await signIn(addr.value, name.value, password.value)) password.value = ''
-      go.disabled = false
-    })
-    password.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
-    return card(tr('Sign in with a login'),
-      row(tr('Server address'), tr('Where you’d open it in a browser.'), addr),
-      row(tr('Login'), null, name),
-      row(tr('Password'), null, password),
-      row(tr('Sign in'), tr('Still shows the server’s fingerprint first, for you to check.'), go))
-  }
   // A page of a server's, with which server it is when there are several.
   const onServer = (page: (host: string) => HTMLElement): (() => HTMLElement) => () => {
     const host = accountHost()
@@ -306,33 +257,6 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     const allow = button(tr('Allow…'), () => void Notification.requestPermission().then(p => { if (p === 'granted') allow.closest('.set')?.remove() }))
     return row(tr('Browser permission'), blocked ? tr('Notifications are blocked for this page. Allow them in the browser’s settings to get them.') : tr('The browser asks before a page may notify you.'), blocked ? null : allow)
   }
-  const connect = () => {
-    const list = h('div')
-    const paint = () => list.replaceChildren(...Object.values(ws.hosts ?? {}).sort((a, b) => a.name.localeCompare(b.name)).map(server))
-    watch(() => { if (list.isConnected) paint() })
-    paint()
-    // The form is built once: what is typed in it stays while the servers above are redrawn.
-    const me = known()
-    const link = field('still://join/…', takeOffer(), true), name = field(tr('As your team will see you'), me.name), email = field(tr('Optional'), me.email)
-    const go = h('button', { class: 'btn primary' }, tr('Join')) as HTMLButtonElement
-    go.addEventListener('click', async () => {
-      go.disabled = true
-      const ok = await join(link.value, name.value, email.value)
-      go.disabled = false
-      if (ok) link.value = ''
-    })
-    link.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
-    return h('div', null, list,
-      card(null, row('Still Cloud', tr('Your account, plan and computers are in the sidebar, under Open Workspace.'), button(tr('Show'), () => { document.getElementById('overlay')!.replaceChildren(); showCloud() }))),
-      card(tr('Join a server'),
-        row(tr('Invite link'), tr('From whoever shares their projects with you. It works once.'), link),
-        row(tr('Your name'), null, name),
-        row(tr('Email'), tr('Goes on the commits you make there.'), email),
-        row(tr('Join'), tr('This {computer} gets a key of its own for the server. There is no password.'), go)),
-      pc ? login() : null,
-      note(tr('A server is a computer whose projects and sessions a team shares. Switch one off and Still looks as if you had never joined it; nothing stops running there.')))
-  }
-
   const launch = (kind: Kind, who: string, get: { model: () => string; effort: () => string; args: () => string },
     set: { model: (v: string) => void; effort: (v: string) => void; args: (v: string) => void }, effortHint: string, example: string) =>
     card(tr('New sessions'),
@@ -429,7 +353,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         { model: v => (st.agyModel = v), effort: v => (st.agyEffort = v), args: v => (st.agyArgs = v) },
         tr('How hard it thinks. The levels depend on the model, and one it doesn’t have becomes the nearest.'), '--mode plan'),
       note(tr('These apply to sessions started afterwards. Still follows Antigravity’s CLI (agy) through its status reports and status line, set for each session; your own status line keeps working and your settings aren’t changed.'))),
-    connect,
+    connect: computersPage,
     account: onServer(accountPage),
     users: onServer(usersPage),
     projects: onServer(projectsPage),

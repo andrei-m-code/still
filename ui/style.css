@@ -940,8 +940,9 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 .set input[type=number] { width: 64px; text-align: right; }
 .set .unit { display: inline-flex; align-items: center; gap: 6px; color: var(--text3); }
 .set .unit input { color: var(--text); }
-/* A person under their project, on the Connect page. */
-.set.sub { min-height: 36px; padding: 5px 0 5px 28px; }
+/* Whether a computer answers, before what is said of it. */
+.set-light { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; vertical-align: 1px; background: var(--text3); opacity: .55; }
+.set-light.on { background: var(--ok); opacity: 1; }
 .set[hidden] { display: none; }
 .set-acts { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .badge.super { background: var(--accent-soft); color: var(--accent); }
@@ -1073,6 +1074,7 @@ button.talk-ref:hover { background: var(--press); }
 .toast button { margin-left: 10px; font-weight: 600; color: var(--accent); }
 
 .sheet.transfer { width: 560px; background: var(--bg); }
+.sheet.transfer.small { width: 480px; }
 .sheet.transfer:focus { outline: none; }
 .sheet.transfer header { border-bottom: 0; }
 .sheet.transfer .set-body { min-height: 0; padding: 2px 20px 16px; }

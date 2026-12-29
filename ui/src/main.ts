@@ -7,6 +7,7 @@ import { boardControls, renderCanvas } from './canvas'
 import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
 import * as connect from './connect'
+import { joinSheet } from './computers'
 import { explorer } from './explorer'
 import { placed } from './faces'
 import { commandFor, keyLabel, leftToTerminal } from './keymap'
@@ -282,7 +283,7 @@ function boot(): void {
   connect.startConnect()
   startUpdates()
   // An invite link opened from a message or a browser: the Connect page takes it from here.
-  native.join = link => { connect.offer(link); openSettings('connect') }
+  native.join = link => joinSheet(link)
   for (const t of ['canvas', 'headers', 'toolbar'] as const) on(t, connect.tell)
   for (const p of store.visibleProjects()) for (const r of p.roots) if (rootById(r.id)) void refreshRootInfo(r.id)
   invalidate('explorer', 'changes')

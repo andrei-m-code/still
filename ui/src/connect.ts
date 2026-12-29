@@ -173,11 +173,6 @@ export function whereabouts(p: Project): { id: string; name: string; what: strin
 
 const LINK = /still:\/\/join\/\S+/
 
-/** A link that was opened from a message or a browser, for the Settings page to take up. */
-let offered = ''
-export const offer = (link: string): void => { offered = link }
-export const takeOffer = (): string => { const l = offered; offered = ''; return l }
-
 /** The name and email this Mac goes by on a server it has joined, to offer them for the next. */
 export function known(): { name: string; email: string } {
   for (const h of Object.values(hosts())) { const me = h.people?.[h.person]; if (me) return { name: me.name, email: me.email ?? '' } }
@@ -590,6 +585,7 @@ export async function followCloud(fresh = false): Promise<void> {
       let h = hosts()[c.id]
       if (!h) { h = (ws.hosts ??= {})[c.id] = { id: c.id, name: c.name, addrs: [], device: '', person: '', os: c.os, cloud: true }; layout = true }
       if (!h.cloud) continue
+      if (h.off && c.id === cloudHere()) h.off = undefined // switched off in an older Settings, which listed this computer with the others
       if (h.name !== c.name) { h.name = c.name; layout = true }
       // Off and on again is a new start: whatever kept this app out may be gone. So is leaving the server that
       // was joined by link as well.

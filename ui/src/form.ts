@@ -1,10 +1,10 @@
 // The pieces Settings pages are made of.
 
-import { type MenuItem, h, icon, menuAt } from './ui'
+import { type MenuItem, h, ibtn, icon, menuAt } from './ui'
 import { tr } from './words'
 
 /** `lead` is an icon's name, or what stands before the label, a face say. */
-export function row(label: string, hint: string | null, control: HTMLElement | null, lead?: string | HTMLElement): HTMLElement {
+export function row(label: string, hint: string | HTMLElement | null, control: HTMLElement | null, lead?: string | HTMLElement): HTMLElement {
   const named = control?.matches('button, input') ? control : control?.querySelector('input')
   if (named && !named.getAttribute('aria-label')) named.setAttribute('aria-label', label)
   return h('div', { class: 'set' }, typeof lead === 'string' ? icon(lead) : lead ?? null, h('label', null, label, hint ? h('small', null, hint) : null), control)
@@ -31,9 +31,6 @@ export function field(placeholder: string, value = '', mono = false, type = 'tex
   return i
 }
 
-/** A row under the one above it: a project's people, say. */
-export const sub = (el: HTMLElement): HTMLElement => { el.classList.add('sub'); return el }
-
 export const button = (label: string, run: () => void, primary = false): HTMLButtonElement =>
   h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: run }, label)
 
@@ -42,4 +39,36 @@ export function picker(label: string, items: () => MenuItem[]): HTMLButtonElemen
   const b = h('button', { class: 'btn pick' }, h('span', null, label), icon('chev'))
   b.addEventListener('click', () => void menuAt(b, items()))
   return b
+}
+
+/** A small sheet over what is in front: a few rows to fill in and one thing to do with them. `run` answers whether that
+ *  is done: then the sheet goes, and what it stands on. Until then what was typed stays. */
+export function formSheet(title: string, ok: string, rows: HTMLElement[], run: () => Promise<boolean>): void {
+  const overlay = document.getElementById('overlay')!, before = document.activeElement as HTMLElement | null
+  const close = () => { scrim.remove(); sheet.remove(); before?.focus?.() }
+  const go = h('button', { class: 'btn primary', type: 'submit' }, ok) as HTMLButtonElement
+  const sheet = h('form', { class: 'sheet transfer small', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    h('header', null, title, h('span', { class: 'grow' }), ibtn('close', tr('Close'), close)),
+    h('div', { class: 'set-body' }, card(null, ...rows)),
+    h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, tr('Cancel')), go))
+  const scrim = h('div', { class: 'scrim', onclick: close })
+  sheet.querySelector('header .ibtn')!.setAttribute('type', 'button') // Return is for the button below
+  sheet.addEventListener('submit', async e => {
+    e.preventDefault()
+    if (go.disabled) return
+    go.disabled = true
+    const done = await run()
+    go.disabled = false
+    if (done && sheet.isConnected) overlay.replaceChildren()
+  })
+  // Heard on the way down: a field keeps its keys to itself.
+  sheet.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
+    if (e.key !== 'Tab') return
+    const all = [...sheet.querySelectorAll<HTMLElement>('input, button')], to = e.shiftKey ? all.at(-1)! : all[0]
+    if (document.activeElement === (e.shiftKey ? all[0] : all.at(-1))) { e.preventDefault(); to.focus() }
+  }, true)
+  sheet.addEventListener('keydown', e => e.stopPropagation())
+  overlay.append(scrim, sheet)
+  sheet.querySelector('input')?.focus()
 }

@@ -75,7 +75,7 @@ function sections(host: string, a: Account, load: () => Promise<void>): HTMLElem
 
   const link = h('div', { class: 'set col', hidden: true })
   const apps = card(tr('Still apps'),
-    row(tr('Add your computer or phone'), tr('A link for the Still app: paste it under Join in Settings › Connect, or on a phone. It works once, within a week.'),
+    row(tr('Add your computer or phone'), tr('A link for the Still app: add it in Settings › Connect, or on a phone. It works once, within a week.'),
       button(tr('Make Link'), async () => {
         try {
           const r = await rpc<{ link: string }>('account.link', { host })
