@@ -7,7 +7,7 @@ import { bubble } from './faces'
 import { button, field } from './form'
 import { hear } from './lang'
 import { invalidate, save, setShown, shown, ws } from './store'
-import { h, icon, popup, setKids } from './ui'
+import { h, ibtn, icon, popup, setKids } from './ui'
 import { tr } from './words'
 
 /** What it costs, for someone who has no account yet. Still Cloud says the same on its website. */
@@ -102,7 +102,35 @@ function offer(): HTMLElement[] {
     h('div', { class: 'cl-price' }, h('b', null, tr('Free for 3 days, no card needed')),
       h('span', null, tr('Then {price} a month for each computer you link. That pays for the connection to it. Still itself stays free, with no account.', { price: PRICE }))),
     h('div', { class: 'cl-acts' }, start, have),
+    h('div', { class: 'cl-links mid' }, h('button', { class: 'cl-link', onclick: howItWorks }, tr('How it works and what’s protected'))),
   ]
+}
+
+/** What Still Cloud does with someone's work, drawn and in words. It says what isn't protected as plainly as what is:
+ *  a change to the relay or to who may do what has to be said here too, and in the privacy policy. */
+function howItWorks(): void {
+  closeCloud()
+  const overlay = document.getElementById('overlay')!, close = () => overlay.replaceChildren()
+  const place = (glyph: string, title: string, text: string, cls = '') => h('div', { class: 'ci-place ' + cls }, h('span', { class: 'ci-tile' }, icon(glyph)), h('b', null, title), h('small', null, text))
+  const way = () => h('div', { class: 'ci-way' }, h('span', null, icon('lock'), tr('Encrypted')))
+  const el = h('div', { class: 'sheet cl-info', role: 'dialog', 'aria-label': tr('How Still Cloud works'), tabindex: '-1' },
+    h('header', null, tr('How Still Cloud works'), h('span', { class: 'grow' }), ibtn('close', tr('Close'), close)),
+    h('div', { class: 'ci-body' },
+      h('div', { class: 'ci-map' },
+        place('computer', tr('Your computer'), tr('Agents, files and terminals')), way(),
+        place('cloud', 'Still Cloud', tr('Passes it on, saves none of it'), 'mid'), way(),
+        place('people', tr('You, anywhere'), tr('A browser, or Still'))),
+      h('div', { class: 'cl-points' },
+        point('disk', tr('Your work stays on your computer'), tr('Agents and terminals run there, and only the projects you share show up elsewhere. Still Cloud keeps your account: who you are, your computers and whom you invited.')),
+        point('open', tr('Nothing to open in your network'), tr('Your computer connects out to Still Cloud and waits there. No port is opened in a router or firewall.')),
+        point('person', tr('Only people you let in'), tr('That’s you and whoever you invite to a computer. Remove someone, and what they have open closes at once.'))),
+      h('div', { class: 'cl-price ci-know' }, h('div', { class: 'cl-points' },
+        point('eye', tr('Not end-to-end encrypted yet'), tr('Every connection is encrypted, but Still Cloud has what you see and type in the clear, in memory, for the moment it takes to pass it on. It isn’t saved or read.')),
+        point('shell', tr('An invitation is full access'), tr('Whoever you invite can type in the terminals you share, and a terminal can do whatever you can on that computer. Invite only people you’d trust with it.'))))),
+    h('footer', null, h('button', { class: 'cl-link', onclick: web('/privacy') }, tr('Privacy Policy')), h('span', { class: 'grow' }), button(tr('Done'), close, true)))
+  el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close() } })
+  overlay.replaceChildren(h('div', { class: 'scrim', onclick: close }), el)
+  el.focus()
 }
 
 const how = (s: typeof signing) => () => { signing = s; fill(true); pop?.querySelector('input')?.focus() }
@@ -155,6 +183,6 @@ function account(a: CloudAccount): HTMLElement[] {
         : [h('span', { class: 'cl-none' }, tr('Link the computer your agents run on, and its sessions open here and in any browser.'))]),
       h('div', { class: 'cl-acts' }, button(tr('Link a Computer…'), web('/account#computers'), !computers.length))),
     ...(down ? [h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))] : []),
-    h('div', { class: 'cl-links' }, h('button', { class: 'cl-link', onclick: web('/account') }, tr('Account…')), h('button', { class: 'cl-link', onclick: () => void cloudSignOut() }, tr('Sign Out'))),
+    h('div', { class: 'cl-links' }, h('button', { class: 'cl-link', onclick: web('/account') }, tr('Account…')), h('button', { class: 'cl-link', onclick: howItWorks }, tr('How It Works')), h('button', { class: 'cl-link', onclick: () => void cloudSignOut() }, tr('Sign Out'))),
   ]
 }
