@@ -800,7 +800,7 @@ const table = {
   'Medium~snap': ['Media', 'Moyen', '中', 'Средний'],
   'Coarse': ['Gruesa', 'Large', '粗', 'Крупный'],
   'Gaps': ['Separación', 'Espacement', '间距', 'Промежутки'],
-  'Spaced keeps room around each window. Glued has them meet on the dots, where the line between two windows moves both.': ['Separadas deja espacio alrededor de cada ventana. Pegadas las junta sobre los puntos, donde la línea entre dos ventanas mueve ambas.', 'Espacées laisse de la place autour de chaque fenêtre. Collées les fait se toucher sur les points, où la ligne entre deux fenêtres déplace les deux.', '“分开”在每个窗口周围留出空隙。“贴合”让窗口在圆点处相接，拖动两个窗口之间的线会同时调整两者。', '«Раздельно» оставляет место вокруг каждого окна. «Вплотную» окна сходятся по точкам, и линия между двумя окнами двигает оба.'],
+  'Spaced keeps room around each window. Glued has them meet on the dots.': ['Separadas deja espacio alrededor de cada ventana. Pegadas las junta sobre los puntos.', 'Espacées laisse de la place autour de chaque fenêtre. Collées les fait se toucher sur les points.', '“分开”在每个窗口周围留出空隙。“贴合”让窗口在圆点处相接。', '«Раздельно» оставляет место вокруг каждого окна. «Вплотную» окна сходятся по точкам.'],
   'Spaced': ['Separadas', 'Espacées', '分开', 'Раздельно'],
   'Glued': ['Pegadas', 'Collées', '贴合', 'Вплотную'],
   'External editor': ['Editor externo', 'Éditeur externe', '外部编辑器', 'Внешний редактор'],

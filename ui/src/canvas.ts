@@ -348,13 +348,10 @@ function tile(board: HTMLElement, n: number, w: number, hgt: number, size: Size)
     : size === 'm' ? medium
     : Math.max(medium, Math.floor((innerW + GAP) / (WIDTH.s + GAP)))
   fit = Math.max(1, Math.min(fit, Math.floor((innerW + GAP) / (NARROWEST + GAP))))
-  let colW = Math.floor((innerW - GAP * (fit - 1)) / fit)
-  let rowH = Math.max(140, Math.min(Math.round(innerH * 0.75), Math.round(colW / ASPECT[size])))
-  if (!GAP) { // glued: a window's edges lie on the dots in this layout too
-    const rh = rowUnit(hgt)
-    colW = Math.floor(COLS / fit) * (w / COLS)
-    rowH = Math.max(1, Math.round(rowH / rh)) * rh
-  }
+  // A window's edges lie on the dots in this layout too, so the custom one takes over with each where it is.
+  const colW = GAP ? (w - GAP) / fit - GAP : Math.floor(COLS / fit) * (w / COLS), rh = rowUnit(hgt)
+  const tall = Math.max(140, Math.min(Math.round(innerH * 0.75), Math.round(colW / ASPECT[size])))
+  const rowH = Math.max(1, Math.round((tall + GAP) / rh)) * rh - GAP
   const cols = Math.min(n, fit)
   const key = `${cols}:${colW}:${rowH}`
   if (board.dataset.tile === key || board.classList.contains('custom')) { board.dataset.tile = key; return }
@@ -435,8 +432,10 @@ function enterCustom(c: Canvas, board: HTMLElement): void {
   const u = cells(board), by: Record<string, number[]> = {}
   let def = [16, 16]
   for (const win of board.querySelectorAll<HTMLElement>('.win')) {
-    def = [Math.max(1, Math.round((win.offsetWidth + GAP) / u.cw)), Math.max(1, Math.round((win.offsetHeight + GAP) / u.rh))]
-    by[win.dataset.sid!] = [...def, ...u.at(win)]
+    // From one edge to the other: where the columns don't divide by the windows, some are a cell wider.
+    const [col, row] = u.at(win), [right, under] = u.at(win, win.offsetWidth + GAP, win.offsetHeight + GAP)
+    def = [Math.max(1, right - col), Math.max(1, under - row)]
+    by[win.dataset.sid!] = [...def, col, row]
   }
   c.gridCustom = { def, by, n: COLS }
   custom(board, c, board.clientHeight)
@@ -449,33 +448,33 @@ function leaveDrag(c: Canvas): void {
   invalidate('canvas', 'toolbar') // the toolbar's controls change, and the terminals fit their new sizes
 }
 
-// Resizing a window by its right edge, bottom edge or corner. The first drag turns the board's even tiles into
-// the custom layout.
+// Resizing a window by its right edge, bottom edge or corner. As with moving one, the others stay as they are and
+// where they are. The first drag turns the board's even tiles into the custom layout.
 function sizeWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement, dir: 'x' | 'y' | 'xy'): void {
   if (e.button !== 0) return
   e.preventDefault()
   e.stopPropagation()
   const grip = e.currentTarget as HTMLElement
   const x0 = e.clientX, y0 = e.clientY
-  let lines: [Seam | null, Seam | null] | undefined
+  let at: number[] | undefined, cs = 0, rs = 0
   const move = (ev: PointerEvent) => {
-    const dx = ev.clientX - x0, dy = ev.clientY - y0
-    if (!lines) {
+    const dx = ev.clientX - x0, dy = ev.clientY - y0, u = cells(board)
+    if (!at) {
       if (Math.hypot(dx, dy) < 3) return
       moving = true
       enterCustom(c, board)
       win.classList.add('sizing')
-      lines = [dir !== 'y' ? seam(c, board, win, 0) : null, dir !== 'x' ? seam(c, board, win, 1) : null]
+      at = spot(c.gridCustom!, win, u.at(win)); [cs, rs] = at
     }
-    const u = cells(board)
-    if (lines[0]) slide(lines[0], Math.round(dx / u.cw), Math.ceil(WIN_MIN_W / u.cw))
-    if (lines[1]) slide(lines[1], Math.round(dy / u.rh), Math.ceil(WIN_MIN_H / u.rh))
+    if (dir !== 'y') at[0] = Math.max(Math.ceil(WIN_MIN_W / u.cw), Math.min(COLS + 1 - at[2], cs + Math.round(dx / u.cw)))
+    if (dir !== 'x') at[1] = Math.max(Math.ceil(WIN_MIN_H / u.rh), Math.min(ROWS, rs + Math.round(dy / u.rh)))
+    place(win, at)
   }
   const up = () => {
     grip.removeEventListener('pointermove', move)
     grip.removeEventListener('pointerup', up)
     grip.removeEventListener('pointercancel', up)
-    if (!lines) return
+    if (!at) return
     win.classList.remove('sizing')
     leaveDrag(c)
   }
@@ -483,37 +482,6 @@ function sizeWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
   grip.addEventListener('pointermove', move)
   grip.addEventListener('pointerup', up)
   grip.addEventListener('pointercancel', up)
-}
-interface Edge { el: HTMLElement; at: number[]; span: number; pos: number }
-interface Seam { s: 0 | 1; near: Edge[]; far: Edge[] }
-/** The line a window's right edge lies on (`s` 0), or its bottom edge (1). On a glued board the windows that end
- *  on that line and those that begin on it, as far as they touch, move it together, so no room opens between them. */
-function seam(c: Canvas, board: HTMLElement, win: HTMLElement, s: 0 | 1): Seam {
-  const g = c.gridCustom!, u = cells(board), o = 1 - s
-  const edge = (el: HTMLElement): Edge => { const at = spot(g, el, u.at(el)); return { el, at, span: at[s], pos: at[s + 2] } }
-  const me = edge(win), near = [me], far: Edge[] = []
-  if (GAP) return { s, near, far }
-  const rest = [...board.querySelectorAll<HTMLElement>('.win')].filter(el => el !== win).map(edge)
-  const line = me.pos + me.span
-  const touch = (a: Edge, b: Edge) => a.at[o + 2] < b.at[o + 2] + b.at[o] && b.at[o + 2] < a.at[o + 2] + a.at[o]
-  for (let more = true; more;) {
-    more = false
-    for (const b of rest) {
-      if (near.includes(b) || far.includes(b)) continue
-      const begins = b.pos === line
-      if (begins ? near.some(a => touch(a, b)) : b.pos + b.span === line && far.some(a => touch(a, b))) { (begins ? far : near).push(b); more = true }
-    }
-  }
-  return { s, near, far }
-}
-/** Moves a seam by `d` cells, as far as every window on it keeps `least` cells and stays on the board. */
-function slide({ s, near, far }: Seam, d: number, least: number): void {
-  let lo = -Infinity, hi = Infinity
-  for (const a of near) { lo = Math.max(lo, least - a.span); hi = Math.min(hi, (s ? ROWS : COLS + 1 - a.pos) - a.span) }
-  for (const b of far) hi = Math.min(hi, b.span - least)
-  d = lo > hi && far.length ? 0 : Math.max(lo, Math.min(hi, d))
-  for (const a of near) { a.at[s] = a.span + d; place(a.el, a.at) }
-  for (const b of far) { b.at[s] = b.span - d; b.at[s + 2] = b.pos + d; place(b.el, b.at) }
 }
 
 // Moving a window by its title bar: it goes wherever it is dropped, on the nearest cell. Like resizing, the
