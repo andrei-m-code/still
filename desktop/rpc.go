@@ -159,6 +159,7 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 		}
 		return map[string]string{"version": r.version}, nil
 	case "update.fetch", "update.install": // answered once the new version is here; to install it, Still then quits, which may still ask
+		h.remote.server.alone() // a Still with no window may be fetching it too
 		v, err := h.prepare()
 		if err != nil {
 			return nil, err

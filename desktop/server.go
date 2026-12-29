@@ -1,8 +1,8 @@
 // This computer on Still Cloud. The account's other devices, and people it invites, reach what runs here through a
 // still-server that Still fetches from Still Cloud, links to the account and runs beside itself for as long as it is
 // open. It opens no port: it connects out to Still Cloud, and shows the projects that were chosen for it alone.
-// Everything of it is in `server` in the data folder. native/Server.swift is the same for the Mac. On Linux the
-// system can run it instead, from the moment the computer starts (boot.go).
+// Everything of it is in `server` in the data folder. native/Server.swift is the same for the Mac. On Linux Still
+// can be started with the computer, with no window, and is then the one that runs it (boot.go).
 package main
 
 import (
@@ -34,7 +34,10 @@ var (
 
 type server struct {
 	app, dir string     // the app's data folder, and this server's in it
-	units    string     // where the system keeps this user's services, or "" where Still sets none up
+	units    string     // where the system keeps this user's services, or "" where Still sets none up,
+	still    string     // and the program it starts there: Still itself
+	only     sync.Once  // a Still with a window makes itself the only one,
+	lock     *os.File   // and holds this for as long as it runs
 	work     sync.Mutex // fetching, linking and starting, one after another
 
 	mu    sync.Mutex
@@ -44,8 +47,6 @@ type server struct {
 	off   bool          // nothing starts any more: Still is quitting, or the account was left
 	fresh bool          // the newest build was looked for since Still opened
 	noted *string       // what listed holds, once it was read or written
-	was   bool          // the system's service ran when systemd was last asked,
-	asked time.Time     // which was then
 }
 
 func newServer(data string) *server { return &server{app: data, dir: filepath.Join(data, "server")} }
@@ -135,14 +136,6 @@ func (s *server) share(on bool, cloud string) error {
 	} else {
 		word = "off\n"
 	}
-	if s.atBoot() { // the system's has no ear for a word: it stops, and isn't started while the file is there
-		if on {
-			s.start(cloud)
-		} else {
-			s.stop(false)
-		}
-		return nil
-	}
 	s.mu.Lock()
 	running := s.running()
 	if running {
@@ -156,9 +149,6 @@ func (s *server) share(on bool, cloud string) error {
 }
 
 func (s *server) on() bool {
-	if s.atBoot() {
-		return s.active()
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.running()
@@ -214,32 +204,11 @@ func (s *server) start(cloud string) {
 }
 
 func (s *server) up(cloud string) error {
-	boot := s.atBoot()
-	if !s.shared() || !boot && s.on() {
+	if s.alone(); s.on() || !s.shared() {
 		return nil
 	}
-	s.mu.Lock()
-	looked := s.fresh
-	s.mu.Unlock()
-	build := s.build()
 	if err := s.fetch(cloud); err != nil {
 		return err
-	}
-	if boot {
-		s.mu.Lock()
-		off := s.off
-		s.mu.Unlock()
-		// A newer build takes the place of the one the system runs, looked for once each time Still opens.
-		verb := "start"
-		if !looked && (s.rewrite() || s.build() != build) {
-			verb = "restart"
-		} else if s.active() {
-			return nil
-		}
-		if !off && s.service(verb) != nil {
-			return errServerStart
-		}
-		return nil
 	}
 	cmd := exec.Command(s.program("still-server"), "serve", "--data", s.dir, "--listen", "none", "--with-app", "--app", s.app)
 	cmd.Env, cmd.Dir = plainEnv(), s.dir
@@ -270,12 +239,6 @@ func (s *server) up(cloud string) error {
 
 // stop stops it and waits, and with end ends the sessions others started here, as Still ends its own.
 func (s *server) stop(end bool) {
-	if s.atBoot() {
-		if s.service("stop"); end {
-			s.endOwn()
-		}
-		return
-	}
 	s.mu.Lock()
 	in, p, ended, on := s.input, s.proc, s.ended, s.running()
 	s.input, s.proc, s.ended = nil, nil, nil
@@ -294,28 +257,34 @@ func (s *server) stop(end bool) {
 	}
 }
 
-// leave stops it for good, or until link or start: nobody is signed in any more, or the account no longer has this
-// computer. Then nothing is shared from startup either.
-func (s *server) leave(end bool) {
+// close stops it for good, or until link or start.
+func (s *server) close(end bool) {
 	s.mu.Lock()
 	s.off = true
 	s.mu.Unlock()
-	if s.atBoot() {
-		s.service("stop")
-		s.unboot()
-		if end {
-			s.endOwn()
-		}
-		return
-	}
 	s.stop(end)
 }
 
-// quit is Still closing: the server beside it goes too, with what others started here. The system's stays, which
-// is what it is for.
-func (s *server) quit() {
-	if !s.atBoot() {
-		s.leave(true)
+// leave is for when nobody is signed in any more, or the account no longer has this computer: then Still isn't
+// started with the computer either.
+func (s *server) leave(end bool) {
+	s.close(end)
+	s.unboot()
+}
+
+// quit is Still closing: what others started here ends with it, unless Still goes on with no window, whose server
+// then finds it running.
+func (s *server) quit() { s.close(!s.atBoot()) }
+
+// renew looks for a newer build again, which then takes the place of the one that runs. What that started runs on.
+func (s *server) renew(cloud string) {
+	s.work.Lock()
+	defer s.work.Unlock()
+	s.mu.Lock()
+	s.fresh = false
+	s.mu.Unlock()
+	if was := s.build(); s.fetch(cloud) == nil && s.build() != was {
+		s.stop(false)
 	}
 }
 

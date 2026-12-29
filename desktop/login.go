@@ -15,7 +15,7 @@ import (
 //
 // A Linux computer that starts with nobody at its keyboard stops at its login screen, where nothing of a user's
 // opens. So there are two more there, the system's to keep as well: the login screen lets this user in by itself
-// (Auto, autologin.go), and this computer's server runs from the moment it starts (Boot, boot.go).
+// (Auto, autologin.go), and Still runs from the moment it starts, with no window (Boot, boot.go).
 type atLogin struct{ On, Auto, Boot *bool }
 
 // login answers how those stand, after setting what set names: on, and auto and boot where this computer has them.
@@ -44,7 +44,7 @@ func (h *host) login(set atLogin) (any, error) {
 		out["auto"] = autoLoginOn("/", me.Username)
 	}
 	if set.Boot != nil {
-		if err := h.remote.shareAtBoot(*set.Boot); err != nil {
+		if err := h.remote.server.setBoot(*set.Boot); err != nil {
 			return nil, err
 		}
 	}

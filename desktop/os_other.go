@@ -37,3 +37,22 @@ func openTerminal(dir, _ string) error {
 	cmd.Dir = dir
 	return launch(cmd)
 }
+
+// hold takes the lock on file, waiting for whoever has it, and keeps it until the file is closed or this program
+// ends, in whatever way.
+func hold(file string) *os.File {
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil
+	}
+	for {
+		switch err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err {
+		case nil:
+			return f
+		case syscall.EINTR:
+		default:
+			f.Close()
+			return nil
+		}
+	}
+}

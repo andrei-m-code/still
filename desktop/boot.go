@@ -1,24 +1,32 @@
-// This computer on Still Cloud from the moment it starts. The still-server that Still otherwise runs beside itself
-// is then run by the system, as a service of its user that starts with the computer (systemd, and lingering for the
-// user), so the computer is reached before anyone has logged in and while Still is closed. Still starts it, stops
-// it and gives it newer builds, as it does with its own. Linux only: nowhere else may a program set such a service
-// up without an administrator.
+// Still from the moment the computer starts, where nobody may be there to log in. The system then starts Still
+// itself with no window (`still --background`), as a service of its user that starts with the computer (systemd, and
+// lingering for the user). That one is this computer on Still Cloud, and looks for newer versions of Still, as the
+// one with a window does: it is the same program, and nothing else runs or is kept current beside it.
+//
+// There is one Still at a time. The one with a window holds a lock for as long as it runs, however it ends, and has
+// the system start the other again, which waits for that lock before it does anything. Linux only: nowhere else may
+// a program set such a service up without an administrator.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"os/user"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
-
-	"github.com/andrei-m-code/still/shared/runs"
 )
 
-const bootUnit = "still-share.service"
+const (
+	bootUnit = "still.service"
+	bootFlag = "--background"
+)
 
 var errBoot = errors.New("Sharing from startup couldn’t be set up.")
 
@@ -29,6 +37,10 @@ var (
 	lingering = "/var/lib/systemd/linger"
 )
 
+// How often a Still with no window looks at how things stand, for newer versions, and again for those when the
+// network wasn't there.
+var bootBeat, bootLook, bootAgain = time.Minute, 6 * time.Hour, 10 * time.Minute
+
 func quietly(name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -37,27 +49,25 @@ func quietly(name string, args ...string) error {
 
 func (s *server) unit() string { return filepath.Join(s.units, bootUnit) }
 
-// unitText is the service: the server on this computer's folder, with no port open. It isn't started while sharing
-// is switched off, nor once Still's folder is gone, and stopping it stops the server alone: what it started runs
-// on, as when a newer build takes its place.
-//
-// systemd reads a % in any of it, and a $ in every word but the program's.
+// window is the lock a Still with a window holds.
+func (s *server) window() string { return filepath.Join(s.app, "window.lock") }
+
+// unitText is the service: Still, with no window. Stopping it stops Still alone, whose server goes with it: what
+// that started runs on, for the server of whichever Still comes next. systemd reads a % in any of it.
 func (s *server) unitText() string {
-	plain := strings.NewReplacer(`%`, `%%`)
-	word := strings.NewReplacer(`%`, `%%`, `$`, `$$`)
-	return "[Unit]\nDescription=Still: this computer on Still Cloud\n" +
-		"ConditionPathExists=" + plain.Replace(s.program("still-server")) + "\nConditionPathExists=!" + plain.Replace(s.held()) + "\n\n" +
-		"[Service]\nExecStart=\"" + plain.Replace(s.program("still-server")) + "\" serve --data \"" + word.Replace(s.dir) + "\" --listen none --app \"" + word.Replace(s.app) + "\"\n" +
-		"Restart=always\nRestartSec=5\nKillMode=process\n\n[Install]\nWantedBy=default.target\n"
+	still := strings.ReplaceAll(s.still, `%`, `%%`)
+	return "[Unit]\nDescription=Still, with no window: this computer on Still Cloud\nConditionPathExists=" + still + "\n\n" +
+		"[Service]\nExecStart=\"" + still + "\" " + bootFlag + "\nRestart=always\nRestartSec=5\nKillMode=process\n\n" +
+		"[Install]\nWantedBy=default.target\n"
 }
 
-// fits says whether systemd takes a program in this folder: it refuses one with a quote, a backslash or a control
+// fits says whether systemd takes Still where it is: it refuses a program with a quote, a backslash or a control
 // character in its path.
 func (s *server) fits() bool {
-	return !strings.ContainsFunc(s.dir, func(r rune) bool { return r < ' ' || r == 0x7f || strings.ContainsRune("\"'\\", r) })
+	return s.still != "" && !strings.ContainsFunc(s.still, func(r rune) bool { return r < ' ' || r == 0x7f || strings.ContainsRune("\"'\\", r) })
 }
 
-// atBoot says whether the system runs the server.
+// atBoot says whether the system starts Still with the computer.
 func (s *server) atBoot() bool {
 	if s.units == "" {
 		return false
@@ -88,46 +98,8 @@ func linger(on bool) error {
 	return asAdmin("sudo", "-n", "loginctl", verb, me.Username)
 }
 
-// active asks systemd whether the service runs, every few seconds at most: the page asks after this computer every
-// ten.
-func (s *server) active() bool {
-	s.mu.Lock()
-	was, known := s.was, time.Since(s.asked) < 5*time.Second
-	s.mu.Unlock()
-	if known {
-		return was
-	}
-	was = systemctl("is-active", "--quiet", bootUnit) == nil
-	s.mu.Lock()
-	s.was, s.asked = was, time.Now()
-	s.mu.Unlock()
-	return was
-}
-
-// service starts the service, stops it or starts it again, and forgets what systemd last said of it.
-func (s *server) service(verb string) error {
-	err := systemctl(verb, bootUnit)
-	s.mu.Lock()
-	s.asked = time.Time{}
-	s.mu.Unlock()
-	return err
-}
-
-// rewrite writes the service as this build of Still would, and says whether it had been written otherwise.
-func (s *server) rewrite() bool {
-	text := s.unitText()
-	if was, _ := os.ReadFile(s.unit()); string(was) == text {
-		return false
-	}
-	if os.MkdirAll(s.units, 0o755) != nil || os.WriteFile(s.unit(), []byte(text), 0o644) != nil {
-		return false
-	}
-	systemctl("daemon-reload")
-	return true
-}
-
-// setBoot hands the server to the system, or takes it back to run beside Still.
-func (s *server) setBoot(on bool, cloud string) error {
+// setBoot has the system start Still with the computer, or no longer. Started now, it waits for this one to close.
+func (s *server) setBoot(on bool) error {
 	if s.units == "" || on && (s.computer() == "" || !s.fits()) {
 		return errBoot
 	}
@@ -135,26 +107,22 @@ func (s *server) setBoot(on bool, cloud string) error {
 	defer s.work.Unlock()
 	if !on {
 		s.unboot()
-		return s.up(cloud)
+		return nil
 	}
-	if err := s.fetch(cloud); err != nil {
-		return err
-	}
-	s.stop(false) // the one beside Still: what it started runs on, under the system's
 	lingers := false
 	if me, err := user.Current(); err == nil {
 		_, err = os.Stat(filepath.Join(lingering, me.Username))
 		lingers = err == nil
 	}
-	if s.rewrite(); !s.atBoot() || systemctl("enable", bootUnit) != nil || !lingers && linger(true) != nil {
+	written := os.MkdirAll(s.units, 0o755) == nil && os.WriteFile(s.unit(), []byte(s.unitText()), 0o644) == nil
+	if systemctl("daemon-reload"); !written || systemctl("enable", "--now", bootUnit) != nil || !lingers && linger(true) != nil {
 		s.unboot()
-		s.up(cloud)
 		return errBoot
 	}
 	if !lingers { // Still's doing, so Still's to undo
 		os.WriteFile(filepath.Join(s.dir, "linger"), nil, 0o600)
 	}
-	return s.up(cloud)
+	return nil
 }
 
 // unboot takes the service away again.
@@ -168,14 +136,84 @@ func (s *server) unboot() {
 	if os.Remove(filepath.Join(s.dir, "linger")) == nil {
 		linger(false)
 	}
-	s.mu.Lock()
-	s.asked = time.Time{}
-	s.mu.Unlock()
 }
 
-// endOwn ends what the server started: stopped by the system, it leaves that running.
-func (s *server) endOwn() {
-	if m, err := runs.New(filepath.Join(s.dir, "runs"), s.program("still-worker")); err == nil {
-		endRuns(m)
+// alone makes this, a Still with a window, the only one: it takes the lock, and has the system start the other
+// again, written as this version would, which ends what that one ran and leaves it waiting for the lock. It is asked
+// for as Still opens, and waited for by what the two would otherwise both do: run this computer's server, and fetch
+// a new version.
+func (s *server) alone() {
+	s.only.Do(func() {
+		if s.units == "" {
+			return
+		}
+		s.lock = hold(s.window())
+		if !s.atBoot() {
+			return
+		}
+		if was, _ := os.ReadFile(s.unit()); string(was) != s.unitText() && os.WriteFile(s.unit(), []byte(s.unitText()), 0o644) == nil {
+			systemctl("daemon-reload")
+		}
+		systemctl("restart", bootUnit)
+	})
+}
+
+// updates says whether Update automatically is on in Settings, as the page keeps it.
+func (h *host) updates() bool {
+	var ws struct{ Settings struct{ Updates *bool } }
+	if raw, err := os.ReadFile(h.workspace()); err == nil {
+		_ = json.Unmarshal(raw, &ws)
 	}
+	return ws.Settings.Updates == nil || *ws.Settings.Updates
+}
+
+// background is Still with no window, for as long as the system runs it. It waits for a Still with a window to be
+// gone, and then is this computer on Still Cloud, as that one's account had it, with the newest server. A newer
+// Still takes this one's place at once, whoever put it there, and the system starts that. Told to stop (a Still
+// with a window opens, or the computer shuts down), it leaves what its server started running.
+func (h *host) background() {
+	s := h.remote.server
+	s.units = "" // the service's own Still neither holds the lock nor starts itself again
+	exe, _ := os.Executable()
+	was, _ := os.Stat(exe)
+	current := func() bool { // one that is missing for a moment is on its way
+		now, err := os.Stat(exe)
+		return was == nil || err != nil || os.SameFile(was, now)
+	}
+	if f := hold(s.window()); f != nil {
+		f.Close()
+	}
+	var leaving sync.Mutex // a new version's files are put in place whole
+	gone := make(chan os.Signal, 1)
+	signal.Notify(gone, syscall.SIGTERM, os.Interrupt)
+	go func() {
+		<-gone
+		s.work.Lock() // nothing is started from here on
+		s.close(false)
+		leaving.Lock()
+		os.Exit(0)
+	}()
+	for next, first := time.Now(), true; current(); first = false {
+		look := !time.Now().Before(next)
+		if at := h.remote.signedIn(); at != nil {
+			if look && !first {
+				s.renew(at.URL)
+			}
+			s.early(at.URL, mark(at.Token)) // also one that ended by itself
+		}
+		if look {
+			next = time.Now().Add(bootLook)
+			if h.updates() {
+				if _, err := h.prepare(); err == nil {
+					break
+				} else if err == errNoReach {
+					next = time.Now().Add(bootAgain)
+				}
+			}
+		}
+		time.Sleep(bootBeat)
+	}
+	s.close(false)
+	leaving.Lock()
+	h.install()
 }

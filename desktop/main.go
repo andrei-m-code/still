@@ -93,6 +93,11 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	if len(os.Args) > 1 && os.Args[1] == bootFlag { // started with the computer, where nobody may be logged in
+		h.background()
+		return
+	}
+	go h.remote.server.alone()
 	in := newInbox()
 	var ui shell
 
