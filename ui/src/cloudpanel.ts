@@ -1,4 +1,4 @@
-// Still Cloud in the sidebar: a small panel under Open Folder and the one it opens. Signed out, that one says what
+// Still Cloud in the sidebar: a small panel under Open Workspace and the one it opens. Signed out, that one says what
 // Still Cloud is, what it costs and what for, and signs in. Signed in, it has the account, its plan and its computers.
 
 import { boot, rpc } from './bridge'
@@ -246,7 +246,7 @@ function thisOne(c: CloudComputer, down: boolean): HTMLElement {
     h('div', { class: 'cl-comp' + (up ? ' on' : '') }, icon('computer'), named(c),
       on && !up ? h('small', null, down ? tr('Offline') : tr('Connecting…')) : null, cloudMine() ? flip : null),
     projects.length ? h('div', { class: 'cl-shares' }, ...projects.map(tick)) : null,
-    on && up && !projects.some(p => p.own) ? h('span', { class: 'cl-none cl-hint' }, projects.length ? tr('Tick a project to share it.') : tr('Open a folder to share it.')) : null)
+    on && up && !projects.some(p => p.own) ? h('span', { class: 'cl-none cl-hint' }, projects.length ? tr('Tick a project to share it.') : tr('Open a workspace to share it.')) : null)
 }
 
 /** Whoever was invited to this computer: each can be kept out for a while, or removed. */

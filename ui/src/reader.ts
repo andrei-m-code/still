@@ -4,11 +4,12 @@
 // and what is written under it stays this person's until it is sent, whole. The terminal goes on beneath it, a click
 // away, for what only it shows. Which of the two shows is each person's choice, for each session.
 
-import { promptText, resume, start } from './actions'
+import { effortName, effortNow, modelNow, promptText, resume, start } from './actions'
 import { boot, rpc, windows } from './bridge'
 import { type Chat, type Sent, asText, chat, told } from './chat'
 import { isOnline, through, typist, whyAway, write } from './connect'
 import { writing } from './faces'
+import { chooseLaunch } from './launch'
 import { lines } from './lines'
 import { Asking, menuCard, takesWords } from './menu'
 import { type Session, afterRender, agentName, canRun, isLive, isWorking, lastRun, person, rt, save, sess } from './store'
@@ -57,8 +58,11 @@ export class Reader {
   /** What is typed and unsent in the terminal, and since when its prompt doesn't show at all. */
   private prompt: string | null | undefined
   private without = 0
-  /** Under the box: the agent's mode, as its own screen names it, and a picture that waits to go with the next message. */
+  /** Under the box: the agent's mode, as its own screen names it, a picture that waits to go with the next message, and
+   *  the model and effort, where they are chosen. */
   private readonly notes = h('div', { class: 'reader-mode' })
+  /** The model last named there, which stays while the name of another is looked up. */
+  private model = ''
   /** What was sent from here, and which earlier message ↑ has brought back. */
   private said: string[] = []
   private past = 0
@@ -241,7 +245,16 @@ export class Reader {
     const kids: Node[] = []
     if (IMAGES.test(this.prompt ?? '')) kids.push(h('button', { title: tr('Remove'), 'data-is': 'image', onclick: () => this.type('\x15') }, icon('paperclip'), tr('Image attached'), icon('close')))
     if (mode) kids.push(h('button', { title: tr('Next mode (Shift+Tab)'), 'data-is': mode, onclick: () => this.type('\x1b[Z') }, mode))
+    const s = sess(this.sid)!, effort = effortNow(s), what = [this.model = modelNow(s) || this.model || tr('Model'), effort && effortName(effort)].filter(Boolean).join(' · '), waits = rt(this.sid).pendingModel
+    kids.push(canRun(s) ? h('button', { class: 'launch-chip', title: waits ? tr('It switches as soon as {agent} is at rest.', { agent: agentName(kind) }) : tr('Model and Effort'), 'data-is': `${what} ${waits ?? ''}`, onclick: () => this.launch() }, what, waits ? h('small', null, tr('after this turn')) : icon('chev'))
+      : h('span', null, what))
     setKids(this.notes, kids as HTMLElement[])
+  }
+
+  /** The panel for the model and effort: over where they are named, or by the switch while the terminal shows. */
+  launch(): void {
+    const s = sess(this.sid)
+    if (s && this.agent && canRun(s) && this.body) void chooseLaunch(s, (this.on && this.notes.querySelector<HTMLElement>('.launch-chip')) || this.flip, () => this.t.focus())
   }
 
   /** Esc, as in the terminal: takes a question back, stops the agent, or closes a page it shows over its prompt. */
@@ -431,6 +444,9 @@ export function turnSession(sid: string, terminal: boolean): void {
   const s = sess(sid)
   if (s) (terms.get(sid)?.front ?? (termFor(sid).front = new Reader(sid, termFor(sid)))).turn(terminal)
 }
+
+/** Opens the panel for the model and effort of an agent that shows. */
+export const launchSession = (sid: string): void => (terms.get(sid)?.front as Reader | undefined)?.launch()
 
 /** Puts a session into a pane: its terminal, and before it its text. */
 export function showSession(sid: string, body: HTMLElement): { unmount(): void } {

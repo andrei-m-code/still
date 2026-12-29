@@ -130,7 +130,7 @@ export function changesPane(projectId: string): Pane {
   }
 
   function draw(): void {
-    if (!st || st.error) { setKids(el, [h('p', { class: 'm-note' }, !st ? tr('Loading…') : /not a git repository/i.test(st.error!) ? tr('This folder is not a Git repository.') : st.error)]); return }
+    if (!st || st.error) { setKids(el, [h('p', { class: 'm-note' }, !st ? tr('Loading…') : /not a git repository/i.test(st.error!) ? tr('This workspace is not a Git repository.') : st.error)]); return }
     const s = st
     const publish = !s.upstream && !!s.branch && s.branch !== '(detached)' && !!s.oid && s.oid !== '(initial)'
     const label = busy || (s.ahead || s.behind ? [s.behind ? `↓${s.behind}` : '', s.ahead ? `↑${s.ahead}` : ''].join(' ').trim() : publish ? tr('Publish') : '')

@@ -114,7 +114,7 @@ class Explorer {
 
   private renderHead(rootId: string | null, why: string): void {
     if (!rootId || !cv()) {
-      this.head.replaceChildren(h('span', { class: 'rootname dim' }, tr('No folder')))
+      this.head.replaceChildren(h('span', { class: 'rootname dim' }, tr('No workspace')))
       this.crumb.replaceChildren()
       return
     }
@@ -154,14 +154,14 @@ class Explorer {
   private async load(): Promise<void> {
     const g = ++this.gen
     this.late = false
-    if (!this.shown) { this.tree.replaceChildren(h('div', { class: 'empty-side' }, tr('Open a folder to browse its files.'))); return }
+    if (!this.shown) { this.tree.replaceChildren(h('div', { class: 'empty-side' }, tr('Open a workspace to browse its files.'))); return }
     const base = rootPath(this.shown)
     if (!base) return
     const st = await rpc<any>('fs.stat', { path: base, host: hostOf(this.shown) }).catch(() => null)
     if (g !== this.gen) return
     if (!st?.exists) {
-      this.tree.replaceChildren(h('div', { class: 'empty-side' }, h('b', null, `${tr('This folder is missing.')} `), tr('{path} was moved, deleted or unmounted.', { path: tildify(base) }),
-        h('div', { style: { marginTop: '10px', display: 'flex', gap: '6px' } }, h('button', { class: 'btn', onclick: () => this.shown && void changeFolder(this.shown) }, tr('Change Folder…')), h('button', { class: 'btn', onclick: () => this.refresh() }, tr('Retry')))))
+      this.tree.replaceChildren(h('div', { class: 'empty-side' }, h('b', null, `${tr('This workspace is missing.')} `), tr('{path} was moved, deleted or unmounted.', { path: tildify(base) }),
+        h('div', { style: { marginTop: '10px', display: 'flex', gap: '6px' } }, h('button', { class: 'btn', onclick: () => this.shown && void changeFolder(this.shown) }, tr('Change Workspace…')), h('button', { class: 'btn', onclick: () => this.refresh() }, tr('Retry')))))
       return
     }
     await Promise.all(this.showing(base).map(d => this.list(d)))
@@ -194,7 +194,7 @@ class Explorer {
         const mark = !e.d ? marks.get(path) : undefined
         const row = h('div', {
           class: 'tr' + (e.d ? ' dir' : '') + (isOpen ? ' open' : '') + (e.ig ? ' ig' : '') + (e.n.startsWith('.') ? ' hid' : '') + (st.sel === path ? ' sel' : ''),
-          style: { paddingLeft: 6 + depth * 12 + 'px' }, role: 'treeitem', title: e.out ? tr('Link to a location outside this folder') : path, 'data-path': path,
+          style: { paddingLeft: 6 + depth * 12 + 'px' }, role: 'treeitem', title: e.out ? tr('Link to a location outside this workspace') : path, 'data-path': path,
         },
           e.d ? icon('chev', 'tw') : h('span', { style: { width: '12px', flex: 'none' } }),
           icon(e.d ? 'folder' : 'file', 'ic'),
@@ -215,7 +215,7 @@ class Explorer {
       }
     }
     walk('', 0)
-    if (!rows.length) rows.push(h('div', { class: 'empty-side' }, tr('This folder is empty.')))
+    if (!rows.length) rows.push(h('div', { class: 'empty-side' }, tr('This workspace is empty.')))
     // Drawn again whenever the focus moves or someone else does: a row that says the same stays. What its handlers
     // hold is on it (its path, and what kind of thing it is), and the folder is asked for when they run.
     setKids(this.tree, rows)
@@ -226,7 +226,7 @@ class Explorer {
     st.sel = path
     if (e.d) {
       if (e.out) {
-        const r = await alert(tr('This link points outside the folder'), tr('“{file}” leads to a location outside {folder}. Still doesn’t browse it from here. Open it as its own project to explore it.', { file: e.n, folder: rootName(this.shown!) }), ['OK'])
+        const r = await alert(tr('This link points outside the workspace'), tr('“{file}” leads to a location outside {folder}. Still doesn’t browse it from here. Open it as its own project to explore it.', { file: e.n, folder: rootName(this.shown!) }), ['OK'])
         void r
         return
       }

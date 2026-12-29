@@ -257,7 +257,7 @@ class Changes {
   private render(): void {
     const rootId = this.shown
     const r = rootId ? rootById(rootId)?.root : undefined
-    if (!rootId || !r) { this.boxEl.hidden = true; this.headEl.replaceChildren(); this.listEl.replaceChildren(h('div', { class: 'empty-side' }, tr('Open a folder to see its changes.'))); return }
+    if (!rootId || !r) { this.boxEl.hidden = true; this.headEl.replaceChildren(); this.listEl.replaceChildren(h('div', { class: 'empty-side' }, tr('Open a workspace to see its changes.'))); return }
     const st = byRoot.get(rootId)
     const branch = st?.branch ? h('button', { class: 'branch pick', title: tr('Switch branch, fetch, pull or push') }, icon('branch'), h('span', null, st.branch === '(detached)' ? tr('detached') : st.branch), icon('chev')) : null
     // The head stays in place while it says the same, so its buttons ask for the status when they are pressed.
@@ -279,7 +279,7 @@ class Changes {
     this.paintBox()
     if (!st) { this.listEl.replaceChildren(); return }
     if (st.error) {
-      const msg = /not a git repository/i.test(st.error) ? tr('This folder is not a Git repository.') : st.error
+      const msg = /not a git repository/i.test(st.error) ? tr('This workspace is not a Git repository.') : st.error
       setKids(this.listEl, [h('div', { class: 'empty-side' }, msg)])
       return
     }

@@ -116,7 +116,7 @@ func (m *Manager) Spawn(id, cwd string, argv []string, cols, rows int, env []str
 		cwd = filepath.FromSlash(cwd)
 	}
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
-		return Started{}, fmt.Errorf("Folder not found: %s", cwd)
+		return Started{}, fmt.Errorf("Workspace not found: %s", cwd)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

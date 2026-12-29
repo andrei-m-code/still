@@ -33,7 +33,7 @@ final class Runs {
   func spawn(id: String, cwd: String, argv: [String], cols: Int, rows: Int, env: [String: String]) throws -> [String: Any] {
     guard Runs.valid(id), !argv.isEmpty else { throw Fail("Invalid run") }
     var isDir: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDir), isDir.boolValue else { throw Fail("Folder not found: \(cwd)") }
+    guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDir), isDir.boolValue else { throw Fail("Workspace not found: \(cwd)") }
     let args = [Paths.worker, "spawn", Paths.runs.path, id, cwd, String(cols), String(rows), "--"] + argv
     let cargs: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
     let cenv: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]

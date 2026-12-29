@@ -525,7 +525,7 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
     ? (await rpc<Record<string, number[]>>('ports', { pids: { [s.id]: child }, skipRoot: s.kind === 'claude' ? [s.id] : [] }).catch(() => ({} as Record<string, number[]>)))[s.id] ?? []
     : []
   if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: tr('Open http://localhost:{p}', { p }), run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
-  if (!s.host) items.push({ sep: true }, { label: tr('Reveal Folder in {fileManager}'), icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
+  if (!s.host) items.push({ sep: true }, { label: tr('Reveal Workspace in {fileManager}'), icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
   else if (!mine(s)) items.push({ sep: true }, { header: true, label: tr('{name}’s session', { name: person(s.host, s.owner) }) })
   items.push({ sep: true })
   items.push(muteItem(s))
@@ -834,7 +834,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
 }
 
 function deviceMenu(host: string): MenuItem[] {
-  if (!host) return boot.web ? [] : [{ label: tr('Open Folder…'), icon: 'folder', run: () => void openFolder() }]
+  if (!host) return boot.web ? [] : [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void openFolder() }]
   const admin = isAdmin(host), says = deviceSays(host)
   return [
     ...(says ? [{ header: true, label: says }] : []),
@@ -887,7 +887,7 @@ function projectMenu(p: Project): MenuItem[] {
     { label: tr('Rename'), icon: 'pencil', run: () => beginProjectRename(p.id) },
     { label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
     { label: tr('Open in Terminal'), icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
-    { label: tr('Change Folder…'), icon: 'folder.badge.gearshape', run: () => root && void changeFolder(root.id) },
+    { label: tr('Change Workspace…'), icon: 'folder.badge.gearshape', run: () => root && void changeFolder(root.id) },
     { sep: true },
     { label: tr('Remove'), icon: 'trash', run: () => removeProject(p) },
   ]
@@ -941,14 +941,14 @@ function renderSessions(): void {
   sessionsEl.classList.toggle('tree', tree)
   if (tree) {
     out.push(h('div', { class: 'sec' }, h('span', { class: 'grow' }, tr('Projects')),
-      ibtn('canvas', tr('New Canvas'), () => promptCanvas()), mayAdd() ? ibtn('plus', boot.web ? tr('Add Project') : tr('Open Folder'), () => openFolder()) : null))
+      ibtn('canvas', tr('New Canvas'), () => promptCanvas()), mayAdd() ? ibtn('plus', boot.web ? tr('Add Project') : tr('Open Workspace'), () => openFolder()) : null))
   }
 
   // With more than one computer to show, each is a row over its projects.
   const devs = devices(), grouped = devs.length > 1
   if (!grouped && !devs[0]?.projects.length) {
-    out.push(h('div', { class: 'empty-side' }, h('b', null, `${tr('No projects yet.')} `), !boot.web ? tr('Open a folder to start agents, shells and processes in it.')
-      : mayAdd() ? tr('Add a folder on the server to start sessions in it.') : tr('A super admin can let you into one. It shows up here as soon as they do.')))
+    out.push(h('div', { class: 'empty-side' }, h('b', null, `${tr('No projects yet.')} `), !boot.web ? tr('Open a workspace to start agents, shells and processes in it.')
+      : mayAdd() ? tr('Add a workspace on the server to start sessions in it.') : tr('A super admin can let you into one. It shows up here as soon as they do.')))
   }
 
   const activeProject = cv()?.project
@@ -1043,13 +1043,13 @@ async function promptCanvas(): Promise<void> {
 function mayAdd(): boolean { return !boot.web || isAdmin(accountHost()) }
 
 let footEl: HTMLElement
-/** Under the list: Open Folder (in a browser, Add Project), your account there, and Settings. */
+/** Under the list: Open Workspace (in a browser, Add Project), your account there, and Settings. */
 function renderFoot(): void {
   if (!footEl) return
   const host = boot.web ? accountHost() : undefined
   const me = host ? ws.hosts?.[host] : undefined, mine_ = me?.people?.[me.person]
   setKids(footEl, [
-    h('div', { class: 'grow' }, mayAdd() ? h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), boot.web ? tr('Add Project…') : tr('Open Folder…')) : null),
+    h('div', { class: 'grow' }, mayAdd() ? h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), boot.web ? tr('Add Project…') : tr('Open Workspace…~short')) : null),
     ...(me ? [h('button', { class: 'me-btn', title: mine_ ? `${mine_.name} · ${tr('Account')}` : tr('Your account'), 'aria-label': tr('Account'), onclick: () => openSettings('account') },
       bubble(mine_?.name ?? '', me.person, mine_?.avatar, '', 'big'))] : []),
     ibtn('gear', tr('Settings'), () => openSettings()),

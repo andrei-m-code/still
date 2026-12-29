@@ -98,7 +98,7 @@ export function projectsPage(host: string): HTMLElement {
   const paint = (): void => {
     const all = ws.projects.filter(p => p.shared?.host === host)
     page.replaceChildren(
-      all.length ? card(tr('On this server'), ...all.map(one)) : note(tr('No projects yet. Add a folder on the server to make one.')),
+      all.length ? card(tr('On this server'), ...all.map(one)) : note(tr('No projects yet. Add a workspace on the server to make one.')),
       h('p', null, button(tr('Add Project…'), () => void addProject(host), true)),
       note(tr('Everyone with an account here has every project.')))
   }
@@ -108,7 +108,7 @@ export function projectsPage(host: string): HTMLElement {
 }
 
 export async function stopSharing(host: string, id: string, name: string): Promise<void> {
-  if (await alert(tr('Stop sharing “{name}”?', { name }), tr('Everyone loses it, and what runs in it is stopped. Its folder stays as it is.'), [tr('Stop Sharing'), tr('Cancel')], 0) !== 0) return
+  if (await alert(tr('Stop sharing “{name}”?', { name }), tr('Everyone loses it, and what runs in it is stopped. Its workspace stays as it is.'), [tr('Stop Sharing'), tr('Cancel')], 0) !== 0) return
   try { await rpc('project.remove', { host, id }) } catch (e) { failed(e) }
 }
 
@@ -122,7 +122,7 @@ export function addProject(host: string): Promise<string | undefined> {
     const overlay = document.getElementById('overlay')!
     const prev = document.activeElement as HTMLElement | null
     let cur: Dirs | undefined
-    const at = field(tr('Folder on the server'), '', true), name = field(tr('Named after the folder'))
+    const at = field(tr('Workspace on the server'), '', true), name = field(tr('Named after the workspace'))
     const list = h('div', { class: 'folders', role: 'listbox', 'aria-label': tr('Folders') })
     const item = (glyph: string, label: string, path: string) => h('button', { class: 'folder', role: 'option', onclick: () => void go(path) }, h('span', { class: 'glyph' }, glyph), h('span', { class: 'ell' }, label))
     const go = async (path: string) => {
@@ -137,7 +137,7 @@ export function addProject(host: string): Promise<string | undefined> {
       list.scrollTop = 0
     }
     const close = (id?: string) => { scrim.remove(); sheet.remove(); prev?.focus?.(); resolve(id) }
-    const add = button(tr('Add This Folder'), async () => {
+    const add = button(tr('Add This Workspace'), async () => {
       if (!cur) return
       add.disabled = true
       try {
@@ -158,13 +158,13 @@ export function addProject(host: string): Promise<string | undefined> {
   })
 }
 
-/** Adds a project to the server in front and goes to it: what Open Folder is in a browser. */
+/** Adds a project to the server in front and goes to it: what Open Workspace is in a browser. */
 export async function addProjectHere(): Promise<Project | undefined> {
   let host = accountHost()
   // With several that answer, as an account's computers on Still Cloud, it is asked which one.
   const able = accountHosts().filter(x => isOnline(x.id) && isAdmin(x.id))
   if (able.length > 1 && able.length <= 4) {
-    const i = await alert(tr('Add a project on which computer?'), tr('A project is a folder there.'), [...able.map(x => x.name), tr('Cancel')])
+    const i = await alert(tr('Add a project on which computer?'), tr('A project is a workspace there.'), [...able.map(x => x.name), tr('Cancel')])
     if (i < 0 || i >= able.length) return
     host = able[i].id
   }

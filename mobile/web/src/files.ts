@@ -27,7 +27,7 @@ export function filesPane(rootId: string, rel = ''): Pane {
       x.d ? icon('chev', 'dim') : null)
   }
   const draw = () => {
-    if (error || !entries?.length) { setKids(el, [h('p', { class: 'm-note' }, error || (entries ? tr('This folder is empty.') : tr('Loading…')))]); return }
+    if (error || !entries?.length) { setKids(el, [h('p', { class: 'm-note' }, error || (entries ? tr('This workspace is empty.') : tr('Loading…')))]); return }
     const list = entries.filter(x => !x.ig || ws.settings.showIgnored).sort((a, b) => Number(b.d) - Number(a.d) || a.n.localeCompare(b.n, undefined, { numeric: true }))
     setKids(el, list.map(row))
   }

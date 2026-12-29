@@ -354,8 +354,8 @@ export interface Rt {
   pendingName?: string; idle?: boolean
   /** A model or effort chosen in Still for a running agent: it waits for the agent to be idle, then restarts it. */
   pendingModel?: 'wait' | 'restart'
-  /** The effort the agent's status line last reported for this run. */
-  effort?: string
+  /** The effort the agent's status line last reported for this run, and its model, by name. */
+  effort?: string; model?: string
   /** Something started the current work: a prompt, Enter, a tool, a background task ending. */
   turn?: boolean
   /** The limits this run's status line last reported, to tell news from a figure said again. Empty for a run

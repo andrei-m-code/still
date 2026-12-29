@@ -281,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       .separator(),
       item("Quit Still", #selector(NSApplication.terminate(_:)), "q"),
     ])
-    sub("File", [cmd("Open Folder…", "openFolder"), cmd("Join Shared Project…", "joinShared"), .separator(), cmd("Quick Open File…", "quickOpen")])
+    sub("File", [cmd("Open Workspace…", "openFolder"), cmd("Join Shared Project…", "joinShared"), .separator(), cmd("Quick Open File…", "quickOpen")])
     sub("Edit", [
       item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(),
       item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),

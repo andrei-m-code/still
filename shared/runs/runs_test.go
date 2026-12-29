@@ -279,7 +279,7 @@ func TestWhatCannotStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Spawn("run3", "/no/such/folder", []string{"/bin/sh"}, 80, 24, nil); err == nil || !strings.Contains(err.Error(), "Folder not found") {
+	if _, err := m.Spawn("run3", "/no/such/folder", []string{"/bin/sh"}, 80, 24, nil); err == nil || !strings.Contains(err.Error(), "Workspace not found") {
 		t.Errorf("a missing folder gave %v", err)
 	}
 	if _, err := m.Spawn("../x", t.TempDir(), []string{"/bin/sh"}, 80, 24, nil); err == nil {

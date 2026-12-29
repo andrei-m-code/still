@@ -129,16 +129,25 @@ export const effortOf = (s: Session): string => s.effort ?? setting(s.kind, 'Eff
 
 /** The effort a session runs at, as far as is known now: what its running agent reported, else its own or the one in
  *  Settings, else the agent's default for its model, which is read in the background and kept for a minute. */
-const effortSeen = new Map<string, { v: string; at: number }>()
 export function effortNow(s: Session): string {
-  const told = (isLive(s.id) && rt(s.id).effort) || effortOf(s)
-  if (told) return told
-  const model = modelOf(s), key = `${s.kind}:${model}`, had = effortSeen.get(key)
+  const r = rt(s.id), model = modelOf(s)
+  return (isLive(s.id) && !r.pendingModel && r.effort) || effortOf(s) || lately(`effort:${s.kind}:${model}`, () => defaultEffort(s.kind, model))
+}
+/** The name of the model a session runs on, known the same way. An agent on another computer has that one's default. */
+export function modelNow(s: Session): string {
+  const r = rt(s.id), model = modelOf(s)
+  if (isLive(s.id) && !r.pendingModel && r.model) return r.model
+  if (!model && s.host) return ''
+  return lately(`model:${s.kind}:${model}`, async () => { const id = model || await defaultModel(s.kind); return id && modelName(s.kind, id) })
+}
+const seenLately = new Map<string, { v: string; at: number }>()
+function lately(key: string, read: () => Promise<string>): string {
+  const had = seenLately.get(key)
   if (!had || Date.now() - had.at > 60_000) {
-    effortSeen.set(key, { v: had?.v ?? '', at: Date.now() })
-    void defaultEffort(s.kind, model).then(v => {
-      if (v === effortSeen.get(key)?.v) return
-      effortSeen.set(key, { v, at: Date.now() })
+    seenLately.set(key, { v: had?.v ?? '', at: Date.now() })
+    void read().then(v => {
+      if (v === seenLately.get(key)?.v) return
+      seenLately.set(key, { v, at: Date.now() })
       invalidate('headers')
     }, () => {})
   }
@@ -197,9 +206,9 @@ export async function modelMenu(kind: Kind, cur: string, def: string, set: (mode
 export async function sessionLaunch(s: Session): Promise<MenuItem[]> {
   const def = await defaultModel(s.kind), model = s.model || def
   return [
-    { label: model ? tr('Model: {name}', { name: await modelName(s.kind, model) }) : tr('Model'), sub: await modelMenu(s.kind, s.model ?? '', def, m => setLaunch(s.id, 'model', m), !!s.host) },
+    { label: model ? tr('Model: {name}', { name: await modelName(s.kind, model) }) : tr('Model'), sub: await modelMenu(s.kind, s.model ?? '', def, m => setLaunch(s.id, { model: m }), !!s.host) },
     // A running session that was given no effort says itself what its default came to.
-    await effortSlider(s.kind, model, s.effort ?? '', (!effortOf(s) && isLive(s.id) && rt(s.id).effort) || await defaultEffort(s.kind, model), e => setLaunch(s.id, 'effort', e)),
+    await effortSlider(s.kind, model, s.effort ?? '', (!effortOf(s) && isLive(s.id) && rt(s.id).effort) || await defaultEffort(s.kind, model), e => setLaunch(s.id, { effort: e })),
   ]
 }
 
@@ -276,14 +285,17 @@ function launchArgs(s: Session, extra: string[]): string[] {
 
 /** Sets a session's model or effort; empty follows Settings. A running agent takes them only when it starts
  *  (its own /model also rewrites the user's default), so it restarts into the same conversation once it's idle. */
-export async function setLaunch(sid: string, key: 'model' | 'effort', v: string): Promise<void> {
+export async function setLaunch(sid: string, want: { model?: string; effort?: string }): Promise<void> {
   const s = sess(sid)
-  if (!s || !isAgent(s.kind) || (s[key] ?? '') === v) return
+  const news = (['model', 'effort'] as const).filter(k => want[k] !== undefined && want[k] !== (s?.[k] ?? ''))
+  if (!s || !isAgent(s.kind) || !news.length) return
   const live = isLive(sid) && lastRun(s)?.mode !== 'bg'
   const tasks = live ? (s.tasks ?? []).filter(k => k.state === 'running').length : 0
-  if (tasks && await alert(key === 'model' ? tr('Restart “{name}” to switch its model?', { name: s.name }) : tr('Restart “{name}” to switch its effort?', { name: s.name }), tr('The conversation resumes, but {n} background {n#task stops|tasks stop}.', { n: tasks }), [tr('Restart'), tr('Cancel')]) !== 0) return
-  if (v) s[key] = v
-  else delete s[key]
+  if (tasks && await alert(news[0] === 'model' ? tr('Restart “{name}” to switch its model?', { name: s.name }) : tr('Restart “{name}” to switch its effort?', { name: s.name }), tr('The conversation resumes, but {n} background {n#task stops|tasks stop}.', { n: tasks }), [tr('Restart'), tr('Cancel')]) !== 0) return
+  for (const k of news) {
+    if (want[k]) s[k] = want[k]
+    else delete s[k]
+  }
   if (s.host) speakFor(sid)
   save()
   if (live) { rt(sid).pendingModel = 'wait'; switchModel(sid) }
@@ -578,7 +590,7 @@ export function activate(canvasId: string): void {
 
 export async function openFolder(path?: string): Promise<Project | undefined> {
   if (boot.web) return addProjectHere() // a folder on the server, not one of the visitor's
-  path ??=(await rpc<string | null>('dialog.folder', { message: tr('Choose a project folder'), ok: tr('Open') })) ?? undefined
+  path ??=(await rpc<string | null>('dialog.folder', { message: tr('Choose a workspace'), ok: tr('Open') })) ?? undefined
   if (!path) return
   for (const p of ws.projects) {
     if (p.roots.some(r => r.path === path && !r.host)) { activate(p.canvas); return p }
@@ -588,8 +600,8 @@ export async function openFolder(path?: string): Promise<Project | undefined> {
   if (info.git && info.top !== path) {
     const r = await alert(
       tr('Open the whole repository?'),
-      tr('“{file}” is inside the Git repository “{file2}”. Files and Changes can show the whole repository, or only this folder.', { file: basename(path), file2: basename(info.top) }),
-      [tr('Only This Folder'), tr('Whole Repository'), tr('Cancel')],
+      tr('“{file}” is inside the Git repository “{file2}”. Files and Changes can show the whole repository, or only this workspace.', { file: basename(path), file2: basename(info.top) }),
+      [tr('Only This Workspace'), tr('Whole Repository'), tr('Cancel')],
     )
     if (r === 2) return
     if (r === 1) {
@@ -617,10 +629,10 @@ export async function changeFolder(rootId: string, path?: string): Promise<void>
   const at = rootById(rootId)
   if (!at) return
   const { root: r, project: p } = at
-  path ??= (await rpc<string | null>('dialog.folder', { message: tr('Choose the folder for “{name}”', { name: p.name }), dir: dirname(r.path), ok: tr('Choose') })) ?? undefined
+  path ??= (await rpc<string | null>('dialog.folder', { message: tr('Choose the workspace for “{name}”', { name: p.name }), dir: dirname(r.path), ok: tr('Choose') })) ?? undefined
   if (!path || path === r.path) return
   const taken = ws.projects.find(x => x.roots.some(y => y.path === path && !y.host))
-  if (taken) { toast(tr('That folder is already open as “{name}”.', { name: taken.name }), true); return }
+  if (taken) { toast(tr('That workspace is already open as “{name}”.', { name: taken.name }), true); return }
   const old = r.path
   for (const sid of p.sessions) {
     const s = sess(sid)
@@ -822,7 +834,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   r.agent = 'unknown'
   r.idle = undefined
   r.pendingModel = undefined
-  r.effort = undefined
+  r.effort = r.model = undefined
   r.said = undefined
   r.limits = mode === 'bg' ? undefined : '' // a background session that is attached was already running
   if (r.attn?.kind === 'failed') r.attn = undefined
@@ -932,7 +944,7 @@ async function resumeOnce(sid: string, quiet: boolean, found: boolean): Promise<
   const where = await rpc<any>('fs.stat', { path: s.cwd, ...at(s) }).catch(() => null)
   if (s.host && !where) { toast(tr('Not connected to {name}.', { name: ws.hosts?.[s.host]?.name || tr('Server') }), true); return }
   if (!where?.exists) {
-    toast(tr('The folder {path} no longer exists. Change Folder in the project’s menu points it to the new place.', { path: tildify(s.cwd) }), true)
+    toast(tr('The workspace {path} no longer exists. Change Workspace in the project’s menu points it to the new place.', { path: tildify(s.cwd) }), true)
     return
   }
   if (!found && !await hasTranscript(s)) {
@@ -1343,6 +1355,7 @@ function agyLine(s: Session, d: any): void {
   if (!s.host) noteAgyUsage(sid, d.quota)
   if (str(d.model?.id)) {
     const [model, level] = splitModel(d.model.id)
+    r.model = ws.agyModels?.list.find(m => m.id === model)?.name ?? model
     r.effort = str(d.model.effort) || level || undefined
     if (!s.host && !modelOf(s) && !effortOf(s) && !splitArgs(ws.settings.agyArgs).some(a => /^--?(model|effort)/.test(a))
       && (ws.agyOwn?.model !== model || ws.agyOwn?.effort !== r.effort)) { ws.agyOwn = { model, effort: r.effort }; save() }
@@ -1843,7 +1856,7 @@ function trackTasks(s: Session, ev: any): boolean {
 /** Claude's status line names the model and effort in use. With no effort asked for, that is the model's default. */
 function noteEffort(s: Session, d: any): void {
   const level = d?.effort?.level, id = d?.model?.id
-  if (typeof id === 'string') noteVersion(id)
+  if (typeof id === 'string') { noteVersion(id); rt(s.id).model = str(d.model.display_name) || id }
   if (typeof level !== 'string' || typeof id !== 'string') return
   rt(s.id).effort = level
   if (effortOf(s) || splitArgs(ws.settings.claudeArgs).some(a => a.startsWith('--effort'))) return

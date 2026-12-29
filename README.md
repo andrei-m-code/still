@@ -80,7 +80,7 @@ Windows 11; Ubuntu 24.04, Debian 13, Fedora 40 or anything as new, with WebKitGT
 | The app | `/Applications/Still.app` | `%LOCALAPPDATA%\Programs\Still` and a Start menu entry | `~/.local/lib/still`, `~/.local/bin/still` and a menu entry |
 | Your projects and history | `~/Library/Application Support/Still` | `%LOCALAPPDATA%\Still` | `~/.config/Still` |
 
-To remove Still, delete those. Your projects' folders and your agents' own conversations are left alone.
+To remove Still, delete those. Your workspaces and your agents' own conversations are left alone.
 
 Or the Mac app by hand:
 
@@ -102,7 +102,7 @@ sessions the Codex CLI (the one inside the Codex desktop app is found too), and 
 | | |
 | --- | --- |
 | ⌘K | Search everything |
-| ⌘O | Open a folder as a project |
+| ⌘O | Open a workspace as a project |
 | ⇧⌘T / ⌘T | New Claude session / new shell |
 | ⇧⌘X | New Codex session |
 | ⇧⌘A | New Antigravity session |

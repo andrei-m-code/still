@@ -1328,7 +1328,7 @@ button.talk-ref:hover { background: var(--press); }
 .reader-empty p { max-width: 300px; margin: 5px 0 0; font-size: 13px; line-height: 19px; text-wrap: balance; }
 
 /* Where you write. The page dissolves above it. */
-.reader-foot { flex: none; position: relative; padding: 0 max(14px, calc(50% - 366px)) 30px; }
+.reader-foot { flex: none; position: relative; container-type: inline-size; padding: 0 max(14px, calc(50% - 366px)) 30px; }
 .reader-foot::before { content: ''; position: absolute; left: 0; right: 10px; bottom: 100%; height: 30px; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
 .reader-box { position: relative; display: flex; align-items: flex-end; gap: 8px; padding: 7px 7px 7px 16px; border-radius: 19px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--sep-strong), 0 4px 18px rgba(0, 0, 0, .05); cursor: text; transition: box-shadow .18s; }
 .reader-box:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 0 4px var(--accent-soft), 0 4px 18px rgba(0, 0, 0, .05); }
@@ -1345,6 +1345,34 @@ button.talk-ref:hover { background: var(--press); }
 .reader-mode button { display: flex; align-items: center; gap: 5px; }
 .reader-mode button:hover { color: var(--text); }
 .reader-mode svg.i { width: 11px; height: 11px; }
+@container (max-width: 480px) { .reader-with:not(:empty) + .reader-mode { display: none; } } /* no room for both */
+.reader-mode span, .reader-mode .launch-chip { color: var(--text3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reader-mode .launch-chip:hover { color: var(--text); }
+.reader-mode .launch-chip small { font-size: 11px; color: var(--accent); }
+.reader-mode .launch-chip svg.i { width: 9px; height: 9px; margin-left: -1px; transform: rotate(90deg); }
+/* The panel over it: the models, and the effort as stops on a line. */
+.upop.launch { width: 264px; padding: 12px 10px 14px; gap: 10px; }
+.launch > * { margin: 0 4px; }
+.launch-list { display: flex; flex-direction: column; margin: -2px 0 0; }
+.launch-list button { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-radius: 7px; font-size: 13px; color: var(--text2); text-align: left; transition: background .12s, color .12s; }
+.launch-list button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.launch-list button:hover, .launch-list button:focus-visible { background: var(--hover); color: var(--text); outline: 0; }
+.launch-list .on { color: var(--text); font-weight: 500; }
+.launch-list .on svg.i { width: 13px; height: 13px; color: var(--accent); stroke-width: 2; }
+.launch .upop-sec { border-top: 1px solid var(--sep); padding-top: 12px; }
+.launch-note { font-size: 11.5px; line-height: 16px; color: var(--text2); }
+.launch-note:empty { display: none; }
+.launch-line { position: relative; height: 22px; }
+.launch-line::before, .launch-line::after { content: ''; position: absolute; top: 9px; left: 0; right: 0; height: 4px; border-radius: 2px; background: var(--seg-bg); }
+.launch-line::after { right: auto; width: calc(11px + (100% - 22px) * var(--at)); background: var(--accent); transition: width .16s var(--ease); }
+.launch-stops { position: absolute; z-index: 1; inset: 9px 9px auto; display: flex; justify-content: space-between; }
+.launch-stops i { width: 4px; height: 4px; border-radius: 2px; background: var(--text3); }
+.launch-stops i.on { background: var(--bg); opacity: .7; }
+.launch-line input { position: absolute; z-index: 2; inset: 0; width: 100%; height: 22px; margin: 0; background: none; -webkit-appearance: none; appearance: none; outline: 0; }
+.launch-line input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 11px; background: #fff; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .14), 0 1px 4px rgba(0, 0, 0, .22); transition: transform .12s var(--ease); }
+.launch-line input:active::-webkit-slider-thumb { transform: scale(1.08); }
+.launch-line input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 .5px rgba(0, 0, 0, .14), 0 0 0 4px var(--accent-soft); }
+.launch-ends { display: flex; justify-content: space-between; margin-top: -4px; font-size: 11px; color: var(--text3); }
 .reader-with > * { animation: m-rise .2s var(--ease); }
 .reader-with .face { margin: 0; }
 .reader-latest { position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 3; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--sep-strong), 0 4px 14px rgba(0, 0, 0, .1); font-size: 12px; font-weight: 550; color: var(--text2);

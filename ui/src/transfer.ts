@@ -388,7 +388,7 @@ export function exportProjects(): void {
       card(tr('Include'),
         check(tr('Archived sessions'), null, o.archived, v => { o.archived = v; paint() }),
         check(tr('Settings and shortcuts'), tr('Without extra arguments and the external editor.'), o.settings, v => { o.settings = v })),
-      h('p', { class: 'foot' }, sentences(tr('The file holds folders, sessions and windows. Your code, conversations and terminal output stay where they are.'),
+      h('p', { class: 'foot' }, sentences(tr('The file holds workspaces, sessions and windows. Your code, conversations and terminal output stay where they are.'),
         commands ? tr('Commands are saved as written: check them for passwords or keys before sharing the file.') : '')))
   }
   paint()
@@ -415,9 +415,9 @@ export async function showImport(f: Pack): Promise<void> {
   })
   const choose = async (i: number) => {
     const it = items[i], old = full(it.src.roots[0].path)
-    const p = await rpc<string | null>('dialog.folder', { message: tr('Choose the folder for “{name}”', { name: it.src.name }), dir: dirname(old), ok: tr('Choose') })
+    const p = await rpc<string | null>('dialog.folder', { message: tr('Choose the workspace for “{name}”', { name: it.src.name }), dir: dirname(old), ok: tr('Choose') })
     if (!p) return
-    if (items.some((x, j) => j !== i && x.at[x.src.roots[0].id] === p)) { toast(tr('Another project in this file already uses that folder.'), true); return }
+    if (items.some((x, j) => j !== i && x.at[x.src.roots[0].id] === p)) { toast(tr('Another project in this file already uses that workspace.'), true); return }
     items[i] = await locateItem(it.src, p)
     items[i].on = !items[i].into || !!missing(items[i]).length
     paint()
@@ -431,7 +431,7 @@ export async function showImport(f: Pack): Promise<void> {
     s.body.replaceChildren(
       card(null, ...items.map((it, i) => {
         const at = it.at[it.src.roots[0].id], n = missing(it).length
-        const hint = !at ? tr('Folder not found: {path}', { path: it.src.roots[0].path })
+        const hint = !at ? tr('Workspace not found: {path}', { path: it.src.roots[0].path })
           : it.into ? (n ? tr('Already open. Adds the {n} {n#session|sessions} it doesn’t have.', { n }) : tr('Already open, with all of these sessions.'))
           : `${tildify(at)} · ${n < it.src.sessions.length ? tr('{n} {n#session|sessions}, {m} already in Still', { n, m: it.src.sessions.length - n }) : tr('{n} {n#session|sessions}', { n })}`
         return check(it.src.name, hint, it.on, v => { it.on = v; paint() },

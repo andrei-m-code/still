@@ -38,7 +38,7 @@ export function setTheme(id: string): void {
   save()
 }
 
-const TITLES = ['About Still', 'Check for Updates…', 'Settings…', 'Hide Still', 'Hide Others', 'Show All', 'Quit Still', 'File', 'Open Folder…', 'Join Shared Project…', 'Quick Open File…',
+const TITLES = ['About Still', 'Check for Updates…', 'Settings…', 'Hide Still', 'Hide Others', 'Show All', 'Quit Still', 'File', 'Open Workspace…', 'Join Shared Project…', 'Quick Open File…',
   'Edit~menu', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All', 'View', 'Command Palette…', 'Find Session…', 'Sessions', 'Files', 'Changes', 'Toggle Sidebar',
   'Enter Full Screen', 'Full Screen', 'Window', 'Minimize', 'Maximize', 'Zoom', 'Bring All to Front'] as const
 /** Gives the app its menu bar's titles in the language of the moment. */
@@ -204,7 +204,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     const size = h('span', { class: 'dim num' }, '…')
     rpc<number>('run.bytes').then(n => { size.textContent = fmtSize(n) }).catch(() => { size.textContent = '' })
     return card(tr('Data'),
-      row(tr('Export projects'), tr('Folders, sessions and windows in one file. Code and conversations stay where they are.'), h('button', { class: 'btn', onclick: exportProjects }, tr('Export…'))),
+      row(tr('Export projects'), tr('Workspaces, sessions and windows in one file. Code and conversations stay where they are.'), h('button', { class: 'btn', onclick: exportProjects }, tr('Export…'))),
       row(tr('Import projects'), tr('Adds projects from a file. Nothing you have is changed, and nothing is started.'), h('button', { class: 'btn', onclick: () => void importProjects() }, tr('Import…'))),
       row(tr('Saved terminal history'), tr('Kept on this {computer}, readable only by your user, not encrypted. Deleting a session’s history removes it.'), size),
       row(tr('Data folder'), null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, tr('Show in {fileManager}'))))
@@ -229,12 +229,12 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     return card(host.name || tr('Server'),
       row(own ? tr('Use this server') : tr('Use this computer'), state, toggle(() => !host.off, v => setServer(host.id, v))),
       pc && up && own ? row(tr('Your account'), tr('Your picture, name, password and other devices.'), button(tr('Open…'), to('account'))) : null,
-      pc && up && admin ? row(own ? tr('Manage server') : tr('Shared folders'), own ? tr('Who has an account, and which folders are shared.') : tr('The folders of this computer that show as projects.'),
+      pc && up && admin ? row(own ? tr('Manage server') : tr('Shared workspaces'), own ? tr('Who has an account, and which workspaces are shared.') : tr('The workspaces of this computer that show as projects.'),
         h('span', { class: 'set-acts' }, own ? button(tr('Users…'), to('users')) : null, button(tr('Projects…'), to('projects')))) : null,
       up ? row(tr('Activity'), own ? tr('What has been done on this server, and by whom.') : tr('What has been done on this computer, and by whom.'), button(tr('Open…'), to('activity'))) : null,
       up && admin && own ? row(tr('Invite link'), tr('Adds one person to the server, with all its projects. It works once, within a week.'), button(tr('Copy Link'), () => void invite(host.id))) : null,
       ...(on ? projects.map(p => row(p.name, p.roots[0]?.path ?? '', null, 'folder')) : []),
-      on && up && !projects.length ? row(tr('No projects yet'), admin ? (own ? tr('A project is a folder on the server.') : tr('A project is a folder on the computer.')) : tr('A super admin adds them.'),
+      on && up && !projects.length ? row(tr('No projects yet'), admin ? (own ? tr('A project is a workspace on the server.') : tr('A project is a workspace on the computer.')) : tr('A super admin adds them.'),
         admin ? button(tr('Add Project…'), () => void addProject(host.id)) : null) : null,
       ...(on && own && people.length ? [row(tr('People'), null, null, 'people'), ...people] : []),
       own ? row(tr('Forget this server'), tr('Takes it and its projects out of this Still. Nothing changes on the server.'), h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, tr('Forget…'))) : null)
@@ -303,7 +303,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     })
     link.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
     return h('div', null, list,
-      card(null, row('Still Cloud', tr('Your account, plan and computers are in the sidebar, under Open Folder.'), button(tr('Show'), () => { document.getElementById('overlay')!.replaceChildren(); showCloud() }))),
+      card(null, row('Still Cloud', tr('Your account, plan and computers are in the sidebar, under Open Workspace.'), button(tr('Show'), () => { document.getElementById('overlay')!.replaceChildren(); showCloud() }))),
       card(tr('Join a server'),
         row(tr('Invite link'), tr('From whoever shares their projects with you. It works once.'), link),
         row(tr('Your name'), null, name),
@@ -363,7 +363,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row(tr('Project layout'), tr('Headings set each project apart, with its sessions flush under it. Tree indents them under a row for the project.'),
           choice<Settings['projects']>([[undefined, tr('Headings')], ['tree', tr('Tree')]], () => st.projects, v => { st.projects = v; invalidate('sidebar') })),
         row(tr('Uncommitted files'), tr('Marks a project in a Git repository with how many of its files have changes that aren’t committed.'), show('git.changes', 'sidebar')),
-        boot.web ? null : row('Still Cloud', tr('Your account, or how to get one, under Open Folder.'), show('cloud', 'sidebar'))),
+        boot.web ? null : row('Still Cloud', tr('Your account, or how to get one, under Open Workspace.'), show('cloud', 'sidebar'))),
       card(tr('On each project'),
         row(tr('New Claude button'), null, show('btn.claude', 'sidebar'), 'agent'),
         row(tr('New Codex button'), tr('Only when Codex is installed.'), show('btn.codex', 'sidebar'), 'codex'),
