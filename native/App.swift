@@ -174,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       guard let self = self, let data = try? JSONSerialization.data(withJSONObject: items), let json = String(data: data, encoding: .utf8) else { return }
       self.js("__still.drop(\(json), \(pt.x), \(pt.y))")
     }
+    w.onFirstClick = { [weak self] pt in self?.js("__still.clicked(\(pt.x), \(pt.y))") }
     web = w
     web.autoresizingMask = [.width, .height]
     web.setValue(false, forKey: "drawsBackground")
@@ -956,9 +957,20 @@ final class MenuPicker: NSObject {
   }
 }
 
-/// Takes file drops from Finder instead of letting WebKit navigate to the file.
+/// Takes file drops from Finder instead of letting WebKit navigate to the file, and says where the click fell that
+/// brought the window forward.
 final class DropWebView: WKWebView {
   var onDrop: (([[String: Any]], NSPoint) -> Void)?
+  var onFirstClick: ((NSPoint) -> Void)?
+  // Asked about that click alone. The page hears where it was, never the click: it presses nothing there.
+  override func acceptsFirstMouse(for e: NSEvent?) -> Bool {
+    if let e, e.type == .leftMouseDown, !e.modifierFlags.contains(.command) { onFirstClick?(inPage(e.locationInWindow)) } // ⌘ leaves it behind
+    return super.acceptsFirstMouse(for: e)
+  }
+  private func inPage(_ at: NSPoint) -> NSPoint {
+    let p = convert(at, from: nil)
+    return NSPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y)
+  }
   private func items(_ s: NSDraggingInfo) -> [[String: Any]] {
     let urls = s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     return urls.map { u in
@@ -972,8 +984,7 @@ final class DropWebView: WKWebView {
   override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
     let list = items(s)
     if list.isEmpty { return super.performDragOperation(s) }
-    let p = convert(s.draggingLocation, from: nil)
-    onDrop?(list, NSPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y))
+    onDrop?(list, inPage(s.draggingLocation))
     return true
   }
 }

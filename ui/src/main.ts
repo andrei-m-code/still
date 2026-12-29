@@ -203,6 +203,14 @@ native.drop = (items, x, y) => {
   const folder = items.find(i => i.dir)
   if (folder) void actions.openFolder(folder.path)
 }
+// Back from another app by a click on a pane or a window: it is selected as by any click, and has the keyboard.
+native.clicked = (x, y) => {
+  if (store.ws.settings.clickFocus === false) return
+  const pane = document.elementFromPoint(x, y)?.closest('.group, .win')
+  if (!pane) return
+  pane.dispatchEvent(new PointerEvent('pointerdown')) // to the pane alone: what lies in it isn't pressed
+  if (!pane.contains(document.activeElement)) actions.focusActive()
+}
 // Branches change from terminals inside Still, and from outside it: the project in front is asked about when Still
 // comes to the front, and every ten seconds while it stays there. The others are read when Still opens, and their
 // branch follows the status that is read for their count of uncommitted files.

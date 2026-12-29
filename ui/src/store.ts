@@ -116,6 +116,8 @@ export interface Settings {
   projects?: 'tree'
   /** How fine the grid is that windows snap to in a custom layout. Unset is medium. */
   snap?: 'fine' | 'coarse'
+  /** Off: the click that brings Still forward on a Mac doesn't also move the keyboard to the terminal it fell on. */
+  clickFocus?: boolean
   /** Keep Awake: the Mac isn't let to sleep by itself, while an agent works or (`always`) for as long as Still is open.
    *  With the lid open the display may still turn off and lock, unless `awakeDisplay` keeps it on too. Closing
    *  the lid puts the Mac to sleep, unless `awakeLid` keeps it running (macOS allows that on power only). */

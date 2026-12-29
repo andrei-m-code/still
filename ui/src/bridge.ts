@@ -66,10 +66,12 @@ export interface NativeEvents {
   flush(): void
   fullscreen(on: boolean): void
   drop(items: { path: string; dir: boolean }[], x: number, y: number): void
+  /** Where the click fell that brought the window forward (macOS, which gives such a click to nobody). */
+  clicked(x: number, y: number): void
 }
 const noop = () => {}
 export const native: NativeEvents = {
-  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, flush: noop, fullscreen: noop, drop: noop,
+  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, flush: noop, fullscreen: noop, drop: noop, clicked: noop,
 }
 w.__still = native
 
