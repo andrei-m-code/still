@@ -52,6 +52,8 @@ type connector struct {
 	keyMu sync.Mutex
 	key   *keys.Device
 
+	browse    func(page string) error // opens a page in the browser
+	callOff   context.CancelFunc      // ends the wait for the browser's answer (cloudMu)
 	cloudMu   sync.Mutex
 	cloud     *cloudAt // the sign-in to Still Cloud, once cloud.json has been read
 	cloudRead bool
@@ -103,8 +105,7 @@ func newConnector(data string, out *outbox) *connector {
 }
 
 // call answers connect.join, connect.probe, connect.signin, connect.open, connect.forget and Still Cloud's
-// cloud.signin, cloud.computers and cloud.signout, and any request
-// that names a server (hostID), with the shape the same request has on this computer. It may take as long as
+// cloud.signin, cloud.browser, cloud.calloff, cloud.computers and cloud.signout, and any request that names a server (hostID), with the shape the same request has on this computer. It may take as long as
 // the server does.
 func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 	switch m {
@@ -121,6 +122,11 @@ func (c *connector) call(hostID, m string, raw json.RawMessage) (any, error) {
 		return c.open(hostID, raw)
 	case "cloud.signin":
 		return c.cloudSignIn(raw)
+	case "cloud.browser":
+		return c.cloudBrowser(raw)
+	case "cloud.calloff":
+		c.waitFor(nil)
+		return true, nil
 	case "cloud.computers":
 		return c.cloudComputers()
 	case "cloud.signout":

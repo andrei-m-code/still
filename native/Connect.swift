@@ -160,7 +160,12 @@ final class Connect {
   /// Signs this device in to a Still Cloud account. The password goes there once; the token it gives is what stays.
   func cloudSignIn(url: String, email: String, password: String, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
     guard let u = Connect.cloudURL(url) else { fail("Still Cloud’s address starts with https://"); return }
-    ask((u, nil), "app/signin", post: ["email": email, "password": password, "device": Connect.deviceName]) { [weak self] res in
+    enter(u, "app/signin", ["email": email, "password": password, "device": Connect.deviceName], reply: reply, fail: fail)
+  }
+
+  /// Takes what proves who someone is to Still Cloud, and keeps the token it gives.
+  private func enter(_ u: URL, _ path: String, _ proof: [String: Any], reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    ask((u, nil), path, post: proof) { [weak self] res in
       guard let self, let (code, o) = res else { fail("Still Cloud can’t be reached at \(u.host ?? "that address")."); return }
       guard code == 200, let token = o["token"] as? String, !token.isEmpty else {
         fail(o["error"] as? String ?? "Still Cloud didn’t take the sign-in.")
@@ -171,6 +176,28 @@ final class Connect {
       reply(["url": u.absoluteString, "account": o["account"] ?? NSNull()])
     }
   }
+
+  #if os(macOS)
+  /// The wait for the browser's answer.
+  private var browser: BrowserSignIn?
+
+  /// Signs this Mac in through the browser: `open` gets the page. One that was still waiting is called off.
+  func cloudBrowser(url: String, open: @escaping (URL) -> Void, reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
+    guard let u = Connect.cloudURL(url) else { fail("Still Cloud’s address starts with https://"); return }
+    cloudCallOff()
+    let b = BrowserSignIn(cloud: u, device: Connect.deviceName, trade: { [weak self] code, verifier, done in
+      guard let self else { done(false); return }
+      self.enter(u, "app/token", ["code": code, "verifier": verifier], reply: { done(true); reply($0) }, fail: { done(false); fail($0) })
+    }, fail: fail)
+    browser = b
+    b.start(open: open)
+  }
+
+  func cloudCallOff() {
+    browser?.stop("")
+    browser = nil
+  }
+  #endif
 
   /// The account's computers, as Still Cloud lists them now. Nothing (null) when nobody is signed in, or when
   /// Still Cloud no longer takes the sign-in.

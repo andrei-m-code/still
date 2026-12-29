@@ -3,7 +3,8 @@
 import { boot, keepsAwake, rpc, send, windows, pc } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
 import { type Host, type Kind, type Settings, invalidate, isAdmin, save, sayAgain, setShown, shown, syncBadge, ws } from './store'
-import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
+import { cloudState, forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
+import { showCloud } from './cloudpanel'
 import { accountHost, accountHosts, accountPage, chooseHost } from './account'
 import { addProject, projectsPage, usersPage } from './admin'
 import { activityPage } from './activity'
@@ -238,36 +239,6 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       ...(on && own && people.length ? [row(tr('People'), null, null, 'people'), ...people] : []),
       own ? row(tr('Forget this server'), tr('Takes it and its projects out of this Still. Nothing changes on the server.'), h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, tr('Forget…'))) : null)
   }
-  // Still Cloud: the account this app is signed in to. Its computers are servers like the others, listed above.
-  const stillCloud = (): { el: HTMLElement; paint: () => void } => {
-    const el = h('div')
-    // The form is built once: what is typed in it stays while the page is redrawn.
-    const addr = field('cloud.example.com', '', true), email = field('you@example.com'), password = field(tr('Password'), '', false, 'password')
-    const go = button(tr('Sign In'), async () => {
-      go.disabled = true
-      if (await cloudSignIn(addr.value, email.value, password.value)) password.value = ''
-      go.disabled = false
-    }, true)
-    password.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
-    const form = card('Still Cloud',
-      CLOUD ? null : row(tr('Address'), tr('Where your Still Cloud account is.'), addr),
-      row(tr('Email'), null, email),
-      row(tr('Password'), null, password),
-      row(tr('Sign in'), tr('The computers linked to your account come here as servers, each with its projects and sessions, while it is on.'), go))
-    let drawn = ''
-    const paint = () => {
-      const now = cloudNow(), a = now.account
-      const key = JSON.stringify([a, now.url])
-      if (key === drawn) return
-      drawn = key
-      if (!a) { el.replaceChildren(form); return }
-      el.replaceChildren(card('Still Cloud',
-        row(a.email, [a.name, cloudPlan(a)].filter(Boolean).join(' · ') || null, h('span', { class: 'set-acts' },
-          button(tr('Account…'), () => void rpc('open.url', { url: `${now.url}/account` })), button(tr('Sign Out'), () => void cloudSignOut())), 'person')))
-    }
-    paint()
-    return { el, paint }
-  }
   // Windows and Linux can also sign in with a login, where there is no invite link to paste.
   const login = () => {
     const addr = field('still.example.com:7455', '', true), name = field(tr('Your login')), password = field(tr('Password'), '', false, 'password')
@@ -301,9 +272,9 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     return row(tr('Browser permission'), blocked ? tr('Notifications are blocked for this page. Allow them in the browser’s settings to get them.') : tr('The browser asks before a page may notify you.'), blocked ? null : allow)
   }
   const connect = () => {
-    const list = h('div'), account = stillCloud()
+    const list = h('div')
     const paint = () => list.replaceChildren(...Object.values(ws.hosts ?? {}).sort((a, b) => a.name.localeCompare(b.name)).map(server))
-    watch(() => { if (list.isConnected) { paint(); account.paint() } })
+    watch(() => { if (list.isConnected) paint() })
     paint()
     // The form is built once: what is typed in it stays while the servers above are redrawn.
     const me = known()
@@ -316,7 +287,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       if (ok) link.value = ''
     })
     link.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
-    return h('div', null, list, account.el,
+    return h('div', null, list,
+      card(null, row('Still Cloud', tr('Your account, plan and computers are in the sidebar, under Open Folder.'), button(tr('Show'), () => { document.getElementById('overlay')!.replaceChildren(); showCloud() }))),
       card(tr('Join a server'),
         row(tr('Invite link'), tr('From whoever shares their projects with you. It works once.'), link),
         row(tr('Your name'), null, name),
@@ -372,7 +344,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       card(tr('Projects'),
         row(tr('Project layout'), tr('Headings set each project apart, with its sessions flush under it. Tree indents them under a row for the project.'),
           choice<Settings['projects']>([[undefined, tr('Headings')], ['tree', tr('Tree')]], () => st.projects, v => { st.projects = v; invalidate('sidebar') })),
-        row(tr('Uncommitted files'), tr('Marks a project in a Git repository with how many of its files have changes that aren’t committed.'), show('git.changes', 'sidebar'))),
+        row(tr('Uncommitted files'), tr('Marks a project in a Git repository with how many of its files have changes that aren’t committed.'), show('git.changes', 'sidebar')),
+        boot.web ? null : row('Still Cloud', tr('Your account, or how to get one, under Open Folder.'), show('cloud', 'sidebar'))),
       card(tr('On each project'),
         row(tr('New Claude button'), null, show('btn.claude', 'sidebar'), 'agent'),
         row(tr('New Codex button'), tr('Only when Codex is installed.'), show('btn.codex', 'sidebar'), 'codex'),

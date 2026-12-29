@@ -117,6 +117,49 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .sb-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 8px 12px; min-height: 0; }
 .sb-foot { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px 10px 10px; }
 .sb-foot .grow { display: flex; }
+/* Still Cloud, under Open Folder: what it is and the way in, or whose account this is. */
+.sb-cloud { flex: none; padding: 5px 8px 8px; border-top: 1px solid var(--sep); }
+.sb-cloud[hidden] { display: none; }
+.cl-row { width: 100%; display: flex; align-items: center; gap: 9px; padding: 6px 7px 6px 8px; border-radius: 7px; text-align: left; }
+.cl-row:hover, .cl-row.open { background: var(--hover); }
+.cl-row > svg.i { flex: none; width: 17px; height: 17px; color: var(--accent); }
+.cl-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; line-height: 15px; }
+.cl-text b { font-weight: 600; }
+.cl-text small { font-size: 11px; color: var(--text3); }
+.cl-text b, .cl-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-text small.warn { color: var(--warn); }
+.cl-in { flex: none; height: 22px; padding: 0 9px; border-radius: 6px; display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 500; background: var(--accent-soft); color: var(--accent); }
+.cl-pop { width: 300px; padding: 16px; gap: 14px; }
+.cl-pop small, .cl-price span, .cl-title span, .cl-none { color: var(--text2); font-size: 12px; line-height: 16px; }
+.cl-title { display: flex; flex-direction: column; gap: 4px; }
+.cl-title b { font-size: 15px; line-height: 20px; font-weight: 600; }
+.cl-points { display: flex; flex-direction: column; gap: 11px; }
+.cl-point { display: flex; gap: 10px; }
+.cl-point svg.i { flex: none; width: 15px; height: 15px; margin-top: 1px; color: var(--accent); }
+.cl-point span, .cl-who > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cl-point b, .cl-price b { font-weight: 600; line-height: 16px; }
+.cl-price { display: flex; flex-direction: column; gap: 3px; padding: 10px 11px 11px; border-radius: 9px; background: var(--accent-soft); }
+.cl-price.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.cl-plan { display: flex; align-items: center; gap: 8px; }
+.cl-plan b { flex: 1; }
+.cl-plan .btn { height: 23px; font-size: 12px; }
+.cl-acts { display: flex; gap: 8px; }
+.cl-acts .btn { flex: 1; justify-content: center; height: 28px; }
+.cl-form { display: flex; flex-direction: column; gap: 8px; }
+.cl-form input { height: 28px; border: 0; border-radius: 7px; padding: 0 9px; background: var(--seg-bg); outline: 0; }
+.cl-form input:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
+.cl-form .btn { height: 28px; justify-content: center; }
+.cl-form small { font-size: 11px; line-height: 15px; color: var(--text3); }
+.cl-links { display: flex; justify-content: space-between; gap: 12px; }
+.cl-link { color: var(--text2); font-size: 12px; }
+.cl-link:hover { color: var(--text); text-decoration: underline; }
+.cl-who { display: flex; align-items: center; gap: 10px; }
+.cl-who b { font-size: 13px; font-weight: 600; }
+.cl-who b, .cl-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-comp { display: flex; align-items: center; gap: 8px; line-height: 18px; }
+.cl-comp svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
+.cl-comp.on svg.i, .cl-comp.on small { color: var(--ok); }
+.cl-comp .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Usage limits above the footer, grouped under each agent's mark: a quiet line and a thin bar per limit. */
 .usage { flex: none; display: flex; flex-direction: column; padding: 4px 6px 0; border-top: 1px solid var(--sep); cursor: default; }
 .usage-group:hover .usage-label, .usage-group.open .usage-label { color: var(--text); }

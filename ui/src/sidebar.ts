@@ -14,6 +14,7 @@ import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
 import { invite, isOnline, present, speakFor, whereabouts } from './connect'
 import { narrowActivity } from './activity'
+import { cloudLine, renderCloud } from './cloudpanel'
 import { messageItem, openTalk } from './talkpanel'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
@@ -60,6 +61,7 @@ export function buildSidebar(): void {
     bodyEl,
     usageEl,
     footEl = h('div', { class: 'sb-foot' }),
+    ...(boot.web ? [] : [cloudLine()]),
   )
   renderFoot()
   renderModes()
@@ -991,7 +993,7 @@ function renderFoot(): void {
   ])
 }
 
-on('sidebar', () => { renderModes(); renderFoot(); if (ws.sidebar.mode === 'sessions') renderSessions() })
+on('sidebar', () => { renderModes(); renderFoot(); renderCloud(); if (ws.sidebar.mode === 'sessions') renderSessions() })
 on('presence', () => { if (ws.sidebar.mode === 'files') explorer.repaint(); else if (ws.sidebar.mode === 'changes') changes.repaint() })
 on('explorer', () => { if (ws.sidebar.mode === 'files') explorer.update() })
 on('changes', () => { if (ws.sidebar.mode === 'changes') changes.update(false); else if (listShown()) void scanChanges() })

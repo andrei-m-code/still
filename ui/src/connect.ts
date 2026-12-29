@@ -254,7 +254,7 @@ export async function invite(host: string): Promise<void> {
 // computer: the same as one it joined by link, but found, named and let in on the account's word. The app keeps
 // the sign-in (`cloud.signin`, `cloud.computers`, `cloud.signout`); the page never holds it.
 
-/** Still Cloud's own address, once it has one. Until then Settings asks for it. */
+/** Still Cloud's own address. */
 export const CLOUD = 'https://stilldesk.dev'
 
 export interface CloudAccount { id: string; name: string; email: string; standing: string; may: boolean; left: string }
@@ -281,8 +281,8 @@ let cloudTimer = 0, asking = false
 const followed = (h: Host | undefined): boolean => !!h?.cloud && !boot.web
 
 /** How it stands with Still Cloud, for whoever shows it. */
-export const cloudNow = (): { account?: CloudAccount; url: string; down: boolean; computer: (id: string) => CloudComputer | undefined; away: (id: string) => string | undefined } =>
-  ({ account: cloud?.account, url: cloud?.url ?? '', down: cloudDown, computer: id => cloud?.computers.find(c => c.id === id), away: id => away.get(id) })
+export const cloudNow = (): { account?: CloudAccount; computers: CloudComputer[]; url: string; down: boolean; computer: (id: string) => CloudComputer | undefined; away: (id: string) => string | undefined } =>
+  ({ account: cloud?.account, computers: cloud?.computers ?? [], url: cloud?.url ?? '', down: cloudDown, computer: id => cloud?.computers.find(c => c.id === id), away: id => away.get(id) })
 
 /** What stands between this app and a computer of the account, in the order one would check. `wait` says
  *  that the connection is being made. */
@@ -387,6 +387,21 @@ export async function cloudSignIn(url: string, email: string, password: string):
   await followCloud()
   return true
 }
+
+/** Signs this app in through the browser, where Google and a password manager are. It takes as long as the person
+ *  does: `cloudCallOff` ends the wait. */
+export async function cloudBrowser(url = ''): Promise<boolean> {
+  try { await rpc('cloud.browser', { url: url || CLOUD }) } catch (e) {
+    const why = String((e as Error).message ?? '')
+    if (why) toast(why, true) // none: it was called off
+    return false
+  }
+  away.clear()
+  following = true
+  await followCloud()
+  return true
+}
+export const cloudCallOff = (): void => { void rpc('cloud.calloff').catch(() => {}) }
 
 /** Signs this app out of Still Cloud. The account's computers go from it, with their projects; nothing stops
  *  running on them. */

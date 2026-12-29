@@ -455,6 +455,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       if a["cloud"] as? Bool == true { connect.open(computer: s("host"), reply: reply, fail: fail) }
       else { connect.open(host: s("host"), addrs: a["addrs"] as? [String] ?? [], device: s("device"), reply: reply, fail: fail) }
     case "cloud.signin": connect.cloudSignIn(url: s("url"), email: s("email"), password: s("password"), reply: reply, fail: fail)
+    case "cloud.browser":
+      // A hidden copy opens nothing on anyone's screen: whoever tests it finds the page in its log.
+      connect.cloudBrowser(url: s("url"), open: { u in if hidden { NSLog("open %@", u.absoluteString) } else { NSWorkspace.shared.open(u) } },
+                           reply: { r in if !hidden { NSApp.activate(ignoringOtherApps: true) }; reply(r) }, fail: fail)
+    case "cloud.calloff": connect.cloudCallOff(); reply(true)
     case "cloud.computers": connect.cloudComputers(reply: reply, fail: fail)
     case "cloud.signout": connect.cloudSignOut(reply: reply)
     case "connect.forget": connect.forget(host: s("host")); reply(true)

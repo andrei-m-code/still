@@ -118,7 +118,12 @@ func (c *connector) cloudSignIn(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	code, out, err := askCloud(u.String(), "", "/app/signin", map[string]string{"email": a.Email, "password": a.Password, "device": computerName()})
+	return c.enter(u, "/app/signin", map[string]string{"email": a.Email, "password": a.Password, "device": computerName()})
+}
+
+// enter takes what proves who someone is to Still Cloud, and keeps the token it gives.
+func (c *connector) enter(u *url.URL, path string, proof map[string]string) (any, error) {
+	code, out, err := askCloud(u.String(), "", path, proof)
 	if err != nil {
 		return nil, errors.New("Still Cloud can’t be reached at " + u.Hostname() + ".")
 	}

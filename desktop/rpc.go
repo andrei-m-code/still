@@ -46,7 +46,11 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 	p := arg[pathArg](raw)
 	// A request that names a server is that server's to answer.
 	if p.Host != "" || strings.HasPrefix(m, "connect.") || strings.HasPrefix(m, "cloud.") {
-		return h.remote.call(p.Host, m, raw)
+		v, err := h.remote.call(p.Host, m, raw)
+		if m == "cloud.browser" && err == nil && !h.hidden { // back from the browser
+			ui.win.Focus()
+		}
+		return v, err
 	}
 	if r, ok, err := h.agentCall(m, raw); ok {
 		return r, err

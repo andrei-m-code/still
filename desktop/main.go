@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/json"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -144,6 +145,14 @@ func main() {
 	ui.win = ui.app.Window.NewWithOptions(window)
 	ui.win.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) { out.call("focus", true) })
 	ui.win.OnWindowEvent(events.Common.WindowLostFocus, func(*application.WindowEvent) { out.call("focus", false) })
+
+	h.remote.browse = func(page string) error {
+		if h.hidden { // nothing opens on anyone's screen: whoever tests it finds the page in the log
+			log.Println("open", page)
+			return nil
+		}
+		return ui.app.Browser.OpenURL(page)
+	}
 
 	out.eval = ui.win.ExecJS
 	h.windowReady(ui, out)

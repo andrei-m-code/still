@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -25,12 +26,13 @@ type fakeCloud struct {
 	t   *testing.T
 	pin string // the key of the computer's server, as it shows it
 
-	mu       sync.Mutex
-	tokens   map[string]bool
-	offline  bool // the computer is off
-	old      bool // its server knows nothing of Still Cloud
-	signouts int
-	devices  []string // who its server let in, by the name they gave
+	mu        sync.Mutex
+	tokens    map[string]bool
+	offline   bool // the computer is off
+	old       bool // its server knows nothing of Still Cloud
+	signouts  int
+	challenge string   // of the browser sign-in under way
+	devices   []string // who its server let in, by the name they gave
 }
 
 const (
@@ -63,6 +65,22 @@ func (f *fakeCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		token := fmt.Sprintf("token-%d", len(f.tokens)+1)
 		f.tokens[token] = true
 		f.mu.Unlock()
+		say(http.StatusOK, map[string]any{"token": token, "account": account})
+	case "POST /app/token": // what the browser brought back, with the secret behind the challenge its page was opened with
+		var in struct{ Code, Verifier string }
+		json.NewDecoder(r.Body).Decode(&in)
+		sum := sha256.Sum256([]byte(in.Verifier))
+		f.mu.Lock()
+		ok := in.Code == "c0de" && f.challenge != "" && base64.RawURLEncoding.EncodeToString(sum[:]) == f.challenge
+		token := fmt.Sprintf("token-%d", len(f.tokens)+1)
+		if ok {
+			f.tokens[token] = true
+		}
+		f.mu.Unlock()
+		if !ok {
+			say(http.StatusUnauthorized, map[string]string{"error": "That sign-in has expired. Try again."})
+			return
+		}
 		say(http.StatusOK, map[string]any{"token": token, "account": account})
 	case "POST /app/signout":
 		f.mu.Lock()
