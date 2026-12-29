@@ -1,5 +1,5 @@
 // New versions of Still, as native/Update.swift has them on the Mac: a release's SHA256SUMS names its files and says
-// what each must hash to. The new files are fetched and checked while Still runs, into a folder beside its own, and
+// what each must hash to, and counts only with a signature by the key releases are made with. The new files are fetched and checked while Still runs, into a folder beside its own, and
 // take their place whenever it closes, once its sessions have ended.
 package main
 
@@ -8,7 +8,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -26,6 +29,9 @@ import (
 	"time"
 )
 
+// releaseKey is the public half of the key SHA256SUMS is signed with: see native/Update.swift, which has the same.
+const releaseKey = "BA7bwqAJPuKhIzjprtGMJ68kRI8Z8o6phGnBK7gDLUwsrWJBiQwNDSFJpUb0vrJFlAUNPKlyv8gz3sw5eK8WDik="
+
 type release struct{ version, file, hash string }
 
 // ready is a new version that is here and checked, in dir. reopen: Still is quitting for it, and opens again.
@@ -40,6 +46,7 @@ var (
 	errDamaged   = errors.New("The download is damaged.")
 	errNotNewer  = errors.New("There is no newer version of Still.")
 	errNoApp     = errors.New("The latest release has no app for this computer.")
+	errSignature = errors.New("The latest release isn’t signed by Still.")
 	errLibraries = errors.New("The new version needs something that isn’t on this computer yet.")
 )
 
@@ -62,7 +69,31 @@ func (h *host) newer() (*release, error) {
 	if err != nil {
 		return nil, err
 	}
+	signature, err := download("SHA256SUMS.sig")
+	if err != nil {
+		return nil, err
+	}
+	key := releaseKey
+	if other := os.Getenv("STILL_RELEASES_KEY"); h.hidden && other != "" { // for a test's made-up release
+		key = other
+	}
+	if !signed(sums, signature, key) {
+		return nil, errSignature
+	}
 	return newerIn(string(sums), releaseFile(), version)
+}
+
+func signed(sums, signature []byte, key string) bool {
+	raw, err := base64.StdEncoding.DecodeString(key)
+	if err != nil {
+		return false
+	}
+	public, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), raw)
+	if err != nil {
+		return false
+	}
+	sum := sha256.Sum256(sums)
+	return ecdsa.VerifyASN1(public, sum[:], signature)
 }
 
 func newerIn(sums string, file *regexp.Regexp, than string) (*release, error) {

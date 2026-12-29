@@ -28,6 +28,7 @@ export const HEARD: Record<string, Row> = {
   'Still can’t write this file. Check its permissions.': ['Still no puede escribir en este archivo. Comprueba sus permisos.', 'Still ne peut pas écrire ce fichier. Vérifiez ses autorisations.', 'Still 无法写入此文件。请检查其权限。', 'Still не может записать этот файл. Проверьте права доступа.'],
   'Still’s downloads can’t be reached.': ['No se puede acceder a las descargas de Still.', 'Les téléchargements de Still sont injoignables.', '无法访问 Still 的下载。', 'Загрузки Still недоступны.'],
   'Still can’t replace itself where it is.': ['Still no puede reemplazarse a sí mismo donde está.', 'Still ne peut pas se remplacer là où il se trouve.', 'Still 无法在当前位置替换自身。', 'Still не может заменить себя там, где он находится.'],
+  'The latest release isn’t signed by Still.': ['La última versión no está firmada por Still.', 'La dernière version n’est pas signée par Still.', '最新版本没有 Still 的签名。', 'Последний выпуск не подписан Still.'],
   'The download is damaged.': ['La descarga está dañada.', 'Le téléchargement est endommagé.', '下载的文件已损坏。', 'Загруженный файл повреждён.'],
   'The download doesn’t match its checksum.': ['La descarga no coincide con su suma de comprobación.', 'Le téléchargement ne correspond pas à sa somme de contrôle.', '下载的文件与其校验和不符。', 'Загруженный файл не совпадает с контрольной суммой.'],
   'There is no newer version of Still.': ['No hay una versión más reciente de Still.', 'Il n’y a pas de version plus récente de Still.', '没有更新的 Still 版本。', 'Более новой версии Still нет.'],

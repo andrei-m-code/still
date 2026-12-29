@@ -1,6 +1,7 @@
 #!/bin/sh
 # What a release carries besides the Mac app (`make release`): the Windows and Linux apps, and SHA256SUMS over
 # everything in build/release. The install scripts (scripts/install.sh, scripts/install.ps1) fetch these by name.
+# On a Mac it also signs SHA256SUMS, into SHA256SUMS.sig: the apps update to nothing else.
 # On Windows and on Linux it builds that system's app and packs it (desktop/README.md says what that needs), which
 # is what the `apps` workflow runs. On a Mac it takes what that workflow built from the commit checked out here.
 set -eu
@@ -39,4 +40,13 @@ esac
 if command -v sha256sum >/dev/null; then sum=sha256sum; else sum='shasum -a 256'; fi
 (cd "$out" && for f in Still-"$version"*; do $sum "$f"; done | sed 's/ \*/  /' > SHA256SUMS)
 rm -rf "$work"
+rm -f "$out/SHA256SUMS.sig"
+if [ "$(uname -s)" = Darwin ]; then
+  key=${STILL_KEY:-$root/../still-cloud/keys/release.pem}
+  [ -f "$key" ] || { echo "no key to sign the release with at $key" >&2; exit 1; }
+  # What the apps carry has to be this key's other half, or they would refuse the release.
+  public=$(openssl ec -in "$key" -pubout -outform DER 2>/dev/null | tail -c 65 | base64)
+  grep -qF "\"$public\"" native/Update.swift || { echo "the apps carry another key than $key" >&2; exit 1; }
+  openssl dgst -sha256 -sign "$key" -out "$out/SHA256SUMS.sig" "$out/SHA256SUMS"
+fi
 cat "$out/SHA256SUMS"

@@ -5,7 +5,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -96,6 +100,21 @@ func TestUnpackRefusesPaths(t *testing.T) {
 	}
 }
 
+// Both apps carry the same key.
+func TestReleaseKey(t *testing.T) {
+	mac, err := os.ReadFile("../native/Update.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mac), `"`+releaseKey+`"`) {
+		t.Error("native/Update.swift has another key")
+	}
+	raw, _ := base64.StdEncoding.DecodeString(releaseKey)
+	if _, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), raw); err != nil {
+		t.Error(err)
+	}
+}
+
 // The whole way from a release to a folder of checked files, beside the program that runs: this test.
 func TestFetchUpdate(t *testing.T) {
 	worker := "still-worker" + exeSuffix()
@@ -114,10 +133,18 @@ func TestFetchUpdate(t *testing.T) {
 		name, data = "Still-99.0.0-linux-"+runtime.GOARCH+".tar.gz", b.Bytes()
 	}
 	sums := fmt.Sprintf("%x  %s\n", sha256.Sum256(data), name)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	public, _ := key.PublicKey.Bytes()
+	t.Setenv("STILL_RELEASES_KEY", base64.StdEncoding.EncodeToString(public))
+	signer := key
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/SHA256SUMS":
 			w.Write([]byte(sums))
+		case "/SHA256SUMS.sig":
+			sum := sha256.Sum256([]byte(sums))
+			b, _ := ecdsa.SignASN1(rand.Reader, signer, sum[:])
+			w.Write(b)
 		case "/" + name:
 			w.Write(data)
 		default:
@@ -150,6 +177,13 @@ func TestFetchUpdate(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); err == nil {
 		t.Error("a refused download was left behind")
+	}
+	if _, err := (&host{}).newer(); err != errSignature {
+		t.Errorf("a copy that isn't a test took a test's key: %v", err)
+	}
+	signer, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if _, err := h.prepare(); err != errSignature {
+		t.Errorf("signed by someone else: %v", err)
 	}
 	s.Close()
 	if _, err := h.prepare(); err != errNoReach {
