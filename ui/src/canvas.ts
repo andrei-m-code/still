@@ -231,29 +231,39 @@ export function boardControls(c: Canvas): HTMLElement {
   return h('div', { class: 'board-size' }, end(-1), range, end(1))
 }
 
-/** The wheel scrolls the terminal under the pointer, found from where the pointer is rather than from
- *  the event's target. In the windows view only the selected window scrolls; over the others, the gaps
- *  and title bars, or with ⌥, the board does. In panes it takes over only while the program reads the
- *  mouse (Claude full-screen): xterm turns small trackpad movements into very few steps there. */
+/** In the windows view the wheel scrolls the selected window alone, whatever it shows: over the others, the gaps and
+ *  title bars, or with ⌥, the board. Where windows cover the board, each taking the wheel left no way to scroll it.
+ *  A terminal under the pointer is found from where the pointer is rather than from the event's target. In panes
+ *  this takes over only while the program reads the mouse (Claude full-screen): xterm turns small trackpad
+ *  movements into very few steps there. */
+const GESTURE = 150 // ms between two wheel events of one movement
+let boardAt = -GESTURE // when the wheel last went to the board: the rest of that movement stays with it
 function routeWheel(e: WheelEvent): void {
   if (e.ctrlKey) return // pinch zoom
+  const over = document.elementFromPoint(e.clientX, e.clientY)
   // Something lies over the canvas there (Settings, the search, a popup): it scrolls, not the terminal under it.
-  if (!document.elementFromPoint(e.clientX, e.clientY)?.closest('#canvas')) return
+  if (!over?.closest('#canvas')) return
   const board = document.querySelector<HTMLElement>('.board')
   const r = board?.getBoundingClientRect()
   const inBoard = !!r && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom
-  if (inBoard && e.altKey) {
+  const toBoard = (x = e.deltaX, y = e.deltaY) => {
     e.preventDefault(); e.stopPropagation()
-    board!.scrollBy({ left: e.deltaX, top: e.deltaY || e.deltaX })
-    return
+    boardAt = e.timeStamp
+    board!.scrollBy({ left: x, top: y })
+  }
+  if (inBoard) {
+    const body = over.closest('.win-body')
+    // The selected window passing under the pointer doesn't stop the board halfway.
+    const own = !!body?.closest('.win.focused') && e.timeStamp - boardAt > GESTURE
+    if (e.altKey) return toBoard(e.deltaX, e.deltaY || e.deltaX)
+    if (!body) { boardAt = e.timeStamp; return } // a gap or a title bar: the board, scrolled by the system
+    if (!own) return toBoard()
   }
   const el = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.classList.contains('term')) as HTMLElement | undefined
   const t = el?.dataset.sid ? terms.get(el.dataset.sid) : undefined
-  if (!t) return // the board's gaps and title bars, and everything that isn't a terminal: native scrolling
+  if (!t) return // a conversation, a file, and everything that isn't a terminal: native scrolling
   if (inBoard) {
-    e.preventDefault(); e.stopPropagation()
-    const selected = !!el!.closest('.win.focused')
-    if (!selected || !t.wheel(e)) board!.scrollBy({ left: e.deltaX, top: e.deltaY })
+    if (t.wheel(e)) { e.preventDefault(); e.stopPropagation() } else toBoard()
   } else if (t.takesWheel()) {
     e.preventDefault(); e.stopPropagation()
     t.wheel(e)
