@@ -228,8 +228,10 @@ export class TermView {
       this.opened = true
     }
     this.glBusy()
-    // WebKitGTK (Linux) doesn't always show a WebGL canvas until the next frame, so the screen trails typing by a key.
-    if (!this.gl && boot.os !== 'linux') {
+    // The Linux app's WebKitGTK doesn't always show a WebGL canvas until the next frame, so the screen trails typing
+    // by a key (seen on a Raspberry Pi 5). Its terminals use the DOM renderer. A browser on Linux, the Mac's
+    // WKWebView and Windows' WebView2 keep WebGL.
+    if (!this.gl && !(boot.os === 'linux' && !boot.web)) {
       while (glCount >= GL_MAX && glIdle.length) glIdle.shift()!.dropGl()
       try {
         const gl = new WebglAddon()
