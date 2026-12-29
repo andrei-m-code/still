@@ -39,6 +39,7 @@ type host struct {
 	flushed chan struct{} // the page's last save is on disk: see leave
 
 	remote *connector // servers this computer has joined
+	update string     // the folder of a new version, fetched and checked, that is put in place on the way out
 }
 
 func newHost(out *outbox) (*host, error) {

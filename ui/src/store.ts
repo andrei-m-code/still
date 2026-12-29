@@ -106,6 +106,8 @@ export interface Settings {
   /** Pieces turned off in Settings: the sidebar's `btn.<agent>`, `usage.<agent>.session`, `usage.<agent>.week`
    *  and `git.changes` (the count of uncommitted files), and the toolbar's `btn.awake`. */
   hide?: string[]
+  /** Off: Still doesn't look for new versions of itself. `skipUpdate` is one not to be offered again. */
+  updates?: false; skipUpdate?: string
   /** How the Sessions list shows projects: as headings over their sessions, or (`tree`) as rows with their sessions indented. */
   projects?: 'tree'
   /** How fine the grid is that windows snap to in a custom layout. Unset is medium. */

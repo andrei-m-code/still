@@ -76,14 +76,13 @@ compaction.
 - Codex: its hooks can decide too, but must be trusted by the user first, so Codex notifications keep opening the
   session.
 
-### 5. Notarized builds and updates (M)
+### 5. Notarized builds (M)
 
-Sign with a Developer ID, notarize, and check GitHub for a newer release, showing a quiet **Update Available** in the
-app menu.
+Sign with a Developer ID and notarize. Still updates itself already.
 
 - Why: today the first launch needs a trip to System Settings, which is where many people will stop.
-- How: `notarytool` in `make release`, a Homebrew cask, and a small version check that can be turned off. Opening the
-  release page is enough to begin with; a self-updater can wait. Needs a paid Apple Developer account.
+- How: `notarytool` in `make release`, and a Homebrew cask. Needs a paid Apple Developer account. Once releases are
+  signed that way, `Update.swift` should also check that a download is signed by the same team.
 
 ## After that
 

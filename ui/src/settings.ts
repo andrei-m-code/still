@@ -38,7 +38,7 @@ export function setTheme(id: string): void {
   save()
 }
 
-const TITLES = ['About Still', 'Settings…', 'Hide Still', 'Hide Others', 'Show All', 'Quit Still', 'File', 'Open Folder…', 'Join Shared Project…', 'Quick Open File…',
+const TITLES = ['About Still', 'Check for Updates…', 'Settings…', 'Hide Still', 'Hide Others', 'Show All', 'Quit Still', 'File', 'Open Folder…', 'Join Shared Project…', 'Quick Open File…',
   'Edit~menu', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All', 'View', 'Command Palette…', 'Find Session…', 'Sessions', 'Files', 'Changes', 'Toggle Sidebar',
   'Enter Full Screen', 'Full Screen', 'Window', 'Minimize', 'Maximize', 'Zoom', 'Bring All to Front'] as const
 /** Gives the app its menu bar's titles in the language of the moment. */
@@ -316,7 +316,9 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
           ...LANGS.map(([id, label]) => ({ label, checked: st.language === id, run: () => language(id) })),
         ])),
         row(tr('Notifications'), tr('When an agent needs you, while Still is in the background.'), toggle(() => st.notifications, v => (st.notifications = v))),
-        permission()),
+        permission(),
+        boot.web ? null : row(tr('Look for updates'), tr('You have Still {version}. A newer one is looked for on GitHub, and installed only when you say so.', { version: boot.version }),
+          toggle(() => st.updates !== false, v => { st.updates = v ? undefined : false }))),
       !keepsAwake ? null : card(tr('Keep awake'),
         row(tr('Keep {computer} awake'), tr('Holds off sleep while Still is open: always, or only while an agent works.'),
           choice<'working' | 'always' | undefined>([[undefined, tr('Never')], ['working', tr('While Working')], ['always', tr('Always')]],

@@ -145,6 +145,19 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 	case "claude.transcript":
 		return h.transcript(arg[struct{ ID string }](raw).ID), nil
 
+	case "update.check":
+		r, err := newer()
+		if r == nil || err != nil {
+			return nil, err
+		}
+		return map[string]string{"version": r.version}, nil
+	case "update.install": // answered once the new version is here; then Still quits, which may still ask
+		dir, err := fetchUpdate()
+		if err != nil {
+			return nil, err
+		}
+		go h.quitInto(dir)
+		return true, nil
 	case "notify":
 		return h.notify(ui, raw)
 	case "appearance":

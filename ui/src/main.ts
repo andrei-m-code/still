@@ -18,6 +18,7 @@ import { messageItem, startTalk, talkButton } from './talkpanel'
 import { terms } from './term'
 import * as transfer from './transfer'
 import { alert, h, ibtn, icon, menuAt } from './ui'
+import { startUpdates } from './update'
 import { tr } from './words'
 
 // ------------------------------------------------------------ toolbar
@@ -254,6 +255,7 @@ function boot(): void {
   // team's sessions don't wait for that.
   void reconcile()
   connect.startConnect()
+  startUpdates()
   // An invite link opened from a message or a browser: the Connect page takes it from here.
   native.join = link => { connect.offer(link); openSettings('connect') }
   for (const t of ['canvas', 'headers', 'toolbar'] as const) on(t, connect.tell)

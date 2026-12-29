@@ -170,6 +170,9 @@ func main() {
 	h.endSessions()
 	h.remote.close()
 	h.windowClosed()
+	if h.update != "" {
+		h.install()
+	}
 }
 
 // serve takes the page's messages one at a time, in the order they were sent. Requests that may take a while

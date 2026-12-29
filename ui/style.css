@@ -181,6 +181,9 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .ci-way::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px dashed var(--sep-strong); }
 .ci-way span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, 8px); display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11px; color: var(--ok); }
 .ci-way svg.i { width: 12px; height: 12px; }
+/* A new version: where the system puts its notifications, clear of the prompt at the foot of a terminal. */
+.upop.update { top: 56px; right: 12px; width: 300px; transform-origin: top right; }
+.update .cl-title span { color: var(--text2); line-height: 16px; }
 .cl-who { display: flex; align-items: center; gap: 10px; }
 .cl-who b { font-size: 13px; font-weight: 600; }
 .cl-who b, .cl-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

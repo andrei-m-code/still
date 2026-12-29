@@ -20,6 +20,7 @@ const ALL: Named[] = [
   { id: 'toggleAwake', label: 'Keep {computer} Awake', group: 'General' },
   { id: 'exportProjects', label: 'Export Projects', group: 'General' },
   { id: 'importProjects', label: 'Import Projects', group: 'General' },
+  { id: 'checkUpdates', label: 'Check for Updates', group: 'General' },
   { id: 'modeSessions', label: 'Show Sessions', key: 'Cmd+1', win: 'Ctrl+1', group: 'Sidebar' },
   { id: 'modeFiles', label: 'Show Files', key: 'Cmd+2', win: 'Ctrl+2', group: 'Sidebar' },
   { id: 'modeChanges', label: 'Show Changes', key: 'Cmd+3', win: 'Ctrl+3', group: 'Sidebar' },
@@ -62,7 +63,7 @@ const ALL: Named[] = [
 ]
 
 /** What there is nothing to do for in a browser, which has no computer of its own behind it. */
-const NOT_IN_A_BROWSER = ['exportProjects', 'importProjects', 'joinShared', 'openInEditor']
+const NOT_IN_A_BROWSER = ['exportProjects', 'importProjects', 'joinShared', 'openInEditor', 'checkUpdates']
 const all: Named[] = !boot.web ? ALL.filter(c => keepsAwake || c.id !== 'toggleAwake')
   : ALL.filter(c => c.id !== 'toggleAwake' && !NOT_IN_A_BROWSER.includes(c.id)).map(c => (c.id === 'openFolder' ? { ...c, label: 'Add Project' } : c))
 /** Named in the language of the moment, whenever they are read. */

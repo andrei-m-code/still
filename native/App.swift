@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   var pendingOpen: String?
   /// An invite link opened before the page could take it.
   var pendingJoin: String?
+  /// The new version, fetched and checked, that takes this app's place as it quits.
+  var update: URL?
 
   // MARK: lifecycle
 
@@ -74,7 +76,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       a.addButton(withTitle: busyWords["cancel"] ?? "Cancel")
       a.showsSuppressionButton = true
       if let again = busyWords["again"] { a.suppressionButton?.title = again }
-      if a.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+      if a.runModal() != .alertFirstButtonReturn {
+        if let new = update { update = nil; Update.drop(new) }
+        return .terminateCancel
+      }
       if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: "quitUnasked") }
     }
     // The page saves a moment after a change, so the last one may still wait there. It is told to write it now, and
@@ -96,7 +101,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     return .terminateLater
   }
 
-  func applicationWillTerminate(_ n: Notification) { runs.detachAll(); connect.closeAll() }
+  func applicationWillTerminate(_ n: Notification) {
+    runs.detachAll()
+    connect.closeAll()
+    if let update { Update.install(update) }
+  }
 
   /// Hangs up every run on this Mac and waits for them to end, killing what stays. The page hears nothing of it,
   /// so it still takes those runs for running, and brings them back at the next launch.
@@ -257,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
     sub("Still", [
       item("About Still", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+      cmd("Check for Updates…", "checkUpdates"),
       .separator(),
       { let i = cmd("Settings…", "settings"); i.keyEquivalent = ","; return i }(),
       .separator(),
@@ -578,6 +588,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
           if FileManager.default.fileExists(atPath: f) { return f as Any }
         }
         return NSNull() as Any
+      }
+    case "update.check": bg { try Update.newer().map { ["version": $0.version] } ?? NSNull() as Any }
+    case "update.install": // answered once the new version is here; then Still quits, which may still ask
+      work.addOperation {
+        do {
+          let new = try Update.fetch()
+          reply(true)
+          DispatchQueue.main.async { self.update = new; NSApp.terminate(nil) }
+        } catch { fail("\(error)") }
       }
     case "dialog.folder":
       if hidden { reply(NSNull()); return }
