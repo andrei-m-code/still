@@ -1,4 +1,4 @@
-// Still Cloud in the sidebar: a line under Open Folder and the panel it opens. Signed out, the panel says what
+// Still Cloud in the sidebar: a small panel under Open Folder and the one it opens. Signed out, that one says what
 // Still Cloud is, what it costs and what for, and signs in. Signed in, it has the account, its plan and its computers.
 
 import { rpc } from './bridge'
@@ -71,7 +71,7 @@ export function showCloud(): void {
   if (signing !== 'browser') signing = '' // one that waits for the browser goes on while the panel is closed
   popFor = cloudNow().account?.id ?? ''
   const r = line.getBoundingClientRect()
-  pop = h('div', { class: 'upop cl-pop', role: 'dialog', 'aria-label': 'Still Cloud', style: { left: '10px', bottom: `${innerHeight - r.top + 6}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } })
+  pop = h('div', { class: 'upop cl-pop', role: 'dialog', 'aria-label': 'Still Cloud', style: { left: '8px', bottom: `${innerHeight - r.top + 6}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } })
   fill(true)
   document.body.append(pop)
   line.querySelector('.cl-row')?.classList.add('open')

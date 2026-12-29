@@ -399,7 +399,7 @@ const table = {
   'Enter Still Cloud’s address, your email and your password.': ['Escribe la dirección de Still Cloud, tu correo y tu contraseña.', 'Saisissez l’adresse de Still Cloud, votre e-mail et votre mot de passe.', '请输入 Still Cloud 的地址、你的电子邮件和密码。', 'Введите адрес Still Cloud, эл. почту и пароль.'],
   'Sign out of Still Cloud?': ['¿Cerrar sesión en Still Cloud?', 'Se déconnecter de Still Cloud ?', '退出登录 Still Cloud？', 'Выйти из Still Cloud?'],
   'Hide Still Cloud': ['Ocultar Still Cloud', 'Masquer Still Cloud', '隐藏 Still Cloud', 'Скрыть Still Cloud'],
-  'Your sessions, anywhere': ['Donde estés', 'Partout avec vous', '随处访问你的会话', 'Ваши сессии где угодно'],
+  'Your sessions, anywhere': ['Tus sesiones, donde estés', 'Vos sessions, partout', '随处访问你的会话', 'Ваши сессии где угодно'],
   'Your sessions, from anywhere': ['Tus sesiones, desde cualquier lugar', 'Vos sessions, où que vous soyez', '随时随地访问你的会话', 'Ваши сессии отовсюду'],
   'Your agents run on this {computer}. With Still Cloud you reach them when you’re away from it.': ['Tus agentes trabajan en este {computer}. Con Still Cloud accedes a ellos cuando no estás delante.', 'Vos agents travaillent sur ce {computer}. Avec Still Cloud, vous y accédez même à distance.', '你的智能体在这台 {computer} 上运行。有了 Still Cloud，不在它旁边也能访问。', 'Ваши агенты работают на этом {computerIn}. Still Cloud даёт к ним доступ, когда вы не рядом.'],
   'Open them on any computer': ['Ábrelas en cualquier equipo', 'Ouvrez-les sur n’importe quel ordinateur', '在任何电脑上打开', 'Открывайте на любом компьютере'],
