@@ -9,13 +9,13 @@ import {
 import { boot, rpc } from './bridge'
 import { accountHost } from './account'
 import { stopSharing } from './admin'
-import { bubble, face, lookers, ownerFace } from './faces'
+import { bubble, face, sessionFaces, stack } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, invite, isOnline, present, shareHere, speakFor, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
-import { messageItem, openTalk } from './talkpanel'
+import { openTalk } from './talkpanel'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { SESSION, WEEK, clampPct, heat, lower, passed, resetsText, usageBar, usageRow, weekTime } from './usage'
@@ -476,13 +476,14 @@ function statusText(s: Session): HTMLElement | null {
     return s.muted ? h('span', { class: 'st dead', title: r.attn.msg }, what) : h('span', { class: 'st input', title: r.attn.msg }, h('i'), what)
   }
   if (r.state === 'starting') return h('span', { class: 'st starting' }, tr('Starting…'))
-  if (r.state === 'unreachable') return h('span', { class: 'st dead', title: tr('Its worker did not answer. It may still be running.') }, tr('Unknown'))
-  if (isLive(s.id)) {
-    if (isAgent(s.kind)) {
-      return null // the spark turns while working, and wears a dot when it finished unseen
-    }
-    return s.kind === 'process' ? h('span', { class: 'st dead' }, tr('Running')) : null
+  if (r.state === 'unreachable') {
+    // Its computer is off or out of reach: that much is known. Unknown is for a worker that is there and doesn't answer.
+    if (s.host && !isOnline(s.host)) { const p = proj(s.project); return h('span', { class: 'st dead', title: p?.shared ? sharedFrom(p) : null }, tr('Offline')) }
+    return h('span', { class: 'st dead', title: tr('Its worker did not answer. It may still be running.') }, tr('Unknown'))
   }
+  // What runs says nothing: only what stopped, failed or can't be reached does. An agent's spark turns while it works,
+  // and wears a dot when it finished unseen.
+  if (isLive(s.id)) return null
   const rec = lastRun(s)
   if (!rec) return null
   if (rec.error) return h('span', { class: 'st failed' }, tr('Failed'))
@@ -638,8 +639,9 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const done = isAgent(s.kind) && isLive(s.id) && !!r.unseen && !isWorking(s.id) && !(r.attn && !r.attn.acked)
   row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? tr('Finished while you were away') : null }, icon(kindIcon(s.kind))),
     name, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
-  // Whoever has this session in front right now, then whose it is.
-  name.after(...[...lookers(s.id), ownerFace(s)].filter(x => !!x))
+  // Whose it is and whoever has it in front right now, as one stack.
+  const who = sessionFaces(s)
+  if (who) name.after(who)
   if (tasks.length) {
     // The arrow for its background tasks follows the name.
     name.after(h('span', {
@@ -668,9 +670,7 @@ function taskRows(s: Session): HTMLElement | null {
 }
 
 function taskRow(s: Session, t: BgTask): HTMLElement {
-  const chat = t.kind === 'agent'
-  // A running subagent's spark turns; a running shell says so.
-  const meta = chat ? null : h('span', { class: 'st dead' }, tr('Running'))
+  const chat = t.kind === 'agent' // its spark turns; a shell is listed only while it runs, and needs no word for it
   const when = new Date(t.started).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
   const title = [
     t.label, t.detail && t.detail !== t.label ? t.detail : '',
@@ -678,7 +678,7 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
   ].filter(Boolean).join('\n')
   const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat }) }
   const row = h('div', { class: 'row task' + (chat ? ' working' : ''), title },
-    h('span', { class: 'glyph' }, icon(t.kind === 'agent' ? 'agent' : 'shell')), h('span', { class: 'name' }, t.label), h('span', { class: 'meta' }, meta))
+    h('span', { class: 'glyph' }, icon(t.kind === 'agent' ? 'agent' : 'shell')), h('span', { class: 'name' }, t.label))
   row.addEventListener('click', () => { if (t.out) showOutput(); else openFromList(s.id) })
   row.addEventListener('contextmenu', e => {
     e.preventDefault()
@@ -911,14 +911,26 @@ function renderSessions(): void {
   for (const p of list) {
     const root = p.roots[0]
     const loose = marks && root?.git ? uncommitted(root.id) : 0
+    const list = p.sessions.map(id => ws.sessions[id]).filter((s): s is Session => !!s && !s.archived)
+    const active = list.filter(s => isLive(s.id) || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
+    const history = list.filter(s => !active.includes(s))
+    // Everyone is one bubble, where they are: on the row of the session they have in front, and here on the heading
+    // when no row below is theirs (they read a file, their session is under History, or the project is folded).
+    const onRow = new Set(!p.open ? [] : [...active, ...(p.historyOpen ? history : [])].map(s => s.id))
+    const elsewhere = p.shared ? whereabouts(p).filter(w => !w.sid || !onRow.has(w.sid)) : []
     // The name, then the arrow that folds it: after the name on hover or while folded, or before it in the Tree layout.
     const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (activeProject === p.id ? ' cur' : ''), title: root ? tildify(root.path) : '' },
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
         : h('span', { class: 'name' }, p.name),
       p.shared ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: sharedFrom(p) }, icon('people')) : null,
-      // Folded, its faces say who is here. Open, each of them has a line below.
-      ...(p.shared && !p.open ? present(p).slice(0, 4).map(id => face(p.shared!.host, id, tr('{name} is here', { name: person(p.shared!.host, id) }))) : []),
+      // A click on one goes where they are. Where that is shows in the bubble, since a row that looks the same keeps its handlers.
+      stack(elsewhere.slice(0, 4).map(w => {
+        const f = face(p.shared!.host, w.id, tr('{name} is {what}', { name: w.name, what: w.what }))
+        f.dataset.go = w.sid ?? ''
+        f.onclick = () => { if (w.sid) openView({ t: 's', sid: w.sid }) }
+        return f
+      }), elsewhere.slice(4).map(w => tr('{name} is {what}', { name: w.name, what: w.what })), p.id),
       loose ? h('span', { class: 'proj-changes', title: `${tr('{n} uncommitted {n#file|files}', { n: loose })}\n${tr('Click to show Changes')}`,
         onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
       h('span', { class: 'glyph', title: p.open ? tr('Fold') : tr('Unfold'), onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
@@ -928,18 +940,10 @@ function renderSessions(): void {
         shown('btn.claude') ? newClaudeButton(p) : null))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
     head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; renderSessions() } })
-    head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph, .proj-changes')) beginProjectRename(p.id) })
+    head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph, .proj-changes, .faces')) beginProjectRename(p.id) })
     head.addEventListener('contextmenu', e => { e.preventDefault(); void popup(projectMenu(p), e.clientX, e.clientY) })
     out.push(head)
     if (!p.open) continue
-    for (const w of whereabouts(p)) {
-      out.push(h('div', { class: 'row who', 'data-at': w.sid ?? '', title: tr('{name} is {what}', { name: w.name, what: w.what }), onclick: () => { if (w.sid) openView({ t: 's', sid: w.sid }); else activate(p.canvas) },
-        oncontextmenu: (e: MouseEvent) => { e.preventDefault(); const item = messageItem(p.shared!.host, w.id); if (item) void popup([item], e.clientX, e.clientY) } },
-        face(p.shared!.host, w.id, w.name), h('span', { class: 'name' }, w.name), h('span', { class: 'meta' }, w.what)))
-    }
-    const list = p.sessions.map(id => ws.sessions[id]).filter((s): s is Session => !!s && !s.archived)
-    const active = list.filter(s => isLive(s.id) || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
-    const history = list.filter(s => !active.includes(s))
     const kids = h('div', { class: 'kids' })
     for (const s of active) kids.append(sessionRow(s, sel), taskRows(s) ?? '')
     if (history.length) {

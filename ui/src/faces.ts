@@ -41,6 +41,19 @@ export function ownerFace(s: Session, cls = ''): HTMLElement | null {
   return face(s.host, s.owner, tr('{name}’s session', { name: person(s.host, s.owner) }), cls)
 }
 
+/** Faces as one stack, with a count for those it has no room for: who they are is under the pointer. */
+export function stack(faces: (HTMLElement | null)[], rest: string[] = [], at?: string): HTMLElement | null {
+  const shown = faces.filter((x): x is HTMLElement => !!x)
+  if (!shown.length) return null
+  return h('span', { class: 'faces', 'data-at': at ?? null }, ...shown, rest.length ? h('span', { class: 'face more', title: rest.join('\n') }, `+${rest.length}`) : null)
+}
+
+/** The stack on a session's row: whose it is, when that is someone else's, then whoever has it in front. */
+export function sessionFaces(s: Session): HTMLElement | null {
+  const p = proj(s.project), host = p?.shared?.host
+  return stack([ownerFace(s), ...lookers(s.id)], host ? present(p!, s.id).slice(3).map(id => person(host, id)) : [])
+}
+
 /** A bubble that wasn't there a moment ago pops in. A row drawn again with the same people in it stays still. */
 let seen = new Set<string>()
 export function popFaces(): void {

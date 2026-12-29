@@ -371,7 +371,6 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .tasks::before { content: ''; position: absolute; left: 15.5px; top: 0; bottom: 13px; width: 1px; background: var(--sep-strong); }
 .row.task { height: 26px; padding-left: 30px; font-size: 12px; }
 .row.task .glyph svg { width: 13px; height: 13px; }
-.row.task .meta { font-size: 11px; }
 .row input.rename { flex: 1; min-width: 0; height: 22px; margin: 0 -4px; padding: 0 4px; border: 0; border-radius: 4px; outline: 2px solid var(--accent); background: var(--bg-raised); }
 
 /* A project is a heading, as in Finder's sidebar: small, quiet, with air above it. The one in front is brighter. */
@@ -384,16 +383,10 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .proj-shared .i { width: 12px; height: 12px; }
 .proj-shared.off { opacity: .45; }
 .face { flex: none; display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 4px; padding: 0 3px; border-radius: 8px; font-size: 9px; font-weight: 600; letter-spacing: .02em; line-height: 1; color: #fff; background: hsl(var(--hue, 210) 42% 48%); }
-.row.sess .face { margin-left: 6px; }
 /* You, on another device: the device, not your initials. */
 .face.me { background: var(--accent-soft); color: var(--accent); }
 .face.me svg.i { width: 10px; height: 10px; }
 .tab .face { margin-left: 5px; }
-/* Who else is in the project, under its heading: their face, name and what they are doing. */
-.row.who { height: 24px; gap: 6px; padding-left: 10px; font-size: 12px; color: var(--text2); }
-.row.who .face { margin: 0; }
-.row.who .name { flex: none; }
-.row.who .meta { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; color: var(--text3); }
 .term-typing { position: absolute; right: 14px; bottom: 10px; z-index: 3; pointer-events: none; font-size: 11px; color: var(--text2); background: var(--glass); border-radius: 10px; padding: 2px 9px; box-shadow: 0 0 0 .5px var(--sep-strong); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 /* A picture instead of initials, wherever a face shows; larger in lists of people and on the account page. */
 .face.pic { padding: 0; width: 16px; color: transparent; background-size: cover; background-position: center; }
@@ -402,6 +395,14 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .face.huge { min-width: 56px; height: 56px; border-radius: 28px; font-size: 20px; margin-left: 0; }
 .face.huge.pic { width: 56px; }
 .face.more { background: var(--seg-bg); color: var(--text2); }
+/* The faces of a row in the Sessions list stand together as one stack: round, all of a size, a hair apart. Overlapping
+   them hid half of somebody's initials. On a project's heading they are whoever is on no row below, and go there. */
+.faces { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.faces .face { box-sizing: border-box; width: 18px; min-width: 18px; height: 18px; margin: 0; padding: 0; border-radius: 9px; font-size: 8px; letter-spacing: 0; }
+.faces .face.more { width: auto; padding: 0 5px; }
+.faces .face.me svg.i { width: 11px; height: 11px; }
+.row.proj .faces { margin-left: 6px; }
+.row.proj .faces .face[data-who] { cursor: pointer; }
 .tr .face, .ch-row .face, .win-bar .face { margin-left: 2px; }
 .term-typing .face { margin: 0 5px 0 -5px; vertical-align: -3px; height: 14px; min-width: 14px; border-radius: 7px; }
 .term-typing .face.pic { width: 14px; }
