@@ -350,6 +350,11 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 /* Antigravity's arch has no center to turn around, so it turns about the axis it stands on, as a coin does on its
    edge, on the same clock. Fading alone went unseen. */
 .working > .glyph svg.i-agy, .settling > .glyph svg.i-agy { animation-name: spark-axis; }
+/* The Linux app paints it on the CPU: twelve ticks a turn cost a fraction of a repaint every frame. */
+@media (prefers-reduced-motion: no-preference) {
+  .gtk .working > .glyph svg { animation-timing-function: steps(12); }
+  .gtk .settling > .glyph svg { animation-timing-function: steps(12, end); }
+}
 @media (prefers-reduced-motion: reduce) {
   .working > .glyph svg, .working > .glyph svg.i-agy { animation: spark-breathe 1.8s ease-in-out infinite; }
   .settling > .glyph svg, .settling > .glyph svg.i-agy { animation: none; }

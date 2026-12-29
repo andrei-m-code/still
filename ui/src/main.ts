@@ -21,6 +21,10 @@ import { alert, h, ibtn, icon, menuAt } from './ui'
 import { startUpdates } from './update'
 import { tr } from './words'
 
+// WebKitGTK paints a turning SVG on the CPU, and a spark turning on every frame kept a Raspberry Pi 5's page
+// at a whole core while an agent worked. The Linux app's spark turns in steps instead (see `.gtk` in style.css).
+document.documentElement.classList.toggle('gtk', bootInfo.os === 'linux' && !bootInfo.web)
+
 // ------------------------------------------------------------ toolbar
 
 function renderToolbar(): void {
