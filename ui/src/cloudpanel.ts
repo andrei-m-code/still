@@ -12,7 +12,7 @@ import { alert, h, ibtn, icon, menuAt, popup, setKids } from './ui'
 import { tr } from './words'
 
 /** What it costs, for someone who has no account yet. Still Cloud says the same on its website. */
-const PRICE = '$10'
+const PRICE = '$2'
 
 const web = (path: string) => () => { void rpc('open.url', { url: (cloudNow().url || CLOUD) + path }) }
 
