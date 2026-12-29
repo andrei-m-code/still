@@ -8,7 +8,6 @@ import { asText } from './chat'
 import { activeView, currentView, focusedGroup, groups, redoLayout, undoLayout, vkey } from './layout'
 import { openPalette } from './palette'
 import { launchSession, turnSession } from './reader'
-import { joinSheet } from './computers'
 import { openSettings } from './settings'
 import { setMode, toggleSidebar } from './sidebar'
 import { talkShortcut } from './talkpanel'
@@ -60,7 +59,6 @@ export function runCommand(id: string): void {
     case 'newAgy': void newSession('agy'); break
     case 'addProcess': void newSession('process'); break
     case 'openFolder': void openFolder(); break
-    case 'joinShared': joinSheet(); break
     case 'hidePane': {
       const v = c && activeView(focusedGroup(c))
       if (v) hideView(vkey(v))

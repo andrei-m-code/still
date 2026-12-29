@@ -2,7 +2,7 @@
 
 import { failed, accountHost, accountHosts } from './account'
 import { activate } from './actions'
-import { rpc } from './bridge'
+import { boot, rpc } from './bridge'
 import { invite, isOnline, watch } from './connect'
 import { bubble } from './faces'
 import { button, card, field, note, row } from './form'
@@ -81,7 +81,7 @@ function addForm(host: string, done: () => Promise<boolean>): HTMLElement {
       row(tr('Password'), tr('Give it to them; they can change it.'), password),
       row(tr('Super admin'), tr('Adds people and projects on this server.'), admin),
       row('', null, add)),
-    card(tr('Or send a link'),
+    !boot.web ? null : card(tr('Or send a link'), // for a browser or a phone: the app takes none
       row(tr('Invite link'), tr('Makes an account for one person. It works once, within a week.'), button(tr('Copy Link'), () => void invite(host)))))
 }
 

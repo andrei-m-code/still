@@ -36,7 +36,7 @@ export function setTheme(id: string): void {
   save()
 }
 
-const TITLES = ['About Still', 'Check for Updates…', 'Settings…', 'Hide Still', 'Hide Others', 'Show All', 'Quit Still', 'File', 'Open Workspace…', 'Join Shared Project…', 'Quick Open File…',
+const TITLES = ['About Still', 'Check for Updates…', 'Settings…', 'Hide Still', 'Hide Others', 'Show All', 'Quit Still', 'File', 'Open Workspace…', 'Quick Open File…',
   'Edit~menu', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All', 'View', 'Command Palette…', 'Find Session…', 'Sessions', 'Files', 'Changes', 'Toggle Sidebar',
   'Enter Full Screen', 'Full Screen', 'Window', 'Minimize', 'Maximize', 'Zoom', 'Bring All to Front'] as const
 /** Gives the app its menu bar's titles in the language of the moment. */

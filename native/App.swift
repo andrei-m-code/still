@@ -19,7 +19,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   var pageReady = false
   var pendingOpen: String?
   /// An invite link opened before the page could take it.
-  var pendingJoin: String?
   /// The new version, fetched and checked, that takes this app's place when it quits.
   var update: Update.Ready?
 
@@ -287,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       .separator(),
       item("Quit Still", #selector(NSApplication.terminate(_:)), "q"),
     ])
-    sub("File", [cmd("Open Workspace…", "openFolder"), cmd("Join Shared Project…", "joinShared"), .separator(), cmd("Quick Open File…", "quickOpen")])
+    sub("File", [cmd("Open Workspace…", "openFolder"), .separator(), cmd("Quick Open File…", "quickOpen")])
     sub("Edit", [
       item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(),
       item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
@@ -317,13 +316,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     if let u = a.request.url, u.isFileURL, u.path.hasPrefix(Paths.ui.path) { decisionHandler(.allow); return }
     if let u = a.request.url, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(u) }
     decisionHandler(.cancel)
-  }
-
-  /// An invite link (still://join/…) clicked in a message or a browser.
-  func application(_ application: NSApplication, open urls: [URL]) {
-    guard let link = urls.first(where: { $0.scheme == "still" })?.absoluteString else { return }
-    if !hidden { NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil) }
-    if pageReady { js("__still.join(\(lit(link)))") } else { pendingJoin = link }
   }
 
   func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
@@ -767,7 +759,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "ready":
       pageReady = true
       reply(["fullscreen": window.styleMask.contains(.fullScreen), "focused": window.isKeyWindow])
-      if let link = pendingJoin { pendingJoin = nil; js("__still.join(\(lit(link)))") }
     default:
       replyHandler(nil, "Unknown method \(k)")
     }

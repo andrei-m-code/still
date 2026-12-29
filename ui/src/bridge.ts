@@ -55,7 +55,7 @@ export interface NativeEvents {
   size(id: string, cols: number, rows: number): void
   /** What a server told, or what became of its connection (`up`, `down`, `denied`). */
   remote(host: string, name: string, data: any): void
-  /** An invite link was opened. */
+  /** An invite link was opened, on a phone. */
   join(link: string): void
   menu(cmd: string): void
   open(sid: string): void

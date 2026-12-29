@@ -39,7 +39,7 @@ const time = (at: number): string => new Date(at).toLocaleTimeString(locale(), {
 
 export function openTalk(at?: string, to?: string, start?: string): void {
   const hosts = talkHosts()
-  if (!hosts.length) { toast(tr('Chat is with the people of a server: join one under Settings › Connect.')); return }
+  if (!hosts.length) { toast(tr('Chat is with the people you share workspaces with. Set up sharing in Settings › Connect.')); return }
   // With nothing asked for, the room of the project in front.
   const sh = proj(cv()?.project ?? '')?.shared
   const next = [at, sh?.host, host].find(x => hosts.some(y => y.id === x)) ?? hosts[0].id

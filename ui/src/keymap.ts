@@ -31,7 +31,6 @@ const ALL: Named[] = [
   { id: 'newAgy', label: 'New Antigravity', key: 'Cmd+Shift+A', win: 'Ctrl+Shift+A', group: 'Sessions' },
   { id: 'addProcess', label: 'Add Process', group: 'Sessions' },
   { id: 'openFolder', label: 'Open Workspace', key: 'Cmd+O', win: 'Ctrl+Shift+O', group: 'Sessions' },
-  { id: 'joinShared', label: 'Join Shared Project', group: 'Sessions' },
   { id: 'hidePane', label: 'Hide Pane', key: 'Cmd+W', win: 'Ctrl+Shift+W', group: 'Canvas' },
   { id: 'reopenHidden', label: 'Reopen Hidden Pane', key: 'Cmd+Shift+H', win: 'Ctrl+Shift+H', group: 'Canvas' },
   { id: 'toggleWindows', label: 'Show Sessions as Windows', key: 'Cmd+Alt+G', win: 'Ctrl+Shift+G', group: 'Canvas' },
@@ -65,7 +64,7 @@ const ALL: Named[] = [
 ]
 
 /** What there is nothing to do for in a browser, which has no computer of its own behind it. */
-const NOT_IN_A_BROWSER = ['exportProjects', 'importProjects', 'joinShared', 'openInEditor', 'checkUpdates']
+const NOT_IN_A_BROWSER = ['exportProjects', 'importProjects', 'openInEditor', 'checkUpdates']
 const all: Named[] = !boot.web ? ALL
   : ALL.filter(c => c.id !== 'toggleAwake' && !NOT_IN_A_BROWSER.includes(c.id)).map(c => (c.id === 'openFolder' ? { ...c, label: 'Add Project' } : c))
 /** Named in the language of the moment, whenever they are read. */

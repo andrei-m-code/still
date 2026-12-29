@@ -1,10 +1,10 @@
-// The computers Still reaches: what there is to manage of each, Settings › Connect, and joining one by link or login.
+// The computers Still reaches: what there is to manage of each, Settings › Connect, and signing in to one with a login.
 
 import { chooseHost } from './account'
 import { narrowActivity } from './activity'
 import { boot, pc } from './bridge'
 import { showCloud, web } from './cloudpanel'
-import { cloudHere, cloudNow, cloudShared, cloudState, forgetServer, invite, isOnline, join, known, present, removeComputer, renameComputer, setServer, signIn, watch } from './connect'
+import { cloudHere, cloudNow, cloudShared, cloudState, forgetServer, invite, isOnline, present, removeComputer, renameComputer, setServer, signIn, watch } from './connect'
 import { button, card, field, formSheet, note, picker, row } from './form'
 import { openSettings } from './settings'
 import { type Host, isAdmin, ws } from './store'
@@ -31,6 +31,13 @@ export function peopleOf(host: string): MenuItem[] {
   })) }] : []
 }
 
+/** Whether you invite people to a computer from here: by their email to one of your account's. A server makes links for
+ *  them instead, which the app doesn't take, so those are made on its page in a browser. */
+export const invites = (host: string): boolean => {
+  const c = cloudNow().computer(host)
+  return !!c && !c.guest || isAdmin(host) && (!!boot.web || !!ws.hosts?.[host]?.cloud)
+}
+
 /** What there is to manage of another computer: the same from its row in the Sessions list and in Settings. */
 export function managing(host: string): MenuItem[] {
   const x = ws.hosts?.[host], c = cloudNow().computer(host), up = isOnline(host), admin = isAdmin(host), yours = !!c && !c.guest
@@ -39,7 +46,7 @@ export function managing(host: string): MenuItem[] {
   const pages = pc && !boot.web // the pages the Mac app lacks; a browser on Windows or Linux is `pc` as well
   const out: MenuItem[] = [
     ...(up ? [{ label: tr('Activity…'), icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host); openSettings('activity') } }] : []),
-    ...(admin || yours ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
+    ...(invites(host) ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
     ...peopleOf(host),
     ...(pages && up && admin ? [{ label: tr('Projects…'), run: to('projects') }] : []),
     ...(pages && up && !x.cloud ? [{ label: tr('Account…'), run: to('account') }] : []),
@@ -94,13 +101,19 @@ function computer(x: Host): HTMLElement {
     h('span', { class: 'set-acts' }, flip, more), x.os === 'darwin' || x.os === 'windows' ? 'computer' : 'server')
 }
 
-/** The ways to another computer: your account, an invite link, and a login where there is no link to paste. */
-const ways = (): MenuItem[] => [
-  cloudNow().account ? { label: tr('Link Another Computer…'), note: tr('One of yours, to your Still Cloud account'), run: web('/account#computers') }
+/** The ways to another computer: your account and, on Windows and Linux, a login on a server. */
+const ways = (): (MenuItem & { label: string; note: string; run: () => void })[] => [
+  cloudNow().account ? { label: tr('Link Another Computer…'), note: tr('Links another of yours to your Still Cloud account'), run: web('/account#computers') }
     : { label: tr('Sign In to Still Cloud…'), note: tr('Shows your computers, and those you’re invited to'), run: panel() },
-  { label: tr('Join with an Invite Link…'), note: tr('One that starts with still://join/'), run: () => joinSheet('', false) },
   ...(pc ? [{ label: tr('Sign In with a Login…'), note: tr('With a server’s address and your password there'), run: loginSheet }] : []),
 ]
+
+/** The last row: a menu where there are several ways, else a button for the one there is. */
+function adding(): HTMLElement {
+  const [way, ...more] = ways()
+  return more.length ? row(tr('Add a computer'), tr('One of yours, or one you’re invited to.'), picker(tr('Add'), ways), 'plus')
+    : row(tr('Add a computer'), way.note, button(cloudNow().account ? tr('Link…') : tr('Sign In…'), way.run), 'plus')
+}
 
 /** The page has two halves: what others can open of this computer, and which other computers show here. */
 export function computersPage(): HTMLElement {
@@ -110,7 +123,7 @@ export function computersPage(): HTMLElement {
     // This computer is the half above, and one that was joined by link as well shows once, as in the Sessions list.
     const others = all.filter(x => x.id !== cloudHere() && !(x.cloud && x.self) && !direct(x)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
     setKids(page, [here(),
-      card(tr('Other computers'), ...others.map(computer), row(tr('Add a computer'), tr('One of yours, or one you’re invited to.'), picker(tr('Add'), ways), 'plus')),
+      card(tr('Other computers'), ...others.map(computer), adding()),
       others.length ? note(tr('Switch one off to hide its workspaces here. Nothing stops running there.')) : ''].filter(x => x !== '') as HTMLElement[],
     n => n.matches('section, .set-card, .set, .set-acts'))
   }
@@ -119,21 +132,7 @@ export function computersPage(): HTMLElement {
   return page
 }
 
-// ------------------------------------------------------------ joining
-
-/** Joins a server with an invite link: one that was opened is there already, and only the name is asked for. `alone`
- *  puts it in place of what is in front, Settings or a link opened before. */
-export function joinSheet(link = '', alone = true): void {
-  if (alone) document.getElementById('overlay')!.replaceChildren()
-  const me = known()
-  const url = field('still://join/…', link, true), name = field(tr('As your team will see you'), me.name), email = field(tr('Optional'), me.email)
-  formSheet(tr('Join a server'), tr('Join'), [
-    row(tr('Invite link'), tr('From whoever shares their projects with you. It works once.'), url),
-    row(tr('Your name'), null, name),
-    row(tr('Email'), tr('Goes on the commits you make there.'), email),
-  ], () => join(url.value, name.value, email.value))
-  if (link) name.focus()
-}
+// ------------------------------------------------------------ signing in
 
 /** Signs in to a server with a login, on Windows and Linux. */
 function loginSheet(): void {

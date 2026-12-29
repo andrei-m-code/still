@@ -97,7 +97,7 @@ func TestMenuCommandsExist(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	for _, name := range []string{"settings", "openFolder", "joinShared", "quickOpen", "palette",
+	for _, name := range []string{"settings", "openFolder", "quickOpen", "palette",
 		"findSession", "modeSessions", "modeFiles", "modeChanges", "toggleSidebar"} {
 		if !regexp.MustCompile(`case '` + name + `'`).Match(src) {
 			t.Error("runCommand has no", name)

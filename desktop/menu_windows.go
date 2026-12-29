@@ -43,7 +43,7 @@ var menus = []struct {
 }{
 	{"&Still", []menuItem{onPage("&Settings\u2026", "settings"), onPage("&Check for Updates\u2026", "checkUpdates"), {},
 		{"&Quit Still", (*host).quit}}},
-	{"&File", []menuItem{onPage("&Open Workspace\u2026", "openFolder"), onPage("&Join Shared Project\u2026", "joinShared"), {},
+	{"&File", []menuItem{onPage("&Open Workspace\u2026", "openFolder"), {},
 		onPage("&Quick Open File\u2026", "quickOpen")}},
 	{"&View", []menuItem{onPage("&Command Palette\u2026", "palette"), onPage("&Find Session\u2026", "findSession"), {},
 		onPage("&Sessions", "modeSessions"), onPage("F&iles", "modeFiles"), onPage("C&hanges", "modeChanges"), {},

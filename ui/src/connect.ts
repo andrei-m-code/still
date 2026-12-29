@@ -4,7 +4,7 @@
 // change. This module keeps this Mac's copy current, passes on what changes here, and says who is around and
 // who types. The layout, the themes and what is open stay each person's own.
 
-import { type Held, native, rpc, boot, mobile, windows } from './bridge'
+import { type Held, native, rpc, boot, mobile, pc, windows } from './bridge'
 import { currentView, newGroup } from './layout'
 import { type Host, type Kind, type Project, type Session, beside, afterRender, basename, fallbackCanvas, hidden, invalidate, mine, online, onSave, person, proj, rt, save, sess, syncBadge, uid, ws,  } from './store'
 import { activate, askedFor, dropProject, forget, sayAway, settle, sharedMore } from './actions'
@@ -12,7 +12,7 @@ import { popFaces, writing as inWords } from './faces'
 import { terms } from './term'
 import { alert, prompt, toast } from './ui'
 import { forgetTalk, loadTalk, peopleChanged, talkEvent } from './talk'
-import { hear } from './lang'
+import { hear, sentences } from './lang'
 import { tr, type Constant } from './words'
 import { inviteDialog, type Contact } from './invite'
 
@@ -214,7 +214,8 @@ export function reading(p: Project | undefined, path: string, diff = false): boo
   return !!p && f.p === p && !!f.file && reads(f.file.path, f.file.diff, path, diff)
 }
 
-/** Joins with a link and the name to go by. */
+/** Joins with a link and the name to go by: on a phone, and to test sharing between two copies of the app, which
+ *  offers it nowhere. */
 export async function join(link: string, name: string, email = ''): Promise<boolean> {
   const found = link.match(LINK)?.[0]
   name = name.trim()
@@ -295,7 +296,8 @@ export function setServer(host: string, on: boolean): void {
 export async function forgetServer(host: string, ask = true): Promise<void> {
   const h = hosts()[host]
   if (!h) return
-  if (ask && await alert(h.name ? tr('Forget {name}?', { name: h.name }) : tr('Forget this server?'), tr('It and its projects go from this Still. They stay on the server for everyone else, and what you run there runs on. To come back you need a new invite.'), [tr('Forget'), tr('Cancel')], 0) !== 0) return
+  if (ask && await alert(h.name ? tr('Forget {name}?', { name: h.name }) : tr('Forget this server?'), sentences(tr('It and its projects go from this Still. They stay on the server for everyone else, and what you run there runs on.'),
+    mobile ? tr('To come back you need a new invite.') : pc ? tr('To come back, sign in with your login again.') : tr('Still on a Mac can’t come back to it.')), [tr('Forget'), tr('Cancel')], 0) !== 0) return
   for (const p of ws.projects.filter(x => x.shared?.host === host)) drop(p)
   delete ws.hosts?.[host]
   forgetTalk(host)
@@ -318,9 +320,10 @@ function gone(host: string): void {
   for (const [sid, u] of unanswered) if (u.host === host) { if (agreed.get(sid) === u.now) agreed.set(sid, u.was); unanswered.delete(sid) }
 }
 
-/** A link that makes an account for one new person on a server, with the whole of it. Its super admins give them. */
+/** Invites someone to a computer of the account by their email. In a browser, a server's super admin gets a link that
+ *  makes an account for one new person, with the whole of the server. */
 export async function invite(host: string): Promise<void> {
-  if ((cloud || boot.web) && hosts()[host]?.cloud) return inviteTo(host) // to a computer of the account, by their email
+  if (hosts()[host]?.cloud) return inviteTo(host)
   try {
     const r = await rpc<{ link: string }>('invite.create', { host })
     await rpc('clip.write', { text: r.link })
@@ -942,7 +945,7 @@ native.remote = (host, name, data) => {
       }
       if (name === 'denied') {
         toast(`${h.name}: ${hear(data?.reason) || tr('this {computer} is no longer signed in there.')}`, true)
-        // Let go of a server that has nothing of yours left: a new invite joins it again. A browser has the one
+        // Let go of a server that has nothing of yours left: it doesn't know this device any more. A browser has the one
         // server, and asks to sign in again by itself.
         if (!boot.web && !ws.projects.some(x => x.shared?.host === host)) void forgetServer(host, false)
       }

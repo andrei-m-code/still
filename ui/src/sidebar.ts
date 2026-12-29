@@ -15,7 +15,7 @@ import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, cloudState, front, invite, isOnline, oneName, pauseProject, present, shareHere, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
-import { managing, peopleOf } from './computers'
+import { invites, managing, peopleOf } from './computers'
 import { hereName, renameHere } from './connect'
 import { openTalk } from './talkpanel'
 import { explorer } from './explorer'
@@ -889,8 +889,7 @@ function sharingMenu(p: Project): MenuItem[] {
     ...(people.length ? [{ header: true, label: tr('Here now: {names}', { names: people.join(', ') }) }] : []),
     { label: tr('Chat'), icon: 'bubble.left', run: () => openTalk(host, id) },
     { label: tr('Activity…'), icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host, id); openSettings('activity') } },
-    // A link makes an account, so it is the super admins' to give.
-    ...(admin ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
+    ...(invites(host) ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
     ...(admin && isOnline(host) ? [{ label: tr('Pause for Others'), icon: 'pause', checked: !!p.paused, run: () => void pauseProject(p) }] : []),
     ...(admin ? peopleOf(host) : []),
   ]

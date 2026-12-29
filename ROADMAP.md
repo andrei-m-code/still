@@ -117,7 +117,7 @@ folder the changes mix, so this is best after worktrees.
 
 ### 11. `still` command and URL scheme (M)
 
-`still open .`, `still new claude --prompt "…"`, `still list --json`, `still send <session> "…"`, and `still://` links beyond today's invite links.
+`still open .`, `still new claude --prompt "…"`, `still list --json`, `still send <session> "…"`, and `still://` links.
 This opens Still to Raycast, Shortcuts and scripts, and lets one agent start another. Use a socket checked by user id,
 as the workers do. `send` is powerful: keep it behind a setting.
 
