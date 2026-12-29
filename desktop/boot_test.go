@@ -495,6 +495,7 @@ func TestShareFromStartupOnSystemd(t *testing.T) {
 	}
 	t.Cleanup(func() { open().unboot() })
 	starts := func() int { return len(n.lines("starts")) }
+	_, back := cutOff(t, n) // a session of this computer's own, which was running when it went down
 	quiet := func(what string, was int) {
 		t.Helper()
 		if time.Sleep(700 * time.Millisecond); starts() != was {
@@ -520,6 +521,9 @@ func TestShareFromStartupOnSystemd(t *testing.T) {
 	w.lock.Close()
 	soon(t, 10*time.Second, "it serves once the window is gone", func() bool { return starts() == 1 && alive(n.last("workers")) })
 	first := n.last("workers")
+	if back != nil {
+		soon(t, 15*time.Second, "the session that was cut off is back, with no window", back)
+	}
 
 	// A window opens again: the system starts the other again, whose server goes and leaves what it started.
 	w = open()
@@ -529,6 +533,9 @@ func TestShareFromStartupOnSystemd(t *testing.T) {
 			alive(n.last("servers")), alive(first), n.lines("said"), system("is-active", "--quiet", bootUnit))
 	}
 	quiet("beside a Still with a window again", 1)
+	if back != nil && !back() {
+		t.Error("the session it brought back went when a window opened")
+	}
 	w.lock.Close()
 	soon(t, 10*time.Second, "it serves again", func() bool { return starts() == 2 })
 
@@ -539,8 +546,8 @@ func TestShareFromStartupOnSystemd(t *testing.T) {
 		return strings.TrimSpace(string(raw))
 	}
 	soon(t, 30*time.Second, "the system runs the newer Still", func() bool { return ran() == "new "+bootFlag && system("is-active", "--quiet", bootUnit) })
-	if !alive(first) {
-		t.Error("what the first server started is gone")
+	if !alive(first) || back != nil && !back() {
+		t.Error("what ran before the newer Still is gone")
 	}
 
 	// Taken back, nothing of it is left.

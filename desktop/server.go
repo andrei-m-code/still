@@ -36,7 +36,8 @@ type server struct {
 	app, dir string     // the app's data folder, and this server's in it
 	units    string     // where the system keeps this user's services, or "" where Still sets none up,
 	still    string     // and the program it starts there: Still itself
-	only     sync.Once  // a Still with a window makes itself the only one,
+	first    sync.Once  // a Still with a window takes the lock before its page reads the workspace,
+	only     sync.Once  // makes itself the only one,
 	lock     *os.File   // and holds this for as long as it runs
 	work     sync.Mutex // fetching, linking and starting, one after another
 

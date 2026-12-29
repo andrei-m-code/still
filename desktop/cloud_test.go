@@ -35,6 +35,7 @@ type fakeCloud struct {
 	signouts  int
 	challenge string   // of the browser sign-in under way
 	devices   []string // who its server let in, by the name they gave
+	apps      []string // what it was told by a connection that then said it is the app
 }
 
 const (
@@ -192,6 +193,11 @@ func (f *fakeCloud) computer(w http.ResponseWriter, r *http.Request) {
 				no(wire.ErrSignIn, "Sign in first.")
 			case q.Method == "state.sync":
 				yes(map[string]any{"full": true, "rev": 1})
+			case q.Method == "presence.set" || q.Method == "app.here":
+				f.mu.Lock()
+				f.apps = append(f.apps, q.Method+" "+string(q.Args))
+				f.mu.Unlock()
+				yes(struct{}{})
 			default:
 				no(wire.ErrBadRequest, "No such request.")
 			}

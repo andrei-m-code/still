@@ -1063,14 +1063,16 @@ native.remote = (host, name, data) => {
 
 /** Who is where, after what a server said: everyone, or what changed since (asked for with `deltas`). */
 function moved(host: string, data: { you?: number; here?: There[]; set?: There[]; gone?: number[] } | undefined): There[] {
-  if (!data?.you && !data?.set && !data?.gone) return data?.here ?? []
+  if (!data?.you && !data?.set && !data?.gone) return (data?.here ?? []).filter(someone)
   if (data.you) conns.set(host, data.you)
   const news = data.here ?? data.set ?? [], over = new Set([...data.gone ?? [], ...news.map(t => t.conn)])
   const kept = data.here ? [] : (here.get(host) ?? []).filter(t => !over.has(t.conn))
   // What everyone is told alike can't say which of them are yours.
   const me = hosts()[host]?.person
-  return [...kept, ...news.map(t => ({ ...t, other: t.person === me && t.conn !== conns.get(host) }))].sort((a, b) => a.conn - b.conn)
+  return [...kept, ...news.filter(someone).map(t => ({ ...t, other: t.person === me && t.conn !== conns.get(host) }))].sort((a, b) => a.conn - b.conn)
 }
+/** A Still with no window is connected as its person, to do what they ask of their sessions there: nobody sits at it. */
+const someone = (t: There): boolean => t.on !== 'nobody'
 
 // ------------------------------------------------------------ saying where you are
 

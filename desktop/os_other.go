@@ -56,3 +56,22 @@ func hold(file string) *os.File {
 		}
 	}
 }
+
+// tryHold takes that lock if nobody has it, to give it back shortly: free says whether nobody had. A file that
+// can't be opened is nobody's.
+func tryHold(file string) (f *os.File, free bool) {
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, true
+	}
+	for {
+		switch err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err {
+		case nil:
+			return f, true
+		case syscall.EINTR:
+		default:
+			f.Close()
+			return nil, err != syscall.EWOULDBLOCK
+		}
+	}
+}

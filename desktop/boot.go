@@ -138,17 +138,24 @@ func (s *server) unboot() {
 	}
 }
 
+// mine takes the lock of a Still with a window. One with no window does what it does with the saved workspace
+// under that lock (nowindow.go), so this waits until it is done, and nothing more is done there after: the page
+// reads the workspace once this has returned.
+func (s *server) mine() {
+	s.first.Do(func() {
+		if s.units != "" {
+			s.lock = hold(s.window())
+		}
+	})
+}
+
 // alone makes this, a Still with a window, the only one: it takes the lock, and has the system start the other
 // again, written as this version would, which ends what that one ran and leaves it waiting for the lock. It is asked
 // for as Still opens, and waited for by what the two would otherwise both do: run this computer's server, and fetch
 // a new version.
 func (s *server) alone() {
 	s.only.Do(func() {
-		if s.units == "" {
-			return
-		}
-		s.lock = hold(s.window())
-		if !s.atBoot() {
+		if s.mine(); s.units == "" || !s.atBoot() {
 			return
 		}
 		if was, _ := os.ReadFile(s.unit()); string(was) != s.unitText() && os.WriteFile(s.unit(), []byte(s.unitText()), 0o644) == nil {
@@ -168,9 +175,11 @@ func (h *host) updates() bool {
 }
 
 // background is Still with no window, for as long as the system runs it. It waits for a Still with a window to be
-// gone, and then is this computer on Still Cloud, as that one's account had it, with the newest server. A newer
-// Still takes this one's place at once, whoever put it there, and the system starts that. Told to stop (a Still
-// with a window opens, or the computer shuts down), it leaves what its server started running.
+// gone, and then is this computer on Still Cloud, as that one's account had it, with the newest server, and keeps
+// this computer's own sessions (nowindow.go): what the computer's going down cut off comes back, and what their
+// person asks of them from another device is done. A newer Still takes this one's place at once, whoever put it
+// there, and the system starts that. Told to stop (a Still with a window opens, or the computer shuts down), it
+// leaves everything running.
 func (h *host) background() {
 	s := h.remote.server
 	s.units = "" // the service's own Still neither holds the lock nor starts itself again
@@ -183,6 +192,8 @@ func (h *host) background() {
 	if f := hold(s.window()); f != nil {
 		f.Close()
 	}
+	stop := make(chan struct{})
+	go h.tendSessions(stop)
 	var leaving sync.Mutex // a new version's files are put in place whole
 	gone := make(chan os.Signal, 1)
 	signal.Notify(gone, syscall.SIGTERM, os.Interrupt)
@@ -213,6 +224,7 @@ func (h *host) background() {
 		}
 		time.Sleep(bootBeat)
 	}
+	close(stop)
 	s.close(false)
 	leaving.Lock()
 	h.install()

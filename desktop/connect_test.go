@@ -244,6 +244,10 @@ func (r *relay) cut() {
 	r.conns = nil
 }
 
+// serverApp is the app's data folder whose sessions the tests' server shows, as a Still's own server does. The
+// link is then for the person who runs the server, whose app it is.
+var serverApp = "off"
+
 // testServer starts the server program on loopback, with a project and a link that lets one person in.
 // addUser gives someone a login there.
 func testServer(t *testing.T) (addUser func(login, password string), link invite.Link, project, dir string, r *relay) {
@@ -295,7 +299,7 @@ func testServer(t *testing.T) (addUser func(login, password string), link invite
 	var said strings.Builder
 	env := append(os.Environ(), "STILL_SERVER_DATA="+data) // where the server and its commands find each other
 	server := exec.Command(program, "serve", "--listen", listen, "--addr", dead.Addr().String(),
-		"--addr", front.Addr().String(), "--worker", worker, "--app", "off", "--name", "test")
+		"--addr", front.Addr().String(), "--worker", worker, "--app", serverApp, "--name", "test")
 	server.Env, server.Stdout, server.Stderr = env, &said, &said
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
@@ -349,7 +353,11 @@ func testServer(t *testing.T) (addUser func(login, password string), link invite
 	if err := json.Unmarshal([]byte(must("", "status", "--json")), &st); err != nil || len(st.Projects) != 1 {
 		t.Fatalf("status: %v, %v", st, err)
 	}
-	if link, err = invite.Parse(must("", "invite")); err != nil {
+	words := []string{"invite"}
+	if serverApp != "off" {
+		words = append(words, "--admin")
+	}
+	if link, err = invite.Parse(must("", words...)); err != nil {
 		t.Fatal(err)
 	}
 	addUser = func(login, password string) {

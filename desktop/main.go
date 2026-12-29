@@ -176,7 +176,11 @@ func main() {
 	}
 	var left sync.WaitGroup // what others started on this computer ends at the same time
 	left.Go(h.remote.server.quit)
-	h.endSessions()
+	if h.remote.server.atBoot() { // Still runs on with no window, and so does what runs here
+		h.att.detachAll()
+	} else {
+		h.endSessions()
+	}
 	left.Wait()
 	h.remote.close()
 	h.windowClosed()

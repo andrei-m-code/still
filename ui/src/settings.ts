@@ -227,7 +227,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     type Kept = { can: boolean; on: boolean; boot?: boolean }
     const rows = ([
       ['on', tr('Open at login'), tr('Still opens by itself when you log in: your sessions come back, and what you share through Still Cloud can be reached again.')],
-      ['boot', tr('Share from startup'), tr('What you share through Still Cloud can be reached from the moment this computer starts, before anyone logs in, and while Still is closed. Your own sessions still come back when Still opens.')],
+      ['boot', tr('Share from startup'), tr('What you share through Still Cloud can be reached from the moment this computer starts, before anyone logs in, and while Still is closed. Your sessions run on when Still closes, and come back when the computer starts.')],
     ] as const).map(([key, label, hint]) => {
       const sw = h('button', { class: 'toggle', role: 'switch', 'aria-checked': 'false' })
       const show = (on: boolean) => { sw.classList.toggle('on', on); sw.setAttribute('aria-checked', String(on)) }

@@ -192,7 +192,7 @@ const (
 func (h *host) closesQuietly() bool {
 	desk.Lock()
 	defer desk.Unlock()
-	return h.hidden || !canAskToClose || desk.busy.Load() == 0 || desk.saved.QuitUnasked
+	return h.hidden || !canAskToClose || desk.busy.Load() == 0 || desk.saved.QuitUnasked || h.remote.server.atBoot()
 }
 
 // quit is Quit Still from the menu, and closing the window.

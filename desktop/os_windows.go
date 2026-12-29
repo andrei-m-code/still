@@ -128,3 +128,5 @@ func explorerSelect(path string) *syscall.SysProcAttr {
 
 // hold is the lock one Still takes for another to wait for: only Linux has a Still with no window (boot.go).
 func hold(string) *os.File { return nil }
+
+func tryHold(string) (*os.File, bool) { return nil, true }

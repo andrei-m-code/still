@@ -146,6 +146,9 @@ func (h *host) workspace() string { return filepath.Join(h.data, "workspace.json
 // as the reason why, which is no workspace: the page then leaves the file alone until its user says to start
 // over, where "" would be no file at all, and saved over at the first change.
 func (h *host) saved() string {
+	if h.remote != nil {
+		h.remote.server.mine() // a Still with no window may be writing it this moment
+	}
 	raw, err := os.ReadFile(h.workspace())
 	for i := 0; err != nil && !errors.Is(err, fs.ErrNotExist) && i < 20; i++ { // held for a moment, as while it is saved
 		time.Sleep(10 * time.Millisecond)
