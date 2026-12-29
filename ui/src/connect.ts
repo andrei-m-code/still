@@ -30,7 +30,7 @@ interface StateMsg {
   changes?: { kind: 'person' | 'project' | 'session'; id: string; value: any }[]
 }
 /** Where someone is: one entry for each of their open Stills. */
-export interface There { conn: number; person: string; project?: string; session?: string; file?: string; diff?: boolean; active?: number; on?: string; other?: boolean }
+export interface There { conn: number; person: string; project?: string; session?: string; file?: string; diff?: boolean; away?: boolean; active?: number; on?: string; other?: boolean }
 
 const hosts = (): Record<string, Host> => ws.hosts ?? {}
 
@@ -50,19 +50,33 @@ export const isOnline = (host: string | undefined): boolean => !!host && online.
  *  phone, which says what your computer has open; on a computer you are where its window is, and nowhere else. */
 const shows = (t: There, me: string | undefined): boolean => t.person !== me || (mobile && !!t.other)
 
+/** Where everyone on a server is, by connection. Someone whose window is out of sight is away (the user's wish: a
+ *  face that left with the window read as nobody there): they stay on what the last such window had open, and
+ *  only until a window of theirs shows something, which is then where they are. A device of your own is told as it is. */
+function places(host: string): There[] {
+  const all = here.get(host) ?? []
+  if (!all.some(t => t.away)) return all
+  const up = new Set(all.filter(t => !t.away && t.project).map(t => t.person)), last = new Map<string, There>()
+  for (const t of all) if (t.away && !t.other && !up.has(t.person) && (t.active ?? 0) >= (last.get(t.person)?.active ?? 0)) last.set(t.person, t)
+  return all.filter(t => !t.away || t.other || last.get(t.person) === t)
+}
+
+/** Whether someone else is away: where they show is what they left open, and their face is dimmed there. */
+export const isAway = (host: string, id: string): boolean => places(host).some(t => t.person === id && !!t.away && !t.other)
+
 /** The people who have a project open, other than you, and the ones looking at one of its sessions. */
 export function present(p: Project, sid?: string): string[] {
   const sh = p.shared
   if (!sh) return []
   const me = hosts()[sh.host]?.person
   const out = new Set<string>()
-  for (const t of here.get(sh.host) ?? []) if (shows(t, me) && t.project === sh.id && (!sid || t.session === sid)) out.add(t.person)
+  for (const t of places(sh.host)) if (shows(t, me) && t.project === sh.id && (!sid || t.session === sid)) out.add(t.person)
   return [...out]
 }
 
 /** Whether someone, or another device of yours, has a project of this computer in front now: Still doesn't restart by
- *  itself then. A window that is out of sight says no project. */
-export const visited = (): boolean => (here.get(beside.host) ?? []).some(t => !!t.project && (t.person !== hosts()[beside.host]?.person || !!t.other))
+ *  itself then. A window that is out of sight is away, and holds nothing off. */
+export const visited = (): boolean => (here.get(beside.host) ?? []).some(t => !!t.project && !t.away && (t.person !== hosts()[beside.host]?.person || !!t.other))
 
 /** What another device of yours is, as it says itself. */
 export function deviceOf(host: string, me: string): 'phone' | 'computer' | undefined {
@@ -126,10 +140,12 @@ export function whereabouts(p: Project): { id: string; name: string; what: strin
   if (!sh) return []
   const me = hosts()[sh.host]?.person
   const out = new Map<string, { id: string; name: string; what: string; sid?: string; rank: number }>()
-  for (const t of here.get(sh.host) ?? []) {
+  for (const t of places(sh.host)) {
     if (!shows(t, me) || t.project !== sh.id) continue
     const s = t.session ? sess(t.session) : undefined
-    const what = s ? (writers(s.id).includes(t.person) ? tr('typing in {name}', { name: s.name }) : tr('in {name}', { name: s.name }))
+    const away = !!t.away && !t.other, left = s?.name ?? (t.file ? basename(t.file) : '')
+    const what = away ? (left ? tr('away, with {name} open', { name: left }) : tr('away'))
+      : s ? (writers(s.id).includes(t.person) ? tr('typing in {name}', { name: s.name }) : tr('in {name}', { name: s.name }))
       : t.file ? (t.diff ? tr('looking at changes to {file}', { file: basename(t.file) }) : tr('reading {file}', { file: basename(t.file) })) : tr('in the project')
     // Of several devices, the one with something in front speaks for them.
     const rank = s ? 2 : t.file ? 1 : 0
@@ -172,7 +188,7 @@ export function readers(p: Project | undefined, path: string, diff = false): str
   if (!sh) return []
   const me = hosts()[sh.host]?.person
   const out = new Set<string>()
-  for (const t of here.get(sh.host) ?? []) {
+  for (const t of places(sh.host)) {
     if (!shows(t, me) || t.project !== sh.id || !t.file) continue
     if (reads(t.file, !!t.diff, path, diff)) out.add(t.person)
   }
@@ -827,27 +843,29 @@ function moved(host: string, data: { you?: number; here?: There[]; set?: There[]
 let onScreen: { path: string; diff: boolean } | undefined
 export function looking(at?: { path: string; diff: boolean }): void { onScreen = at; tell() }
 
-/** What is in front here, as others hear of it: a project, and in it a session, or a file or its changes. */
+/** What is in front here, as others hear of it: a project, and in it a session, or a file or its changes. A window
+ *  that is out of sight keeps it, and says that you are away (`tell`). */
 export function front(): { p?: Project; sid: string; file?: { path: string; diff: boolean } } {
-  // A window that is out of sight, or a phone in a pocket, has nothing in front.
-  const c = ws.active && !document.hidden ? ws.canvases[ws.active] : undefined
+  const c = ws.active ? ws.canvases[ws.active] : undefined
   const p = c?.project ? proj(c.project) : undefined
   const v = c && currentView(c)
   const s = v?.t === 's' && !onScreen ? sess(v.sid) : undefined
-  const file = document.hidden ? undefined : onScreen ?? (v && v.t !== 's' ? { path: v.path, diff: v.t === 'd' } : undefined)
+  const file = onScreen ?? (v && v.t !== 's' ? { path: v.path, diff: v.t === 'd' } : undefined)
   return { p, sid: s && sharedOn(s) === p?.shared?.host ? s.id : '', file }
 }
 
-/** Tells each server which of its projects, sessions and files is in front here, when that changes. */
+/** Tells each server which of its projects, sessions and files is in front here, when that changes, and whether this
+ *  window is out of sight (a phone's, in a pocket), so that you are away from it. A server from before that takes
+ *  you for there. */
 export function tell(): void {
-  const { p, sid, file } = front()
-  const now = `${p?.shared?.host ?? ''} ${p?.shared?.id ?? ''} ${sid} ${file?.diff ?? ''}${file?.path ?? ''} ${[...online].join(',')}`
+  const { p, sid, file } = front(), away = document.hidden
+  const now = `${p?.shared?.host ?? ''} ${p?.shared?.id ?? ''} ${sid} ${file?.diff ?? ''}${file?.path ?? ''} ${away} ${[...online].join(',')}`
   if (now === told) return
   told = now
   if (online.size) invalidate('sidebar', 'headers', 'presence') // your own face goes along
   for (const host of online) {
     const mineHere = p?.shared?.host === host
-    void rpc('presence.set', { host, project: mineHere ? p!.shared!.id : '', session: mineHere ? sid : '', file: mineHere ? file?.path ?? '' : '', diff: mineHere && !!file?.diff, active: Date.now(), on: mobile ? 'phone' : 'computer', deltas: true }).catch(() => {})
+    void rpc('presence.set', { host, project: mineHere ? p!.shared!.id : '', session: mineHere ? sid : '', file: mineHere ? file?.path ?? '' : '', diff: mineHere && !!file?.diff, away: mineHere && away, active: Date.now(), on: mobile ? 'phone' : 'computer', deltas: true }).catch(() => {})
   }
 }
 

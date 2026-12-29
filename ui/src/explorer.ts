@@ -4,7 +4,7 @@ import { changeFolder, newSession, openView } from './actions'
 import { boot, rpc, send } from './bridge'
 import { dragFrom, viewLabel } from './canvas'
 import { readers, reading } from './connect'
-import { face, ownFace } from './faces'
+import { ownFace, placed } from './faces'
 import { gitMarks } from './changes'
 import { currentView, focusedGroup, locate, vkey } from './layout'
 import { type ExplorerState, type Project, type View,cv, hostOf, invalidate, local, person, proj, visibleProjects, rootById, save, sess, tildify, ws } from './store'
@@ -35,7 +35,7 @@ const rootPath = (id: string): string | undefined => (id === '~' ? boot.home : r
 /** The faces of whoever is reading a file of a shared project, or something under a folder that is folded. */
 export function readerFaces(p: Project | undefined, path: string, diff = false): HTMLElement[] {
   const own = reading(p, path, diff) ? ownFace(p) : null
-  return [...(own ? [own] : []), ...readers(p, path, diff).slice(0, 3).map(id => face(p!.shared!.host, id, tr('{name} is {what}', { name: person(p!.shared!.host, id), what: diff ? tr('looking at these changes') : path.endsWith('/') ? tr('reading in here') : tr('reading this') })))]
+  return [...(own ? [own] : []), ...readers(p, path, diff).slice(0, 3).map(id => placed(p!.shared!.host, id, tr('{name} is {what}', { name: person(p!.shared!.host, id), what: diff ? tr('looking at these changes') : path.endsWith('/') ? tr('reading in here') : tr('reading this') })))]
 }
 const rootName = (id: string): string => (id === '~' ? '~' : rootById(id)?.root.name ?? '')
 

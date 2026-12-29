@@ -1,7 +1,7 @@
 // Screens, one on another, and the pieces they are made of.
 
 import { type Session, isLive, isWorking, lastRun, mine, online, person, proj, rt, ws } from '../../../ui/src/store'
-import { deviceOf, present } from '../../../ui/src/connect'
+import { deviceOf, isAway, present } from '../../../ui/src/connect'
 import { bubble, ownerFace } from '../../../ui/src/faces'
 import { h, icon, kindIcon, timeAgo } from '../../../ui/src/ui'
 import { doing, glance } from './glance'
@@ -111,7 +111,8 @@ export function face(host: string, id: string, cls = '', initials = false): HTML
   const on = !initials && id === ws.hosts?.[host]?.person ? deviceOf(host, id) : undefined
   if (on) return h('span', { class: 'face me ' + cls, title: on === 'phone' ? tr('You, on your other phone') : tr('You, on your computer') }, icon(on))
   const name = person(host, id)
-  return bubble(name, id, ws.hosts?.[host]?.people?.[id]?.avatar, name, cls)
+  // Away, they are dimmed on what they left open.
+  return bubble(name, id, ws.hosts?.[host]?.people?.[id]?.avatar, name, !initials && isAway(host, id) ? cls + ' away' : cls)
 }
 
 /** Whether its agent is on a turn, as far as the phone knows. */

@@ -1,6 +1,6 @@
 // People as bubbles: their picture, or their initials on a color of their own, wherever they are.
 
-import { front, isOnline, present, sharedOn, writers } from './connect'
+import { front, isAway, isOnline, present, sharedOn, writers } from './connect'
 import { type Project, type Session, mine, person, proj, sess, ws } from './store'
 import { h } from './ui'
 import { tr } from './words'
@@ -25,6 +25,13 @@ export function face(host: string, id: string | undefined, title: string, cls = 
   return bubble(person(host, id), id ?? '', ws.hosts?.[host]?.people?.[id ?? '']?.avatar, title, cls)
 }
 
+/** Someone where they are, with what to say of them there. Away, they are dimmed on what they left open, and
+ *  the bubble says so unless what is `said` of them does already. */
+export function placed(host: string, id: string, title: string, said = false): HTMLElement {
+  const away = isAway(host, id)
+  return face(host, id, away && !said ? tr('{name} is away', { name: person(host, id) }) : title, away ? 'away' : '')
+}
+
 /** You, on what you have in front yourself, as others see you there. It is there at once and doesn't pop in. */
 export function ownFace(p: Project | undefined): HTMLElement | null {
   const host = p?.shared?.host, h_ = ws.hosts?.[host ?? '']
@@ -39,7 +46,7 @@ export function lookers(sid: string): HTMLElement[] {
   const p = proj(sess(sid)?.project)
   if (!p?.shared) return []
   const host = p.shared.host, who = writers(sid)
-  const faces = [...new Set([...present(p, sid), ...who])].slice(0, 3).map(id => face(host, id, tr('{name} is here', { name: person(host, id) })))
+  const faces = [...new Set([...present(p, sid), ...who])].slice(0, 3).map(id => placed(host, id, tr('{name} is here', { name: person(host, id) })))
   const own = front().sid === sid ? ownFace(p) : null
   if (own) faces.unshift(own)
   return who.length ? [...faces, h('span', { class: 'dots', title: typingWords(host, who, who.length) }, h('i'), h('i'), h('i'))] : faces

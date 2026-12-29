@@ -9,7 +9,7 @@ import {
 import { boot, rpc } from './bridge'
 import { accountHost } from './account'
 import { stopSharing } from './admin'
-import { bubble, face, ownFace, sessionFaces, stack } from './faces'
+import { bubble, ownFace, placed, sessionFaces, stack } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, cloudState, front, invite, isOnline, pauseProject, present, shareHere, speakFor, whereabouts } from './connect'
@@ -984,7 +984,7 @@ function renderSessions(): void {
       p.shared && (p.own || !grouped || p.paused) ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: sharedFrom(p) }, icon('people')) : null,
       // A click on one goes where they are. Where that is shows in the bubble, since a row that looks the same keeps its handlers.
       stack([own, ...elsewhere.slice(0, 4).map(w => {
-        const f = face(p.shared!.host, w.id, tr('{name} is {what}', { name: w.name, what: w.what }))
+        const f = placed(p.shared!.host, w.id, tr('{name} is {what}', { name: w.name, what: w.what }), true)
         f.dataset.go = w.sid ?? ''
         f.onclick = () => { if (w.sid) openView({ t: 's', sid: w.sid }) }
         return f

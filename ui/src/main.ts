@@ -8,7 +8,7 @@ import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
 import * as connect from './connect'
 import { explorer } from './explorer'
-import { face } from './faces'
+import { placed } from './faces'
 import { commandFor, keyLabel, leftToTerminal } from './keymap'
 import { buildSidebar, toggleSidebar } from './sidebar'
 import { applyTheme, openSettings, sayTitles, setTheme } from './settings'
@@ -66,7 +66,7 @@ function peopleStack(p: store.Project): HTMLElement | '' {
       { sep: true },
       ...[...new Set(at.map(w => w.id))].map(id => messageItem(p.shared!.host, id)),
     ]) },
-    ...at.slice(0, 4).map(w => face(p.shared!.host, w.id, tr('{name} is {what}', { name: w.name, what: w.what }))),
+    ...at.slice(0, 4).map(w => placed(p.shared!.host, w.id, tr('{name} is {what}', { name: w.name, what: w.what }), true)),
     at.length > 4 ? h('span', { class: 'face more' }, `+${at.length - 4}`) : null)
 }
 
