@@ -20,7 +20,7 @@ import (
 	"github.com/andrei-m-code/still/shared/runs"
 )
 
-const version = "0.0.7"
+const version = "0.0.8"
 
 type host struct {
 	custom bool   // STILL_DATA_DIR points a development copy at separate data
