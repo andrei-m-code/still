@@ -883,6 +883,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   s.runs.push(rec)
   prune([s])
   t.colors()
+  for (const t of s.tasks ?? []) if (t.kind === 'agent') agentNames.set(t.id, t.label) // Claude may take one up again
   s.tasks = undefined
   runToSid.set(rec.id, sid)
   r.state = 'starting'
@@ -1207,6 +1208,27 @@ export function promptText(t: TermView): string | null | undefined {
   }
 }
 
+/** What Claude suggests to write next: it stands in gray where one would type, as its hints do, and Tab takes it. */
+export function suggested(t: TermView): string {
+  const b = t.term.buffer.active, words = (y: number) => b.getLine(y)?.translateToString(true) ?? ''
+  let y = b.length - 1
+  while (y > 0 && b.length - y < 60 && !/^❯/.test(words(y))) y--
+  const all = [words(y).replace(/^❯\s*/, '')]
+  while (++y < b.length && words(y).trim() && !/^\s*─/.test(words(y))) all.push(words(y).trim())
+  const text = all.join(' ').trim()
+  return /^(Try ["“]|Press |Message @)/.test(text) ? '' : text
+}
+
+/** Whether Claude has ended its turn and waits for its subagents, which Esc doesn't reach. Its title goes on turning, but
+ *  the line over its prompt says so. */
+export function awaitsHelpers(t: TermView): boolean {
+  const b = t.term.buffer.active, words = (y: number) => b.getLine(y)?.translateToString(true) ?? ''
+  let y = b.length - 1
+  while (y > 0 && b.length - y < 60 && !/^❯/.test(words(y))) y--
+  do y--; while (y > 0 && /^[\s─]*(─.*)?$/.test(words(y)))
+  return /^\S Waiting for \d+ background/.test(words(y))
+}
+
 export const promptEmpty = (t: TermView): boolean => promptText(t) === ''
 
 // Typing into a session that asks for you answers it: Claude sends no event when a prompt is declined, nor
@@ -1446,15 +1468,18 @@ function agyLine(s: Session, d: any): void {
   if (tasks || look(sid) !== was || r.effort !== effort) { invalidate('sidebar', 'headers'); syncBadge() }
 }
 
-/** The subagents it lists, as the session's background tasks. They have no ids: what tells them apart is their
- *  place in the list and what they are for. */
+/** The subagents it lists, as the session's background tasks. They have no ids, and the list changes its
+ *  order: what tells them apart is what they are for, and between two of the same, which comes first. */
 function agyTasks(s: Session, list: any[]): boolean {
   const had = s.tasks ?? [], now = Date.now()
   let changed = false
   const seen = new Set<string>()
-  list.slice(0, 40).forEach((a, i) => {
+  list.slice(0, 40).forEach(a => {
     // Its role is often the whole of what it was told.
-    const role = str(a?.role), label = (role.length > 80 ? role.slice(0, 79).trimEnd() + '…' : role) || str(a?.name) || tr('Agent'), id = `${i} ${label}`, on = str(a?.status) !== 'completed'
+    const role = str(a?.role), label = (role.length > 80 ? role.slice(0, 79).trimEnd() + '…' : role) || str(a?.name) || tr('Agent'), on = str(a?.status) !== 'completed'
+    let n = 0
+    while (seen.has(`${n} ${label}`)) n++
+    const id = `${n} ${label}`
     seen.add(id)
     const t = had.find(x => x.id === id)
     if (!t) { if (on) { had.push({ id, kind: 'agent', label, detail: str(a?.model) || undefined, state: 'running', started: now }); changed = true } }
@@ -1838,6 +1863,7 @@ function look(sid: string): string {
   return `${r.state} ${r.agent} ${r.unseen} ${r.attn?.kind} ${r.attn?.acked} ${r.attn?.msg}`
 }
 const pendingAgents = new Map<string, string[]>()
+const agentNames = new Map<string, string>() // by the subagent's id, when that was heard before it started
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 /** Follows the background shells and subagents a Claude session starts. Returns whether anything changed. */
@@ -1878,6 +1904,11 @@ function trackTasks(s: Session, ev: any): boolean {
       }
       if (agentTool && str(res.agentId)) {
         const t = find(res.agentId)
+        if (!t && str(inp.description)) { // several start at once, and what is said of one may come before its start
+          const q = pendingAgents.get(s.id) ?? [], i = q.indexOf(inp.description)
+          if (i >= 0) q.splice(i, 1)
+          agentNames.set(res.agentId, inp.description)
+        }
         if (t) {
           t.label = str(inp.description) || t.label
           t.out = str(res.outputFile) || t.out
@@ -1891,8 +1922,9 @@ function trackTasks(s: Session, ev: any): boolean {
       const id = str(d.agent_id)
       if (!id) return false
       // Subagent transcripts sit next to the session's: <session>/subagents/agent-<id>.jsonl
-      const parent = str(d.transcript_path).replace(/\.jsonl$/, '')
-      add({ id, kind: 'agent', label: pendingAgents.get(s.id)?.shift() || str(d.agent_type) || tr('Agent'), detail: str(d.agent_type), out: parent ? `${parent}/subagents/agent-${id}.jsonl` : undefined })
+      const parent = str(d.transcript_path).replace(/\.jsonl$/, ''), was = find(id)
+      if (was && was.state !== 'running') { was.state = 'running'; was.started = at; was.ended = undefined } // taken up again
+      add({ id, kind: 'agent', label: agentNames.get(id) || pendingAgents.get(s.id)?.shift() || str(d.agent_type) || tr('Agent'), detail: str(d.agent_type), out: parent ? `${parent}/subagents/agent-${id}.jsonl` : undefined })
       return true
     }
     case 'SubagentStop':

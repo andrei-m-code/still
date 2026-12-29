@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -29,4 +31,16 @@ func TestAntigravityAnswers(t *testing.T) {
 	if agyQuota([]byte("sign in first"), time.Now()) != nil {
 		t.Error("usage without an answer")
 	}
+}
+
+// Its skills are offered as commands: the project's, then the person's own.
+func TestAgentCommands(t *testing.T) {
+	h := fixture(t, map[string]string{
+		"p/.git/HEAD":                         "ref",
+		"p/.agents/skills/ship/SKILL.md":      "---\ndescription: Send it out\n---\n",
+		".gemini/config/skills/look/SKILL.md": "---\ndescription: Look at it\n---\n",
+	})
+	args, _ := json.Marshal(map[string]string{"kind": "agy", "cwd": filepath.Join(h.home, "p")})
+	same(t, "commands", ask(t, h, "agent.commands", string(args)), `[{"name":"/ship","about":"Send it out"},{"name":"/look","about":"Look at it"}]`)
+	same(t, "a shell has none", ask(t, h, "agent.commands", `{"kind":"shell","cwd":""}`), `[]`)
 }

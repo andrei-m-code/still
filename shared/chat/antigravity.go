@@ -73,7 +73,14 @@ func ReadAntigravity(path string, from, tail int) map[string]any {
 			if a := agyAnswers(t); len(a) > 0 {
 				e["answers"] = a
 			}
+			if strings.HasPrefix(t, "Created the following subagent") {
+				e = helper(fmt.Sprint(int(step)), between(t, `"conversationId":  "`, `"`), "running", 0, "")
+			}
 			entry(e)
+		case "SYSTEM_MESSAGE": // a subagent says so when it is done; a command is a task of the conversation's, with a / in its name
+			if from := between(content, " sender=", " "); from != "" && from != "system" && !strings.Contains(from, "/") {
+				entry(helper("", from, "done", 0, between(content, " content=", "</SYSTEM_MESSAGE>")))
+			}
 		}
 	}
 	a := map[string]any{"entries": entries, "next": start + last + 1, "reset": reset}

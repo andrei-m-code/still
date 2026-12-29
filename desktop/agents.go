@@ -12,6 +12,7 @@ import (
 	"github.com/andrei-m-code/still/shared/chat"
 	"github.com/andrei-m-code/still/shared/proc"
 	"github.com/andrei-m-code/still/shared/runs"
+	"github.com/andrei-m-code/still/shared/slash"
 )
 
 // agentCall answers such a request. ok is false for any other.
@@ -57,6 +58,9 @@ func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, er
 		return h.agyUsage(), true, nil
 	case "agy.models":
 		return h.agyModels(), true, nil
+	case "agent.commands": // of a session here, as above
+		a := arg[struct{ Kind, Cwd string }](raw)
+		return slash.Asker{Dir: native(a.Cwd), Home: h.home, Env: h.env.For(false, nil), Version: version, Which: h.program}.List(a.Kind), true, nil
 	case "agy.session":
 		return h.agySession(raw), true, nil
 	case "shells.busy":

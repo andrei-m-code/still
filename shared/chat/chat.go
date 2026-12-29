@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,7 +27,8 @@ func Of(kind, path string, from, tail int) map[string]any {
 }
 
 // Read returns the conversation in the transcript (JSONL) at path from byte offset from: prompts, replies,
-// tool calls (with what an edit took out and put in, the questions asked and the plans and tasks made) and
+// tool calls (with what an edit took out and put in, the questions asked and the plans and tasks made), how the
+// subagents it started are doing (an "agent" on a result: its id, its state and how long it took in "ms") and
 // short tool results, and the "model" that answered last. "next" is where the following read starts. With tail above 0, a first
 // read takes only that much of the end, and "more" says there is something before it.
 func Read(path string, from, tail int) map[string]any {
@@ -88,6 +90,10 @@ func Read(path string, from, tail int) map[string]any {
 		}
 		// What is typed while Claude works waits in a queue, and is kept as a record of its own.
 		if a := object(o["attachment"]); kind == "attachment" && text(a["type"]) == "queued_command" {
+			if e := notice(text(a["prompt"])); e != nil {
+				entry(e)
+				continue
+			}
 			if text(a["commandMode"]) == "prompt" && human(a) {
 				if t, ok := a["prompt"].(string); ok {
 					say("u", t)
@@ -96,6 +102,10 @@ func Read(path string, from, tail int) map[string]any {
 					say("u", text(object(v)["text"]))
 				}
 			}
+			continue
+		}
+		if from := object(o["origin"]); text(from["kind"]) == "peer" && flag(from["handback"]) { // what a subagent came back with
+			entry(helper("", text(from["from"]), "", 0, text(from["handbackReportText"])))
 			continue
 		}
 		msg := object(o["message"])
@@ -112,6 +122,8 @@ func Read(path string, from, tail int) map[string]any {
 		if t, ok := msg["content"].(string); ok {
 			if theirs {
 				say(role, t)
+			} else if e := notice(t); e != nil {
+				entry(e)
 			}
 			continue
 		}
@@ -167,11 +179,73 @@ func Read(path string, from, tail int) map[string]any {
 				if answers := object(object(o["toolUseResult"])["answers"]); len(answers) > 0 {
 					e["answers"] = answers
 				}
+				if id := text(object(o["toolUseResult"])["resumedAgentId"]); id != "" { // one that had ended was written to
+					e["agent"] = map[string]any{"id": id, "state": "running"}
+				}
+				if h := started(object(o["toolUseResult"]), text(b["tool_use_id"])); h != nil {
+					e = h
+				}
 				entry(e)
 			}
 		}
 	}
 	return answer(start + last + 1)
+}
+
+// helper is a result that says how a subagent is doing: by the call that started it, by its own id, or both.
+func helper(call, id, state string, ms float64, said string) map[string]any {
+	a := map[string]any{"id": id}
+	if state != "" {
+		a["state"] = state
+	}
+	if ms > 0 {
+		a["ms"] = int64(ms)
+	}
+	return map[string]any{"r": "res", "id": call, "err": false, "t": cut(clean(said), 12000), "agent": a}
+}
+
+// started is the result of a call for a subagent: one that runs on in the background has only been sent off, and
+// what Claude is told of that is nothing to show.
+func started(r map[string]any, call string) map[string]any {
+	id := text(r["agentId"])
+	switch text(r["status"]) {
+	case "async_launched":
+		return helper(call, id, "running", 0, "")
+	case "completed":
+		said := text(object(r["handbackReport"])["text"])
+		for _, p := range array(r["content"]) {
+			if t := text(object(p)["text"]); said == "" {
+				said = t
+			}
+		}
+		ms, _ := r["totalDurationMs"].(float64)
+		return helper(call, id, "done", ms, said)
+	}
+	return nil
+}
+
+// notice reads what Claude Code tells Claude of a subagent in the background. One that waits for something of its
+// own isn't over. Its report is in the notice, or comes as a message of its own.
+func notice(s string) map[string]any {
+	about := between(s, "<summary>", "</summary>")
+	if !strings.HasPrefix(s, "<task-notification>") || !strings.HasPrefix(about, `Agent "`) && !strings.HasPrefix(about, `Background agent "`) {
+		return nil
+	}
+	state := "running"
+	switch status := between(s, "<status>", "</status>"); {
+	case status == "failed":
+		state = "failed"
+	case status == "stopped" || status == "killed":
+		state = "stopped"
+	case strings.HasSuffix(about, `" finished`):
+		state = "done"
+	}
+	said := between(s, "<result>", "</result>")
+	if state == "running" || strings.HasPrefix(said, "This agent's report was delivered to you") {
+		said = ""
+	}
+	ms, _ := strconv.ParseFloat(between(s, "<duration_ms>", "</duration_ms>"), 64)
+	return helper(between(s, "<tool-use-id>", "</tool-use-id>"), between(s, "<task-id>", "</task-id>"), state, ms, said)
 }
 
 // load reads a transcript from byte offset from, or with tail above 0 a first time its end alone (short). start is

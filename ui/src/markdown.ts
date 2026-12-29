@@ -5,7 +5,7 @@ import { highlight } from './highlight'
 import { h, icon, toast } from './ui'
 import { tr } from './words'
 
-const TOKEN = /`([^`\n]+)`|\*\*([^\n]+?)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()"'`]*[^\s<>()"'`.,;:!?])/g
+const TOKEN = /``(?!`)([^\n]+?)``(?!`)|`([^`\n]+)`|\*\*([^\n]+?)\*\*|\[([^\]\n]+)\]\(((?:https?|file):\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()"'`]*[^\s<>()"'`.,;:!?])/g
 
 /** What a language is called after ```, as the ending its files have, where the two differ. */
 const ENDS: Record<string, string> = {
@@ -34,13 +34,13 @@ export function inline(s: string, plain = false): (Node | string)[] {
   const out: (Node | string)[] = []
   let at = 0
   for (const m of s.matchAll(TOKEN)) {
-    if (plain && m[5] === undefined) continue
+    if (plain && m[6] === undefined) continue
     out.push(s.slice(at, m.index))
     at = m.index + m[0].length
-    if (m[1] !== undefined) out.push(h('code', null, m[1]))
-    else if (m[2] !== undefined) out.push(h('strong', null, ...inline(m[2])))
-    else if (m[3] !== undefined) out.push(link(m[4], m[3]))
-    else out.push(link(m[5], m[5]))
+    if (m[1] !== undefined || m[2] !== undefined) out.push(h('code', null, m[2] ?? m[1].trim())) // code with a backtick in it stands in two
+    else if (m[3] !== undefined) out.push(h('strong', null, ...inline(m[3])))
+    else if (m[4] !== undefined) out.push(m[5].startsWith('file:') ? h('span', { title: m[5].slice(7) }, ...inline(m[4])) : link(m[5], m[4])) // Antigravity links every file it names
+    else out.push(link(m[6], m[6]))
   }
   out.push(s.slice(at))
   return out
