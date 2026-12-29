@@ -409,7 +409,7 @@ export class Reader {
   private grow(): void {
     // In gray, after what is written: what a command takes, or in an empty box what Claude suggests.
     const idea = !this.box.value && !this.held.length ? this.idea : '', more = idea || (this.agent ? this.offer.hint(this.box.value) : '')
-    this.shape.replaceChildren(this.box.value + '\u200b', more ? h('span', { class: 'reader-more' }, more, idea ? h('kbd', null, 'Tab') : null) : '') // a last, empty line counts too
+    this.shape.replaceChildren(h('span', null, this.box.value + '\u200b'), more ? h('span', { class: 'reader-more' }, more, idea ? h('kbd', null, 'Tab') : null) : '') // a last, empty line counts too
     this.shape.parentElement?.classList.toggle('idea', !!idea)
     const says = idea || this.says
     if (this.box.placeholder !== says) this.box.placeholder = says

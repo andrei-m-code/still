@@ -1481,11 +1481,14 @@ button.talk-ref:hover { background: var(--press); }
 /* The words, over a copy of them that nobody sees and that gives the box its height. */
 .reader-text { position: relative; margin: 0 8px; }
 .reader-shape, .reader-box textarea { padding: 0; border: 0; font: 15px/23px var(--ui); letter-spacing: -.009em; white-space: pre-wrap; overflow-wrap: break-word; }
-.reader-shape { min-height: 23px; max-height: min(276px, 40vh); overflow: hidden; visibility: hidden; }
+.reader-shape { min-height: 23px; max-height: min(276px, 40vh); overflow: hidden; }
+/* The words alone are hidden, not what stands around them: WebKit doesn't repaint a hidden block when something visible in
+   it comes or goes, and the gray text stayed on the screen under the next. */
+.reader-shape > :not(.reader-more) { visibility: hidden; }
 .reader-box textarea { position: absolute; inset: 0; width: 100%; height: 100%; outline: 0; resize: none; background: none; color: var(--text); caret-color: var(--accent); overscroll-behavior: contain; }
 .reader-box textarea::placeholder { color: var(--text3); }
 /* In gray after the words: what a command takes, or in an empty box what Claude suggests, which Tab takes. */
-.reader-more { visibility: visible; color: var(--text3); }
+.reader-more { color: var(--text3); }
 .reader-more kbd { display: inline-block; margin-left: 9px; padding: 0 6px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--sep-strong); font: 500 11px/17px var(--ui); letter-spacing: 0; color: var(--text2); vertical-align: 1.5px; }
 .reader-text.idea textarea::placeholder { color: transparent; }
 /* The agent's commands, over the box while one is typed. */

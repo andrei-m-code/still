@@ -336,7 +336,7 @@ function write(text: string): void {
 
 function grow(): void {
   // A copy of the words gives the box its height: measured by shrinking it, it would pull the messages along.
-  shape.textContent = input.value + '\u200b'
+  shape.replaceChildren(h('span', null, input.value + '\u200b'))
   if (input.selectionEnd === input.value.length) input.scrollTop = input.scrollHeight
   go.classList.toggle('ready', !!input.value.trim() || !!draft().ref)
   if (stick) list.scrollTop = list.scrollHeight
