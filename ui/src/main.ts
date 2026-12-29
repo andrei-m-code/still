@@ -2,7 +2,7 @@
 
 import { activate, reconcile, refreshRootInfo } from './actions'
 import * as actions from './actions'
-import { boot as bootInfo, keepsAwake, native, rpc, send, windows, pc, computer, fileManager } from './bridge'
+import { boot as bootInfo, keepsAwake, native, rpc, send, windows, pc } from './bridge'
 import { boardControls, renderCanvas } from './canvas'
 import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
@@ -11,13 +11,14 @@ import { explorer } from './explorer'
 import { face } from './faces'
 import { commandFor, keyLabel, leftToTerminal } from './keymap'
 import { buildSidebar, toggleSidebar } from './sidebar'
-import { applyTheme, openSettings, setTheme } from './settings'
+import { applyTheme, openSettings, sayTitles, setTheme } from './settings'
 import * as store from './store'
 import { cv, invalidate, on, proj, rootById, tildify, ws } from './store'
 import { messageItem, startTalk, talkButton } from './talkpanel'
 import { terms } from './term'
 import * as transfer from './transfer'
 import { alert, h, ibtn, icon, menuAt } from './ui'
+import { tr } from './words'
 
 // ------------------------------------------------------------ toolbar
 
@@ -26,7 +27,7 @@ function renderToolbar(): void {
   const c = cv()
   const p = c?.project ? proj(c.project) : undefined
   const r = p?.roots[0]
-  const sub = c && !p ? 'Canvas' : ''
+  const sub = c && !p ? tr('Canvas') : ''
   const switcher = () => {
     const items = [
       ...store.visibleProjects().map(x => ({ label: x.name, checked: c?.id === x.canvas, run: () => activate(x.canvas) })),
@@ -36,8 +37,8 @@ function renderToolbar(): void {
     return items
   }
   tb.replaceChildren(
-    ibtn('sidebar', `${ws.sidebar.hidden ? 'Show' : 'Hide'} Sidebar  ${keyLabel('toggleSidebar')}`, () => toggleSidebar()),
-    c ? h('button', { class: 'title tbtn', title: `${r ? tildify(r.path) + '\n' : ''}Switch project or canvas`, onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
+    ibtn('sidebar', `${ws.sidebar.hidden ? tr('Show Sidebar') : tr('Hide Sidebar')}  ${keyLabel('toggleSidebar')}`, () => toggleSidebar()),
+    c ? h('button', { class: 'title tbtn', title: (r ? tildify(r.path) + '\n' : '') + tr('Switch project or canvas'), onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
       h('b', null, c.name), sub ? h('span', null, sub) : null, r?.git?.branch ? h('span', null, r.git.branch) : null, icon('updown', 'dim')) : h('span'),
     h('div', { class: 'drag', 'data-drag': '1' }),
     p?.shared ? peopleStack(p) : '',
@@ -45,7 +46,7 @@ function renderToolbar(): void {
     store.shown('btn.awake') && keepsAwake ? awakeControl() : '',
     c?.grid && c.project ? boardControls(c) : '',
     p && c ? viewSwitch(c, p.id) : '',
-    h('button', { class: 'search-pill', onclick: () => runCommand('findSession') }, icon('search'), 'Search', h('kbd', null, keyLabel('findSession'))),
+    h('button', { class: 'search-pill', onclick: () => runCommand('findSession') }, icon('search'), tr('Search'), h('kbd', null, keyLabel('findSession'))),
   )
   fitToolbar()
 }
@@ -54,13 +55,13 @@ function renderToolbar(): void {
 function peopleStack(p: store.Project): HTMLElement | '' {
   const at = connect.whereabouts(p)
   if (!at.length) return ''
-  return h('button', { class: 'people-stack', 'data-at': p.id, title: at.map(w => `${w.name} is ${w.what}`).join('\n'), 'aria-label': `${at.length} here: ${at.map(w => w.name).join(', ')}`,
+  return h('button', { class: 'people-stack', 'data-at': p.id, title: at.map(w => tr('{name} is {what}', { name: w.name, what: w.what })).join('\n'), 'aria-label': tr('{n} here: {names}', { n: at.length, names: at.map(w => w.name).join(', ') }),
     onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, [
       ...at.map(w => ({ label: w.name, note: w.what, run: () => { if (w.sid) actions.openView({ t: 's', sid: w.sid }); else activate(p.canvas) } })),
       { sep: true },
       ...[...new Set(at.map(w => w.id))].map(id => messageItem(p.shared!.host, id)),
     ]) },
-    ...at.slice(0, 4).map(w => face(p.shared!.host, w.id, `${w.name} is ${w.what}`)),
+    ...at.slice(0, 4).map(w => face(p.shared!.host, w.id, tr('{name} is {what}', { name: w.name, what: w.what }))),
     at.length > 4 ? h('span', { class: 'face more' }, `+${at.length - 4}`) : null)
 }
 
@@ -84,7 +85,7 @@ function awakeControl(): HTMLElement {
   const st = ws.settings, on = !!st.awake, always = st.awakeWhen === 'always', held = store.keptAwake()
   // Each note fits on one line, so the two choices come out the same height.
   const when = (label: string, note: string, v: boolean) => ({ label, note, checked: always === v, run: () => actions.setAwake(true, v) })
-  const tip = 'Keep Awake\n' + (held ? `Keeping the ${computer} awake` : on ? `On: keeps the ${computer} awake while an agent works` : `Keeps the ${computer} from going to sleep by itself`)
+  const tip = tr('Keep Awake') + '\n' + (held ? tr('Keeping the {computer} awake') : on ? tr('On: keeps the {computer} awake while an agent works') : tr('Keeps the {computer} from going to sleep by itself'))
   const cup = icon('cup')
   for (const d of ['M5.6 4.4c-.55-.65.55-1.1 0-2', 'M8.3 4.4c-.55-.65.55-1.1 0-2']) {
     const steam = document.createElementNS('http://www.w3.org/2000/svg', 'path')
@@ -93,33 +94,33 @@ function awakeControl(): HTMLElement {
     cup.append(steam)
   }
   return h('div', { class: 'awake' + (on ? ' on' : '') + (held ? ' held' : '') },
-    h('button', { class: 'awake-sw', 'aria-pressed': String(on), 'aria-label': 'Keep Awake', title: `${tip}  ${keyLabel('toggleAwake')}`.trim(),
+    h('button', { class: 'awake-sw', 'aria-pressed': String(on), 'aria-label': tr('Keep Awake'), title: `${tip}  ${keyLabel('toggleAwake')}`.trim(),
       onclick: () => actions.setAwake(!on) }, cup),
-    h('button', { class: 'awake-when', 'aria-label': 'Keep awake when', title: `Keep awake: ${always ? 'always' : 'while an agent works'}`,
+    h('button', { class: 'awake-when', 'aria-label': tr('Keep awake when'), title: always ? tr('Keep awake: always') : tr('Keep awake: while an agent works'),
       onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, [
-        { label: `Keep the ${computer} Awake`, header: true },
-        when('While Working', 'Only while an agent is on a turn', false),
-        when('Always', 'The whole time Still is open', true),
-        ...(pc ? [] : [{ sep: true }, { label: 'Keep Running with the Lid Closed', note: 'On power; on battery the Mac sleeps', checked: !!st.awakeLid,
+        { label: tr('Keep the {computer} Awake'), header: true },
+        when(tr('While Working'), tr('Only while an agent is on a turn'), false),
+        when(tr('Always'), tr('The whole time Still is open'), true),
+        ...(pc ? [] : [{ sep: true }, { label: tr('Keep Running with the Lid Closed'), note: tr('On power; on battery the Mac sleeps'), checked: !!st.awakeLid,
           run: () => { st.awakeLid = !st.awakeLid || undefined; store.save(); store.syncBadge(); store.invalidate('toolbar') } }]),
         { sep: true },
-        { label: 'Keep Awake Settings…', run: () => openSettings('general', `Keep ${computer} awake`) },
+        { label: tr('Keep Awake Settings…'), run: () => openSettings('general', tr('Keep {computer} awake')) },
       ]) },
-      h('span', null, always ? 'Always' : 'While Working'), icon('down')))
+      h('span', null, always ? tr('Always') : tr('While Working')), icon('down')))
 }
 
-/** Panes or windows for the project in front. Windows need an agent session to show. */
+/** Panes or windows for the project in front. Windows need a session to show. */
 function viewSwitch(c: store.Canvas, projectId: string): HTMLElement {
   const on = !!c.grid, key = keyLabel('toggleWindows')
   const none = !on && !actions.windowSessions(projectId).length
   const b = (icn: string, label: string, sel: boolean, off = false) => {
     const el = h('button', { class: sel ? 'on' : '', role: 'radio', 'aria-checked': String(sel), 'aria-label': label,
-      title: off ? 'Show sessions as windows (needs an agent session)' : sel ? label : `${label}  ${key}`,
+      title: off ? tr('Show sessions as windows (needs a session)') : sel ? label : `${label}  ${key}`,
       onclick: () => { if (!sel) actions.setWindows(c, !on) } }, icon(icn), label)
     el.disabled = off
     return el
   }
-  return h('div', { class: 'seg view-switch', role: 'radiogroup', 'aria-label': 'View' }, b('canvas', 'Standard', !on), b('windows', 'Windows', on, none))
+  return h('div', { class: 'seg view-switch', role: 'radiogroup', 'aria-label': tr('View~mode') }, b('canvas', tr('Standard'), !on), b('windows', tr('Windows'), on, none))
 }
 
 // ------------------------------------------------------------ window drag regions
@@ -213,9 +214,9 @@ native.focus = on => {
 /** A saved workspace that couldn't be read is left as it is, and nothing is saved over it until this is answered. */
 async function askStartOver(): Promise<void> {
   for (;;) {
-    const r = await alert('Still couldn’t read what it had saved',
-      'What it kept of your projects, sessions and layout is damaged, or a newer Still wrote it. It is left as it is, and nothing is saved until you start over, which replaces it.',
-      bootInfo.web ? ['Start Over', 'Cancel'] : ['Start Over', `Show in ${fileManager}`, 'Cancel'], 0)
+    const r = await alert(tr('Still couldn’t read what it had saved'),
+      tr('What it kept of your projects, sessions and layout is damaged, or a newer Still wrote it. It is left as it is, and nothing is saved until you start over, which replaces it.'),
+      bootInfo.web ? [tr('Start Over'), tr('Cancel')] : [tr('Start Over'), tr('Show in {fileManager}'), tr('Cancel')], 0)
     if (r === 0) store.startOver()
     if (r !== 1 || bootInfo.web) return
     void rpc('reveal', { path: bootInfo.runs }) // the data folder: workspace.json is beside it
@@ -247,6 +248,7 @@ function boot(): void {
   renderCanvas()
   syncDrag()
   rpc<{ fullscreen: boolean }>('ready').then(s => { document.body.classList.toggle('fullscreen', !!s?.fullscreen); syncDrag() }).catch(() => {})
+  sayTitles()
   if (store.unreadable()) void askStartOver()
   // Servers are asked for at once: what ran on this computer is brought back one session after another, and a
   // team's sessions don't wait for that.

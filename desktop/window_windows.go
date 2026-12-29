@@ -146,13 +146,13 @@ func setBadge(w *application.WebviewWindow) {
 
 // ---------------------------------------------------------------- the notice on closing
 
-func closeNotice(w *application.WebviewWindow, busy int) (choice closing, dontAsk bool) {
+func closeNotice(w *application.WebviewWindow, words notice) (choice closing, dontAsk bool) {
 	if w.IsMinimised() { // its dialog would be out of sight with it
 		w.UnMinimise()
 	}
 	application.InvokeSync(func() {
 		var err error
-		choice, dontAsk, err = closeDialog(uintptr(w.NativeWindow()), busy, nil)
+		choice, dontAsk, err = closeDialog(uintptr(w.NativeWindow()), words, nil)
 		if err != nil {
 			choice = closeQuit // closing was asked for, and nothing is lost that can't be resumed
 		}
@@ -162,16 +162,12 @@ func closeNotice(w *application.WebviewWindow, busy int) (choice closing, dontAs
 
 // closeDialog is the task dialog: the one Windows dialog with its own button titles and a checkbox. pressed, for
 // tests, is told of the dialog once it is up.
-func closeDialog(owner uintptr, busy int, pressed func(dialog uintptr)) (closing, bool, error) {
+func closeDialog(owner uintptr, words notice, pressed func(dialog uintptr)) (closing, bool, error) {
 	const (
 		quitID, cancelID      = 100, 2
 		allowCancel, relative = 0x0008, 0x1000
 		created               = 0 // TDN_CREATED
 	)
-	heading, rest := "An agent is still working", "it. It picks"
-	if busy != 1 {
-		heading, rest = fmt.Sprintf("%d agents are still working", busy), "them. They pick"
-	}
 	var pins runtime.Pinner
 	defer pins.Unpin()
 	text := func(t string) uintptr {
@@ -184,7 +180,7 @@ func closeDialog(owner uintptr, busy int, pressed func(dialog uintptr)) (closing
 	for _, b := range []struct {
 		id    uint32
 		title string
-	}{{quitID, "Close Still"}, {cancelID, "Cancel"}} {
+	}{{quitID, words.Quit}, {cancelID, words.Cancel}} {
 		buttons = appendPointer(appendUint32(buttons, b.id), text(b.title))
 	}
 	pins.Pin(&buttons[0])
@@ -209,15 +205,15 @@ func closeDialog(owner uintptr, busy int, pressed func(dialog uintptr)) (closing
 	u(0) // no common buttons
 	p(text("Still"))
 	p(0) // icon
-	p(text(heading))
-	p(text("Closing Still stops " + rest + " up again when you open Still, but a command that is running now is cut off."))
+	p(text(words.Title))
+	p(text(words.Text))
 	u(2)
 	p(uintptr(unsafe.Pointer(&buttons[0])))
 	u(quitID) // the default
 	u(0)      // no radio buttons
 	p(0)
 	u(0)
-	p(text("Don\u2019t ask again"))
+	p(text(words.Again))
 	for range 5 { // expanded information and its two controls, footer icon, footer
 		p(0)
 	}

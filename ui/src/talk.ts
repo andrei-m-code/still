@@ -5,6 +5,7 @@
 import { rpc } from './bridge'
 import { type Host, type Project, isAdmin, save, visibleProjects, ws } from './store'
 import { toast } from './ui'
+import { tr } from './words'
 
 /** What a message points at, for the others to open: a session, or a file of a project (by its server id). */
 export interface Ref { project?: string; session?: string; file?: string; diff?: boolean }
@@ -25,7 +26,7 @@ const fire = (host: string, m?: Msg): void => { for (const f of listeners) f(hos
 export const talkHosts = (): Host[] => Object.values(ws.hosts ?? {}).filter(h => !h.off)
 
 export function rooms(host: string): Room[] {
-  return [{ id: '', name: 'Team' }, ...visibleProjects().filter(p => p.shared?.host === host).map(p => ({ id: p.shared!.id, name: p.name, project: p }))]
+  return [{ id: '', name: tr('Team') }, ...visibleProjects().filter(p => p.shared?.host === host).map(p => ({ id: p.shared!.id, name: p.name, project: p }))]
 }
 
 export const messages = (host: string, room: string): Msg[] => (held.get(host)?.list ?? []).filter(m => m.room === room)

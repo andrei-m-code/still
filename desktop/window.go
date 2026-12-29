@@ -58,9 +58,11 @@ var desk struct {
 	ui     shell
 	out    *outbox
 	busy   atomic.Int32 // agents in the middle of a turn
-	badge  atomic.Int32 // sessions that want the user
-	asking atomic.Bool  // the notice on closing is up
-	left   atomic.Bool  // Still is on its way out: see leave
+	words  atomic.Pointer[notice]
+	titles atomic.Pointer[map[string]string] // the menu's, by their English
+	badge  atomic.Int32                      // sessions that want the user
+	asking atomic.Bool                       // the notice on closing is up
+	left   atomic.Bool                       // Still is on its way out: see leave
 }
 
 func (h *host) frameFile() string { return filepath.Join(h.data, "window.json") }
@@ -157,6 +159,8 @@ func (h *host) attention(ui shell, m string, raw json.RawMessage) {
 	n := int32(arg[struct{ N int }](raw).N)
 	switch m {
 	case "busy":
+		words := arg[struct{ Words notice }](raw).Words
+		desk.words.Store(&words)
 		desk.busy.Store(n)
 	case "badge":
 		desk.badge.Store(n)
@@ -164,6 +168,17 @@ func (h *host) attention(ui shell, m string, raw json.RawMessage) {
 			go setBadge(ui.win) // the main thread's to draw, and what is typed doesn't wait for it
 		}
 	}
+}
+
+// notice is what the question on closing says, in the page's language and with the number in it.
+type notice struct{ Title, Text, Quit, Cancel, Again string }
+
+// say is a menu's title in the page's language, which it gives by its English ("titles").
+func say(title string) string {
+	if t := desk.titles.Load(); t != nil && (*t)[title] != "" {
+		return (*t)[title]
+	}
+	return title
 }
 
 type closing int
@@ -194,7 +209,7 @@ func (h *host) askToClose() {
 		return
 	}
 	defer desk.asking.Store(false)
-	choice, dontAsk := closeNotice(desk.ui.win, int(desk.busy.Load()))
+	choice, dontAsk := closeNotice(desk.ui.win, *desk.words.Load())
 	if choice != closeQuit {
 		return
 	}

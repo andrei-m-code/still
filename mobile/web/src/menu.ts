@@ -3,6 +3,7 @@
 
 import { type Terminal } from '@xterm/xterm'
 import { h, icon } from '../../../ui/src/ui'
+import { tr } from './words'
 
 export interface Menu {
   /** What kind of thing it is, as its own heading says: "Database", "Bash command". */
@@ -106,6 +107,6 @@ export function menuCard(m: Menu, answer?: Answer, sent = false): HTMLElement {
     m.title ? h('b', null, m.title) : null,
     ...m.options.map(option),
     !answer ? null : h('div', { class: 'm-ask-foot' },
-      m.options.some(o => /^(no\b|cancel)/i.test(o.label)) ? null : h('button', { onclick: () => answer.press('\x1b', true) }, 'Cancel'),
-      multi ? h('button', { class: 'm-next', onclick: () => answer.press(m.next, true) }, 'Continue') : null))
+      m.options.some(o => /^(no\b|cancel)/i.test(o.label)) ? null : h('button', { onclick: () => answer.press('\x1b', true) }, tr('Cancel')),
+      multi ? h('button', { class: 'm-next', onclick: () => answer.press(m.next, true) }, tr('Continue')) : null))
 }

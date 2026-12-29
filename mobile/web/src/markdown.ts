@@ -2,12 +2,13 @@
 
 import { rpc } from '../../../ui/src/bridge'
 import { h, icon, toast } from '../../../ui/src/ui'
+import { tr } from './words'
 
 const TOKEN = /`([^`\n]+)`|\*\*([^\n]+?)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()"'`]*[^\s<>()"'`.,;:!?])/g
 
 /** A block of code under its language, with a button that copies it whole. */
 const block = (lang: string, code: string) => h('div', { class: 'm-code' },
-  h('div', null, h('span', null, lang || 'code'), h('button', { onclick: () => void navigator.clipboard.writeText(code).then(() => toast('Copied')) }, 'Copy')),
+  h('div', null, h('span', null, lang || 'code'), h('button', { onclick: () => void navigator.clipboard.writeText(code).then(() => toast(tr('Copied'))) }, tr('Copy'))),
   h('pre', null, code))
 
 /** A line of a checklist: to do, under way, or done. The status is a conversation's own word, and only one of

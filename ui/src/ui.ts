@@ -1,6 +1,8 @@
 // DOM helpers, icons, and thin wrappers over native menus and alerts.
 
 import { rpc } from './bridge'
+import { locale } from './lang'
+import { tr } from './words'
 
 type Child = Node | string | number | false | null | undefined | Child[]
 type Props = Record<string, any>
@@ -179,12 +181,12 @@ export function menuAt(el: Element, items: (MenuItem | false | null | undefined)
 }
 
 export function alert(title: string, message: string, buttons: string[] = ['OK'], destructive = -1): Promise<number> {
-  return rpc<number>('alert', { title, message, buttons, destructive }).catch(() => buttons.length - 1)
+  return rpc<number>('alert', { title, message, buttons, destructive, cancel: buttons.lastIndexOf(tr('Cancel')) }).catch(() => buttons.length - 1)
 }
 
 export interface Field { label?: string; value?: string; placeholder?: string; mono?: boolean }
 export function prompt(title: string, message: string, fields: Field[], ok = 'OK'): Promise<string[] | null> {
-  return rpc<string[] | null>('prompt', { title, message, fields, ok }).catch(() => null)
+  return rpc<string[] | null>('prompt', { title, message, fields, ok, cancel: tr('Cancel') }).catch(() => null)
 }
 
 let toastEl: HTMLElement | null = null
@@ -201,16 +203,16 @@ export function toast(msg: string, err = false, action?: { label: string; run: (
 
 export function timeAgo(t: number): string {
   const s = Math.max(0, (Date.now() - t) / 1000)
-  if (s < 50) return 'just now'
-  if (s < 3600) return `${Math.round(s / 60)} min ago`
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`
-  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  if (s < 50) return tr('just now')
+  if (s < 3600) return tr('{n} min ago', { n: Math.round(s / 60) })
+  if (s < 86400) return tr('{n} h ago', { n: Math.round(s / 3600) })
+  return new Date(t).toLocaleDateString(locale(), { month: 'short', day: 'numeric' })
 }
 export function clock(t: number): string {
   const d = new Date(t)
   const today = new Date().toDateString() === d.toDateString()
-  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return today ? time : `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`
+  const time = d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
+  return today ? time : `${d.toLocaleDateString(locale(), { month: 'short', day: 'numeric' })}, ${time}`
 }
 
 /** Middle-truncates a path, keeping its distinguishing tail. */

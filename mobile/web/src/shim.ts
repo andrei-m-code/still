@@ -87,7 +87,7 @@ function alert(a: { title: string; message: string; buttons: string[]; destructi
   ])
 }
 
-function prompt(a: { title: string; message: string; fields: { label?: string; value?: string; placeholder?: string; mono?: boolean }[]; ok: string }): Promise<string[] | null> {
+function prompt(a: { title: string; message: string; fields: { label?: string; value?: string; placeholder?: string; mono?: boolean }[]; ok: string; cancel: string }): Promise<string[] | null> {
   return sheet<string[] | null>(null, done => {
     const inputs = a.fields.map(f => {
       const i = el('input', 'm-input' + (f.mono ? ' mono' : '')) as HTMLInputElement
@@ -101,7 +101,7 @@ function prompt(a: { title: string; message: string; fields: { label?: string; v
     const form = el('form', '',
       ...inputs.flatMap((i, n) => [el('label', '', a.fields[n].label ?? '', i)]),
       el('button', 'm-choice', a.ok),
-      button('Cancel', 'm-choice cancel', () => done(null))) as HTMLFormElement
+      button(a.cancel, 'm-choice cancel', () => done(null))) as HTMLFormElement
     form.onsubmit = e => { e.preventDefault(); done(inputs.map(i => i.value)) }
     setTimeout(() => inputs[0]?.focus(), 60)
     return [...heading(a.title, a.message), form]

@@ -12,6 +12,7 @@ import { type Screen, bar, barButton, face, hostName, pop, push, redraw, screen,
 import { openSession, sessionMenu } from './session'
 import { sheet } from './shim'
 import { talkButton } from './talk'
+import { tr } from './words'
 
 /** A link that lets one more person into the server, handed to the share sheet. */
 async function invite(host: string): Promise<void> {
@@ -51,7 +52,7 @@ async function ask(host: string): Promise<(typeof AGENTS)[number][]> {
 
 /** What can be started in a project, each with a picture of its own. */
 function picker(p: Project, have: (typeof AGENTS)[number][], pick: (kind: Kind) => void): HTMLElement {
-  if (!have.length) return h('p', { class: 'm-note' }, `No agent is installed on ${hostName(p.shared!.host)}.`)
+  if (!have.length) return h('p', { class: 'm-note' }, tr('No agent is installed on {name}.', { name: hostName(p.shared!.host) }))
   return h('div', { class: 'm-new' }, ...have.map(({ kind, name, note }) =>
     h('button', { class: 'm-tile ' + kind, onclick: () => pick(kind) },
       h('span', { class: 'm-art' }, icon(kindIcon(kind))),
@@ -65,7 +66,7 @@ export async function addSession(pid: string): Promise<void> {
   let have: (typeof AGENTS)[number][]
   try { have = await ask(p.shared!.host) } catch (e) { toast(String((e as Error).message), true); return }
   const kind = await sheet<Kind | null>(null, done => [
-    h('h2', null, 'New session'),
+    h('h2', null, tr('New session')),
     h('p', null, `${p.name} · ${hostName(p.shared!.host)}`),
     picker(p, have, done),
   ])
@@ -84,12 +85,12 @@ export function sessionRows(p: Project): HTMLElement[] {
   const all = agents(p)
   const row = (s: Session): HTMLElement => removingSince(s.id)
     ? h('div', { class: 'm-row plain', 'data-id': s.id },
-      h('span', { class: 'm-text' }, h('b', null, s.name), h('small', null, `Removing in ${Math.ceil(REMOVE_MS / 1000)} seconds`)),
-      h('button', { class: 'btn', onclick: () => cancelRemove(s.id) }, 'Undo'))
+      h('span', { class: 'm-text' }, h('b', null, s.name), h('small', null, tr('Removing in {n} {n#second|seconds}', { n: Math.ceil(REMOVE_MS / 1000) }))),
+      h('button', { class: 'btn', onclick: () => cancelRemove(s.id) }, tr('Undo')))
     : sessionRow(s, () => openSession(s.id), () => void sessionMenu(s.id))
   const old = all.filter(s => !current(s)).sort((a, b) => (lastRun(b)?.ended ?? 0) - (lastRun(a)?.ended ?? 0))
   const history = h('button', { class: 'm-row m-history', 'data-id': 'history:' + p.id, 'aria-expanded': String(!!p.historyOpen), onclick: () => { p.historyOpen = !p.historyOpen; save(); redraw() } },
-    h('span', { class: 'glyph' }, icon(p.historyOpen ? 'down' : 'chev')), h('span', { class: 'm-text' }, h('b', null, 'History')), h('span', { class: 'meta' }, String(old.length)))
+    h('span', { class: 'glyph' }, icon(p.historyOpen ? 'down' : 'chev')), h('span', { class: 'm-text' }, h('b', null, tr('History'))), h('span', { class: 'meta' }, String(old.length)))
   return [...all.filter(current).map(row), ...(old.length ? [history, ...(p.historyOpen ? old.map(row) : [])] : [])]
 }
 
@@ -109,8 +110,8 @@ export function projectScreen(pid: string): Screen {
     if (!p) return
     void popup([
       { header: true, label: p.name },
-      isAdmin(p.shared!.host) && { label: 'Invite Someone…', run: () => void invite(p.shared!.host) },
-      { label: 'People', run: () => push(peopleScreen(pid)) },
+      isAdmin(p.shared!.host) && { label: tr('Invite Someone…'), run: () => void invite(p.shared!.host) },
+      { label: tr('People'), run: () => push(peopleScreen(pid)) },
     ], 0, 0)
   }
 
@@ -124,14 +125,14 @@ export function projectScreen(pid: string): Screen {
   const sessions = (p: Project): Node[] => {
     const rows = sessionRows(p), people = who(p)
     const card = (kids: HTMLElement[]) => h('div', { class: 'm-card' }, ...kids)
-    if (rows.length) return people.length ? [h('h3', { class: 'm-head' }, 'Here now'), card(people), h('h3', { class: 'm-head' }, 'Sessions'), card(rows)] : [card(rows)]
+    if (rows.length) return people.length ? [h('h3', { class: 'm-head' }, tr('Here now')), card(people), h('h3', { class: 'm-head' }, tr('Sessions')), card(rows)] : [card(rows)]
     const have = installed.get(p.shared!.host)
     if (!have) {
       if (isOnline(p.shared!.host)) void ask(p.shared!.host).then(redraw, () => {})
-      return [h('p', { class: 'm-note' }, 'No sessions yet.')]
+      return [h('p', { class: 'm-note' }, tr('No sessions yet.'))]
     }
     // With nothing to list, what + would offer is on the screen already.
-    return [h('h3', { class: 'm-head' }, 'Start a session'), picker(p, have, kind => void create(pid, kind))]
+    return [h('h3', { class: 'm-head' }, tr('Start a session')), picker(p, have, kind => void create(pid, kind))]
   }
 
   /** What isn't streamed is asked about: a run that ended says so to nobody who doesn't listen. */
@@ -144,13 +145,13 @@ export function projectScreen(pid: string): Screen {
     const p = proj(pid)
     if (!p) { pop(); return }
     const sh = p.shared!, here = present(p)
-    const sub = [hostName(sh.host), isOnline(sh.host) ? '' : 'unreachable', here.length ? `${here.length === 1 ? person(sh.host, here[0]) : `${here.length} people`} here` : ''].filter(Boolean).join(' · ')
+    const sub = [hostName(sh.host), isOnline(sh.host) ? '' : tr('unreachable'), here.length === 1 ? tr('{name} is here', { name: person(sh.host, here[0]) }) : here.length ? tr('{n} {n#person|people} here', { n: here.length }) : ''].filter(Boolean).join(' · ')
     setKids(head, [bar(p.name, sub, [
       talkButton({ host: sh.host, room: sh.id }),
-      barButton('plus', 'New session', () => void addSession(pid), 'm-add'),
-      barButton('more', 'Project actions', more),
+      barButton('plus', tr('New session'), () => void addSession(pid), 'm-add'),
+      barButton('more', tr('Project actions'), more),
     ])])
-    setKids(seg, ([['sessions', 'Sessions'], ['files', 'Files'], ['changes', 'Changes']] as const).map(([id, label]) =>
+    setKids(seg, ([['sessions', tr('Sessions')], ['files', tr('Files')], ['changes', tr('Changes')]] as const).map(([id, label]) =>
       h('button', { class: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), 'data-id': id, onclick: () => show(id) }, label)))
     if (tab === 'sessions') setRows(list, sessions(p))
     else panes.get(tab)?.draw()
@@ -188,7 +189,7 @@ export function projectScreen(pid: string): Screen {
 /** Everyone on the project's server: all of them are in every project. */
 function peopleScreen(pid: string): Screen {
   const list = h('div', { class: 'm-scroll' })
-  const el = screen(bar('People', proj(pid)?.name ?? ''), list)
+  const el = screen(bar(tr('People'), proj(pid)?.name ?? ''), list)
   const draw = () => {
     const p = proj(pid)
     if (!p) { pop(); return }
@@ -196,10 +197,10 @@ function peopleScreen(pid: string): Screen {
     const rows = Object.keys(host?.people ?? {}).sort((a, b) => person(sh.host, a).localeCompare(person(sh.host, b))).map(id =>
       h('div', { class: 'm-row plain', 'data-id': id },
         face(sh.host, id, 'big', true),
-        h('span', { class: 'm-text' }, h('b', null, person(sh.host, id) + (id === host?.person ? ' (you)' : '')), h('small', null, [host?.people?.[id]?.email, there.has(id) ? 'here now' : ''].filter(Boolean).join(' · ')))))
+        h('span', { class: 'm-text' }, h('b', null, id === host?.person ? tr('{name} (you)', { name: person(sh.host, id) }) : person(sh.host, id)), h('small', null, [host?.people?.[id]?.email, there.has(id) ? tr('here now') : ''].filter(Boolean).join(' · ')))))
     setKids(list, [
       ...rows,
-      ...(isAdmin(sh.host) ? [h('button', { class: 'm-choice m-wide', onclick: () => void invite(sh.host) }, 'Invite Someone…')] : []),
+      ...(isAdmin(sh.host) ? [h('button', { class: 'm-choice m-wide', onclick: () => void invite(sh.host) }, tr('Invite Someone…'))] : []),
     ])
   }
   return { el, draw }

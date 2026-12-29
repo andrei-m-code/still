@@ -43,7 +43,7 @@ func TestCloseDialog(t *testing.T) {
 		want   closing
 	}{{100, false, closeQuit}, {100, true, closeQuit}, {2, true, closeCancel}} {
 		onUnseenDesktop(t, func() {
-			choice, dontAsk, err := closeDialog(0, 2, func(dialog uintptr) {
+			choice, dontAsk, err := closeDialog(0, notice{"2 agents are still working", "Closing Still stops them.", "Close Still", "Cancel", "Don’t ask again"}, func(dialog uintptr) {
 				if c.check {
 					w32.SendMessage(w32.HWND(dialog), clickVerification, 1, 0)
 				}

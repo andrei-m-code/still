@@ -23,7 +23,7 @@ if (!existsSync(join(root, 'node_modules', 'esbuild'))) execSync('npm ci --no-au
 const esbuild = createRequire(join(root, 'package.json'))('esbuild')
 esbuild.buildSync({
   entryPoints: [join(here, 'web', 'src', 'main.ts')], bundle: true, minify: true, format: 'iife', target: ['chrome110', 'safari17'],
-  legalComments: 'none', logLevel: 'warning', outfile: join(www, 'app.js'),
+  charset: 'utf8', legalComments: 'none', logLevel: 'warning', outfile: join(www, 'app.js'),
 })
 const fonts = readdirSync(join(here, 'web', 'fonts')).map(f => `mobile/web/fonts/${f}`) // and their licenses
 for (const f of ['mobile/web/index.html', 'mobile/web/mobile.css', 'ui/style.css', 'node_modules/@xterm/xterm/css/xterm.css', 'docs/icon.png', ...fonts]) {

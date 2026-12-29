@@ -6,6 +6,8 @@ import { bubble } from './faces'
 import { button, card, note, picker, row } from './form'
 import { ws } from './store'
 import { h, setKids } from './ui'
+import { locale } from './lang'
+import { tr } from './words'
 
 interface Entry { at: number; person: string; name: string; action: string; project?: string; projectName?: string; session?: string; sessionName?: string; detail?: string }
 interface Answer { entries: Entry[] | null; more: boolean }
@@ -19,27 +21,31 @@ export function narrowActivity(host: string, project = ''): void {
   asked = project
 }
 
-/** What an entry says happened: the words, and the thing they are about. */
-function said(e: Entry): [string, string] {
-  const session = e.sessionName || 'a session', project = e.projectName || 'a project', detail = e.detail ?? ''
-  switch (e.action) {
-    case 'signin': return ['signed in', '']
-    case 'join': return ['joined with an invite link', '']
-    case 'user.add': return ['added the account', detail]
-    case 'user.update': return ['changed the account', detail]
-    case 'user.remove': return ['removed the account', detail]
-    case 'project.add': return ['added the project', project]
-    case 'project.rename': return ['renamed a project to', project]
-    case 'project.remove': return ['stopped sharing', project]
-    case 'session.start': return ['started', session]
-    case 'session.stop': return ['stopped', session]
-    case 'session.rename': return ['renamed a session to', session]
-    case 'session.remove': return ['removed', session]
-    case 'type': return ['typed in', session]
-    case 'file.save': return ['saved', detail || 'a file']
-    case 'git': return ['used Git:', detail]
-    default: return [e.action, detail]
-  }
+/** What an entry says happened, as a sentence with `who` and the thing it is about in their places. */
+function said(e: Entry, who: Node): (Node | string)[] {
+  const session = e.sessionName || tr('a session'), project = e.projectName || tr('a project'), detail = e.detail ?? ''
+  const v = { who: '\u0001', what: '\u0002' }
+  const [text, what] = ((): [string, string] => {
+    switch (e.action) {
+      case 'signin': return [tr('{who} signed in', v), '']
+      case 'join': return [tr('{who} joined with an invite link', v), '']
+      case 'user.add': return [tr('{who} added the account {what}', v), detail]
+      case 'user.update': return [tr('{who} changed the account {what}', v), detail]
+      case 'user.remove': return [tr('{who} removed the account {what}', v), detail]
+      case 'project.add': return [tr('{who} added the project {what}', v), project]
+      case 'project.rename': return [tr('{who} renamed a project to {what}', v), project]
+      case 'project.remove': return [tr('{who} stopped sharing {what}', v), project]
+      case 'session.start': return [tr('{who} started {what}', v), session]
+      case 'session.stop': return [tr('{who} stopped {what}', v), session]
+      case 'session.rename': return [tr('{who} renamed a session to {what}', v), session]
+      case 'session.remove': return [tr('{who} removed {what}', v), session]
+      case 'type': return [tr('{who} typed in {what}', v), session]
+      case 'file.save': return [tr('{who} saved {what}', v), detail || tr('a file')]
+      case 'git': return [tr('{who} used Git: {what}', v), detail]
+      default: return [`${v.who} ${e.action} ${v.what}`, detail]
+    }
+  })()
+  return text.split(/([\u0001\u0002])/).map(p => (p === v.who ? who : p === v.what ? h('em', null, what) : p))
 }
 /** The actions whose sentence doesn't say which project they were in. */
 const INSIDE = /^(session\.|type$|file\.|git$)/
@@ -48,29 +54,28 @@ const INSIDE = /^(session\.|type$|file\.|git$)/
 export function dayName(at: number): string {
   const d = new Date(at), now = new Date()
   const ago = Math.round((Date.parse(now.toDateString()) - Date.parse(d.toDateString())) / 864e5)
-  if (ago === 0) return 'Today'
-  if (ago === 1) return 'Yesterday'
-  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
+  if (ago === 0) return tr('Today')
+  if (ago === 1) return tr('Yesterday')
+  return d.toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
 }
 
 export function activityPage(host: string): HTMLElement {
   let project = asked
   asked = ''
   let entries: Entry[] = [], more = false
-  const head = h('div'), list = h('div', { class: 'activity' }, note('Loading…'))
+  const head = h('div'), list = h('div', { class: 'activity' }, note(tr('Loading…')))
   const ask = async (before?: number) => {
     const r = await rpc<Answer>('activity.list', { host, project: project || undefined, before, limit: PAGE })
     return { entries: r.entries ?? [], more: r.more }
   }
 
   const line = (e: Entry): HTMLElement => {
-    const [words, about] = said(e)
     const who = ws.hosts?.[host]?.people?.[e.person]
-    const name = e.name || who?.name || 'Someone'
+    const name = e.name || who?.name || tr('Someone')
     return h('div', { class: 'log-row' }, bubble(name, e.person, who?.avatar, '', 'big'),
-      h('span', { class: 'log-what' }, h('b', null, name), ` ${words} `, about ? h('em', null, about) : null,
-        !project && e.projectName && INSIDE.test(e.action) ? h('span', { class: 'log-in' }, ` in ${e.projectName}`) : null),
-      h('time', { class: 'log-at num' }, new Date(e.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })))
+      h('span', { class: 'log-what' }, ...said(e, h('b', null, name)),
+        !project && e.projectName && INSIDE.test(e.action) ? h('span', { class: 'log-in' }, ` ${tr('in {project}', { project: e.projectName })}`) : null),
+      h('time', { class: 'log-at num' }, new Date(e.at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })))
   }
   const paint = () => {
     const days = new Map<string, Entry[]>()
@@ -80,8 +85,8 @@ export function activityPage(host: string): HTMLElement {
     }
     setKids(list, [
       ...[...days].map(([d, of]) => card(d, ...of.map(line))),
-      ...(entries.length ? [] : [note('Nothing yet. What people do here shows up as they do it.')]),
-      ...(more ? [h('p', null, button('Show Older', () => void older()))] : []),
+      ...(entries.length ? [] : [note(tr('Nothing yet. What people do here shows up as they do it.'))]),
+      ...(more ? [h('p', null, button(tr('Show Older'), () => void older()))] : []),
     ])
   }
 
@@ -110,17 +115,17 @@ export function activityPage(host: string): HTMLElement {
 
   const filter = () => {
     const all = ws.projects.filter(p => p.shared?.host === host)
-    const named = all.find(p => p.shared!.id === project)?.name ?? 'All projects'
+    const named = all.find(p => p.shared!.id === project)?.name ?? tr('All projects')
     const pick = (id: string) => () => {
       project = id
       entries = []
       more = false
-      list.replaceChildren(note('Loading…'))
+      list.replaceChildren(note(tr('Loading…')))
       filter()
       void load()
     }
-    head.replaceChildren(card(null, row('Show', null, picker(named, () => [
-      { label: 'All projects', checked: !project, run: pick('') },
+    head.replaceChildren(card(null, row(tr('Show~filter'), null, picker(named, () => [
+      { label: tr('All projects'), checked: !project, run: pick('') },
       { sep: true },
       ...all.map(p => ({ label: p.name, checked: p.shared!.id === project, run: pick(p.shared!.id) })),
     ]))))

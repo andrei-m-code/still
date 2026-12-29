@@ -4,6 +4,8 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/w32"
 	"golang.org/x/sys/windows"
@@ -60,6 +62,25 @@ var (
 	inMenu  bool
 )
 
+// named is a title in the page's language. In English it keeps its underlined letter, which others go without.
+func named(title string) string {
+	plain := strings.ReplaceAll(title, "&", "")
+	if t := say(plain); t != plain {
+		return t
+	}
+	return title
+}
+
+// retitle has the bar built anew when it is next asked for.
+func retitle() {
+	application.InvokeAsync(func() {
+		if menuBar != 0 && !inMenu {
+			w32.DestroyMenu(menuBar)
+			menuBar, actions = 0, nil
+		}
+	})
+}
+
 func buildMenu() w32.HMENU {
 	if menuBar != 0 {
 		return menuBar
@@ -76,10 +97,10 @@ func buildMenu() w32.HMENU {
 				w32.AppendMenu(sub, w32.MF_SEPARATOR, 0, nil)
 				continue
 			}
-			w32.AppendMenu(sub, w32.MF_STRING, uintptr(firstCommand+len(actions)), label(it.title))
+			w32.AppendMenu(sub, w32.MF_STRING, uintptr(firstCommand+len(actions)), label(named(it.title)))
 			actions = append(actions, it.run)
 		}
-		w32.AppendMenu(menuBar, w32.MF_POPUP, uintptr(sub), label(m.title))
+		w32.AppendMenu(menuBar, w32.MF_POPUP, uintptr(sub), label(named(m.title)))
 	}
 	return menuBar
 }

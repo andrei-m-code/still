@@ -21,7 +21,7 @@ build/Still: $(SWIFT)
 
 build/ui/app.js: $(UI) node_modules/.ok
 	@mkdir -p build/ui
-	npx esbuild ui/src/main.ts --bundle --minify --format=iife --target=safari16 --legal-comments=none --log-level=warning --outfile=$@
+	npx esbuild ui/src/main.ts --bundle --minify --format=iife --target=safari16 --charset=utf8 --legal-comments=none --log-level=warning --outfile=$@
 	cp ui/index.html ui/style.css node_modules/@xterm/xterm/css/xterm.css build/ui/
 
 node_modules/.ok: package.json
@@ -71,6 +71,8 @@ $(APP): build/Still build/still-worker build/ui/app.js $(ICON) native/Info.plist
 check: node_modules/.ok
 	npx tsc --noEmit -p .
 	npx tsc --noEmit -p mobile/tsconfig.json
+	npx tsc --noEmit -p web
+	node scripts/check-words.mjs
 
 # Talks to a copy started with STILL_DEBUG=1: `build/still-dbg eval <js>` and `build/still-dbg snap <png>`.
 build/still-dbg: scripts/dbg.swift

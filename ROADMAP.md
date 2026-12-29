@@ -2,7 +2,7 @@
 
 Ideas for what Still could do next, in rough order. Nothing here is promised. Surveyed December 2026.
 
-Every idea has to pass the same test as the rest of the app: it keeps the bundle around 2 MB, adds no runtime
+Every idea has to pass the same test as the rest of the app: it keeps the app around 3 MB, adds no runtime
 dependency, writes nothing to the user's agent configuration, and looks like it belongs in macOS.
 
 Size is how much of the app a change touches: **S** is one or two files, **M** crosses the UI and the native side,

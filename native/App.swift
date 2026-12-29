@@ -13,6 +13,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   let connect = Connect()
   var dragRects: [NSRect] = []
   var busyCount = 0
+  /// What the question before quitting says, from the page: it knows the language and the number's plural.
+  var busyWords: [String: String] = [:]
+  lazy var titles: [String: String] = (try? Data(contentsOf: Paths.titles)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
   var pageReady = false
   var pendingOpen: String?
   /// An invite link opened before the page could take it.
@@ -65,12 +68,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     // something is what loses by that, so it is what is asked about.
     if !hidden && busyCount > 0 && !UserDefaults.standard.bool(forKey: "quitUnasked") {
       let a = NSAlert()
-      a.messageText = busyCount == 1 ? "An agent is still working" : "\(busyCount) agents are still working"
-      a.informativeText = "Closing Still stops \(busyCount == 1 ? "it. It picks" : "them. They pick") up again when you open Still, but a command that is running now is cut off."
-      a.addButton(withTitle: "Quit")
-      a.addButton(withTitle: "Cancel")
+      a.messageText = busyWords["title"] ?? ""
+      a.informativeText = busyWords["text"] ?? ""
+      a.addButton(withTitle: busyWords["quit"] ?? "Quit")
+      a.addButton(withTitle: busyWords["cancel"] ?? "Cancel")
       a.showsSuppressionButton = true
-      a.suppressionButton?.title = "Don’t ask again"
+      if let again = busyWords["again"] { a.suppressionButton?.title = again }
       if a.runModal() != .alertFirstButtonReturn { return .terminateCancel }
       if a.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: "quitUnasked") }
     }
@@ -188,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     let boot: [String: Any] = [
       "ws": ws, "home": Paths.home, "worker": Paths.worker, "runs": Paths.runs.path, "shell": Env.shared.shell,
       "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
-      "debug": debug,
+      "debug": debug, "langs": Locale.preferredLanguages,
     ]
     let d = try! JSONSerialization.data(withJSONObject: boot)
     return "window.__STILL_BOOT__=\(String(decoding: d, as: UTF8.self));"
@@ -228,9 +231,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
   // MARK: menu
 
+  /// The menu bar's titles, in the language the page speaks. It says them once it is up, and they are kept for the
+  /// next launch, whose menu is there before the page.
   func buildMenu() {
     let main = NSMenu()
+    func say(_ t: String) -> String { titles[t] ?? t }
     func sub(_ title: String, _ items: [NSMenuItem]) {
+      let title = say(title)
       let it = NSMenuItem(title: title, action: nil, keyEquivalent: "")
       let m = NSMenu(title: title)
       items.forEach { m.addItem($0) }
@@ -238,12 +245,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       main.addItem(it)
     }
     func item(_ t: String, _ a: Selector?, _ k: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
-      let i = NSMenuItem(title: t, action: a, keyEquivalent: k)
+      let i = NSMenuItem(title: say(t), action: a, keyEquivalent: k)
       i.keyEquivalentModifierMask = mods
       return i
     }
     func cmd(_ t: String, _ name: String) -> NSMenuItem {
-      let i = NSMenuItem(title: t, action: #selector(menuCommand(_:)), keyEquivalent: "")
+      let i = NSMenuItem(title: say(t), action: #selector(menuCommand(_:)), keyEquivalent: "")
       i.representedObject = name
       i.target = self
       return i
@@ -274,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                                     item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)))]
     sub("Window", windowMenu)
     NSApp.mainMenu = main
-    NSApp.windowsMenu = main.item(withTitle: "Window")?.submenu
+    NSApp.windowsMenu = main.items.last?.submenu
   }
 
   @objc func menuCommand(_ sender: NSMenuItem) {
@@ -358,7 +365,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "nudge": runs.nudge(id)
     case "detach": runs.detach(id)
     case "drag": dragRects = (a["r"] as? [[Double]] ?? []).compactMap { $0.count == 4 ? NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
-    case "busy": busyCount = a["n"] as? Int ?? 0
+    case "busy": busyCount = a["n"] as? Int ?? 0; busyWords = a["words"] as? [String: String] ?? [:]
+    case "titles":
+      guard let words = a["words"] as? [String: String], words != titles else { return }
+      titles = words
+      buildMenu()
+      if let d = try? JSONSerialization.data(withJSONObject: words) { try? d.write(to: Paths.titles, options: .atomic) }
     case "awake": keepAwake(a["on"] as? Bool ?? false, display: a["display"] as? Bool ?? false, lid: a["lid"] as? Bool ?? false, linger: a["linger"] as? Bool ?? false)
     case "badge": NSApp.dockTile.badgeLabel = (a["n"] as? Int ?? 0) > 0 ? String(a["n"] as! Int) : nil
     default: break
@@ -569,8 +581,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       p.canChooseFiles = false
       p.allowsMultipleSelection = false
       p.canCreateDirectories = true
-      p.prompt = "Open"
-      p.message = a["message"] as? String ?? "Choose a project folder"
+      if let ok = a["ok"] as? String { p.prompt = ok }
+      p.message = s("message")
       if let d = a["dir"] as? String { p.directoryURL = URL(fileURLWithPath: d) }
       p.beginSheetModal(for: window) { r in
         if r == .OK, let u = p.url { reply(FS.real(u.path)) } else { reply(NSNull()) }
@@ -592,7 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       if hidden { reply(NSNull()); return }
       let p = NSOpenPanel()
       p.allowsMultipleSelection = false
-      p.message = "Choose a file exported from Still"
+      p.message = s("message")
       p.allowedContentTypes = [UTType(filenameExtension: "stillprojects"), .json].compactMap { $0 }
       p.beginSheetModal(for: window) { r in
         guard r == .OK, let u = p.url else { reply(NSNull()); return }
@@ -662,7 +674,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       let buttons = a["buttons"] as? [String] ?? ["OK"]
       for b in buttons { al.addButton(withTitle: b) }
       if let d = a["destructive"] as? Int, d >= 0, d < al.buttons.count { al.buttons[d].hasDestructiveAction = true }
-      if buttons.count > 1, buttons.last == "Cancel" { al.buttons.last?.keyEquivalent = "\u{1b}" }
+      if let c = a["cancel"] as? Int, c > 0, c < al.buttons.count { al.buttons[c].keyEquivalent = "\u{1b}" }
       al.beginSheetModal(for: window) { r in reply(r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue) }
     case "prompt":
       if hidden { reply(NSNull()); return }
@@ -670,7 +682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       al.messageText = s("title")
       al.informativeText = s("message")
       al.addButton(withTitle: a["ok"] as? String ?? "OK")
-      al.addButton(withTitle: "Cancel")
+      al.addButton(withTitle: a["cancel"] as? String ?? "Cancel")
       al.buttons[1].keyEquivalent = "\u{1b}"
       let fields = a["fields"] as? [[String: Any]] ?? []
       let stack = NSStackView()

@@ -26,12 +26,12 @@ func (h *host) dialogSave(ui shell, raw json.RawMessage) any {
 	return map[string]any{"path": web(path)}
 }
 
-func (h *host) dialogOpen(ui shell) any {
+func (h *host) dialogOpen(ui shell, raw json.RawMessage) any {
 	if h.hidden {
 		return nil
 	}
 	d := ui.app.Dialog.OpenFile().CanChooseDirectories(false).CanChooseFiles(true).AttachToWindow(ui.win)
-	d.SetTitle("Choose a file exported from Still")
+	d.SetTitle(arg[struct{ Message string }](raw).Message)
 	path, err := d.AddFilter("Still projects", "*.stillprojects;*.json").PromptForSingleSelection()
 	if err != nil || path == "" {
 		return nil

@@ -11,6 +11,7 @@ import { chat } from './chat'
 import { told } from './glance'
 import { type Menu, menuCard, readMenu, sameMenu, takesWords } from './menu'
 import { type Screen, bar, barButton, face, glyph, pop, push, redraw, say, screen, serverUp, top } from './nav'
+import { tr } from './words'
 
 // The keys' arrows, drawn: a phone's monospace fonts draw each its own way, if at all.
 const UP = 'M8 13V3.5M4.25 7 8 3.25 11.75 7'
@@ -36,13 +37,13 @@ export async function sessionMenu(sid: string): Promise<void> {
   const gone = () => { if (current === sid) pop() }
   await popup([
     { header: true, label: s.name },
-    r.attn && !r.attn.acked && mine(s) && { label: 'Acknowledge', run: () => acknowledge(sid) },
-    may && { label: 'Rename…', run: async () => { const v = await prompt('Rename Session', '', [{ value: s.name }], 'Rename'); if (v) rename(sid, v[0]) } },
+    r.attn && !r.attn.acked && mine(s) && { label: tr('Acknowledge'), run: () => acknowledge(sid) },
+    may && { label: tr('Rename…'), run: async () => { const v = await prompt(tr('Rename Session'), '', [{ value: s.name }], tr('Rename')); if (v) rename(sid, v[0]) } },
     mine(s) && muteItem(s),
-    current === sid && { label: 'Copy Screen Text', run: () => copyScreen(sid) },
-    may && live && { label: 'Stop', run: async () => { if (await alert(`Stop “${s.name}”?`, 'The program running on the server is hung up on.', ['Stop', 'Cancel'], 0) === 0) void stop(sid) } },
-    may && { label: 'Archive', note: 'Keeps its history, and takes it out of the list', run: async () => { await archive(sid); if (sess(sid)?.archived) gone() } },
-    may && { label: live ? 'Stop and Remove…' : 'Remove', run: async () => { await (live ? stopAndRemove(sid) : removeSession(sid)); if (!isLive(sid)) gone() } },
+    current === sid && { label: tr('Copy Screen Text'), run: () => copyScreen(sid) },
+    may && live && { label: tr('Stop'), run: async () => { if (await alert(tr('Stop “{name}”?', { name: s.name }), tr('The program running on the server is hung up on.'), [tr('Stop'), tr('Cancel')], 0) === 0) void stop(sid) } },
+    may && { label: tr('Archive'), note: tr('Keeps its history, and takes it out of the list'), run: async () => { await archive(sid); if (sess(sid)?.archived) gone() } },
+    may && { label: live ? tr('Stop and Remove…') : tr('Remove'), run: async () => { await (live ? stopAndRemove(sid) : removeSession(sid)); if (!isLive(sid)) gone() } },
   ], 0, 0)
 }
 
@@ -52,7 +53,7 @@ function copyScreen(sid: string): void {
   const b = t.term.buffer.active
   const lines: string[] = []
   for (let y = b.viewportY; y < b.viewportY + t.term.rows; y++) lines.push(b.getLine(y)?.translateToString(true) ?? '')
-  void navigator.clipboard.writeText(lines.join('\n').trimEnd()).then(() => toast('Copied what is on screen'))
+  void navigator.clipboard.writeText(lines.join('\n').trimEnd()).then(() => toast(tr('Copied what is on screen')))
 }
 
 /** Dragging scrolls: xterm.js has no touch scrolling of its own. The program that reads the mouse gets wheel
@@ -119,13 +120,13 @@ const modelWords = (id: string): string => id.replace(/^(claude|gemini)-/, '').r
 export function sessionScreen(sid: string): Screen {
   const head = h('div')
   const box = h('div', { class: 'm-term' })
-  const compose = h('textarea', { class: 'm-input', rows: '1', autocapitalize: 'off', 'aria-label': 'Write to the session' }) as HTMLTextAreaElement
+  const compose = h('textarea', { class: 'm-input', rows: '1', autocapitalize: 'off', 'aria-label': tr('Write to the session') }) as HTMLTextAreaElement
   const view = () => terms.get(sid)
 
   // Claude's and Antigravity's conversations read as text that fits the phone. The terminal is a tap away, for what only it shows:
   // a menu, a permission, a command's screen. Codex, and a server too old to tell a conversation, have it alone.
   let reading = told(sess(sid)) && !ws.settings.phoneTerminal, older = false
-  const talk = chat(sid, why => { if (why.includes('doesn’t know') || why.includes("doesn't know")) { older = true; read(false) } })
+  const talk = chat(sid, why => { if (/doesn.t know/.test(why)) { older = true; read(false) } })
   const read = (on: boolean) => {
     reading = on && !older
     if (reading) talk.start()
@@ -152,27 +153,27 @@ export function sessionScreen(sid: string): Screen {
   /** What stands under the conversation: whether the agent works or waits, as the terminal would show it. */
   const standing = (s: Session): Node[] => {
     const r = rt(sid), line = (...kids: (Node | string)[]) => h('div', { class: 'm-state' }, ...kids)
-    if (!serverUp(s.host)) return [line('The server can’t be reached.')]
+    if (!serverUp(s.host)) return [line(tr('The server can’t be reached.'))]
     if (menu && isLive(sid)) {
       return [menuCard(menu, { press: answer, words: () => compose.focus() }, waits()),
-        h('p', { class: 'm-ask-note' }, 'These press the same keys in the terminal, which everyone watching sees.')]
+        h('p', { class: 'm-ask-note' }, tr('These press the same keys in the terminal, which everyone watching sees.'))]
     }
     if (asks(s)) {
-      return [h('div', { class: 'm-ask' }, h('b', null, r.attn?.msg || 'Waiting for your answer'), h('button', { class: 'm-choice', onclick: () => read(false) }, 'Answer in Terminal'))]
+      return [h('div', { class: 'm-ask' }, h('b', null, r.attn?.msg || tr('Waiting for your answer')), h('button', { class: 'm-choice', onclick: () => read(false) }, tr('Answer in Terminal')))]
     }
     if (!isLive(sid)) {
-      return [line('Not running', s.appsOwn ? '. Start it on your computer.' : ''),
-        ...(canRun(s) ? [h('button', { class: 'm-choice', onclick: () => void resume(sid) }, 'Resume')] : [])]
+      return [line(s.appsOwn ? tr('Not running. Start it on your computer.') : tr('Not running')),
+        ...(canRun(s) ? [h('button', { class: 'm-choice', onclick: () => void resume(sid) }, tr('Resume'))] : [])]
     }
-    if (say(s) !== 'Working') return []
-    return [line(h('span', { class: 'm-spark' }, icon(kindIcon(s.kind))), h('span', { class: 'm-what' }, talk.at() || 'Working'),
-      h('button', { class: 'm-stop', onclick: () => type('\x1b') }, 'Interrupt'))]
+    if (say(s) !== tr('Working')) return []
+    return [line(h('span', { class: 'm-spark' }, icon(kindIcon(s.kind))), h('span', { class: 'm-what' }, talk.at() || tr('Working')),
+      h('button', { class: 'm-stop', onclick: () => type('\x1b') }, tr('Interrupt')))]
   }
 
   /** Whether what is sent now would get there. */
   const ready = (): boolean => {
     const t = view(), other = typist(sid)
-    if (other) { toast(`${person(sess(sid)?.host, other)} is typing. Try again in a moment.`); return false }
+    if (other) { toast(tr('{name} is typing. Try again in a moment.', { name: person(sess(sid)?.host, other) })); return false }
     return !!t && isLive(sid) && t.live && !t.replaying
   }
   const type = (d: string): boolean => {
@@ -186,7 +187,7 @@ export function sessionScreen(sid: string): Screen {
   const answer = (keys: string, closes: boolean) => {
     const shown = menu
     watch()
-    if (!sameMenu(menu, shown)) { toast('The terminal has moved on. Look again.'); return }
+    if (!sameMenu(menu, shown)) { toast(tr('The terminal has moved on. Look again.')); return }
     if (waits() || !type(keys) || !closes) return
     pressed = { menu: shown!, at: Date.now() }
     watch()
@@ -202,7 +203,7 @@ export function sessionScreen(sid: string): Screen {
     if (reading && s) {
       watch()
       if ((menu || asks(s)) && !(text && menu && takesWords(menu))) {
-        toast(menu ? 'Choose one of the answers above first.' : 'Answer in the terminal first.')
+        toast(menu ? tr('Choose one of the answers above first.') : tr('Answer in the terminal first.'))
         return
       }
     }
@@ -231,13 +232,13 @@ export function sessionScreen(sid: string): Screen {
   const key = (name: string, run: () => void, ...label: (Node | string)[]) =>
     h('button', { class: 'm-key', 'aria-label': name, onpointerdown: (e: Event) => e.preventDefault(), onclick: run }, ...label)
   const keys = h('div', { class: 'm-keys' },
-    h('button', { class: 'm-key', 'aria-label': 'Type into the terminal', onpointerdown: (e: Event) => e.preventDefault(), onclick: () => keyboard(!direct) }, icon('keyboard')),
+    h('button', { class: 'm-key', 'aria-label': tr('Type into the terminal'), onpointerdown: (e: Event) => e.preventDefault(), onclick: () => keyboard(!direct) }, icon('keyboard')),
     key('Escape', () => type('\x1b'), 'esc'), key('Return', () => type('\r'), glyph(RETURN)), key('Up', arrow('A'), glyph(UP)), key('Down', arrow('B'), glyph(DOWN)),
     key('Shift Tab', () => type('\x1b[Z'), glyph(SHIFT), 'tab'), key('Tab', () => type('\t'), 'tab'), key('Control C', () => type('\x03'), '^C'),
     key('1', () => type('1'), '1'), key('2', () => type('2'), '2'), key('3', () => type('3'), '3'),
     key('Left', arrow('D'), glyph(LEFT)), key('Right', arrow('C'), glyph(RIGHT)), key('Slash', () => type('/'), '/'),
     key('Control D', () => type('\x04'), '^D'), key('Control R', () => type('\x12'), '^R'), key('Control Z', () => type('\x1a'), '^Z'), key('Control L', () => type('\x0c'), '^L'))
-  const send = h('button', { class: 'm-send idle', 'aria-label': 'Send', onpointerdown: (e: Event) => e.preventDefault(), onclick: submit }, glyph(UP))
+  const send = h('button', { class: 'm-send idle', 'aria-label': tr('Send'), onpointerdown: (e: Event) => e.preventDefault(), onclick: submit }, glyph(UP))
   const foot = h('footer', { class: 'm-foot' }, keys, h('div', { class: 'm-write' }, compose, send))
   const stage = h('div', { class: 'm-stage' }, box, talk.el)
   const company = h('div', { class: 'm-with', hidden: true })
@@ -254,9 +255,10 @@ export function sessionScreen(sid: string): Screen {
     if (company.hidden) return
     const me = ws.hosts?.[host!]?.person
     const names = ids.filter(id => id !== me).map(id => person(host, id))
-    const who = names.length > 2 ? `${names[0]}, ${names[1]} and ${names.length - 2} more` : names.join(' and ')
-    const words = typing ? `${person(host, typing)} is typing…`
-      : [who ? `${who} ${names.length === 1 ? 'is' : 'are'} here` : '', ids.includes(me!) ? `${who ? 'also ' : 'Also '}open on your ${deviceOf(host!, me!) === 'phone' ? 'other phone' : 'computer'}` : ''].filter(Boolean).join(' · ')
+    const who = names.length > 2 ? tr('{a}, {b} and {n} more', { a: names[0], b: names[1], n: names.length - 2 }) : names.length === 2 ? tr('{a} and {b}', { a: names[0], b: names[1] }) : names[0]
+    const words = typing ? tr('{name} is typing…', { name: person(host, typing) })
+      : [!who ? '' : names.length === 1 ? tr('{name} is here', { name: who }) : tr('{names} are here', { names: who }),
+        !ids.includes(me!) ? '' : deviceOf(host!, me!) === 'phone' ? tr('Also open on your other phone') : tr('Also open on your computer')].filter(Boolean).join(' · ')
     company.classList.toggle('typing', !!typing)
     setKids(company, [h('span', { class: 'm-faces' }, ...[...new Set([...(typing ? [typing] : []), ...ids])].slice(0, 4).map(id => face(host!, id))), h('span', null, words)])
   }
@@ -276,16 +278,16 @@ export function sessionScreen(sid: string): Screen {
     if (!s) { pop(); return }
     const live = isLive(sid) && serverUp(s.host)
     const switcher = told(s) && !older
-      ? h('button', { class: 'm-mode', onclick: () => { ws.settings.phoneTerminal = reading; save(); read(!reading) } }, reading ? 'Terminal' : 'Chat')
+      ? h('button', { class: 'm-mode', onclick: () => { ws.settings.phoneTerminal = reading; save(); read(!reading) } }, reading ? tr('Terminal') : tr('Chat~mode'))
       : null
     setKids(head, [bar(s.name, [proj(s.project)?.name, mine(s) ? '' : person(s.host, s.owner), say(s), modelWords(talk.model())].filter(Boolean).join(' · '),
-      [...(switcher ? [switcher] : []), barButton('more', 'Session actions', () => void sessionMenu(sid))])])
+      [...(switcher ? [switcher] : []), barButton('more', tr('Session actions'), () => void sessionMenu(sid))])])
     drawCompany(s)
     stage.classList.toggle('reading', reading)
     foot.classList.toggle('reading', reading)
     talk.foot(...(reading ? standing(s) : []))
     foot.hidden = !live
-    compose.placeholder = reading && menu && !takesWords(menu) ? 'Choose an answer above' : `Message ${agentName(s.kind)}`
+    compose.placeholder = reading && menu && !takesWords(menu) ? tr('Choose an answer above') : tr('Message {agent}', { agent: agentName(s.kind) })
     // What an ended run printed is megabytes to fetch and play: not while the conversation covers the terminal.
     if (!reading || isLive(sid)) ensureHistory(sid)
     renderEnd(sid)

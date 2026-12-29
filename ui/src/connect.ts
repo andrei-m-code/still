@@ -4,7 +4,7 @@
 // change. This module keeps this Mac's copy current, passes on what changes here, and says who is around and
 // who types. The layout, the themes and what is open stay each person's own.
 
-import { native, rpc, boot, computer, mobile, windows } from './bridge'
+import { native, rpc, boot, mobile, windows } from './bridge'
 import { currentView, newGroup } from './layout'
 import {
   type Host, type Kind, type Project, type Session,
@@ -15,6 +15,8 @@ import { face, popFaces } from './faces'
 import { terms } from './term'
 import { alert, toast } from './ui'
 import { forgetTalk, loadTalk, peopleChanged, talkEvent } from './talk'
+import { hear } from './lang'
+import { tr, type Constant } from './words'
 
 interface SPerson { id: string; name: string; email?: string; avatar?: string; admin?: boolean }
 interface SProject { id: string; name: string; path: string }
@@ -81,11 +83,11 @@ export function whereabouts(p: Project): { id: string; name: string; what: strin
   for (const t of here.get(sh.host) ?? []) {
     if ((t.person === me && !t.other) || t.project !== sh.id) continue
     const s = t.session ? sess(t.session) : undefined
-    const what = s ? `${typist(s.id) === t.person ? 'typing in' : 'in'} ${s.name}`
-      : t.file ? `${t.diff ? 'looking at changes to' : 'reading'} ${basename(t.file)}` : 'in the project'
+    const what = s ? (typist(s.id) === t.person ? tr('typing in {name}', { name: s.name }) : tr('in {name}', { name: s.name }))
+      : t.file ? (t.diff ? tr('looking at changes to {file}', { file: basename(t.file) }) : tr('reading {file}', { file: basename(t.file) })) : tr('in the project')
     // Of several devices, the one with something in front speaks for them.
     const rank = s ? 2 : t.file ? 1 : 0
-    if (rank >= (out.get(t.person)?.rank ?? 0)) out.set(t.person, { id: t.person, name: t.other ? (t.on === 'phone' ? 'Your phone' : 'Your computer') : person(sh.host, t.person), what, sid: s?.id, rank })
+    if (rank >= (out.get(t.person)?.rank ?? 0)) out.set(t.person, { id: t.person, name: t.other ? (t.on === 'phone' ? tr('Your phone') : tr('Your computer')) : person(sh.host, t.person), what, sid: s?.id, rank })
   }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -136,8 +138,8 @@ export function readers(p: Project | undefined, path: string, diff = false): str
 export async function join(link: string, name: string, email = ''): Promise<boolean> {
   const found = link.match(LINK)?.[0]
   name = name.trim()
-  if (!found) { toast('That isn’t an invite link. It starts with still://join/', true); return false }
-  if (!name) { toast('Enter your name, so your team knows who joined.', true); return false }
+  if (!found) { toast(tr('That isn’t an invite link. It starts with still://join/'), true); return false }
+  if (!name) { toast(tr('Enter your name, so your team knows who joined.'), true); return false }
   let res: Joined
   try { res = await rpc('connect.join', { link: found, name, email: email.trim() }) } catch (e) { toast(String((e as Error).message), true); return false }
   await adopt(res)
@@ -149,10 +151,10 @@ export async function join(link: string, name: string, email = ''): Promise<bool
 export async function signIn(addr: string, login: string, password: string): Promise<boolean> {
   addr = addr.trim().replace(/^[a-z]+:\/\//i, '').replace(/\/+$/, '')
   login = login.trim()
-  if (!addr || !login || !password) { toast('Enter the server’s address, your login and your password.', true); return false }
+  if (!addr || !login || !password) { toast(tr('Enter the server’s address, your login and your password.'), true); return false }
   try {
     const found = await rpc<{ pin: string; name: string; fingerprint: string }>('connect.probe', { addr })
-    if (await alert(`Sign in to ${found.name || addr}?`, `Its fingerprint is ${found.fingerprint}. It should match the one the server shows when it starts, and the one under Account in its web page.`, ['Sign In', 'Cancel']) !== 0) return false
+    if (await alert(tr('Sign in to {name}?', { name: found.name || addr }), tr('Its fingerprint is {fingerprint}. It should match the one the server shows when it starts, and the one under Account in its web page.', { fingerprint: found.fingerprint }), [tr('Sign In'), tr('Cancel')]) !== 0) return false
     await adopt(await rpc<Joined>('connect.signin', { addr, pin: found.pin, login, password }))
   } catch (e) { toast(String((e as Error).message), true); return false }
   return true
@@ -171,7 +173,7 @@ async function adopt(res: Joined): Promise<void> {
   void loadTalk(h.id) // the server said it was up before this computer knew of it
   const p = ws.projects.find(x => x.shared?.host === h.id && (!res.project || x.shared.id === res.project))
   if (p) activate(p.canvas)
-  else toast(`You’re in. ${h.name} has no projects for you yet.`)
+  else toast(tr('You’re in. {name} has no projects for you yet.', { name: h.name }))
   changed()
 }
 
@@ -213,7 +215,7 @@ export function setServer(host: string, on: boolean): void {
 export async function forgetServer(host: string, ask = true): Promise<void> {
   const h = hosts()[host]
   if (!h) return
-  if (ask && await alert(`Forget ${h.name || 'this server'}?`, 'It and its projects go from this Still. They stay on the server for everyone else, and what you run there runs on. To come back you need a new invite.', ['Forget', 'Cancel'], 0) !== 0) return
+  if (ask && await alert(h.name ? tr('Forget {name}?', { name: h.name }) : tr('Forget this server?'), tr('It and its projects go from this Still. They stay on the server for everyone else, and what you run there runs on. To come back you need a new invite.'), [tr('Forget'), tr('Cancel')], 0) !== 0) return
   for (const p of ws.projects.filter(x => x.shared?.host === host)) drop(p)
   delete ws.hosts?.[host]
   forgetTalk(host)
@@ -241,7 +243,7 @@ export async function invite(host: string): Promise<void> {
   try {
     const r = await rpc<{ link: string }>('invite.create', { host })
     await rpc('clip.write', { text: r.link })
-    toast('Invite link copied. Send it to one person: it lets them in once, within a week.')
+    toast(tr('Invite link copied. Send it to one person: it lets them in once, within a week.'))
   } catch (e) { toast(String((e as Error).message), true) }
 }
 
@@ -287,19 +289,19 @@ export const cloudNow = (): { account?: CloudAccount; url: string; down: boolean
 export function cloudState(host: Host): { text: string; wait: boolean } {
   const c = cloud?.computers.find(x => x.id === host.id), why = away.get(host.id)
   const say = (text: string, wait = false) => ({ text, wait })
-  const unreachable = 'Still Cloud can’t be reached. Still keeps trying.'
-  if (online.has(host.id)) return say('Connected through Still Cloud.')
-  if (!cloud) return say(cloudDown ? unreachable : 'Sign in to Still Cloud to reach it.')
-  if (!cloud.account.may) return say('Your Still Cloud plan has ended. Subscribe on your account page to reach it.')
-  if (why === 'direct') return say(`This ${computer} has joined it by link as well, and uses that connection.`)
-  if (why) return say(`It is on, but didn’t let this ${computer} in: ${why}`)
-  if (c && !c.online) return say(c.summary || 'Offline.')
-  return cloudDown ? say(unreachable) : say(tried.get(host.id) || 'Connecting…', true)
+  const unreachable = tr('Still Cloud can’t be reached. Still keeps trying.')
+  if (online.has(host.id)) return say(tr('Connected through Still Cloud.'))
+  if (!cloud) return say(cloudDown ? unreachable : tr('Sign in to Still Cloud to reach it.'))
+  if (!cloud.account.may) return say(tr('Your Still Cloud plan has ended. Subscribe on your account page to reach it.'))
+  if (why === 'direct') return say(tr('This {computer} has joined it by link as well, and uses that connection.'))
+  if (why) return say(tr('It is on, but didn’t let this {computer} in: {why}', { why: hear(why) }))
+  if (c && !c.online) return say(hear(c.summary) || tr('Offline.'))
+  return cloudDown ? say(unreachable) : say(hear(tried.get(host.id)) || tr('Connecting…'), true)
 }
 
-const STANDING: Record<string, string> = { active: 'Subscribed', past_due: 'Payment failed', comp: 'Free', ended: 'Trial ended', canceled: 'Canceled', suspended: 'Suspended' }
+const STANDING: Record<string, Constant> = { active: 'Subscribed', past_due: 'Payment failed', comp: 'Free', ended: 'Trial ended', canceled: 'Canceled', suspended: 'Suspended' }
 /** An account's plan, in a word or two. */
-export const cloudPlan = (a: CloudAccount): string => a.standing === 'trial' ? `Trial · ${a.left}` : STANDING[a.standing] ?? ''
+export const cloudPlan = (a: CloudAccount): string => a.standing === 'trial' ? tr('Trial · {left}', { left: hear(a.left) }) : STANDING[a.standing] ? tr(STANDING[a.standing]) : ''
 
 /** Lets a computer's connection go, and leaves the computer among the servers. */
 function letGo(host: string): void {
@@ -378,7 +380,7 @@ export async function cloudSignIn(url: string, email: string, password: string):
   url = (url.trim() || CLOUD).replace(/\/+$/, '')
   if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url
   email = email.trim()
-  if (!url || !email || !password) { toast(`Enter ${CLOUD ? '' : 'Still Cloud’s address, '}your email and your password.`, true); return false }
+  if (!url || !email || !password) { toast(CLOUD ? tr('Enter your email and your password.') : tr('Enter Still Cloud’s address, your email and your password.'), true); return false }
   try { await rpc('cloud.signin', { url, email, password }) } catch (e) { toast(String((e as Error).message), true); return false }
   away.clear()
   following = true
@@ -389,7 +391,7 @@ export async function cloudSignIn(url: string, email: string, password: string):
 /** Signs this app out of Still Cloud. The account's computers go from it, with their projects; nothing stops
  *  running on them. */
 export async function cloudSignOut(ask = true): Promise<void> {
-  if (ask && await alert('Sign out of Still Cloud?', `Your computers and their projects go from this ${computer}. Nothing stops running on them.`, ['Sign Out', 'Cancel']) !== 0) return
+  if (ask && await alert(tr('Sign out of Still Cloud?'), tr('Your computers and their projects go from this {computer}. Nothing stops running on them.'), [tr('Sign Out'), tr('Cancel')]) !== 0) return
   await rpc('cloud.signout').catch(() => {})
   cloud = undefined
   following = false
@@ -578,12 +580,12 @@ native.remote = (host, name, data) => {
       if (followed(h)) {
         // Still Cloud says whether the computer went off or the account may no longer reach it. One whose server
         // turned this app away is left alone until it has been off and on again.
-        if (name === 'denied') { away.set(host, data?.reason || `Its server didn’t let this ${computer} in.`); letGo(host) }
+        if (name === 'denied') { away.set(host, data?.reason || tr('Its server didn’t let this {computer} in.')); letGo(host) }
         window.setTimeout(() => void followCloud(), 800)
         break
       }
       if (name === 'denied') {
-        toast(`${h.name}: ${data?.reason || `this ${computer} is no longer signed in there.`}`, true)
+        toast(`${h.name}: ${hear(data?.reason) || tr('this {computer} is no longer signed in there.')}`, true)
         // Let go of a server that has nothing of yours left: a new invite joins it again. A browser has the one
         // server, and asks to sign in again by itself.
         if (!boot.web && !ws.projects.some(x => x.shared?.host === host)) void forgetServer(host, false)

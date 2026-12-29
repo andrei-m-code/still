@@ -14,6 +14,7 @@ import { terms } from './term'
 import { exportProjects, importProjects } from './transfer'
 import { prompt } from './ui'
 import { rpc } from './bridge'
+import { tr } from './words'
 
 /** The session in the focused pane, or in the selected window of the windows view. */
 function focusedSession(): string | undefined {
@@ -106,13 +107,13 @@ export function runCommand(id: string): void {
     case 'renameSession': {
       if (!sid) break
       const s = sess(sid)!
-      prompt('Rename session', '', [{ value: s.name }], 'Rename').then(v => {
+      prompt(tr('Rename session'), '', [{ value: s.name }], tr('Rename')).then(v => {
         if (v?.[0].trim()) rename(s.id, v[0])
       })
       break
     }
     case 'newCanvas':
-      prompt('New canvas', 'A canvas arranges sessions from any project.', [{ placeholder: 'Checkout' }], 'Create').then(v => { if (v?.[0].trim()) newCanvas(v[0].trim()) })
+      prompt(tr('New canvas'), tr('A canvas arranges sessions from any project.'), [{ placeholder: tr('Checkout') }], tr('Create')).then(v => { if (v?.[0].trim()) newCanvas(v[0].trim()) })
       break
   }
 }

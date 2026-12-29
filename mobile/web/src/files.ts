@@ -7,6 +7,7 @@ import { type View, basename, dirname, rootById, ws } from '../../../ui/src/stor
 import { h, icon, setKids } from '../../../ui/src/ui'
 import { absPath, docFor, dropDoc } from '../../../ui/src/views'
 import { type Screen, bar, push, screen } from './nav'
+import { tr } from './words'
 
 /** A part of a screen that reads something: told when it comes into view and when it leaves. */
 export interface Pane { el: HTMLElement; draw(): void; shown(): void; covered(): void }
@@ -26,7 +27,7 @@ export function filesPane(rootId: string, rel = ''): Pane {
       x.d ? icon('chev', 'dim') : null)
   }
   const draw = () => {
-    if (error || !entries?.length) { setKids(el, [h('p', { class: 'm-note' }, error || (entries ? 'This folder is empty.' : 'Loading…'))]); return }
+    if (error || !entries?.length) { setKids(el, [h('p', { class: 'm-note' }, error || (entries ? tr('This folder is empty.') : tr('Loading…')))]); return }
     const list = entries.filter(x => !x.ig || ws.settings.showIgnored).sort((a, b) => Number(b.d) - Number(a.d) || a.n.localeCompare(b.n, undefined, { numeric: true }))
     setKids(el, list.map(row))
   }

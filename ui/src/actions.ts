@@ -15,6 +15,7 @@ import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onStatus, onTitl
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
 import { WEEK } from './usage'
 import { dropDocs } from './views'
+import { tr } from './words'
 
 const runToSid = new Map<string, string>()
 let windowFocused = true
@@ -109,7 +110,17 @@ export const models = (k: Kind): Promise<Model[]> => (k === 'codex' ? rpc<Model[
 export const modelName = async (k: Kind, id: string): Promise<string> => (await models(k)).find(m => m.id === id)?.name ?? id
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
-export const effortName = (e: string): string => (e === 'xhigh' ? 'Extra High' : e.charAt(0).toUpperCase() + e.slice(1))
+export const effortName = (e: string): string => {
+  switch (e) {
+    case 'low': return tr('Low~effort')
+    case 'medium': return tr('Medium~effort')
+    case 'high': return tr('High~effort')
+    case 'xhigh': return tr('Extra High~effort')
+    case 'max': return tr('Max~effort')
+    case 'none': return tr('None~effort')
+  }
+  return e.charAt(0).toUpperCase() + e.slice(1)
+}
 
 const setting = (k: Kind, key: 'Model' | 'Effort'): string => ws.settings[`${k === 'codex' || k === 'agy' ? k : 'claude'}${key}`] ?? ''
 /** The model a session starts with: its own, or the one set for its agent in Settings. Empty leaves it to the agent. */
@@ -170,13 +181,13 @@ export async function modelMenu(kind: Kind, cur: string, def: string, set: (mode
   // Codex's and Antigravity's lists are of the computer they run on: this one's says nothing about a server's.
   const list = away && kind !== 'claude' ? [] : await models(kind)
   return [
-    { label: def ? `Default (${await modelName(kind, def)})` : 'Default', checked: !cur, run: () => set('') },
+    { label: def ? tr('Default ({name})', { name: await modelName(kind, def) }) : tr('Default'), checked: !cur, run: () => set('') },
     { sep: true },
     ...list.map(m => ({ label: m.name, checked: m.id === cur, run: () => set(m.id) })),
     ...(cur && !list.some(m => m.id === cur) ? [{ label: cur, checked: true }] : []),
     { sep: true },
-    { label: 'Other…', run: async () => {
-      const v = await prompt('Model', `A name or alias that ${agentName(kind)} takes with --model.`, [{ value: cur, mono: true }], 'Use')
+    { label: tr('Other…'), run: async () => {
+      const v = await prompt(tr('Model'), tr('A name or alias that {agent} takes with --model.', { agent: agentName(kind) }), [{ value: cur, mono: true }], tr('Use'))
       if (v?.[0].trim()) set(v[0].trim())
     } },
   ]
@@ -186,7 +197,7 @@ export async function modelMenu(kind: Kind, cur: string, def: string, set: (mode
 export async function sessionLaunch(s: Session): Promise<MenuItem[]> {
   const def = await defaultModel(s.kind), model = s.model || def
   return [
-    { label: model ? `Model: ${await modelName(s.kind, model)}` : 'Model', sub: await modelMenu(s.kind, s.model ?? '', def, m => setLaunch(s.id, 'model', m), !!s.host) },
+    { label: model ? tr('Model: {name}', { name: await modelName(s.kind, model) }) : tr('Model'), sub: await modelMenu(s.kind, s.model ?? '', def, m => setLaunch(s.id, 'model', m), !!s.host) },
     // A running session that was given no effort says itself what its default came to.
     await effortSlider(s.kind, model, s.effort ?? '', (!effortOf(s) && isLive(s.id) && rt(s.id).effort) || await defaultEffort(s.kind, model), e => setLaunch(s.id, 'effort', e)),
   ]
@@ -196,20 +207,20 @@ export async function sessionLaunch(s: Session): Promise<MenuItem[]> {
  *  letting go there chooses none again. An unknown default gets a stop of its own. */
 export async function effortSlider(kind: Kind, model: string, cur: string, def: string, set: (effort: string) => void): Promise<MenuItem> {
   const known = kind === 'claude' ? undefined : (await models(kind)).find(m => m.id === model), listed = known?.efforts
-  if (kind === 'agy' && listed && !listed.length) return { header: true, label: 'Effort: set by the model' }
+  if (kind === 'agy' && listed && !listed.length) return { header: true, label: tr('Effort: set by the model') }
   if (kind === 'agy') { cur = fitEffort(cur, known); def = fitEffort(def, known) } // as it will start
   const list = [...(listed?.length ? listed : kind === 'codex' ? EFFORTS.slice(0, 4) : EFFORTS)]
   for (const e of [def, cur]) if (e && !list.includes(e)) list.push(e)
   const stops = def ? list : ['', ...list]
   return {
-    label: 'Effort', value: stops.indexOf(cur || def), slide: n => set(stops[n] === def ? '' : stops[n]),
-    slider: stops.map(e => (!e ? 'Default' : e === def ? `${effortName(e)} (Default)` : effortName(e))),
+    label: tr('Effort'), value: stops.indexOf(cur || def), slide: n => set(stops[n] === def ? '' : stops[n]),
+    slider: stops.map(e => (!e ? tr('Default') : e === def ? tr('{level} (Default)', { level: effortName(e) }) : effortName(e))),
   }
 }
 
 /** Mutes a session, or lets it call for you again. */
 export const muteItem = (s: Session): MenuItem => ({
-  label: s.muted ? 'Unmute' : 'Mute', icon: s.muted ? 'bell' : 'bell.slash', run: () => {
+  label: s.muted ? tr('Unmute') : tr('Mute'), icon: s.muted ? 'bell' : 'bell.slash', run: () => {
     if (s.muted) delete s.muted
     else { s.muted = true; rt(s.id).unseen = false }
     save()
@@ -232,10 +243,10 @@ export function sessionTheme(s: Session): MenuItem {
   const app = themeById(ws.settings.theme), plain = termTheme()
   // Themes that differ from another by their sidebar alone look the same in a terminal, and are left out.
   const list = THEMES.filter(t => !t.sb || t === cur)
-  return { label: cur ? `Theme: ${cur.label}` : 'Theme', sub: [{
+  return { label: cur ? tr('Theme: {label}', { label: cur.label }) : tr('Theme'), sub: [{
     value: cur ? list.indexOf(cur) + 1 : 0, slide: n => set(list[n - 1]?.id ?? ''),
     grid: [
-      { title: 'Default', swatch: app ? look(app) : [plain.background!, plain.foreground!, plain.cursor!, plain.green!, plain.yellow!, plain.blue!] },
+      { title: tr('Default'), swatch: app ? look(app) : [plain.background!, plain.foreground!, plain.cursor!, plain.green!, plain.yellow!, plain.blue!] },
       ...list.map(t => ({ title: t.label, swatch: look(t) })),
     ],
   }] }
@@ -270,7 +281,7 @@ export async function setLaunch(sid: string, key: 'model' | 'effort', v: string)
   if (!s || !isAgent(s.kind) || (s[key] ?? '') === v) return
   const live = isLive(sid) && lastRun(s)?.mode !== 'bg'
   const tasks = live ? (s.tasks ?? []).filter(k => k.state === 'running').length : 0
-  if (tasks && await alert(`Restart “${s.name}” to switch its ${key}?`, `The conversation resumes, but ${tasks === 1 ? 'its background task stops' : `its ${tasks} background tasks stop`}.`, ['Restart', 'Cancel']) !== 0) return
+  if (tasks && await alert(key === 'model' ? tr('Restart “{name}” to switch its model?', { name: s.name }) : tr('Restart “{name}” to switch its effort?', { name: s.name }), tr('The conversation resumes, but {n} background {n#task stops|tasks stop}.', { n: tasks }), [tr('Restart'), tr('Cancel')]) !== 0) return
   if (v) s[key] = v
   else delete s[key]
   if (s.host) speakFor(sid)
@@ -567,7 +578,7 @@ export function activate(canvasId: string): void {
 
 export async function openFolder(path?: string): Promise<Project | undefined> {
   if (boot.web) return addProjectHere() // a folder on the server, not one of the visitor's
-  path ??=(await rpc<string | null>('dialog.folder', {})) ?? undefined
+  path ??=(await rpc<string | null>('dialog.folder', { message: tr('Choose a project folder'), ok: tr('Open') })) ?? undefined
   if (!path) return
   for (const p of ws.projects) {
     if (p.roots.some(r => r.path === path && !r.host)) { activate(p.canvas); return p }
@@ -576,9 +587,9 @@ export async function openFolder(path?: string): Promise<Project | undefined> {
   let rootPath = path
   if (info.git && info.top !== path) {
     const r = await alert(
-      `Open the whole repository?`,
-      `“${basename(path)}” is inside the Git repository “${basename(info.top)}”. Files and Changes can show the whole repository, or only this folder.`,
-      ['Only This Folder', 'Whole Repository', 'Cancel'],
+      tr('Open the whole repository?'),
+      tr('“{file}” is inside the Git repository “{file2}”. Files and Changes can show the whole repository, or only this folder.', { file: basename(path), file2: basename(info.top) }),
+      [tr('Only This Folder'), tr('Whole Repository'), tr('Cancel')],
     )
     if (r === 2) return
     if (r === 1) {
@@ -606,10 +617,10 @@ export async function changeFolder(rootId: string, path?: string): Promise<void>
   const at = rootById(rootId)
   if (!at) return
   const { root: r, project: p } = at
-  path ??= (await rpc<string | null>('dialog.folder', { message: `Choose the folder for “${p.name}”`, dir: dirname(r.path) })) ?? undefined
+  path ??= (await rpc<string | null>('dialog.folder', { message: tr('Choose the folder for “{name}”', { name: p.name }), dir: dirname(r.path), ok: tr('Choose') })) ?? undefined
   if (!path || path === r.path) return
   const taken = ws.projects.find(x => x.roots.some(y => y.path === path && !y.host))
-  if (taken) { toast(`That folder is already open as “${taken.name}”.`, true); return }
+  if (taken) { toast(tr('That folder is already open as “{name}”.', { name: taken.name }), true); return }
   const old = r.path
   for (const sid of p.sessions) {
     const s = sess(sid)
@@ -657,7 +668,7 @@ export function focusedRootId(c: Canvas | undefined = cv()): string | undefined 
 // ------------------------------------------------------------ sessions
 
 function defaultName(kind: Kind, p: Project): string {
-  const base = isAgent(kind) ? agentName(kind) : kind === 'shell' ? 'Shell' : 'Process'
+  const base = isAgent(kind) ? agentName(kind) : kind === 'shell' ? tr('Shell') : tr('Process')
   const used = new Set(p.sessions.map(id => ws.sessions[id]?.name))
   let n = 1
   while (used.has(`${base} ${n}`)) n++
@@ -677,10 +688,10 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   if (!at) return
   const { root, project } = at
   if (kind === 'process' && !o.command) {
-    const r = await prompt('Add a process', `Runs in ${tildify(o.cwd ?? root.path)} and keeps running when its view is closed.`, [
-      { label: 'Command', placeholder: 'npm run dev', mono: true },
-      { label: 'Name', placeholder: 'Optional, e.g. web server' },
-    ], 'Start')
+    const r = await prompt(tr('Add a process'), tr('Runs in {path} and keeps running when its view is closed.', { path: tildify(o.cwd ?? root.path) }), [
+      { label: tr('Command'), placeholder: 'npm run dev', mono: true },
+      { label: tr('Name'), placeholder: tr('Optional, e.g. web server') },
+    ], tr('Start'))
     if (!r || !r[0].trim()) return
     o.command = r[0].trim()
     o.name = r[1].trim() || o.command.split(/\s+/).slice(0, 3).join(' ')
@@ -698,7 +709,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   project.open = true
   let c = cv()
   if (!c || (c.project && c.project !== project.id)) { activate(project.canvas); c = cv() }
-  if (c?.grid && isAgent(kind)) c.gridFocus = s.id
+  if (c?.grid) c.gridFocus = s.id
   if (c) {
     checkpoint(c)
     const view: View = { t: 's', sid: s.id }
@@ -735,7 +746,7 @@ export const sharedMore = (s: Session): Record<string, unknown> =>
 export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'): Promise<boolean> {
   const s = sess(sid)
   if (!s || isLive(sid)) return !!s
-  if (!canRun(s)) { toast(`${person(s.host, s.owner)} runs this one in the Still app on that computer: it starts there.`, true); return false }
+  if (!canRun(s)) { toast(tr('{name} runs this one in the Still app on that computer: it starts there.', { name: person(s.host, s.owner) }), true); return false }
   if (s.host) speakFor(sid)
   // Starting from this moment: a second press while the launch is prepared does nothing, and the button says so.
   const r = rt(sid), was = r.state
@@ -819,13 +830,13 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   await save(true) // the launch intent is durable before anything starts
   invalidate('sidebar', 'headers')
   if (hadRuns) {
-    const label = mode === 'resume' ? `Resumed ${clock(rec.started)}` : mode === 'bg' ? `Attached to background session ${clock(rec.started)}` : s.kind === 'shell' ? `New shell ${clock(rec.started)}` : `Started ${clock(rec.started)}`
+    const label = mode === 'resume' ? tr('Resumed {clock}', { clock: clock(rec.started) }) : mode === 'bg' ? tr('Attached to background session {clock}', { clock: clock(rec.started) }) : s.kind === 'shell' ? tr('New shell {clock}', { clock: clock(rec.started) }) : tr('Started {clock}', { clock: clock(rec.started) })
     t.writeNote(label)
     // Windows' console clears the screen as a program starts: what is on it moves up into the scrollback first.
     if (windows && !s.host) t.term.write('\r\n'.repeat(t.term.rows))
   }
   try {
-    if (s.host && !env) throw new Error(`Not connected to ${ws.hosts?.[s.host]?.name || 'the server'}.`)
+    if (s.host && !env) throw new Error(tr('Not connected to {name}.', { name: ws.hosts?.[s.host]?.name || tr('Server') }))
     const res = await rpc<{ pid: number; child: number }>('run.spawn', { id: rec.id, cwd: s.cwd, argv, cols, rows, env: envKind, extra: { STILL_SESSION: sid, ...vars }, ...(s.host ? { host: s.host, session: sid } : {}) })
     rec.child = res.child
     t.attach(rec.id, true)
@@ -835,7 +846,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
       // A program that is over at once (`ls`, a command that isn't found) has ended before anyone could attach.
       // That is no failure to reach it: how it ended is on record, and what it printed is in its journal.
       const st = (await rpc<Record<string, any>>('run.status', { ids: [rec.id], ...at(s) }).catch(() => null))?.[rec.id]
-      if (st?.s !== 'exited') throw new Error('The session started but could not be reached.')
+      if (st?.s !== 'exited') throw new Error(tr('The session started but could not be reached.'))
       finishRun(sid, rec.id, { code: st.code, sig: st.sig, ended: st.ended })
       historyShown.delete(sid)
       ensureHistory(sid)
@@ -919,17 +930,17 @@ async function resumeOnce(sid: string, quiet: boolean, found: boolean): Promise<
   if (!isAgent(s.kind)) { await start(sid); return }
   if (!s.claudeId) { await start(sid, 'new'); return }
   const where = await rpc<any>('fs.stat', { path: s.cwd, ...at(s) }).catch(() => null)
-  if (s.host && !where) { toast(`Not connected to ${ws.hosts?.[s.host]?.name || 'the server'}.`, true); return }
+  if (s.host && !where) { toast(tr('Not connected to {name}.', { name: ws.hosts?.[s.host]?.name || tr('Server') }), true); return }
   if (!where?.exists) {
-    toast(`The folder ${tildify(s.cwd)} no longer exists. Change Folder in the project’s menu points it to the new place.`, true)
+    toast(tr('The folder {path} no longer exists. Change Folder in the project’s menu points it to the new place.', { path: tildify(s.cwd) }), true)
     return
   }
   if (!found && !await hasTranscript(s)) {
     if (quiet) return
     const r = await alert(
-      'This conversation can’t be found',
-      `${s.kind === 'claude' ? 'Claude Code' : agentName(s.kind)} has no saved transcript for conversation ${s.claudeId.slice(0, 8)}. It may have expired or been removed. The terminal history above stays readable.`,
-      ['Start New Conversation', 'Try Anyway', 'Cancel'],
+      tr('This conversation can’t be found'),
+      tr('{agent} has no saved transcript for conversation {id}. It may have expired or been removed. The terminal history above stays readable.', { agent: s.kind === 'claude' ? 'Claude Code' : agentName(s.kind), id: s.claudeId.slice(0, 8) }),
+      [tr('Start New Conversation'), tr('Try Anyway'), tr('Cancel')],
     )
     if (r === 2) return
     if (r === 0) { await newConversation(sid); return }
@@ -965,7 +976,7 @@ export async function archive(sid: string): Promise<void> {
   const s = sess(sid)
   if (!s) return
   if (isLive(sid)) {
-    const r = await alert(`Stop and archive “${s.name}”?`, 'Archived sessions keep their history and stay searchable. The running process is stopped first.', ['Stop and Archive', 'Cancel'], 0)
+    const r = await alert(tr('Stop and archive “{name}”?', { name: s.name }), tr('Archived sessions keep their history and stay searchable. The running process is stopped first.'), [tr('Stop and Archive'), tr('Cancel')], 0)
     if (r !== 0) return
     await stop(sid)
   }
@@ -1002,7 +1013,7 @@ export async function stopAndRemove(sid: string): Promise<void> {
   const s = sess(sid)
   if (!s) return
   if (isLive(sid)) {
-    const r = await alert(`Stop and remove “${s.name}”?`, 'The running process is stopped first. The removal can still be cancelled for a few seconds.', ['Stop and Remove', 'Cancel'], 0)
+    const r = await alert(tr('Stop and remove “{name}”?', { name: s.name }), tr('The running process is stopped first. The removal can still be cancelled for a few seconds.'), [tr('Stop and Remove'), tr('Cancel')], 0)
     if (r !== 0) return
     await stop(sid)
     for (let i = 0; i < 60 && isLive(sid); i++) await new Promise(done => setTimeout(done, 100))
@@ -1073,7 +1084,7 @@ export function rename(sid: string, name: string): void {
   const s = sess(sid)
   name = name.replace(/\s+/g, ' ').trim()
   if (!s || !name || name === s.name) return
-  if (!canRun(s)) { toast(`${person(s.host, s.owner)} runs this one in the Still app on that computer: rename it there.`, true); return }
+  if (!canRun(s)) { toast(tr('{name} runs this one in the Still app on that computer: rename it there.', { name: person(s.host, s.owner) }), true); return }
   s.name = name
   s.named = true
   if (s.host) speakFor(sid)
@@ -1197,7 +1208,7 @@ function codexTitle(s: Session, title: string): void {
     r.idle = false
     r.agent = 'needs'
     r.turn = true
-    if (!r.attn || r.attn.kind === 'failed') raise(sid, 'input', 'Needs your approval')
+    if (!r.attn || r.attn.kind === 'failed') raise(sid, 'input', tr('Needs your approval'))
   } else if (state === 'Ready') {
     const worked = r.agent === 'working' || r.agent === 'needs'
     r.idle = true
@@ -1242,7 +1253,7 @@ onNotify((sid, text) => {
   const r = rt(sid)
   if (r.attn && r.attn.kind !== 'failed' && !r.attn.acked) r.attn = undefined
   r.agent = 'needs'
-  raise(sid, m[1] === 'Question' ? 'question' : 'input', m[2] ? (m[1] === 'Question' ? m[2] : `Wants to run ${m[2]}`) : m[1] === 'Question' ? 'Has a question for you' : 'Needs your approval')
+  raise(sid, m[1] === 'Question' ? 'question' : 'input', m[2] ? (m[1] === 'Question' ? m[2] : tr('Wants to run {command}', { command: m[2] })) : m[1] === 'Question' ? tr('Has a question for you') : tr('Needs your approval'))
   invalidate('sidebar', 'headers')
   syncBadge()
 })
@@ -1264,7 +1275,7 @@ function agyStatus(s: Session, st: AgyStatus): void {
     case 'working': agyWorks(sid); break
     case 'blocked':
       // Every start passes through "sign in required" for a moment, until it has read who is signed in.
-      if (st.kind === 'auth') agyLater.set(sid, window.setTimeout(() => { if (r.said === said) agyAsks(sid, 'input', 'Sign in to Antigravity to go on') }, 2000))
+      if (st.kind === 'auth') agyLater.set(sid, window.setTimeout(() => { if (r.said === said) agyAsks(sid, 'input', tr('Sign in to Antigravity to go on')) }, 2000))
       else agyAsks(sid, st.kind === 'question' ? 'question' : 'input', st.msg)
       break
     case 'idle': case 'done': case 'error': agyRests(sid); break
@@ -1286,7 +1297,7 @@ function agyAsks(sid: string, kind: 'input' | 'question', msg: string): void {
   r.agent = 'needs'
   r.turn = true
   if (r.attn && r.attn.kind !== 'failed' && r.attn.msg !== msg) r.attn = undefined // another one than before
-  raise(sid, kind, msg || (kind === 'question' ? 'Has a question for you' : 'Needs your approval'))
+  raise(sid, kind, msg || (kind === 'question' ? tr('Has a question for you') : tr('Needs your approval')))
   invalidate('sidebar', 'headers')
   syncBadge()
 }
@@ -1335,7 +1346,7 @@ function agyLine(s: Session, d: any): void {
     const rest = () => { if (r.said === said && isLive(sid) && r.agent !== 'ready') { agyRests(sid); invalidate('sidebar', 'headers'); syncBadge() } }
     // Right after a prompt the line may still be that of the moment before it.
     agyLater.set(sid + ' line', window.setTimeout(rest, 1000))
-  } else if (!r.said && d.tool_confirmation_pending) agyAsks(sid, 'input', 'Needs your approval')
+  } else if (!r.said && d.tool_confirmation_pending) agyAsks(sid, 'input', tr('Needs your approval'))
   else if (open && (state === 'working' || state === 'tool_use') && r.agent !== 'working') {
     // With its last turn over, it went on by itself: what it had left running came back.
     if (r.agent === 'ready') r.turn = true
@@ -1353,7 +1364,7 @@ function agyTasks(s: Session, list: any[]): boolean {
   const seen = new Set<string>()
   list.slice(0, 40).forEach((a, i) => {
     // Its role is often the whole of what it was told.
-    const role = str(a?.role), label = (role.length > 80 ? role.slice(0, 79).trimEnd() + '…' : role) || str(a?.name) || 'Agent', id = `${i} ${label}`, on = str(a?.status) !== 'completed'
+    const role = str(a?.role), label = (role.length > 80 ? role.slice(0, 79).trimEnd() + '…' : role) || str(a?.name) || tr('Agent'), id = `${i} ${label}`, on = str(a?.status) !== 'completed'
     seen.add(id)
     const t = had.find(x => x.id === id)
     if (!t) { if (on) { had.push({ id, kind: 'agent', label, detail: str(a?.model) || undefined, state: 'running', started: now }); changed = true } }
@@ -1391,20 +1402,21 @@ export function spin(sid: string): { cls: '' | 'working' | 'settling'; until?: n
 
 // ------------------------------------------------------------ windows view
 
-/** The agent sessions a project shows as windows: the ones its list shows above History. */
+/** The sessions a project shows as windows: the ones its list shows above History, terminals and processes too. */
 export function windowSessions(projectId: string | null): Session[] {
   const p = projectId ? proj(projectId) : undefined
   if (!p) return []
   const shown = (sid: string) => Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
   return p.sessions.map(id => ws.sessions[id]).filter((s): s is Session =>
-    !!s && !s.archived && isAgent(s.kind) && (isLive(s.id) || !lastRun(s) || !!s.pinned || shown(s.id)))
+    !!s && !s.archived && (isLive(s.id) || !lastRun(s) || !!s.pinned || shown(s.id)))
 }
 
 export function setWindows(c: Canvas, on: boolean): void {
   c.grid = on || undefined
-  if (on && !windowSessions(c.project).some(s => s.id === c.gridFocus) && !c.gridViews?.some(x => vkey(x) === c.gridFocus)) {
+  const all = on ? windowSessions(c.project) : []
+  if (on && !all.some(s => s.id === c.gridFocus) && !c.gridViews?.some(x => vkey(x) === c.gridFocus)) {
     const v = activeView(focusedGroup(c))
-    c.gridFocus = v?.t === 's' && isAgent(sess(v.sid)?.kind) ? v.sid : windowSessions(c.project)[0]?.id
+    c.gridFocus = (v?.t === 's' && all.find(s => s.id === v.sid) || all[0])?.id
   }
   save()
   invalidate('canvas', 'sidebar', 'toolbar')
@@ -1498,7 +1510,7 @@ export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid
         })
         return
       }
-      pc.grid = undefined // a shell or a finished session opens in the panes, as usual
+      pc.grid = undefined // a finished session opens in the panes, as usual
     }
   }
   let c = cv()
@@ -1614,7 +1626,7 @@ export function isVisible(sid: string): boolean {
 
 export function nextAttention(): void {
   const list = attention()
-  if (!list.length) { toast('Nothing needs your attention.'); return }
+  if (!list.length) { toast(tr('Nothing needs your attention.')); return }
   const c = cv()
   const cur = c && currentView(c)
   const curSid = cur?.t === 's' ? cur.sid : ''
@@ -1637,22 +1649,22 @@ export function renderEnd(sid: string, rise = false): void {
   if (isLive(sid)) {
     if (r.stopAt && Date.now() - r.stopAt >= 5000) {
       t.showEnd(h('div', { class: 'endbar' },
-        h('span', { class: 'msg' }, h('b', null, 'Still stopping'), ' · not responding to hangup'),
-        h('button', { class: 'btn primary', onclick: () => stop(sid, true) }, 'Force Stop')), rise)
+        h('span', { class: 'msg' }, h('b', null, tr('Still stopping')), ` · ${tr('not responding to hangup')}`),
+        h('button', { class: 'btn primary', onclick: () => stop(sid, true) }, tr('Force Stop'))), rise)
     } else t.clearEnd()
     return
   }
   if (!rec) {
-    t.showEnd(h('div', { class: 'endbar' }, h('span', { class: 'msg' }, h('b', null, 'Not started')), startButtons(s)))
+    t.showEnd(h('div', { class: 'endbar' }, h('span', { class: 'msg' }, h('b', null, tr('Not started'))), startButtons(s)))
     return
   }
   const when = rec.ended ? clock(rec.ended) : ''
   let msg: (string | HTMLElement)[]
-  if (rec.error) msg = [h('b', null, 'Couldn’t start'), ` · ${rec.error}`]
-  else if (rec.lost) msg = [h('b', null, 'Ended while Still was closed'), ' · restart or crash · showing saved output']
+  if (rec.error) msg = [h('b', null, tr('Couldn’t start')), ` · ${rec.error}`]
+  else if (rec.lost) msg = [h('b', null, tr('Ended while Still was closed')), ` · ${tr('restart or crash')} · ${tr('showing saved output')}`]
   else {
-    const how = rec.sig ? `signal ${rec.sig}` : `exit ${rec.code ?? 0}`
-    const what = isAgent(s.kind) ? (rec.mode === 'bg' ? 'Detached from background session' : `${agentName(s.kind)} ended`) : s.kind === 'shell' ? 'Shell ended' : `${s.name} stopped`
+    const how = rec.sig ? tr('signal {sig}', { sig: rec.sig }) : tr('exit {code}', { code: rec.code ?? 0 })
+    const what = isAgent(s.kind) ? (rec.mode === 'bg' ? tr('Detached from background session') : tr('{agent} ended', { agent: agentName(s.kind) })) : s.kind === 'shell' ? tr('Shell ended') : tr('{name} stopped', { name: s.name })
     msg = [h('b', null, what), ` · ${how}${when ? ' · ' + when : ''}`]
   }
   t.showEnd(h('div', { class: 'endbar' }, h('span', { class: 'msg' }, ...msg), startButtons(s)), rise)
@@ -1663,13 +1675,13 @@ function startButtons(s: Session): HTMLElement[] {
   if (!canRun(s)) return []
   if (isAgent(s.kind)) {
     const out: HTMLElement[] = []
-    if (s.bg) out.push(h('button', { class: 'btn primary', onclick: () => start(sid, 'bg') }, 'Reattach'))
-    out.push(h('button', { class: 'btn' + (s.bg ? '' : ' primary'), title: s.claudeId ? (s.kind === 'codex' ? `codex resume ${s.claudeId}` : s.kind === 'agy' ? `agy --conversation ${s.claudeId}` : `claude --resume ${s.claudeId}`) : '', onclick: () => resume(sid) }, 'Resume'))
-    out.push(h('button', { class: 'btn', title: 'Start a new conversation in this session', onclick: () => newConversation(sid) }, 'Start New'))
+    if (s.bg) out.push(h('button', { class: 'btn primary', onclick: () => start(sid, 'bg') }, tr('Reattach')))
+    out.push(h('button', { class: 'btn' + (s.bg ? '' : ' primary'), title: s.claudeId ? (s.kind === 'codex' ? `codex resume ${s.claudeId}` : s.kind === 'agy' ? `agy --conversation ${s.claudeId}` : `claude --resume ${s.claudeId}`) : '', onclick: () => resume(sid) }, tr('Resume')))
+    out.push(h('button', { class: 'btn', title: tr('Start a new conversation in this session'), onclick: () => newConversation(sid) }, tr('Start New')))
     return out
   }
-  if (s.kind === 'shell') return [h('button', { class: 'btn primary', title: tildify(s.cwd), onclick: () => start(sid) }, 'New Shell')]
-  return [h('button', { class: 'btn primary', title: s.command, onclick: () => start(sid) }, icon('play'), 'Restart')]
+  if (s.kind === 'shell') return [h('button', { class: 'btn primary', title: tildify(s.cwd), onclick: () => start(sid) }, tr('New Shell'))]
+  return [h('button', { class: 'btn primary', title: s.command, onclick: () => start(sid) }, icon('play'), tr('Restart'))]
 }
 
 // ------------------------------------------------------------ run events from workers
@@ -1696,7 +1708,7 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   // Hangup, interrupt and terminate are ordinary ways to stop, whether as a signal or as the 128+n exit code a program reports.
   const stopped = st.sig === 1 || st.sig === 2 || st.sig === 15 || st.code === 129 || st.code === 130 || st.code === 143
   const failed = !rec.userStop && !st.lost && !!(st.sig || st.code) && s.kind !== 'shell' && !stopped
-  if (failed && !quiet) r.attn = { kind: 'failed', since: st.ended, msg: st.sig ? `Ended by signal ${st.sig}` : `Exited with code ${st.code}` }
+  if (failed && !quiet) r.attn = { kind: 'failed', since: st.ended, msg: st.sig ? tr('Ended by signal {sig}', { sig: st.sig }) : tr('Exited with code {code}', { code: st.code ?? 0 }), short: st.sig ? undefined : tr('Exit {code}', { code: st.code ?? 0 }) }
   else if (r.attn?.kind !== 'failed') r.attn = undefined
   renderEnd(sid, !quiet)
   save()
@@ -1753,7 +1765,7 @@ function trackTasks(s: Session, ev: any): boolean {
   // workflow) is running all the same.
   let met = false
   if ((ev.event === 'PreToolUse' || ev.event === 'PostToolUse') && str(ev.agent) && !find(ev.agent)) {
-    add({ id: ev.agent, kind: 'agent', label: 'Agent' })
+    add({ id: ev.agent, kind: 'agent', label: tr('Agent') })
     met = true
   }
   if (!d || typeof d !== 'object') return met
@@ -1771,7 +1783,7 @@ function trackTasks(s: Session, ev: any): boolean {
       return met
     case 'PostToolUse':
       if (ev.tool === 'Bash' && str(res.backgroundTaskId)) {
-        add({ id: res.backgroundTaskId, kind: 'shell', label: str(inp.description) || str(inp.command) || 'Shell', detail: str(inp.command), out: str(res.backgroundOutputPath) || undefined })
+        add({ id: res.backgroundTaskId, kind: 'shell', label: str(inp.description) || str(inp.command) || tr('Shell'), detail: str(inp.command), out: str(res.backgroundOutputPath) || undefined })
         return true
       }
       if (agentTool && str(res.agentId)) {
@@ -1790,7 +1802,7 @@ function trackTasks(s: Session, ev: any): boolean {
       if (!id) return false
       // Subagent transcripts sit next to the session's: <session>/subagents/agent-<id>.jsonl
       const parent = str(d.transcript_path).replace(/\.jsonl$/, '')
-      add({ id, kind: 'agent', label: pendingAgents.get(s.id)?.shift() || str(d.agent_type) || 'Agent', detail: str(d.agent_type), out: parent ? `${parent}/subagents/agent-${id}.jsonl` : undefined })
+      add({ id, kind: 'agent', label: pendingAgents.get(s.id)?.shift() || str(d.agent_type) || tr('Agent'), detail: str(d.agent_type), out: parent ? `${parent}/subagents/agent-${id}.jsonl` : undefined })
       return true
     }
     case 'SubagentStop':
@@ -1867,8 +1879,8 @@ function onEvent(sid: string, ev: any): void {
       break
     case 'PreToolUse':
       r.turn = true
-      if (ev.tool === 'AskUserQuestion') { r.agent = 'needs'; raise(sid, 'question', 'Has a question for you', ev.at, { use: ev.use }) }
-      else if (ev.tool === 'ExitPlanMode') { r.agent = 'needs'; raise(sid, 'input', 'Plan ready for review', ev.at, { use: ev.use }) }
+      if (ev.tool === 'AskUserQuestion') { r.agent = 'needs'; raise(sid, 'question', tr('Has a question for you'), ev.at, { use: ev.use }) }
+      else if (ev.tool === 'ExitPlanMode') { r.agent = 'needs'; raise(sid, 'input', tr('Plan ready for review'), ev.at, { use: ev.use }) }
       else if (!a && (!ev.agent || r.idle === undefined)) r.agent = 'working'
       break
     case 'PostToolUse':
@@ -1883,8 +1895,8 @@ function onEvent(sid: string, ev: any): void {
     case 'Notification': {
       const type = String(ev.type ?? '')
       const m = String(ev.message ?? '')
-      if (type === 'permission_prompt' || (!type && /permission/i.test(m))) { r.agent = 'needs'; raise(sid, 'input', m || 'Needs your permission', ev.at, { by: ev.agent }) }
-      else if (type === 'elicitation_dialog') { r.agent = 'needs'; raise(sid, 'question', m || 'Has a question for you', ev.at, { by: ev.agent }) }
+      if (type === 'permission_prompt' || (!type && /permission/i.test(m))) { r.agent = 'needs'; raise(sid, 'input', m || tr('Needs your permission'), ev.at, { by: ev.agent }) }
+      else if (type === 'elicitation_dialog') { r.agent = 'needs'; raise(sid, 'question', m || tr('Has a question for you'), ev.at, { by: ev.agent }) }
       else if (type === 'idle_prompt' || /waiting for your input/i.test(m)) { if (r.agent !== 'needs') r.agent = 'ready' }
       break
     }
@@ -2131,7 +2143,7 @@ export function ensureHistory(sid: string): void {
     if (isLive(sid)) return // started again meanwhile
     // Its server went away before it answered: the output is read when it is back.
     if (!found && s.host && !online.has(s.host)) { historyShown.delete(sid); return }
-    if (!found && !rec.error) t.writeNote('No saved output')
+    if (!found && !rec.error) t.writeNote(tr('No saved output'))
     renderEnd(sid)
   })
   histories.set(sid, shown)

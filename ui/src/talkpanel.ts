@@ -11,6 +11,8 @@ import { currentView } from './layout'
 import { basename, cv, invalidate, on, proj, rootById, save, sess, ws } from './store'
 import { type Msg, type Ref, type Room, canUnsay, hasOlder, loadOlder, markRead, mentioned, mentions, messages, onTalk, parts, rooms, say, talkHosts, unread, unsay } from './talk'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, setKids, toast } from './ui'
+import { locale } from './lang'
+import { tr } from './words'
 
 interface Draft { text: string; ref?: Ref }
 
@@ -28,13 +30,13 @@ let stick = true, loading = false, firstShown = 0, picked = 0
 
 const me = (at = host): string | undefined => ws.hosts?.[at]?.person
 const clamp = (w: number): number => Math.round(Math.max(260, Math.min(w, 560, window.innerWidth - 80)))
-const time = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+const time = (at: number): string => new Date(at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
 
 // ------------------------------------------------------------ opening and closing
 
 export function openTalk(at?: string, to?: string, start?: string): void {
   const hosts = talkHosts()
-  if (!hosts.length) { toast('Chat is with the people of a server: join one under Settings › Connect.'); return }
+  if (!hosts.length) { toast(tr('Chat is with the people of a server: join one under Settings › Connect.')); return }
   // With nothing asked for, the room of the project in front.
   const sh = proj(cv()?.project ?? '')?.shared
   const next = [at, sh?.host, host].find(x => hosts.some(y => y.id === x)) ?? hosts[0].id
@@ -72,7 +74,7 @@ export function talkButton(): HTMLElement | '' {
   const hosts = talkHosts()
   if (!hosts.length) return ''
   const n = hosts.reduce((a, x) => a + unread(x.id), 0), at = hosts.reduce((a, x) => a + mentioned(x.id), 0)
-  const b = ibtn('chat', `Chat  ${keyLabel('toggleTalk')}`, () => (panel ? closeTalk() : openTalk()))
+  const b = ibtn('chat', `${tr('Chat')}  ${keyLabel('toggleTalk')}`, () => (panel ? closeTalk() : openTalk()))
   b.classList.add('talk-btn')
   if (panel) b.classList.add('on')
   if (n) b.append(h('span', { class: 'talk-badge' + (at ? ' at' : '') }, n > 99 ? '99+' : String(n)))
@@ -90,17 +92,17 @@ function build(): void {
   })
   attached = h('div', { class: 'talk-attached' })
   complete = h('div', { class: 'talk-complete', role: 'listbox', hidden: true })
-  input = h('textarea', { class: 'talk-input', rows: '1', maxlength: '4000', 'aria-label': 'Message' }) as HTMLTextAreaElement
+  input = h('textarea', { class: 'talk-input', rows: '1', maxlength: '4000', 'aria-label': tr('Message') }) as HTMLTextAreaElement
   input.addEventListener('input', () => { keep({ ...draft(), text: input.value }); grow(); suggest() })
   input.addEventListener('click', suggest)
   input.addEventListener('blur', () => { complete.hidden = true })
   input.addEventListener('keydown', typed)
-  panel = h('aside', { id: 'talk', class: 'talk-panel', 'aria-label': 'Chat' }, grip(),
+  panel = h('aside', { id: 'talk', class: 'talk-panel', 'aria-label': tr('Chat') }, grip(),
     h('div', { class: 'talk-in' }, head, tabs, list,
       h('div', { class: 'talk-compose' }, complete, attached,
         h('div', { class: 'talk-box' }, input,
-          ibtn('paperclip', 'Attach the session or file in front', attach),
-          ibtn('arrowUp', 'Send', () => void submit())))))
+          ibtn('paperclip', tr('Attach the session or file in front'), attach),
+          ibtn('arrowUp', tr('Send'), () => void submit())))))
   panel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); focusActive() } })
   // The window's drag regions are measured again once the slide has ended.
   panel.addEventListener('animationend', () => invalidate('toolbar'))
@@ -153,14 +155,14 @@ function render(): void {
   if (!hosts.some(x => x.id === host)) { show(hosts[0].id, ''); return }
   const all = rooms(host)
   if (!all.some(r => r.id === room)) { show(host, ''); return }
-  const name = ws.hosts![host].name || 'Server'
+  const name = ws.hosts![host].name || tr('Server')
   setKids(head, [
     hosts.length > 1
       ? h('button', { class: 'tbtn talk-server', 'data-host': host, onclick: (e: Event) => void menuAt(e.currentTarget as Element,
-        talkHosts().map(x => ({ label: x.name || 'Server', checked: x.id === host, run: () => show(x.id, '') }))) }, name, icon('chev'))
-      : h('b', null, 'Chat'),
+        talkHosts().map(x => ({ label: x.name || tr('Server'), checked: x.id === host, run: () => show(x.id, '') }))) }, name, icon('chev'))
+      : h('b', null, tr('Chat')),
     h('span', { class: 'talk-drag', 'data-drag': '1' }),
-    ibtn('close', `Close  ${keyLabel('toggleTalk')}`, closeTalk),
+    ibtn('close', `${tr('Close')}  ${keyLabel('toggleTalk')}`, closeTalk),
   ])
   setKids(tabs, all.map(tab))
   const current = tabs.querySelector<HTMLElement>('.on')
@@ -168,7 +170,7 @@ function render(): void {
     const left = current.offsetLeft - tabs.offsetLeft
     if (left < tabs.scrollLeft || left + current.offsetWidth > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = left - 10
   }
-  input.placeholder = `Message ${all.find(r => r.id === room)!.name}`
+  input.placeholder = tr('Message {name}', { name: all.find(r => r.id === room)!.name })
   lines()
 }
 
@@ -194,8 +196,8 @@ function lines(): void {
     before = m
   }
   const more = hasOlder(host, room)
-  if (more) out.unshift(h('button', { class: 'talk-older', onclick: () => void older() }, 'Earlier messages'))
-  else if (!all.length) out.push(h('div', { class: 'talk-empty' }, h('b', null, 'Nothing said here yet.'), h('span', null, 'Type @ to call someone.')))
+  if (more) out.unshift(h('button', { class: 'talk-older', onclick: () => void older() }, tr('Earlier messages')))
+  else if (!all.length) out.push(h('div', { class: 'talk-empty' }, h('b', null, tr('Nothing said here yet.')), h('span', null, tr('Type @ to call someone.'))))
   setKids(list, out)
   // At the end it stays at the end; further up, what is being read stays where it is as older ones arrive above.
   if (stick) list.scrollTop = list.scrollHeight
@@ -226,10 +228,10 @@ function lineMenu(e: MouseEvent, m: Msg): void {
   e.preventDefault()
   const at = host, sel = String(getSelection() ?? '')
   const other = m.person !== me(at) ? ws.hosts?.[at]?.people?.[m.person] : undefined
-  const items: MenuItem[] = [{ label: sel ? 'Copy' : 'Copy Message', run: () => void rpc('clip.write', { text: sel || m.text }) }]
-  if (other) items.push({ label: `Message ${other.name}`, icon: 'bubble.left', run: () => openTalk(at, room, `@${other.name} `) })
-  if (canUnsay(at, m)) items.push({ sep: true }, { label: 'Delete…', icon: 'trash', run: async () => {
-    if (await alert('Delete this message?', 'It goes for everyone.', ['Delete', 'Cancel'], 0) === 0) await unsay(at, m.id)
+  const items: MenuItem[] = [{ label: sel ? tr('Copy') : tr('Copy Message'), run: () => void rpc('clip.write', { text: sel || m.text }) }]
+  if (other) items.push({ label: tr('Message {name}', { name: other.name }), icon: 'bubble.left', run: () => openTalk(at, room, `@${other.name} `) })
+  if (canUnsay(at, m)) items.push({ sep: true }, { label: tr('Delete…'), icon: 'trash', run: async () => {
+    if (await alert(tr('Delete this message?'), tr('It goes for everyone.'), [tr('Delete'), tr('Cancel')], 0) === 0) await unsay(at, m.id)
   } })
   void popup(items, e.clientX, e.clientY)
 }
@@ -247,9 +249,9 @@ function rich(text: string): (Node | string)[] {
 // ------------------------------------------------------------ what a message points at
 
 function named(ref: Ref): [string, string] {
-  if (ref.session) { const s = sess(ref.session); return s ? [kindIcon(s.kind), s.name] : ['shell', 'A session that is gone'] }
-  if (ref.file) return [ref.diff ? 'diff' : 'file', basename(ref.file) + (ref.diff ? ' · changes' : '')]
-  return ['folder', 'A project']
+  if (ref.session) { const s = sess(ref.session); return s ? [kindIcon(s.kind), s.name] : ['shell', tr('A session that is gone')] }
+  if (ref.file) return [ref.diff ? 'diff' : 'file', basename(ref.file) + (ref.diff ? ` · ${tr('changes')}` : '')]
+  return ['folder', tr('A project')]
 }
 
 function refChip(ref: Ref): HTMLElement {
@@ -260,13 +262,13 @@ function refChip(ref: Ref): HTMLElement {
 function follow(at: string, ref: Ref): void {
   if (ref.session) {
     const s = sess(ref.session), p = proj(s?.project ?? '')
-    if (!s || !p) { toast('That session is gone.'); return }
+    if (!s || !p) { toast(tr('That session is gone.')); return }
     if (cv()?.id !== p.canvas) activate(p.canvas)
     openView({ t: 's', sid: s.id })
     return
   }
   const p = ws.projects.find(x => x.shared?.host === at && x.shared.id === ref.project)
-  if (!p) { toast('That project isn’t here any more.'); return }
+  if (!p) { toast(tr('That project isn’t here any more.')); return }
   if (cv()?.id !== p.canvas) activate(p.canvas)
   if (!ref.file) return
   const root = p.roots[0].id
@@ -289,7 +291,7 @@ function inFront(): Ref | undefined {
 
 function attach(): void {
   const ref = inFront()
-  if (!ref) { toast('Open a session or a file of a project on this server, then attach it.'); return }
+  if (!ref) { toast(tr('Open a session or a file of a project on this server, then attach it.')); return }
   keep({ ...draft(), ref })
   chip()
   input.focus()
@@ -300,7 +302,7 @@ function chip(): void {
   if (!ref) { attached.replaceChildren(); return }
   const [glyph, label] = named(ref)
   attached.replaceChildren(h('span', { class: 'talk-ref' }, icon(glyph), h('span', null, label),
-    ibtn('close', 'Don’t attach', () => { keep({ text: input.value }); chip(); input.focus() })))
+    ibtn('close', tr('Don’t attach'), () => { keep({ text: input.value }); chip(); input.focus() })))
 }
 
 // ------------------------------------------------------------ writing
@@ -381,7 +383,7 @@ function take(name: string): void {
 /** "Message" for a person, wherever they are shown. */
 export function messageItem(at: string, id: string): MenuItem | undefined {
   const name = id === me(at) ? undefined : ws.hosts?.[at]?.people?.[id]?.name
-  return name ? { label: `Message ${name}`, icon: 'bubble.left', run: () => openTalk(at, '', `@${name} `) } : undefined
+  return name ? { label: tr('Message {name}', { name }), icon: 'bubble.left', run: () => openTalk(at, '', `@${name} `) } : undefined
 }
 
 /** A right click on anyone's bubble, in a list, a tab or a title bar. */
@@ -401,7 +403,7 @@ function onBubble(e: MouseEvent): void {
 function called(at: string, m: Msg): void {
   const id = me(at)
   if (!ws.settings.notifications || (front && !document.hidden) || !id || !mentions(at, m.text).includes(id)) return
-  const where = rooms(at).find(r => r.id === m.room)?.name ?? 'Chat'
+  const where = rooms(at).find(r => r.id === m.room)?.name ?? tr('Chat')
   void rpc('notify', { title: `${m.name} · ${where}`, body: m.text.slice(0, 240), sid: `talk:${at}:${m.room}` }).catch(() => {})
 }
 

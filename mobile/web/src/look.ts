@@ -9,6 +9,7 @@ import { paint } from '../../../ui/src/themes'
 import { h, icon } from '../../../ui/src/ui'
 import { SESSION, WEEK, usageRow } from '../../../ui/src/usage'
 import { redraw } from './nav'
+import { tr } from './words'
 
 interface Look {
   usage?: Usage; codexUsage?: Usage; agyUsage?: AgyUsage
@@ -69,7 +70,7 @@ export function dress(): void {
 export function usageFoot(): HTMLElement | null {
   const now = Date.now()
   const group = (name: string, glyph: string, u?: Usage) => {
-    const rows = [u?.session && usageRow('Session', u.session, now, SESSION), u?.week && usageRow('Week', u.week, now, WEEK)].filter(Boolean) as HTMLElement[]
+    const rows = [u?.session && usageRow(tr('Session'), u.session, now, SESSION), u?.week && usageRow(tr('Week'), u.week, now, WEEK)].filter(Boolean) as HTMLElement[]
     return rows.length ? h('div', { class: 'usage-group' }, h('span', { class: 'usage-who', 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows)) : null
   }
   const groups = [group('Claude', 'agent', look.usage), group('Codex', 'codex', look.codexUsage), group('Antigravity', 'agy', nearest(look.agyUsage, now))].filter(Boolean) as HTMLElement[]

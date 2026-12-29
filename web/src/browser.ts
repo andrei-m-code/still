@@ -27,6 +27,14 @@ const encode = (bytes: Uint8Array): string => {
   return btoa(s)
 }
 
+/** The language chosen on Still Cloud's pages or in the app, which this cookie carries between them, before the
+ *  browser's own. */
+const chosen = (): string | undefined => document.cookie.match(/(?:^|; )still_lang=(\w+)/)?.[1]
+export const languages = (): string[] => [chosen() ?? [], navigator.languages].flat()
+function language(id?: string): void {
+  document.cookie = `still_lang=${id ?? ''}; Path=/; SameSite=Lax; Max-Age=${id ? 31536000 : 0}${location.protocol === 'https:' ? '; Secure' : ''}`
+}
+
 /** Hands a terminal's frame to the page, as an app's native side does. */
 export function frame(run: string, type: string, p: Uint8Array): void {
   const still = w.__still
@@ -107,16 +115,18 @@ export function workspace(key: string): any {
 }
 
 /** Loads the desktop's own page over this one, which stands where an app's native side does. */
-export async function boot(saved: unknown, env: Env, version: string, rpc: (m: string, a: any) => Promise<unknown>, send: (m: string, a: any) => void): Promise<void> {
+export async function boot(saved: any, env: Env, version: string, rpc: (m: string, a: any) => Promise<unknown>, send: (m: string, a: any) => void): Promise<void> {
   const ua = navigator.userAgent
   w.__STILL_BOOT__ = {
-    ws: JSON.stringify(saved), home: env.home, worker: '', runs: '', shell: env.shell, version,
+    // The cookie decides: the language may have been changed since on Still Cloud's pages.
+    ws: JSON.stringify({ ...saved, settings: { ...saved.settings, language: chosen() } }), home: env.home, worker: '', runs: '', shell: env.shell, version,
+    langs: languages(),
     os: /Windows/.test(ua) ? 'windows' : /Linux|CrOS|X11/.test(ua) && !/Android/.test(ua) ? 'linux' : '', web: true,
     debug: kept.get('still.debug') === '1', // for driving the page in a test
   }
   w.__STILL_NATIVE__ = {
     rpc: async (m: string, a: any) => { const r = await rpc(m, a ?? {}); return r === undefined ? null : JSON.stringify(r) },
-    send,
+    send: (m: string, a: any) => { if (m === 'language') language(a.language); else send(m, a) },
   }
   await load('shim.js')
   await load('app.js')

@@ -2,10 +2,12 @@
 // (app.js) and stands where an app's native side does: requests that name the server go to it, and the few that
 // are about "this computer" are answered by the browser.
 
-import { boot, deviceName, type Env, frame, kept, leave, local, outgoing, workspace } from './browser'
+import { boot, deviceName, type Env, frame, kept, languages, leave, local, outgoing, workspace } from './browser'
 import { deviceKey, forgetKey } from './device'
 import { closeGate, gate } from './gate'
 import { type Hello, Link, type Listener, turnedAway } from './link'
+import { hear, speak } from '../../ui/src/lang'
+import { tr } from './words'
 
 interface Known { device: string; person: string }
 
@@ -35,7 +37,7 @@ async function start(): Promise<void> {
   try {
     hello = await link.open()
   } catch (e) {
-    gate({ title: 'Still', note: String((e as Error).message), ok: 'Try Again', submit: async () => location.reload() })
+    gate({ title: 'Still', note: hear(e), ok: tr('Try Again'), submit: async () => location.reload() })
     return
   }
   pin = hello.pin
@@ -47,7 +49,7 @@ async function start(): Promise<void> {
       return await enter({ device: r.device, person: r.person })
     } catch (e) {
       if (!turnedAway(e)) {
-        gate({ title: hello.name || 'Still', note: String((e as Error).message), ok: 'Try Again', submit: async () => location.reload() })
+        gate({ title: hello.name || 'Still', note: hear(e), ok: tr('Try Again'), submit: async () => location.reload() })
         return
       }
       kept.drop('still.device.' + pin)
@@ -55,19 +57,19 @@ async function start(): Promise<void> {
     }
   }
   const cloud = /^https?:\/\//.test(hello.linked ?? '') ? hello.linked!.replace(/\/+$/, '') : ''
-  if (hello.accounts) signIn(said())
+  if (hello.accounts) signIn(hear(said()))
   // A computer linked to Still Cloud is opened there, by whoever's account it is on.
   else if (cloud) gate({
-    title: hello.name || 'Still', error: said(),
-    note: 'This computer is linked to Still Cloud. Its projects and sessions open there, for the account it is linked to.',
-    ok: 'Open Still Cloud', submit: async () => { location.href = cloud + '/app/' },
-    other: { label: 'I have an invite link', go: () => join() },
+    title: hello.name || 'Still', error: hear(said()),
+    note: tr('This computer is linked to Still Cloud. Its projects and sessions open there, for the account it is linked to.'),
+    ok: tr('Open Still Cloud'), submit: async () => { location.href = cloud + '/app/' },
+    other: { label: tr('I have an invite link'), go: () => join() },
   })
   else if (hello.setup) setup()
   else gate({
-    title: hello.name || 'Still', error: said(),
-    note: 'Nobody has a login here yet. Someone who has joined this server from Still can set a password for themselves, under Settings › Account.',
-    other: { label: 'I have an invite link', go: () => join() },
+    title: hello.name || 'Still', error: hear(said()),
+    note: tr('Nobody has a login here yet. Someone who has joined this server from Still can set a password for themselves, under Settings › Account.'),
+    other: { label: tr('I have an invite link'), go: () => join() },
   })
 }
 
@@ -80,14 +82,14 @@ async function enter(k: Known): Promise<void> {
 
 function setup(): void {
   gate({
-    title: 'Set up Still',
-    note: 'Make the super admin of this server. It can add people and projects, and see everything.',
-    ok: 'Create Account',
+    title: tr('Set up Still'),
+    note: tr('Make the super admin of this server. It can add people and projects, and see everything.'),
+    ok: tr('Create Account'),
     fields: [
-      { name: 'name', label: 'Your name', autocomplete: 'name' },
-      { name: 'login', label: 'Login', autocomplete: 'username', value: 'admin' },
-      { name: 'password', label: 'Password', type: 'password', autocomplete: 'new-password', placeholder: 'At least 8 characters' },
-      { name: 'again', label: 'Password again', type: 'password', autocomplete: 'new-password' },
+      { name: 'name', label: tr('Your name'), autocomplete: 'name' },
+      { name: 'login', label: tr('Login'), autocomplete: 'username', value: 'admin' },
+      { name: 'password', label: tr('Password'), type: 'password', autocomplete: 'new-password', placeholder: tr('At least 8 characters') },
+      { name: 'again', label: tr('Password again'), type: 'password', autocomplete: 'new-password' },
     ],
     submit: async v => {
       if (v.password !== v.again) throw new Error('The two passwords differ.')
@@ -99,26 +101,26 @@ function setup(): void {
 
 function signIn(error = ''): void {
   gate({
-    title: link.hello.name || 'Still', note: 'Sign in to your team’s projects.', ok: 'Sign In', error,
+    title: link.hello.name || 'Still', note: tr('Sign in to your team’s projects.'), ok: tr('Sign In'), error,
     fields: [
-      { name: 'login', label: 'Login', autocomplete: 'username' },
-      { name: 'password', label: 'Password', type: 'password', autocomplete: 'current-password' },
+      { name: 'login', label: tr('Login'), autocomplete: 'username' },
+      { name: 'password', label: tr('Password'), type: 'password', autocomplete: 'current-password' },
     ],
     submit: async v => {
       const r = await link.enter('signin', { login: v.login, password: v.password, device: deviceName() }, await deviceKey())
       await enter({ device: r.device, person: r.person })
     },
-    other: { label: 'I have an invite link', go: () => join() },
+    other: { label: tr('I have an invite link'), go: () => join() },
   })
 }
 
 function join(): void {
   gate({
-    title: 'Join with a link', note: 'Paste the invite link you were given. It works once.', ok: 'Join',
+    title: tr('Join with a link'), note: tr('Paste the invite link you were given. It works once.'), ok: tr('Join'),
     fields: [
-      { name: 'link', label: 'Invite link', placeholder: 'still://join/…' },
-      { name: 'name', label: 'Your name', autocomplete: 'name' },
-      { name: 'email', label: 'Email', type: 'email', autocomplete: 'email', placeholder: 'For your commits' },
+      { name: 'link', label: tr('Invite link'), placeholder: 'still://join/…' },
+      { name: 'name', label: tr('Your name'), autocomplete: 'name' },
+      { name: 'email', label: tr('Email'), type: 'email', autocomplete: 'email', placeholder: tr('For your commits') },
     ],
     submit: async v => {
       const m = v.link.trim().match(/still:\/\/join\/[^/#]+\/([A-Za-z0-9_-]{43})#([A-Za-z0-9_-]{16,128})/)
@@ -127,7 +129,7 @@ function join(): void {
       const r = await link.enter('join', { secret: m[2], name: v.name, email: v.email, device: deviceName() }, await deviceKey())
       await enter({ device: r.device, person: r.person })
     },
-    other: link.hello.accounts ? { label: 'Sign in with a login instead', go: () => signIn() } : undefined,
+    other: link.hello.accounts ? { label: tr('Sign in with a login instead'), go: () => signIn() } : undefined,
   })
 }
 
@@ -158,7 +160,7 @@ function reconnect(failures: number): void {
     trying = true
     try {
       const hello = await next.open()
-      if (hello.pin !== pin) return over('A different server answers here now.')
+      if (hello.pin !== pin) return over(tr('A different server answers here now.'))
       next.listener = listener
       await next.enter('auth', {}, await deviceKey(), me.device)
     } catch (e) {
@@ -247,4 +249,5 @@ async function run(): Promise<void> {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
 }
 
+speak(languages()[0])
 void start()

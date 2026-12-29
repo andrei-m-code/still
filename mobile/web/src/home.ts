@@ -2,17 +2,19 @@
 // sessions), signing in to Still Cloud, joining a server by link, and settings.
 
 import { settle } from '../../../ui/src/actions'
-import { boot, computer, rpc } from '../../../ui/src/bridge'
+import { boot, rpc } from '../../../ui/src/bridge'
 import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, isOnline, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
+import { LANGS, type Lang, speak } from '../../../ui/src/lang'
 import { type Host, type Project, attention, invalidate, isAgent, proj, save, sess, ws } from '../../../ui/src/store'
 import { terms } from '../../../ui/src/term'
-import { h, icon, setKids } from '../../../ui/src/ui'
+import { h, icon, popup, setKids } from '../../../ui/src/ui'
 import { refreshLook, usageFoot } from './look'
 import { followGlances } from './glance'
 import { type Screen, bar, barButton, face, glyph, home, push, redraw, screen, sessionRow, setRows, state } from './nav'
 import { addSession, listed, projectScreen, sessionRows } from './project'
 import { openSession, sessionMenu } from './session'
 import { talkButton } from './talk'
+import { tr } from './words'
 
 const WARNING = 'M8 2.5 14.25 13H1.75L8 2.5ZM8 6.5v3M8 11.4v.1'
 
@@ -30,12 +32,12 @@ export function homeScreen(): Screen {
   const summary = (hosts: Host[], calls: number): string => {
     const on = hosts.filter(h => !h.off)
     const busy = ws.projects.flatMap(p => p.shared ? listed(p) : []).filter(s => state(s).mood === 'working').length
-    const where = hosts.length === 1 ? hosts[0].name || 'Server' : `${hosts.length} ${hosts.every(h => h.cloud) ? 'computers' : 'servers'}`
+    const where = hosts.length === 1 ? hosts[0].name || tr('Server') : hosts.every(h => h.cloud) ? tr('{n} {n#computer|computers}', { n: hosts.length }) : tr('{n} {n#server|servers}', { n: hosts.length })
     // A computer of the account that is off isn't being connected to: Still Cloud says when it is back.
     const out = on.filter(h => !isOnline(h.id))
-    if (out.some(h => !h.cloud || cloudState(h).wait)) return `${where} · Connecting…`
-    if (out.length && out.length === on.length) return `${where} · Offline`
-    return [where, busy ? `${busy} working` : '', calls ? `${calls} ${calls === 1 ? 'needs' : 'need'} you` : '', !busy && !calls && on.length ? 'All quiet' : ''].filter(Boolean).join(' · ')
+    if (out.some(h => !h.cloud || cloudState(h).wait)) return tr('{where} · Connecting…', { where })
+    if (out.length && out.length === on.length) return tr('{where} · Offline', { where })
+    return [where, busy ? tr('{n} working', { n: busy }) : '', calls ? tr('{n} {n#needs|need} you', { n: calls }) : '', !busy && !calls && on.length ? tr('All quiet') : ''].filter(Boolean).join(' · ')
   }
 
   /** Who else is on, and what each of them is at: a tap goes where they are. */
@@ -51,7 +53,7 @@ export function homeScreen(): Screen {
 
   const needs = (calls: ReturnType<typeof attention>): HTMLElement =>
     h('div', { class: 'm-needs' },
-      h('h3', null, glyph(WARNING), `${calls.length} ${calls.length === 1 ? 'needs' : 'need'} you`),
+      h('h3', null, glyph(WARNING), tr('{n} {n#needs|need} you', { n: calls.length })),
       ...calls.map(x => {
         const s = sess(x.sid)!
         return sessionRow(s, () => openSession(s.id), () => void sessionMenu(s.id), x.a.msg, proj(s.project)?.name)
@@ -63,8 +65,8 @@ export function homeScreen(): Screen {
       h('div', { class: 'm-proj' },
         h('button', { class: 'm-open', 'data-id': p.id, onclick: () => push(projectScreen(p.id)) },
           h('span', null, p.name), icon('chev'), ...present(p).slice(0, 3).map(id => face(p.shared!.host, id))),
-        h('button', { class: 'm-act m-add', 'data-id': p.id, 'aria-label': `New session in ${p.name}`, onclick: () => void addSession(p.id) }, icon('plus'))),
-      h('div', { class: 'm-card' }, ...(rows.length ? rows : [h('p', { class: 'm-note' }, 'No sessions yet.')])))
+        h('button', { class: 'm-act m-add', 'data-id': p.id, 'aria-label': tr('New session in {name}', { name: p.name }), onclick: () => void addSession(p.id) }, icon('plus'))),
+      h('div', { class: 'm-card' }, ...(rows.length ? rows : [h('p', { class: 'm-note' }, tr('No sessions yet.'))])))
   }
 
   const server = (host: Host, only: boolean): HTMLElement[] => {
@@ -72,11 +74,11 @@ export function homeScreen(): Screen {
     const projects = ws.projects.filter(p => p.shared?.host === host.id)
     const through = host.cloud && !up ? cloudState(host) : null
     // Over projects the heading says in a word why they are out of reach; with none, the line under it says it whole.
-    const word = host.off ? 'Off' : up ? '' : through ? (projects.length ? (through.wait ? 'Connecting…' : 'Offline') : '') : 'Connecting…'
-    const title = h('h3', { class: 'm-head' }, h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : through && !through.wait ? '' : ' wait') }), host.name || 'Server',
+    const word = host.off ? tr('Off') : up ? '' : through ? (projects.length ? (through.wait ? tr('Connecting…') : tr('Offline')) : '') : tr('Connecting…')
+    const title = h('h3', { class: 'm-head' }, h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : through && !through.wait ? '' : ' wait') }), host.name || tr('Server'),
       h('small', null, word))
-    if (host.off) return [title, h('button', { class: 'm-row', 'data-id': 'off:' + host.id, onclick: () => setServer(host.id, true) }, h('span', { class: 'm-text' }, h('small', null, 'Switched off. Tap to connect again.')))]
-    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? 'No projects yet. A super admin adds them, from a computer.' : through ? through.text : 'Still keeps trying.')]
+    if (host.off) return [title, h('button', { class: 'm-row', 'data-id': 'off:' + host.id, onclick: () => setServer(host.id, true) }, h('span', { class: 'm-text' }, h('small', null, tr('Switched off. Tap to connect again.'))))]
+    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? tr('No projects yet. A super admin adds them, from a computer.') : through ? through.text : tr('Still keeps trying.'))]
     // The one server that answers needs no heading of its own over its projects.
     return [...(only && up ? [] : [title]), ...projects.map(project)]
   }
@@ -88,20 +90,20 @@ export function homeScreen(): Screen {
     const calls = attention().filter(x => isAgent(sess(x.sid)!.kind))
     const account = cloudNow().account
     // The welcome says the name itself.
-    setKids(head, hosts.length || account ? [bar('Still', hosts.length ? summary(hosts, calls.length) : account!.email, [talkButton(), barButton('people', 'Join a server', () => push(joinScreen())), barButton('gear', 'Settings', () => push(settingsScreen()))], false)] : [])
+    setKids(head, hosts.length || account ? [bar('Still', hosts.length ? summary(hosts, calls.length) : account!.email, [talkButton(), barButton('people', tr('Join a server'), () => push(joinScreen())), barButton('gear', tr('Settings'), () => push(settingsScreen()))], false)] : [])
     if (!hosts.length) {
       setKids(usage, [])
       setKids(list, [h('div', { class: 'm-welcome' + (account ? ' in' : '') },
         h('img', { src: 'icon.png', alt: '', width: '76', height: '76' }),
         ...(account ? [
-          h('h1', null, 'No computers yet'),
-          h('p', null, 'Link a computer to your Still Cloud account, and its projects and sessions come here. Your account page says how.'),
-          h('button', { class: 'm-choice', onclick: () => void rpc('open.url', { url: `${cloudNow().url}/account` }) }, 'Open Your Account'),
+          h('h1', null, tr('No computers yet')),
+          h('p', null, tr('Link a computer to your Still Cloud account, and its projects and sessions come here. Your account page says how.')),
+          h('button', { class: 'm-choice', onclick: () => void rpc('open.url', { url: `${cloudNow().url}/account` }) }, tr('Open Your Account')),
         ] : [
           h('h1', null, 'Still'),
-          h('p', null, 'The projects and sessions on your computers, from your phone.'),
-          h('button', { class: 'm-choice', onclick: () => push(cloudScreen()) }, 'Sign In to Still Cloud'),
-          h('button', { class: 'm-choice quiet', onclick: () => push(joinScreen()) }, 'Join with an Invite Link'),
+          h('p', null, tr('The projects and sessions on your computers, from your phone.')),
+          h('button', { class: 'm-choice', onclick: () => push(cloudScreen()) }, tr('Sign In to Still Cloud')),
+          h('button', { class: 'm-choice quiet', onclick: () => push(joinScreen()) }, tr('Join with an Invite Link')),
         ]))])
       return
     }
@@ -135,28 +137,28 @@ export function joinScreen(offered = ''): Screen {
   const input = (placeholder: string, value = '', extra: Record<string, string> = {}) => h('input', { class: 'm-input', placeholder, value, autocorrect: 'off', spellcheck: 'false', ...extra }) as HTMLInputElement
   const link = h('textarea', { class: 'm-input mono', rows: '4', placeholder: 'still://join/…', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }) as HTMLTextAreaElement
   link.value = offered
-  const name = input('As your team will see you', me.name, { autocapitalize: 'words' })
-  const email = input('Optional', me.email, { type: 'email', autocapitalize: 'off' })
-  const go = h('button', { class: 'm-choice' }, 'Join') as HTMLButtonElement
-  const paste = h('button', { class: 'm-link', onclick: async () => { link.value = (await navigator.clipboard.readText().catch(() => '')) || link.value } }, 'Paste')
+  const name = input(tr('As your team will see you'), me.name, { autocapitalize: 'words' })
+  const email = input(tr('Optional'), me.email, { type: 'email', autocapitalize: 'off' })
+  const go = h('button', { class: 'm-choice' }, tr('Join')) as HTMLButtonElement
+  const paste = h('button', { class: 'm-link', onclick: async () => { link.value = (await navigator.clipboard.readText().catch(() => '')) || link.value } }, tr('Paste'))
   go.addEventListener('click', async () => {
     go.disabled = true
-    go.textContent = 'Joining…'
+    go.textContent = tr('Joining…')
     const ok = await join(link.value, name.value, email.value)
     go.disabled = false
-    go.textContent = 'Join'
+    go.textContent = tr('Join')
     if (!ok) return
     // read before going home, which leaves no project in front
     const p = proj(ws.active ? ws.canvases[ws.active]?.project : null)
     home()
     if (p) push(projectScreen(p.id))
   })
-  const el = screen(bar('Join a Server', ''), h('div', { class: 'm-scroll m-form' },
-    h('label', null, h('span', { class: 'm-label' }, 'Invite link', paste), link),
-    h('p', { class: 'm-note' }, 'From whoever shares their projects with you. It works once.'),
-    h('label', null, 'Your name', name),
-    h('label', null, 'Email', email),
-    h('p', { class: 'm-note' }, `Your email goes on the commits you make there. This ${computer} gets a key of its own for the server. With a login there, you get your link in a browser, on your profile page.`),
+  const el = screen(bar(tr('Join a server'), ''), h('div', { class: 'm-scroll m-form' },
+    h('label', null, h('span', { class: 'm-label' }, tr('Invite link'), paste), link),
+    h('p', { class: 'm-note' }, tr('From whoever shares their projects with you. It works once.')),
+    h('label', null, tr('Your name'), name),
+    h('label', null, tr('Email'), email),
+    h('p', { class: 'm-note' }, tr('Your email goes on the commits you make there. This {computer} gets a key of its own for the server. With a login there, you get your link in a browser, on your profile page.')),
     go))
   return { el, draw: () => {} }
 }
@@ -166,31 +168,32 @@ export function cloudScreen(): Screen {
   const input = (placeholder: string, extra: Record<string, string> = {}) => h('input', { class: 'm-input', placeholder, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', ...extra }) as HTMLInputElement
   const addr = input('cloud.example.com', { inputmode: 'url' })
   const email = input('you@example.com', { type: 'email', autocomplete: 'username' })
-  const password = input('Password', { type: 'password', autocomplete: 'current-password' })
-  const go = h('button', { class: 'm-choice' }, 'Sign In') as HTMLButtonElement
+  const password = input(tr('Password'), { type: 'password', autocomplete: 'current-password' })
+  const go = h('button', { class: 'm-choice' }, tr('Sign In')) as HTMLButtonElement
   go.addEventListener('click', async () => {
     go.disabled = true
-    go.textContent = 'Signing In…'
+    go.textContent = tr('Signing In…')
     const ok = await cloudSignIn(addr.value, email.value, password.value)
     go.disabled = false
-    go.textContent = 'Sign In'
+    go.textContent = tr('Sign In')
     if (!ok) return
     password.value = ''
     home()
   })
   password.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
   const el = screen(bar('Still Cloud', ''), h('div', { class: 'm-scroll m-form' },
-    ...(CLOUD ? [] : [h('label', null, 'Address', addr)]),
-    h('label', null, 'Email', email),
-    h('label', null, 'Password', password),
-    h('p', { class: 'm-note' }, 'The computers linked to your account come here, each with its projects and sessions, while it is on.'),
+    ...(CLOUD ? [] : [h('label', null, tr('Address'), addr)]),
+    h('label', null, tr('Email'), email),
+    h('label', null, tr('Password'), password),
+    h('p', { class: 'm-note' }, tr('The computers linked to your account come here, each with its projects and sessions, while it is on.')),
     go))
   return { el, draw: () => {} }
 }
 
 export function settingsScreen(): Screen {
   const list = h('div', { class: 'm-scroll' })
-  const el = screen(bar('Settings', ''), list)
+  const head = h('div'), el = screen(head, list)
+  const language = (id: Lang | undefined) => { ws.settings.language = id; save(); speak(id); draw() }
   el.classList.add('m-grouped')
   const step = (label: string, name: string, by: number) => h('button', { class: 'm-step', 'aria-label': label, onclick: () => {
     ws.settings.fontSize = Math.max(8, Math.min(20, ws.settings.fontSize + by))
@@ -201,29 +204,35 @@ export function settingsScreen(): Screen {
   const draw = () => {
     const hosts = Object.values(ws.hosts ?? {}).sort((a, b) => a.name.localeCompare(b.name))
     const now = cloudNow(), a = now.account
+    setKids(head, [bar(tr('Settings'), '')])
     setKids(list, [
       h('h3', { class: 'm-head' }, 'Still Cloud'),
       a ? h('div', { class: 'm-card m-set', 'data-id': 'cloud:' + a.id },
         h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, a.email), h('small', null, [a.name, cloudPlan(a)].filter(Boolean).join(' · ')))),
-        h('button', { class: 'm-row', onclick: () => void rpc('open.url', { url: `${now.url}/account` }) }, h('span', { class: 'm-text' }, h('b', null, 'Account')), icon('chev')),
-        h('button', { class: 'm-row danger', onclick: () => void cloudSignOut() }, h('span', { class: 'm-text' }, h('b', null, 'Sign Out…'))))
+        h('button', { class: 'm-row', onclick: () => void rpc('open.url', { url: `${now.url}/account` }) }, h('span', { class: 'm-text' }, h('b', null, tr('Account'))), icon('chev')),
+        h('button', { class: 'm-row danger', onclick: () => void cloudSignOut() }, h('span', { class: 'm-text' }, h('b', null, tr('Sign Out…')))))
       : h('div', { class: 'm-card m-set', 'data-id': 'cloud' },
-        h('button', { class: 'm-row', onclick: () => push(cloudScreen()) }, h('span', { class: 'm-text' }, h('b', null, 'Sign In'), h('small', null, 'Your computers, wherever you are.')), icon('chev'))),
-      ...(hosts.length ? [h('h3', { class: 'm-head' }, hosts.every(h => h.cloud) ? 'Computers' : 'Servers')] : []),
+        h('button', { class: 'm-row', onclick: () => push(cloudScreen()) }, h('span', { class: 'm-text' }, h('b', null, tr('Sign In')), h('small', null, tr('Your computers, wherever you are.'))), icon('chev'))),
+      ...(hosts.length ? [h('h3', { class: 'm-head' }, hosts.every(h => h.cloud) ? tr('Computers') : tr('Servers'))] : []),
       ...hosts.map(host => {
         const me = host.people?.[host.person]?.name
-        const sw = h('button', { class: 'm-switch' + (host.off ? '' : ' on'), role: 'switch', 'aria-checked': String(!host.off), 'aria-label': `Use ${host.name}`, onclick: () => setServer(host.id, !!host.off) })
-        const what = host.cloud ? cloudState(host).text : [host.addrs[0], me ? `as ${me}` : ''].filter(Boolean).join(' · ')
+        const sw = h('button', { class: 'm-switch' + (host.off ? '' : ' on'), role: 'switch', 'aria-checked': String(!host.off), 'aria-label': tr('Use {name}', { name: host.name }), onclick: () => setServer(host.id, !!host.off) })
+        const what = host.cloud ? cloudState(host).text : [host.addrs[0], me ? tr('as {name}', { name: me }) : ''].filter(Boolean).join(' · ')
         return h('div', { class: 'm-card m-set', 'data-id': host.id },
-          h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, host.name || 'Server'), h('small', null, what)), sw),
+          h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, host.name || tr('Server')), h('small', null, what)), sw),
           // A computer of the account is unlinked on the account's page, not forgotten here.
-          host.cloud ? null : h('button', { class: 'm-row danger', onclick: () => void forgetServer(host.id) }, h('span', { class: 'm-text' }, h('b', null, 'Forget This Server…'))))
+          host.cloud ? null : h('button', { class: 'm-row danger', onclick: () => void forgetServer(host.id) }, h('span', { class: 'm-text' }, h('b', null, tr('Forget This Server…')))))
       }),
-      h('h3', { class: 'm-head' }, 'Terminal'),
+      h('h3', { class: 'm-head' }, tr('Language')),
+      h('div', { class: 'm-card m-set', 'data-id': 'language' }, h('button', { class: 'm-row', onclick: () => void popup([
+        { label: tr('Auto'), checked: !ws.settings.language, run: () => language(undefined) },
+        ...LANGS.map(([id, label]) => ({ label, checked: ws.settings.language === id, run: () => language(id) })),
+      ], 0, 0) }, h('span', { class: 'm-text' }, h('b', null, LANGS.find(([id]) => id === ws.settings.language)?.[1] ?? tr('Auto'))), icon('chev'))),
+      h('h3', { class: 'm-head' }, tr('Terminal')),
       h('div', { class: 'm-card m-set', 'data-id': 'text' }, h('div', { class: 'm-row plain' },
-        h('span', { class: 'm-text' }, h('b', null, 'Text size')),
-        step('Smaller text', 'minus', -1), h('span', { class: 'm-num' }, String(ws.settings.fontSize)), step('Larger text', 'plus', 1))),
-      h('p', { class: 'm-note' }, `Still ${boot.version}`),
+        h('span', { class: 'm-text' }, h('b', null, tr('Text size'))),
+        step(tr('Smaller text'), 'minus', -1), h('span', { class: 'm-num' }, String(ws.settings.fontSize)), step(tr('Larger text'), 'plus', 1))),
+      h('p', { class: 'm-note' }, tr('Still {version}', { version: boot.version })),
     ])
   }
   return { el, draw }

@@ -26,6 +26,8 @@ func titlePoint(*application.WebviewWindow) (int, int) { return 0, 0 }
 
 func setTitleTheme(*application.WebviewWindow, string) {}
 
+func retitle() {}
+
 func setBadge(*application.WebviewWindow) {}
 
-func closeNotice(*application.WebviewWindow, int) (closing, bool) { return closeQuit, false }
+func closeNotice(*application.WebviewWindow, notice) (closing, bool) { return closeQuit, false }

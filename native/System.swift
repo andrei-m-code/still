@@ -18,6 +18,8 @@ enum Paths {
     return u
   }()
   static let workspace = support.appendingPathComponent("workspace.json")
+  /// The menu bar's titles in the language last spoken.
+  static let titles = support.appendingPathComponent("titles.json")
   static let worker: String = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/still-worker").path
   static let ui: URL = Bundle.main.resourceURL!.appendingPathComponent("ui")
   static let home = NSHomeDirectory()

@@ -25,7 +25,7 @@ try {
   for (const [entry, out] of [[join(here, 'src', 'main.ts'), 'host.js'], [join(here, 'src', 'cloud.ts'), 'cloud.js'], [join(root, 'ui', 'src', 'main.ts'), 'app.js']]) {
     esbuild.buildSync({
       entryPoints: [entry], bundle: true, minify: true, format: 'iife', target: ['chrome111', 'firefox115', 'safari16.4'],
-      legalComments: 'none', logLevel: 'warning', outfile: join(next, out),
+      charset: 'utf8', legalComments: 'none', logLevel: 'warning', outfile: join(next, out),
     })
   }
   for (const f of ['web/index.html', 'web/cloud.html', 'web/web.css', 'web/cloud.css', 'ui/style.css', 'node_modules/@xterm/xterm/css/xterm.css', 'desktop/web/shim.js', 'desktop/web/platform.css', 'docs/icon.png']) {

@@ -180,15 +180,13 @@
     })
   }
 
-  const alert = ({ title, message, buttons = ['OK'], destructive = -1 }) => {
-    const c = buttons.indexOf('Cancel')
-    return dialog(title, message, null, buttons, 0, c >= 0 ? c : buttons.length - 1, destructive)
-  }
+  const alert = ({ title, message, buttons = ['OK'], destructive = -1, cancel = -1 }) =>
+    dialog(title, message, null, buttons, 0, cancel >= 0 ? cancel : buttons.length - 1, destructive)
 
-  async function prompt({ title, message, fields = [], ok = 'OK' }) {
+  async function prompt({ title, message, fields = [], ok = 'OK', cancel = 'Cancel' }) {
     const inputs = fields.map(f => el('input', { type: 'text', value: f.value || '', placeholder: f.placeholder, class: f.mono ? 'mono' : '', spellcheck: 'false' }))
     const body = el('div', { class: 'pf-fields' }, ...fields.flatMap((f, i) => [f.label ? el('label', {}, f.label) : null, inputs[i]]))
-    const at = await dialog(title, message, body, [ok, 'Cancel'], 0, 1, -1)
+    const at = await dialog(title, message, body, [ok, cancel], 0, 1, -1)
     return at === 0 ? inputs.map(i => i.value) : null
   }
 

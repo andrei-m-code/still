@@ -8,6 +8,8 @@ import { h, icon, setKids } from '../../../ui/src/ui'
 import { type ChatEntry } from '../../../ui/src/views'
 import { doing } from './glance'
 import { markdown, task } from './markdown'
+import { locale } from '../../../ui/src/lang'
+import { tr } from './words'
 
 /** With when it was written, and for a call that changes a file what it took out and put in, or what it
  *  asks: questions, a plan, a list of tasks. */
@@ -47,8 +49,8 @@ export interface Chat {
 }
 
 function when(t: number): string {
-  const d = new Date(t), time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`
+  const d = new Date(t), time = d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(locale(), { month: 'short', day: 'numeric' })}, ${time}`
 }
 
 /** The lines a call takes out of a file and puts in, the first few in sight. */
@@ -60,7 +62,7 @@ function diff(was = '', is = ''): HTMLElement | null {
   if (!a.length && !b.length) return null
   const lines = (from: string[], cls: string) => from.map((t, i) => h('div', { class: i < 4 ? cls : cls + ' far' }, t || ' '))
   const far = Math.max(0, a.length - 4) + Math.max(0, b.length - 4)
-  return h('div', { class: 'm-diff' }, ...lines(a, 'out'), ...lines(b, 'in'), far ? h('small', null, `${far} more ${far === 1 ? 'line' : 'lines'}`) : null)
+  return h('div', { class: 'm-diff' }, ...lines(a, 'out'), ...lines(b, 'in'), far ? h('small', null, tr('{n} more {n#line|lines}', { n: far })) : null)
 }
 
 export function chat(sid: string, failed: (why: string) => void): Chat {
@@ -71,12 +73,12 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
   const tasks = new Map<string, { subject: string; status: string }>()
   let board: HTMLElement | null = null // the checklist, which stands where it last changed
 
-  const earlier = h('button', { class: 'm-earlier', hidden: true, onclick: () => { keep = el.scrollHeight - el.scrollTop; tail = Math.min(tail * 4, MOST); clear(); void read() } }, 'Show earlier messages')
+  const earlier = h('button', { class: 'm-earlier', hidden: true, onclick: () => { keep = el.scrollHeight - el.scrollTop; tail = Math.min(tail * 4, MOST); clear(); void read() } }, tr('Show earlier messages'))
   const list = h('div', { class: 'm-talk' })
   const waiting = h('div', { class: 'm-pending' })
   const now = h('div', { class: 'm-now' })
-  const empty = h('p', { class: 'm-note', hidden: true }, 'The conversation shows here once the agent has been sent a message.')
-  const loading = h('div', { class: 'm-loading', 'aria-label': 'Reading the conversation' }, h('i'), h('i'), h('i'), h('i'))
+  const empty = h('p', { class: 'm-note', hidden: true }, tr('The conversation shows here once the agent has been sent a message.'))
+  const loading = h('div', { class: 'm-loading', 'aria-label': tr('Reading the conversation') }, h('i'), h('i'), h('i'), h('i'))
   const el = h('div', { class: 'm-chat' }, earlier, empty, loading, list, waiting, now)
   const bottom = () => { el.scrollTop = el.scrollHeight }
   el.addEventListener('scroll', () => { stick = el.scrollHeight - el.scrollTop - el.clientHeight < 48 }, { passive: true })
@@ -108,7 +110,7 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
       empty.hidden = !!(list.childElementCount || waiting.childElementCount)
     } catch (e) {
       loading.hidden = true
-      failed(String((e as Error).message))
+      failed(String((e as { said?: string }).said))
     } finally {
       busy = false
     }
@@ -122,7 +124,7 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
       try { entry(e) } catch (x) { console.error(x) }
     }
     const what = now.querySelector('.m-what')
-    if (what) what.textContent = at() || 'Working'
+    if (what) what.textContent = at() || tr('Working')
     if (keep) { el.scrollTop = el.scrollHeight - keep; keep = 0 } else if (follow) bottom()
   }
 
@@ -151,7 +153,7 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
       q.header ? h('small', null, q.header) : null,
       h('b', null, q.question),
       ...(q.options ?? []).map(o => h('span', { 'data-label': o.label }, o.label)),
-      h('em', null, 'Waiting for an answer'))))
+      h('em', null, tr('Waiting for an answer')))))
     list.append(card)
     calls.set(e.id ?? '', r => {
       card.classList.add('done')
@@ -160,16 +162,16 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
         const chosen = [...q.querySelectorAll<HTMLElement>('span')].filter(o => answer === o.dataset.label || answer.split(', ').includes(o.dataset.label!))
         for (const o of chosen) o.classList.add('on')
         // An answer in your own words is none of the options.
-        q.querySelector('em')!.textContent = !answer ? 'Not answered' : chosen.length ? '' : answer
+        q.querySelector('em')!.textContent = !answer ? tr('Not answered') : chosen.length ? '' : answer
       }
     })
   }
 
   function plan(e: Entry): void {
-    const state = h('em', null, 'Waiting for your approval')
-    const card: HTMLElement = h('div', { class: 'm-plan' }, h('small', null, 'Plan'), h('div', { class: 'm-reply', onclick: () => card.classList.add('all') }, ...markdown(e.plan!)), state)
+    const state = h('em', null, tr('Waiting for your approval'))
+    const card: HTMLElement = h('div', { class: 'm-plan' }, h('small', null, tr('Plan')), h('div', { class: 'm-reply', onclick: () => card.classList.add('all') }, ...markdown(e.plan!)), state)
     list.append(card)
-    calls.set(e.id ?? '', r => { state.textContent = r.err ? 'Not approved' : 'Approved'; card.classList.toggle('done', !r.err) })
+    calls.set(e.id ?? '', r => { state.textContent = r.err ? tr('Not approved') : tr('Approved'); card.classList.toggle('done', !r.err) })
   }
 
   function checklist(e: Entry): void {
@@ -184,10 +186,10 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
     } else {
       const id = e.task!.id ?? '', was = tasks.get(id)
       if (e.task!.status === 'deleted') tasks.delete(id)
-      else tasks.set(id, { subject: e.task!.subject || was?.subject || `Task ${id}`, status: e.task!.status || was?.status || 'pending' })
+      else tasks.set(id, { subject: e.task!.subject || was?.subject || tr('Task {id}', { id }), status: e.task!.status || was?.status || 'pending' })
     }
     const all = [...tasks.values()], done = all.filter(t => t.status === 'completed').length
-    const next = h('div', { class: 'm-board' }, h('small', null, 'Tasks', h('span', null, `${done} of ${all.length}`)), ...all.map(t => task(t.status, [t.subject])))
+    const next = h('div', { class: 'm-board' }, h('small', null, tr('Tasks'), h('span', null, tr('{i} of {n}', { i: done, n: all.length }))), ...all.map(t => task(t.status, [t.subject])))
     board?.remove()
     list.append(board = next)
   }
@@ -199,7 +201,7 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
       const made = h('div', { class: 'm-steps' }, h('button', { class: 'm-more', hidden: true, onclick: () => made.classList.add('all') }))
       list.append(group = made)
     }
-    const said = doing(e.n ?? 'Tool', e.a ?? '')
+    const said = doing(e.n ?? tr('Tool'), e.a ?? '')
     const row: HTMLElement = h('div', { class: 'm-did', 'data-now': `${said.now} ${said.what}`.trim(), onclick: () => row.classList.toggle('open') },
       h('div', { class: 'm-did-line' }, icon(said.icon), h('b', null, said.now), h('span', null, said.what), h('i')),
       diff(e.was, e.is))
@@ -208,12 +210,12 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
       row.classList.add('done')
       if (r.err) row.classList.add('err')
       row.querySelector('b')!.textContent = said.did
-      row.append(h('pre', null, r.t || '(no output)'))
+      row.append(h('pre', null, r.t || tr('(no output)')))
     })
     const rows = [...group.querySelectorAll('.m-did')], more = group.firstElementChild as HTMLButtonElement
     const hidden = rows.length > 4 ? rows.length - 3 : 0
     more.hidden = !hidden
-    more.textContent = `${hidden} earlier steps`
+    more.textContent = tr('{n} earlier {n#step|steps}', { n: hidden })
     rows.forEach((r, i) => r.classList.toggle('old', i < hidden))
   }
 
@@ -237,10 +239,10 @@ export function chat(sid: string, failed: (why: string) => void): Chat {
     stop: () => { on = false; clearTimeout(timer) },
     sent: text => {
       if (text.length < 3) return // an answer to a menu, not a message
-      const note = h('small', null, 'Sending…')
+      const note = h('small', null, tr('Sending…'))
       const bubble = h('div', { class: 'm-say queued' }, h('span', null, text), note)
       waiting.append(bubble)
-      setTimeout(() => { note.textContent = 'Queued: read when the agent is ready' }, 5000)
+      setTimeout(() => { note.textContent = tr('Queued: read when the agent is ready') }, 5000)
       empty.hidden = true
       stick = true
       bottom()

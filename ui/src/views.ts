@@ -6,6 +6,7 @@ import { esc, highlight } from './highlight'
 import { groups, vkey } from './layout'
 import { type Canvas, type View, basename, hostOf, rootById } from './store'
 import { alert, h, icon, toast } from './ui'
+import { tr } from './words'
 
 export interface DocView {
   key: string
@@ -28,7 +29,7 @@ const docs = new Map<string, DocView>()
 export function docFor(v: Exclude<View, { t: 's' }>): DocView {
   const key = vkey(v)
   let d = docs.get(key)
-  if (!d) docs.set(key, (d = v.t === 'f' ? (v.chat ? new ChatView(v.path, v.name ?? 'Conversation') : new FileView(v.root, v.path)) : new DiffView(v.root, v.path, v.kind)))
+  if (!d) docs.set(key, (d = v.t === 'f' ? (v.chat ? new ChatView(v.path, v.name ?? tr('Conversation')) : new FileView(v.root, v.path)) : new DiffView(v.root, v.path, v.kind)))
   return d
 }
 
@@ -46,7 +47,7 @@ export function dropDocs(c: Canvas): void {
 export async function mayClose(key: string): Promise<boolean> {
   const d = docs.get(key)
   if (!d?.dirty) return true
-  return await alert(`Discard your changes to ${d.label()}?`, 'They haven’t been saved.', ['Discard', 'Cancel'], 0) === 0
+  return await alert(tr('Discard your changes to {label}?', { label: d.label() }), tr('They haven’t been saved.'), [tr('Discard'), tr('Cancel')], 0) === 0
 }
 
 export function refreshDocs(): void {
@@ -135,11 +136,11 @@ abstract class Base implements DocView {
   }
   openFind(): void {
     if (this.find) { this.find.querySelector('input')!.select(); return }
-    const input = h('input', { type: 'text', placeholder: 'Find', spellcheck: 'false' }) as HTMLInputElement
+    const input = h('input', { type: 'text', placeholder: tr('Find'), spellcheck: 'false' }) as HTMLInputElement
     const cnt = h('span', { class: 'cnt' })
     let hits: HTMLElement[] = []
     let i = -1
-    const say = () => { cnt.textContent = !hits.length ? (input.value ? 'No results' : '') : i < 0 ? `${hits.length} found` : `${i + 1} of ${hits.length}` }
+    const say = () => { cnt.textContent = !hits.length ? (input.value ? tr('No results') : '') : i < 0 ? tr('{n} found', { n: hits.length }) : tr('{i} of {n}', { i: i + 1, n: hits.length }) }
     // A line of code is searched without its number, a conversation message by message. `stay`: the view was
     // drawn again under the same search, which keeps its place and doesn't scroll.
     const run = (stay = false) => {
@@ -197,8 +198,8 @@ class FileView extends Base {
     }
     if (!st?.exists) {
       this.editable = false
-      if (this.text || this.el.classList.contains('pic')) this.setBanner('Deleted from disk. Showing its last content.', true)
-      else this.note('This file no longer exists.')
+      if (this.text || this.el.classList.contains('pic')) this.setBanner(tr('Deleted from disk. Showing its last content.'), true)
+      else this.note(tr('This file no longer exists.'))
       return
     }
     if (st.mtime === this.mtime) return
@@ -206,12 +207,12 @@ class FileView extends Base {
     this.editable = false // until the text is read again, whole
     const image = IMAGE.test(this.path) && !this.source
     this.el.classList.toggle('pic', image)
-    if (image && hostOf(this.root)) { this.note(`Image · ${fmtSize(st.size)}. Pictures on a server don’t show here yet.`); return }
+    if (image && hostOf(this.root)) { this.note(tr('Image · {size}. Pictures on a server don’t show here yet.', { size: fmtSize(st.size) })); return }
     if (image) { this.showImage(abs, st.size, st.mtime); return }
     const r = await rpc<any>('fs.read', { path: abs, max: 2 << 20, host: hostOf(this.root) }).catch((e: Error) => ({ error: e.message }))
     // What couldn't be read is read at the next look: a server that was away for a moment is back by then.
-    if (r.error) { this.mtime = 0; this.note(r.error === 'Permission denied' ? 'Still can’t read this file. Check its permissions.' : r.error); return }
-    if (r.bin) { this.note(`Binary file · ${fmtSize(r.size)}. Open it in another app to view it.`); return }
+    if (r.error) { this.mtime = 0; this.note(r.error === 'Permission denied' ? tr('Still can’t read this file. Check its permissions.') : r.error); return }
+    if (r.bin) { this.note(tr('Binary file · {size}. Open it in another app to view it.', { size: fmtSize(r.size) })); return }
     // Output logs (root '/') follow their end while the view is scrolled to the bottom.
     const tail = this.root === '/' && (!this.text || this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 4)
     const scroll = this.el.scrollTop
@@ -235,11 +236,11 @@ class FileView extends Base {
     }
     this.el.scrollTop = tail ? this.el.scrollHeight : scroll
     const rt = rootById(this.root)?.root
-    const wt = rt?.git?.worktree ? `Worktree ${rt.name}${rt.git.branch ? ' · ' + rt.git.branch : ''}` : null
+    const wt = rt?.git?.worktree ? tr('Worktree {name}', { name: rt.name }) + (rt.git.branch ? ' · ' + rt.git.branch : '') : null
     if (hidden) {
-      this.setBanner('Values that look like secrets are hidden.', false, [h('button', { class: 'btn', onclick: () => { this.reveal = true; this.mtime = 0; void this.load() } }, 'Show')])
-    } else if (r.trunc) this.setBanner(`Showing the first ${fmtSize(2 << 20)} of ${fmtSize(r.size)}.`, true)
-    else if (IMAGE.test(this.path)) this.setBanner('SVG source', false, [this.toggle('Show Image')])
+      this.setBanner(tr('Values that look like secrets are hidden.'), false, [h('button', { class: 'btn', onclick: () => { this.reveal = true; this.mtime = 0; void this.load() } }, tr('Show'))])
+    } else if (r.trunc) this.setBanner(tr('Showing the first {part} of {size}.', { part: fmtSize(2 << 20), size: fmtSize(r.size) }), true)
+    else if (IMAGE.test(this.path)) this.setBanner(tr('SVG source'), false, [this.toggle(tr('Show Image'))])
     else this.setBanner(wt)
     // A text area holds line feeds alone. Windows line endings are put back on save; a file that mixes endings, or
     // isn't UTF-8, can't be written back as it was, so it is only read.
@@ -251,8 +252,8 @@ class FileView extends Base {
 
   edit(): void {
     if (this.area) { this.area.focus(); return }
-    if (!this.editable) { toast('This file can’t be edited here.', true); return }
-    const area = this.area = h('textarea', { class: 'edit', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', wrap: 'off', 'aria-label': `Edit ${this.label()}` }) as HTMLTextAreaElement
+    if (!this.editable) { toast(tr('This file can’t be edited here.'), true); return }
+    const area = this.area = h('textarea', { class: 'edit', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', wrap: 'off', 'aria-label': tr('Edit {label}', { label: this.label() }) }) as HTMLTextAreaElement
     area.value = this.text
     area.addEventListener('input', () => { if (!this.dirty) { this.dirty = true; this.editBanner() } })
     area.addEventListener('keydown', e => {
@@ -270,9 +271,9 @@ class FileView extends Base {
   }
   private editBanner(): void {
     const b = (label: string, run: () => void, primary = false) => h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: run }, label)
-    if (this.stale) this.setBanner('This file changed on disk while you were editing.', true, [b('Overwrite', () => void this.save(true)), b('Reload', () => this.done())])
-    else if (this.dirty) this.setBanner('Edited', false, [b('Save', () => void this.save(), true), b('Discard', () => void this.leave())])
-    else this.setBanner('Editing', false, [b('Done', () => void this.leave())])
+    if (this.stale) this.setBanner(tr('This file changed on disk while you were editing.'), true, [b(tr('Overwrite'), () => void this.save(true)), b(tr('Reload'), () => this.done())])
+    else if (this.dirty) this.setBanner(tr('Edited'), false, [b(tr('Save'), () => void this.save(), true), b(tr('Discard'), () => void this.leave())])
+    else this.setBanner(tr('Editing'), false, [b(tr('Done'), () => void this.leave())])
   }
   private async save(over = false): Promise<void> {
     const area = this.area
@@ -290,7 +291,7 @@ class FileView extends Base {
   }
   /** Esc and Done: back to the preview, after asking about edits that aren't saved. */
   private async leave(): Promise<void> {
-    if (this.dirty && await alert(`Discard your changes to ${this.label()}?`, 'They haven’t been saved.', ['Discard', 'Keep Editing'], 0) !== 0) { this.area?.focus(); return }
+    if (this.dirty && await alert(tr('Discard your changes to {label}?', { label: this.label() }), tr('They haven’t been saved.'), [tr('Discard'), tr('Keep Editing')], 0) !== 0) { this.area?.focus(); return }
     this.done()
   }
   private done(): void {
@@ -307,13 +308,13 @@ class FileView extends Base {
   private showImage(abs: string, size: number, mtime: number): void {
     const src = (boot.img ?? 'still-img://') + abs.split('/').map(encodeURIComponent).join('/') + '?m=' + mtime
     const img = h('img', { src, alt: basename(this.path), draggable: 'false' }) as HTMLImageElement
-    const frame = h('div', { class: 'pic-frame', title: 'Click to toggle actual size' }, img)
+    const frame = h('div', { class: 'pic-frame', title: tr('Click to toggle actual size') }, img)
     frame.addEventListener('click', () => frame.classList.toggle('actual'))
     img.addEventListener('load', () => {
       const svg = /\.svg$/i.test(this.path)
-      this.setBanner(`${img.naturalWidth} × ${img.naturalHeight} · ${fmtSize(size)}`, false, svg ? [this.toggle('Show Source')] : [])
+      this.setBanner(`${img.naturalWidth} × ${img.naturalHeight} · ${fmtSize(size)}`, false, svg ? [this.toggle(tr('Show Source'))] : [])
     })
-    img.addEventListener('error', () => { this.setBanner(null); this.note(`Still can’t show this image · ${fmtSize(size)}`) })
+    img.addEventListener('error', () => { this.setBanner(null); this.note(tr('Still can’t show this image · {size}', { size: fmtSize(size) })) })
     this.body.replaceChildren(frame)
   }
 
@@ -336,12 +337,12 @@ class ChatView extends Base {
   label(): string { return this.name }
   async load(): Promise<void> {
     const r = await rpc<{ entries: ChatEntry[]; next: number; reset: boolean; error?: string }>('claude.chat', { path: '/' + this.path, from: this.next }).catch(() => null)
-    if (!r || r.error) { if (!this.count) this.note('This conversation isn’t on disk yet. It appears once the subagent starts writing.'); return }
+    if (!r || r.error) { if (!this.count) this.note(tr('This conversation isn’t on disk yet. It appears once the subagent starts writing.')); return }
     const follow = !this.count || this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 12
     if (r.reset || !this.count) { this.body.replaceChildren(); this.count = 0; this.first = true }
     this.next = r.next
     if (!r.entries.length) return
-    if (!this.count) this.setBanner('Read-only. It follows the subagent as it works.')
+    if (!this.count) this.setBanner(tr('Read-only. It follows the subagent as it works.'))
     const frag = document.createDocumentFragment()
     for (const e of r.entries) frag.append(this.entry(e))
     this.body.append(frag)
@@ -351,11 +352,11 @@ class ChatView extends Base {
   }
   private entry(e: ChatEntry): HTMLElement {
     if (e.r === 'mark') return h('div', { class: 'talk-mark' }, e.t ?? '')
-    if (e.r === 'tool') return h('div', { class: 'talk-tool', title: e.a ?? '' }, h('b', null, e.n ?? 'Tool'), h('span', null, e.a ?? ''))
-    if (e.r === 'res') return h('div', { class: 'talk-res' + (e.err ? ' err' : ''), title: e.t ?? '' }, e.t || '(no output)')
+    if (e.r === 'tool') return h('div', { class: 'talk-tool', title: e.a ?? '' }, h('b', null, e.n ?? tr('Tool')), h('span', null, e.a ?? ''))
+    if (e.r === 'res') return h('div', { class: 'talk-res' + (e.err ? ' err' : ''), title: e.t ?? '' }, e.t || tr('(no output)'))
     const cls = e.r === 'a' ? 'talk-msg' : this.first ? 'talk-msg task' : 'talk-msg user'
     if (e.r === 'u') this.first = false
-    return h('div', { class: cls }, ...prose(e.t ?? ''))
+    return h('div', { class: cls, 'data-task': tr('Task') }, ...prose(e.t ?? ''))
   }
 }
 
@@ -403,7 +404,7 @@ class DiffView extends Base {
   }
   async load(): Promise<void> {
     const rt = rootById(this.root)?.root
-    if (!rt) { this.note('This root is no longer part of the workspace.'); return }
+    if (!rt) { this.note(tr('This root is no longer part of the workspace.')); return }
     const live = LIVE.includes(this.kind)
     if (this.raw && this.body.childElementCount && !live) return // a commit doesn't change
     // The time is asked for first, beside the diff: a change that lands while the diff is read shows as a newer
@@ -415,18 +416,18 @@ class DiffView extends Base {
     if (r.text === this.raw && this.body.childElementCount) return
     this.raw = r.text
     this.render()
-    const what = this.kind === 'staged' ? 'Staged, compared with HEAD' : this.kind === 'untracked' ? 'Untracked file' : this.kind === 'unstaged' ? 'Unstaged, compared with the index' : `Commit ${this.kind.slice(0, 7)}`
+    const what = this.kind === 'staged' ? tr('Staged, compared with HEAD') : this.kind === 'untracked' ? tr('Untracked file') : this.kind === 'unstaged' ? tr('Unstaged, compared with the index') : tr('Commit {hash}', { hash: this.kind.slice(0, 7) })
     this.setBanner(`${what} · ${rt.name}${rt.git?.branch ? ' · ' + rt.git.branch : ''}`, false, [
-      h('button', { class: 'ibtn', title: 'Previous change (p)', onclick: () => this.jump(-1) }, icon('back')),
-      h('button', { class: 'ibtn', title: 'Next change (n)', onclick: () => this.jump(1) }, icon('chev')),
-      h('button', { class: 'ibtn' + (this.split ? ' on' : ''), title: this.split ? 'Unified view' : 'Split view', onclick: (e: MouseEvent) => { this.toggleSplit(); (e.currentTarget as HTMLElement).classList.toggle('on', this.split) } }, icon('split')),
+      h('button', { class: 'ibtn', title: tr('Previous change (p)'), onclick: () => this.jump(-1) }, icon('back')),
+      h('button', { class: 'ibtn', title: tr('Next change (n)'), onclick: () => this.jump(1) }, icon('chev')),
+      h('button', { class: 'ibtn' + (this.split ? ' on' : ''), title: this.split ? tr('Unified view') : tr('Split view'), onclick: (e: MouseEvent) => { this.toggleSplit(); (e.currentTarget as HTMLElement).classList.toggle('on', this.split) } }, icon('split')),
     ])
   }
   private render(): void {
     const scroll = this.el.scrollTop
     const text = this.raw
-    if (!text.trim()) { this.note('No changes.'); return }
-    if (/^Binary files /m.test(text)) { this.note('Binary file changed.'); return }
+    if (!text.trim()) { this.note(tr('No changes.')); return }
+    if (/^Binary files /m.test(text)) { this.note(tr('Binary file changed.')); return }
     type Row = { t: 'h' | 'a' | 'd' | 'c'; o?: number; n?: number; s: string }
     const rows: Row[] = []
     let o = 0, n = 0, inHunk = false
@@ -490,6 +491,6 @@ export function fmtSize(n: number): string {
 
 export async function copyPath(rootId: string, rel: string, relative = false): Promise<void> {
   await rpc('clip.write', { text: relative ? rel : absPath(rootId, rel) })
-  toast('Copied path')
+  toast(tr('Copied path'))
 }
 

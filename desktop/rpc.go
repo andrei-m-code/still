@@ -155,11 +155,7 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 			Dir     string
 		}](raw)
 		d := ui.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).AttachToWindow(ui.win)
-		title := a.Message
-		if title == "" {
-			title = "Choose a project folder"
-		}
-		d.SetTitle(title)
+		d.SetTitle(a.Message)
 		if a.Dir != "" {
 			d.SetDirectory(native(a.Dir))
 		}
@@ -171,7 +167,7 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 	case "dialog.save":
 		return h.dialogSave(ui, raw), nil
 	case "dialog.open":
-		return h.dialogOpen(ui), nil
+		return h.dialogOpen(ui, raw), nil
 
 	case "open.url":
 		s := arg[struct{ URL string }](raw).URL

@@ -1,12 +1,14 @@
 // Remappable shortcuts, with defaults for macOS and for Windows; every binding can be changed in Settings.
 
-import { boot, computer, keepsAwake, pc } from './bridge'
+import { boot, keepsAwake, pc } from './bridge'
 import { ws } from './store'
+import { tr, type Constant } from './words'
 
 /** `key` is the Mac's default and `win` Windows', where Ctrl alone mostly belongs to the program in the terminal. */
 export interface Cmd { id: string; label: string; key?: string; win?: string; group: string }
 
-const ALL: Cmd[] = [
+type Named = Omit<Cmd, 'label' | 'group'> & { label: Constant; group: Constant }
+const ALL: Named[] = [
   { id: 'palette', label: 'Command Palette', key: 'Cmd+Shift+P', win: 'Ctrl+Shift+P', group: 'General' },
   { id: 'findSession', label: 'Find Session', key: 'Cmd+K', win: 'Ctrl+Shift+K', group: 'General' },
   { id: 'quickOpen', label: 'Quick Open File', key: 'Cmd+P', win: 'Ctrl+P', group: 'General' },
@@ -15,7 +17,7 @@ const ALL: Cmd[] = [
   { id: 'forward', label: 'Forward', key: 'Cmd+]', win: 'Ctrl+Shift+]', group: 'General' },
   { id: 'settings', label: 'Settings', key: 'Cmd+,', win: 'Ctrl+,', group: 'General' },
   { id: 'toggleTalk', label: 'Chat', key: 'Cmd+Shift+M', win: 'Ctrl+Shift+M', group: 'General' },
-  { id: 'toggleAwake', label: `Keep ${computer} Awake`, group: 'General' },
+  { id: 'toggleAwake', label: 'Keep {computer} Awake', group: 'General' },
   { id: 'exportProjects', label: 'Export Projects', group: 'General' },
   { id: 'importProjects', label: 'Import Projects', group: 'General' },
   { id: 'modeSessions', label: 'Show Sessions', key: 'Cmd+1', win: 'Ctrl+1', group: 'Sidebar' },
@@ -61,8 +63,10 @@ const ALL: Cmd[] = [
 
 /** What there is nothing to do for in a browser, which has no computer of its own behind it. */
 const NOT_IN_A_BROWSER = ['exportProjects', 'importProjects', 'joinShared', 'openInEditor']
-export const commands: Cmd[] = !boot.web ? ALL.filter(c => keepsAwake || c.id !== 'toggleAwake')
+const all: Named[] = !boot.web ? ALL.filter(c => keepsAwake || c.id !== 'toggleAwake')
   : ALL.filter(c => c.id !== 'toggleAwake' && !NOT_IN_A_BROWSER.includes(c.id)).map(c => (c.id === 'openFolder' ? { ...c, label: 'Add Project' } : c))
+/** Named in the language of the moment, whenever they are read. */
+export const commands: Cmd[] = all.map(c => ({ ...c, get label(): string { return tr(c.label) }, get group(): string { return tr(c.group) } }))
 
 export const bindingOf = (id: string): string | undefined => {
   const custom = ws.settings.keys[id]

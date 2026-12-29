@@ -5,6 +5,8 @@ import { deviceOf, present } from '../../../ui/src/connect'
 import { bubble, ownerFace } from '../../../ui/src/faces'
 import { h, icon, kindIcon, timeAgo } from '../../../ui/src/ui'
 import { doing, glance } from './glance'
+import { locale } from '../../../ui/src/lang'
+import { tr } from './words'
 
 export interface Screen {
   el: HTMLElement
@@ -64,7 +66,7 @@ export const screen = (...kids: Node[]): HTMLElement => h('section', { class: 'm
 /** A screen's title bar: back (but on the first), the title and what stands under it, and buttons. */
 export function bar(title: string, sub: string, actions: Node[] = [], back = true): HTMLElement {
   return h('header', { class: 'm-bar' },
-    back ? h('button', { class: 'm-back', 'aria-label': 'Back', onclick: () => pop() }, icon('back')) : null,
+    back ? h('button', { class: 'm-back', 'aria-label': tr('Back'), onclick: () => pop() }, icon('back')) : null,
     h('div', { class: 'm-titles' }, h('b', null, title), sub ? h('span', null, sub) : null),
     ...actions)
 }
@@ -107,28 +109,31 @@ export function glyph(d: string): SVGSVGElement {
  *  are wanted. */
 export function face(host: string, id: string, cls = '', initials = false): HTMLElement {
   const on = !initials && id === ws.hosts?.[host]?.person ? deviceOf(host, id) : undefined
-  if (on) return h('span', { class: 'face me ' + cls, title: on === 'phone' ? 'You, on your other phone' : 'You, on your computer' }, icon(on))
+  if (on) return h('span', { class: 'face me ' + cls, title: on === 'phone' ? tr('You, on your other phone') : tr('You, on your computer') }, icon(on))
   const name = person(host, id)
   return bubble(name, id, ws.hosts?.[host]?.people?.[id]?.avatar, name, cls)
 }
 
+/** Whether its agent is on a turn, as far as the phone knows. */
+const busy = (s: Session): boolean => rt(s.id).agent === 'working' || !!s.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
+
 /** Where a session stands, in a word or two, for its title bar. Its row says more (`state`). */
 export function say(s: Session): string {
-  if (!serverUp(s.host)) return 'Offline'
+  if (!serverUp(s.host)) return tr('Offline')
   const r = rt(s.id), rec = lastRun(s)
   if (r.attn && !r.attn.acked && mine(s)) {
-    if (r.attn.kind === 'failed') return r.attn.msg.replace('Exited with code', 'Exit') || 'Failed'
-    return r.attn.kind === 'question' ? 'Question' : 'Needs input'
+    if (r.attn.kind === 'failed') return r.attn.short || r.attn.msg || tr('Failed')
+    return r.attn.kind === 'question' ? tr('Question') : tr('Needs input')
   }
-  if (r.state === 'starting') return 'Starting…'
-  if (r.state === 'unreachable') return 'Unknown'
-  if (!isLive(s.id)) return !rec ? 'Not started' : rec.error ? 'Failed' : rec.ended ? `Ended ${timeAgo(rec.ended)}` : 'Ended'
-  if (r.agent === 'needs') return 'Needs input'
+  if (r.state === 'starting') return tr('Starting…')
+  if (r.state === 'unreachable') return tr('Unknown')
+  if (!isLive(s.id)) return !rec ? tr('Not started') : rec.error ? tr('Failed') : rec.ended ? tr('Ended {ago}', { ago: timeAgo(rec.ended) }) : tr('Ended')
+  if (r.agent === 'needs') return tr('Needs input')
   // What a teammate's agent does isn't followed here, unless it is open.
-  if (r.agent === 'working' || s.tasks?.some(t => t.kind === 'agent' && t.state === 'running')) return 'Working'
+  if (busy(s)) return tr('Working')
   // After a reconnect nothing has happened yet, but the replayed title still says whether it rests.
   const ready = r.agent === 'ready' || (r.agent === 'unknown' && r.idle)
-  return r.unseen ? 'Finished' : ready ? 'Ready' : 'Running'
+  return r.unseen ? tr('Finished') : ready ? tr('Ready') : tr('Running')
 }
 
 /** The faces of whoever has the session in front right now. */
@@ -140,11 +145,11 @@ export function lookers(s: Session): HTMLElement[] {
 /** How long ago, as short as a list wants it. */
 function ago(t: number): string {
   const s = Math.max(0, (Date.now() - t) / 1000)
-  if (s < 60) return 'now'
-  if (s < 3600) return `${Math.floor(s / 60)}m`
-  if (s < 86400) return `${Math.floor(s / 3600)}h`
-  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`
-  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  if (s < 60) return tr('now')
+  if (s < 3600) return tr('{n}m', { n: Math.floor(s / 60) })
+  if (s < 86400) return tr('{n}h', { n: Math.floor(s / 3600) })
+  if (s < 7 * 86400) return tr('{n}d', { n: Math.floor(s / 86400) })
+  return new Date(t).toLocaleDateString(locale(), { month: 'short', day: 'numeric' })
 }
 
 export type Mood = '' | 'working' | 'input' | 'failed' | 'done' | 'off'
@@ -152,25 +157,25 @@ export type Mood = '' | 'working' | 'input' | 'failed' | 'done' | 'off'
 /** Where a session stands, and the line that says it: what its agent is doing, waits for, or said last. */
 export function state(s: Session): { mood: Mood; line: string } {
   const r = rt(s.id), rec = lastRun(s), g = glance(s.id), live = isLive(s.id)
-  if (!serverUp(s.host)) return { mood: 'off', line: 'Offline' }
+  if (!serverUp(s.host)) return { mood: 'off', line: tr('Offline') }
   const call = g?.who === 'tool' ? doing(g.tool ?? '', g.text ?? '') : null
-  const last = !g?.text && !call ? '' : call ? `${call.did} ${call.what}`.trim() : g!.who === 'u' ? `Asked: ${g!.text}` : g!.text ?? ''
+  const last = !g?.text && !call ? '' : call ? `${call.did} ${call.what}`.trim() : g!.who === 'u' ? tr('Asked: {text}', { text: g!.text ?? '' }) : g!.text ?? ''
   const called = r.attn && !r.attn.acked && mine(s) ? r.attn : null
-  if (called?.kind === 'failed') return { mood: 'failed', line: called.msg.replace('Exited with code', 'Exited') || 'Failed' }
+  if (called?.kind === 'failed') return { mood: 'failed', line: called.short || called.msg || tr('Failed') }
   if (!live && r.state !== 'unreachable') {
-    if (!rec) return { mood: 'off', line: 'Not started' }
-    if (rec.error) return { mood: 'failed', line: 'Failed to start' }
-    return { mood: 'off', line: last || 'Ended' }
+    if (!rec) return { mood: 'off', line: tr('Not started') }
+    if (rec.error) return { mood: 'failed', line: tr('Failed to start') }
+    return { mood: 'off', line: last || tr('Ended') }
   }
   if (called || r.agent === 'needs' || g?.state === 'asking') {
-    const line = g?.tool === 'AskUserQuestion' ? g.text! : call ? `Waiting for your OK: ${call.what || call.did}` : 'Waiting for your answer'
-    return { mood: 'input', line: mine(s) ? line : 'Waiting for an answer' }
+    const line = g?.tool === 'AskUserQuestion' ? g.text! : call ? tr('Waiting for your OK: {what}', { what: call.what || call.did }) : tr('Waiting for your answer')
+    return { mood: 'input', line: mine(s) ? line : tr('Waiting for an answer') }
   }
   // What a teammate's agent does isn't streamed to a phone: the server says whether it works.
   if (isWorking(s.id) || (g?.state === 'working' && !(mine(s) && r.agent === 'ready'))) {
-    return { mood: 'working', line: call ? `${call.now} ${call.what}`.trim() : g?.who === 'u' ? 'Thinking…' : 'Working…' }
+    return { mood: 'working', line: call ? `${call.now} ${call.what}`.trim() : g?.who === 'u' ? tr('Thinking…') : tr('Working…') }
   }
-  const line = last || (r.state === 'starting' ? 'Connecting…' : r.state === 'unreachable' ? 'Unknown' : 'Ready')
+  const line = last || (r.state === 'starting' ? tr('Connecting…') : r.state === 'unreachable' ? tr('Unknown') : tr('Ready'))
   return { mood: r.unseen ? 'done' : '', line }
 }
 
@@ -210,4 +215,4 @@ export function setRows(el: Element, kids: Node[]): void {
   for (const o of old.slice(kids.length)) o.remove()
 }
 
-export const hostName = (id: string | undefined): string => (id && ws.hosts?.[id]?.name) || 'Server'
+export const hostName = (id: string | undefined): string => (id && ws.hosts?.[id]?.name) || tr('Server')

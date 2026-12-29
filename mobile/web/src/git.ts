@@ -7,14 +7,15 @@ import { basename, dirname, isWorking, proj, rootById } from '../../../ui/src/st
 import { type MenuItem, alert, h, icon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
 import { type Pane, docScreen } from './files'
 import { push } from './nav'
+import { tr } from './words'
 
 type Status = Porcelain & { error?: string }
 
 export function changesPane(projectId: string): Pane {
   const rootId = proj(projectId)?.roots[0]?.id ?? ''
   const el = h('div', { class: 'm-scroll' })
-  const message = h('textarea', { class: 'm-input', rows: '2', placeholder: 'Commit message', oninput: () => paint() }) as HTMLTextAreaElement
-  const commitButton = h('button', { class: 'm-choice', onclick: () => void commit() }, 'Commit') as HTMLButtonElement
+  const message = h('textarea', { class: 'm-input', rows: '2', placeholder: tr('Commit message'), oninput: () => paint() }) as HTMLTextAreaElement
+  const commitButton = h('button', { class: 'm-choice', onclick: () => void commit() }, tr('Commit')) as HTMLButtonElement
   const box = h('div', { class: 'm-commit' }, message, commitButton)
   let st: Status | null = null
   let busy = ''
@@ -33,14 +34,14 @@ export function changesPane(projectId: string): Pane {
     draw()
   }
 
-  async function act(op: string, args: Record<string, unknown> = {}, doing = 'Working…'): Promise<boolean> {
+  async function act(op: string, args: Record<string, unknown> = {}, doing = tr('Working…')): Promise<boolean> {
     const r = root()
     if (!r || busy) return false
     busy = doing
     draw()
     const res = await rpc<any>('git.act', { root: r.path, op, ...args, host: r.host }).catch((e: Error) => ({ error: e.message }))
     busy = ''
-    if (res.error) void alert('Git couldn’t finish', String(res.error).slice(0, 1200))
+    if (res.error) void alert(tr('Git couldn’t finish'), String(res.error).slice(0, 1200))
     await load()
     return !res.error
   }
@@ -48,18 +49,18 @@ export function changesPane(projectId: string): Pane {
   async function commit(): Promise<void> {
     const text = message.value.trim()
     if (!st || !text || busy) return
-    if (st.items.some(i => i.kind === 'conflict')) { void alert('Resolve the conflicts first', 'Stage each conflicted file once it is fixed, then commit.'); return }
+    if (st.items.some(i => i.kind === 'conflict')) { void alert(tr('Resolve the conflicts first'), tr('Stage each conflicted file once it is fixed, then commit.')); return }
     const staged = st.items.some(i => i.kind === 'staged')
-    if (await act('commit', { message: text, all: !staged, amend: false }, 'Committing…')) { message.value = ''; paint(); toast('Committed') }
+    if (await act('commit', { message: text, all: !staged, amend: false }, tr('Committing…'))) { message.value = ''; paint(); toast(tr('Committed')) }
   }
 
   /** Pulls what is behind, then pushes what is ahead. */
   async function sync(): Promise<void> {
     if (!st) return
     const { behind, ahead, upstream } = st
-    if (behind && !(await act('pull', {}, 'Pulling…'))) return
-    if (ahead || !upstream) { if (await act('push', {}, 'Pushing…')) toast('Pushed') }
-    else if (behind) toast('Pulled')
+    if (behind && !(await act('pull', {}, tr('Pulling…')))) return
+    if (ahead || !upstream) { if (await act('push', {}, tr('Pushing…'))) toast(tr('Pushed')) }
+    else if (behind) toast(tr('Pulled'))
   }
 
   async function branches(): Promise<void> {
@@ -75,24 +76,24 @@ export function changesPane(projectId: string): Pane {
     }
     // A remote branch with no local one yet: switching to it by name starts one that tracks it.
     const only = [...new Set(remote.map(x => x.slice(x.indexOf('/') + 1)))].filter(x => !local.includes(x))
-    const to = (name: string): MenuItem => ({ label: name, checked: name === current, run: () => { if (name !== current) void act('switch', { name }, 'Switching…') } })
+    const to = (name: string): MenuItem => ({ label: name, checked: name === current, run: () => { if (name !== current) void act('switch', { name }, tr('Switching…')) } })
     await popup([
-      { label: 'Fetch', run: async () => { if (await act('fetch', {}, 'Fetching…')) toast('Fetched') } },
-      { label: 'New Branch…', run: async () => {
-        const v = await prompt('New Branch', 'Starts at the branch you are on and switches to it. Your changes come along.', [{ label: 'Name', mono: true }], 'Create')
+      { label: tr('Fetch'), run: async () => { if (await act('fetch', {}, tr('Fetching…'))) toast(tr('Fetched')) } },
+      { label: tr('New Branch…'), run: async () => {
+        const v = await prompt(tr('New Branch'), tr('Starts at the branch you are on and switches to it. Your changes come along.'), [{ label: tr('Name'), mono: true }], tr('Create'))
         const name = v?.[0]?.trim().replace(/\s+/g, '-')
-        if (name) void act('branch', { name }, 'Switching…')
+        if (name) void act('branch', { name }, tr('Switching…'))
       } },
       { sep: true },
       ...local.slice(0, 30).map(to),
-      ...(only.length ? [{ header: true, label: 'Remote branches' } as MenuItem, ...only.slice(0, 30).map(to)] : []),
+      ...(only.length ? [{ header: true, label: tr('Remote Branches') } as MenuItem, ...only.slice(0, 30).map(to)] : []),
     ], 0, 0)
   }
 
   async function discard(items: Item[]): Promise<void> {
     const fresh = items.filter(i => i.kind === 'untracked'), tracked = items.filter(i => i.kind !== 'untracked')
-    const what = items.length === 1 ? `“${basename(items[0].path)}”` : `${items.length} files`
-    const ok = await alert(tracked.length ? `Discard the changes to ${what}?` : `Delete ${what}?`, 'This can’t be undone, and it changes the files on the server for everyone.', [tracked.length ? 'Discard' : 'Delete', 'Cancel'], 0)
+    const what = items.length === 1 ? `“${basename(items[0].path)}”` : tr('{n} {n#file|files}', { n: items.length })
+    const ok = await alert(tracked.length ? tr('Discard changes to {one}?', { one: what }) : tr('Delete {one}?', { one: what }), tr('This can’t be undone, and it changes the files on the server for everyone.'), [tracked.length ? tr('Discard') : tr('Delete'), tr('Cancel')], 0)
     if (ok === 0) void act('discard', { paths: tracked.map(i => i.path), untracked: fresh.map(i => i.path) })
   }
 
@@ -103,9 +104,9 @@ export function changesPane(projectId: string): Pane {
     const letter = it.kind === 'untracked' ? 'U' : it.kind === 'conflict' ? '!' : it.kind === 'staged' ? it.x : it.y
     const tone = it.kind === 'untracked' ? 'U?' : it.kind === 'conflict' ? 'C' : letter
     const view = { t: 'd' as const, root: rootId, path: it.path, kind: it.kind === 'conflict' ? 'unstaged' : it.kind }
-    const acts = it.kind === 'staged' ? [button('minus', 'Unstage', () => void act('unstage', { paths: [it.path] }))]
-      : it.kind === 'conflict' ? [button('plus', 'Mark as resolved', () => void act('stage', { paths: [it.path] }))]
-      : [button('undo', it.kind === 'untracked' ? 'Delete' : 'Discard changes', () => void discard([it])), button('plus', 'Stage', () => void act('stage', { paths: [it.path] }))]
+    const acts = it.kind === 'staged' ? [button('minus', tr('Unstage'), () => void act('unstage', { paths: [it.path] }))]
+      : it.kind === 'conflict' ? [button('plus', tr('Mark as Resolved'), () => void act('stage', { paths: [it.path] }))]
+      : [button('undo', it.kind === 'untracked' ? tr('Delete') : tr('Discard Changes'), () => void discard([it])), button('plus', tr('Stage'), () => void act('stage', { paths: [it.path] }))]
     return h('div', { class: 'm-row tight', role: 'button', 'data-path': it.kind + ':' + it.path, onclick: () => push(docScreen(view)) },
       h('span', { class: 'gs ' + tone }, letter),
       h('span', { class: 'm-path' }, basename(it.path), dirname(it.path) ? h('small', null, dirname(it.path)) : null),
@@ -115,32 +116,32 @@ export function changesPane(projectId: string): Pane {
   function section(title: string, kind: Item['kind']): HTMLElement[] {
     const items = st!.items.filter(i => i.kind === kind)
     if (!items.length) return []
-    const all = kind === 'staged' ? h('button', { class: 'm-link', onclick: () => void act('unstage', { paths: st!.items.filter(i => i.kind === kind).map(i => i.path) }) }, 'Unstage all')
+    const all = kind === 'staged' ? h('button', { class: 'm-link', onclick: () => void act('unstage', { paths: st!.items.filter(i => i.kind === kind).map(i => i.path) }) }, tr('Unstage All'))
       : kind === 'conflict' ? null
-      : h('button', { class: 'm-link', onclick: () => void act('stage', { paths: st!.items.filter(i => i.kind === kind).map(i => i.path) }) }, 'Stage all')
+      : h('button', { class: 'm-link', onclick: () => void act('stage', { paths: st!.items.filter(i => i.kind === kind).map(i => i.path) }) }, tr('Stage All'))
     return [h('h3', { class: 'm-head', 'data-id': 'h:' + kind }, title, h('small', null, String(items.length)), all), ...items.map(row)]
   }
 
   /** The commit button says what it would take. */
   function paint(): void {
     const staged = !!st?.items.some(i => i.kind === 'staged')
-    commitButton.textContent = staged ? 'Commit' : 'Commit All'
+    commitButton.textContent = staged ? tr('Commit') : tr('Commit All')
     commitButton.disabled = !!busy || !message.value.trim() || !st?.items.length
   }
 
   function draw(): void {
-    if (!st || st.error) { setKids(el, [h('p', { class: 'm-note' }, !st ? 'Loading…' : /not a git repository/i.test(st.error!) ? 'This folder isn’t a Git repository.' : st.error)]); return }
+    if (!st || st.error) { setKids(el, [h('p', { class: 'm-note' }, !st ? tr('Loading…') : /not a git repository/i.test(st.error!) ? tr('This folder is not a Git repository.') : st.error)]); return }
     const s = st
     const publish = !s.upstream && !!s.branch && s.branch !== '(detached)' && !!s.oid && s.oid !== '(initial)'
-    const label = busy || (s.ahead || s.behind ? [s.behind ? `↓${s.behind}` : '', s.ahead ? `↑${s.ahead}` : ''].join(' ').trim() : publish ? 'Publish' : '')
+    const label = busy || (s.ahead || s.behind ? [s.behind ? `↓${s.behind}` : '', s.ahead ? `↑${s.ahead}` : ''].join(' ').trim() : publish ? tr('Publish') : '')
     paint()
     setKids(el, [
       h('div', { class: 'm-branch' },
         h('button', { class: 'btn', onclick: () => void branches() }, icon('branch'), h('span', null, s.branch), icon('down')),
         label ? h('button', { class: 'btn', onclick: () => void sync(), disabled: !!busy }, label) : null),
       ...(s.items.length ? [box] : []),
-      ...(s.items.length ? [] : [h('p', { class: 'm-note' }, 'Nothing has changed since the last commit.')]),
-      ...section('Conflicts', 'conflict'), ...section('Staged', 'staged'), ...section('Changes', 'unstaged'), ...section('Untracked', 'untracked'),
+      ...(s.items.length ? [] : [h('p', { class: 'm-note' }, tr('Nothing has changed since the last commit.'))]),
+      ...section(tr('Conflicts'), 'conflict'), ...section(tr('Staged'), 'staged'), ...section(tr('Changes'), 'unstaged'), ...section(tr('Untracked'), 'untracked'),
     ])
   }
 

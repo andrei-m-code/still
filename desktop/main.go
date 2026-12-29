@@ -246,6 +246,10 @@ func (h *host) tell(ui shell, m message) {
 		h.wake <- arg[wake](m.A)
 	case "badge", "busy":
 		h.attention(ui, m.M, m.A)
+	case "titles":
+		words := arg[struct{ Words map[string]string }](m.A).Words
+		desk.titles.Store(&words)
+		retitle()
 	case "flushed": // what leave waits for: the page has sent what it had yet to save, and here it is behind that
 		h.saves <- saving{done: func(error) {
 			select {

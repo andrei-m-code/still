@@ -2,10 +2,10 @@
 // else, so what it says is checked field by field, and nothing it brings is started.
 
 import { conversationCall, removingSince } from './actions'
-import { boot, rpc, fileManager, computer, windows } from './bridge'
+import { boot, rpc, windows } from './bridge'
 import { commands, resetTable } from './keymap'
 import { groups, newGroup, normalize, removeKey, vkey } from './layout'
-import { applyTheme, openSettings } from './settings'
+import { applyLanguage, applyTheme, openSettings } from './settings'
 import {
   type Canvas, type Group, type Kind, type Node, type Project, type Session, type Settings, type View,
   basename, dirname, invalidate, isAgent, proj, save, sess, syncBadge, tildify, uid, ws,
@@ -13,6 +13,8 @@ import {
 import { terms } from './term'
 import { themeById } from './themes'
 import { h, ibtn, kindIcon, icon, toast } from './ui'
+import { LANGS, sentences } from './lang'
+import { tr } from './words'
 
 type Rec = Record<string, unknown>
 type FileView = { t: 's'; sid: string } | { t: 'f'; root: string; path: string }
@@ -90,9 +92,9 @@ const theme = (v: unknown): string | undefined => (themeById(str(v)) || ['light'
 /** Reads a file into known fields only. Throws with a message for the user. */
 export function readPack(text: string): Pack {
   let f: unknown
-  try { f = JSON.parse(text) } catch { throw new Error('This file is damaged, or isn’t an export from Still.') }
-  if (!isRec(f) || f.still !== 'projects' || typeof f.v !== 'number') throw new Error('This file isn’t an export from Still.')
-  if (f.v > 1) throw new Error('This file was made by a newer version of Still.')
+  try { f = JSON.parse(text) } catch { throw new Error(tr('This file is damaged, or isn’t an export from Still.')) }
+  if (!isRec(f) || f.still !== 'projects' || typeof f.v !== 'number') throw new Error(tr('This file isn’t an export from Still.'))
+  if (f.v > 1) throw new Error(tr('This file was made by a newer version of Still.'))
   let skipped = 0
   const projects: PackedProject[] = []
   for (const p of recs(f.projects)) {
@@ -112,7 +114,7 @@ export function readPack(text: string): Pack {
     }
     projects.push({ id: ident(p.id), name: line(p.name) || basename(roots[0].path), roots, sessions, canvas: isRec(p.canvas) ? p.canvas : undefined })
   }
-  if (!projects.length) throw new Error('There are no projects in this file.')
+  if (!projects.length) throw new Error(tr('There are no projects in this file.'))
   return { projects, canvases: recs(f.canvases), settings: isRec(f.settings) ? f.settings : undefined, skipped }
 }
 
@@ -126,6 +128,7 @@ function readSettings(f: Rec): Partial<Settings> {
   for (const k of ['claudeModel', 'codexModel', 'agyModel', 'claudeEffort', 'codexEffort', 'agyEffort']) if (word(f[k])) out[k] = word(f[k])
   if (typeof f.fontFamily === 'string') out.fontFamily = line(f.fontFamily)
   if (theme(f.theme) || f.theme === 'system') out.theme = f.theme
+  if (LANGS.some(([id]) => id === f.language)) out.language = f.language
   if (f.projects === 'tree') out.projects = 'tree'
   if (f.snap === 'fine' || f.snap === 'coarse') out.snap = f.snap
   if (f.awakeWhen === 'always') out.awakeWhen = 'always'
@@ -199,7 +202,7 @@ function readCanvas(f: Rec, project: string | null, sids: Map<string, string>, r
     return { t: 'split', dir: n.dir === 'col' ? 'col' : 'row', kids: kids.map(k => k.n), sizes: kids.map(k => k.size / sum) }
   }
   const tree = node(f.tree) ?? newGroup()
-  const c: Canvas = { id: uid(), name: line(f.name) || 'Canvas', project, tree, focus: gids.get(str(f.focus)) ?? '' }
+  const c: Canvas = { id: uid(), name: line(f.name) || tr('Canvas'), project, tree, focus: gids.get(str(f.focus)) ?? '' }
   normalize(c)
   if (!project) return c
 
@@ -320,6 +323,7 @@ function applySettings(s: Partial<Settings>): void {
   Object.assign(ws.settings, s)
   resetTable()
   applyTheme()
+  applyLanguage()
   for (const t of terms.values()) t.applySettings()
   syncBadge()
 }
@@ -327,7 +331,6 @@ function applySettings(s: Partial<Settings>): void {
 // ------------------------------------------------------------ the sheets
 
 const redraw = () => invalidate('sidebar', 'canvas', 'headers', 'toolbar', 'explorer', 'changes', 'usage')
-const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 /** A command as it is, with what can't be seen made visible. */
 const visible = (s: string) => s.replace(/[^\S \n]|[\p{Cc}\p{Cf}\u2028\u2029]/gu, c => (c === '\n' ? '⏎\n' : `‹U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}›`))
 
@@ -347,8 +350,8 @@ function sheet(title: string, ok: string, run: () => void): { body: HTMLElement;
   const body = h('div', { class: 'set-body' })
   const go = h('button', { class: 'btn primary', onclick: run }, ok)
   const el = h('div', { class: 'sheet transfer', role: 'dialog', 'aria-label': title, tabindex: '-1' },
-    h('header', null, title, h('span', { class: 'grow' }), ibtn('close', 'Close', close)), body,
-    h('footer', null, h('button', { class: 'btn', onclick: back }, 'Cancel'), go))
+    h('header', null, title, h('span', { class: 'grow' }), ibtn('close', tr('Close'), close)), body,
+    h('footer', null, h('button', { class: 'btn', onclick: back }, tr('Cancel')), go))
   el.addEventListener('keydown', e => {
     e.stopPropagation()
     if (e.key === 'Escape') { e.preventDefault(); back() }
@@ -362,38 +365,38 @@ function sheet(title: string, ok: string, run: () => void): { body: HTMLElement;
 export function exportProjects(): void {
   // A project on a server isn't this Mac's to pack: one joins it with an invite.
   const own = ws.projects.filter(p => !p.shared || p.own)
-  if (!own.length) { toast('There are no projects to export.'); return }
+  if (!own.length) { toast(tr('There are no projects to export.')); return }
   const on = new Set(own.map(p => p.id))
   const o = { archived: false, settings: false }
-  const s = sheet('Export projects', 'Export…', async () => {
+  const s = sheet(tr('Export projects'), tr('Export…'), async () => {
     const d = new Date(), day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
     const r = await rpc<{ path?: string; error?: string } | null>('dialog.save', { name: `Still Projects ${day}.stillprojects`, text: pack([...on], o) }).catch((e: Error) => ({ error: e.message, path: undefined }))
     if (!r) return
-    if (r.error || !r.path) { toast(`Still couldn’t save the file. ${r.error ?? ''}`, true); return }
+    if (r.error || !r.path) { toast(sentences(tr('Still couldn’t save the file.'), r.error), true); return }
     const at = r.path
     s.close()
-    toast(`Exported ${plural(on.size, 'project')}.`, false, { label: `Show in ${fileManager}`, run: () => void rpc('reveal', { path: at }) })
+    toast(tr('Exported {n} {n#project|projects}.', { n: on.size }), false, { label: tr('Show in {fileManager}'), run: () => void rpc('reveal', { path: at }) })
   })
   const paint = () => {
     const count = (p: Project) => p.sessions.map(sess).filter(x => x && (o.archived || !x.archived))
     const commands = own.some(p => on.has(p.id) && count(p).some(x => x!.command))
     s.go.disabled = !on.size
     s.body.replaceChildren(
-      card(null, ...own.map(p => check(p.name, `${tildify(p.roots[0]?.path ?? '')} · ${plural(count(p).length, 'session')}`, on.has(p.id), v => { v ? on.add(p.id) : on.delete(p.id); paint() }))),
-      card('Include',
-        check('Archived sessions', null, o.archived, v => { o.archived = v; paint() }),
-        check('Settings and shortcuts', 'Without extra arguments and the external editor.', o.settings, v => { o.settings = v })),
-      h('p', { class: 'foot' }, 'The file holds folders, sessions and windows. Your code, conversations and terminal output stay where they are.'
-        + (commands ? ' Commands are saved as written: check them for passwords or keys before sharing the file.' : '')))
+      card(null, ...own.map(p => check(p.name, `${tildify(p.roots[0]?.path ?? '')} · ${tr('{n} {n#session|sessions}', { n: count(p).length })}`, on.has(p.id), v => { v ? on.add(p.id) : on.delete(p.id); paint() }))),
+      card(tr('Include'),
+        check(tr('Archived sessions'), null, o.archived, v => { o.archived = v; paint() }),
+        check(tr('Settings and shortcuts'), tr('Without extra arguments and the external editor.'), o.settings, v => { o.settings = v })),
+      h('p', { class: 'foot' }, sentences(tr('The file holds folders, sessions and windows. Your code, conversations and terminal output stay where they are.'),
+        commands ? tr('Commands are saved as written: check them for passwords or keys before sharing the file.') : '')))
   }
   paint()
 }
 
 export async function importProjects(): Promise<void> {
-  const r = await rpc<{ text?: string; error?: string } | null>('dialog.open').catch((e: Error) => ({ error: e.message, text: undefined }))
+  const r = await rpc<{ text?: string; error?: string } | null>('dialog.open', { message: tr('Choose a file exported from Still') }).catch((e: Error) => ({ error: e.message, text: undefined }))
   if (!r) return
   try {
-    if (r.error || r.text == null) throw new Error(r.error || 'Still couldn’t read this file.')
+    if (r.error || r.text == null) throw new Error(r.error || tr('Still couldn’t read this file.'))
     await showImport(readPack(r.text))
   } catch (e) { toast((e as Error).message, true) }
 }
@@ -401,17 +404,18 @@ export async function importProjects(): Promise<void> {
 export async function showImport(f: Pack): Promise<void> {
   const items = await Promise.all(f.projects.map(p => locateItem(p)))
   let settings = false
-  const s = sheet('Import projects', 'Import', () => {
+  const s = sheet(tr('Import projects'), tr('Import'), () => {
     const r = addPacked(f, items, settings)
     s.close()
-    const what = [r.projects ? plural(r.projects, 'project') : '', r.sessions ? plural(r.sessions, 'session') : ''].filter(Boolean).join(' and ')
-    toast(what ? `Added ${what}.` : 'Settings imported.', false, { label: 'Undo', run: () => { if (!r.undo()) toast('An imported session has started, so nothing was removed.', true) } })
+    const n = r.projects, m = r.sessions
+    const what = n && m ? tr('Added {n} {n#project|projects} and {m} {m#session|sessions}.', { n, m }) : n ? tr('Added {n} {n#project|projects}.', { n }) : m ? tr('Added {n} {n#session|sessions}.', { n: m }) : ''
+    toast(what || tr('Settings imported.'), false, { label: tr('Undo'), run: () => { if (!r.undo()) toast(tr('An imported session has started, so nothing was removed.'), true) } })
   })
   const choose = async (i: number) => {
     const it = items[i], old = full(it.src.roots[0].path)
-    const p = await rpc<string | null>('dialog.folder', { message: `Choose the folder for “${it.src.name}”`, dir: dirname(old) })
+    const p = await rpc<string | null>('dialog.folder', { message: tr('Choose the folder for “{name}”', { name: it.src.name }), dir: dirname(old), ok: tr('Choose') })
     if (!p) return
-    if (items.some((x, j) => j !== i && x.at[x.src.roots[0].id] === p)) { toast('Another project in this file already uses that folder.', true); return }
+    if (items.some((x, j) => j !== i && x.at[x.src.roots[0].id] === p)) { toast(tr('Another project in this file already uses that folder.'), true); return }
     items[i] = await locateItem(it.src, p)
     items[i].on = !items[i].into || !!missing(items[i]).length
     paint()
@@ -425,18 +429,18 @@ export async function showImport(f: Pack): Promise<void> {
     s.body.replaceChildren(
       card(null, ...items.map((it, i) => {
         const at = it.at[it.src.roots[0].id], n = missing(it).length
-        const hint = !at ? `Folder not found: ${it.src.roots[0].path}`
-          : it.into ? (n ? `Already open. Adds the ${plural(n, 'session')} it doesn’t have.` : 'Already open, with all of these sessions.')
-          : `${tildify(at)} · ${plural(n, 'session')}` + (n < it.src.sessions.length ? `, ${it.src.sessions.length - n} already in Still` : '')
+        const hint = !at ? tr('Folder not found: {path}', { path: it.src.roots[0].path })
+          : it.into ? (n ? tr('Already open. Adds the {n} {n#session|sessions} it doesn’t have.', { n }) : tr('Already open, with all of these sessions.'))
+          : `${tildify(at)} · ${n < it.src.sessions.length ? tr('{n} {n#session|sessions}, {m} already in Still', { n, m: it.src.sessions.length - n }) : tr('{n} {n#session|sessions}', { n })}`
         return check(it.src.name, hint, it.on, v => { it.on = v; paint() },
-          at ? null : h('button', { class: 'btn', onclick: () => void choose(i) }, 'Choose…'), !at || (!!it.into && !n))
+          at ? null : h('button', { class: 'btn', onclick: () => void choose(i) }, tr('Choose…')), !at || (!!it.into && !n))
       })),
-      ...(runs.length ? [card('Commands in this file', ...runs.map(x => h('div', { class: 'set col transfer-cmd' }, h('label', null, icon(kindIcon(x.kind)), x.name), h('pre', null, visible(x.command!)))))] : []),
-      ...(f.settings ? [card('Include', check('Settings and shortcuts', 'Replaces yours with the file’s.', settings, v => { settings = v; paint() }))] : []),
-      h('p', { class: 'foot' }, ['Nothing is started, and what you have stays as it is.',
-        fresh ? `${plural(fresh, 'session')} will start fresh, since ${fresh === 1 ? 'its conversation isn’t' : 'their conversations aren’t'} on this ${computer}.` : '',
-        f.skipped ? `${plural(f.skipped, 'session')} couldn’t be read and ${f.skipped === 1 ? 'is' : 'are'} left out.` : ''].filter(Boolean).join(' ')))
-    s.go.textContent = news.length ? `Import ${plural(news.length, 'Session')}` : 'Import'
+      ...(runs.length ? [card(tr('Commands in this file'), ...runs.map(x => h('div', { class: 'set col transfer-cmd' }, h('label', null, icon(kindIcon(x.kind)), x.name), h('pre', null, visible(x.command!)))))] : []),
+      ...(f.settings ? [card(tr('Include'), check(tr('Settings and shortcuts'), tr('Replaces yours with the file’s.'), settings, v => { settings = v; paint() }))] : []),
+      h('p', { class: 'foot' }, sentences(tr('Nothing is started, and what you have stays as it is.'),
+        fresh ? tr('{n} {n#session|sessions} will start fresh, since {n#its conversation isn’t|their conversations aren’t} on this {computer}.', { n: fresh }) : '',
+        f.skipped ? tr('{n} {n#session|sessions} couldn’t be read and {n#is|are} left out.', { n: f.skipped }) : '')))
+    s.go.textContent = news.length ? tr('Import {n} {n#Session|Sessions}', { n: news.length }) : tr('Import')
     s.body.scrollTop = top
   }
   paint()

@@ -1,7 +1,7 @@
 // Files: one stable tree that follows deliberate focus.
 
 import { changeFolder, newSession, openView } from './actions'
-import { boot, rpc, send, fileManager } from './bridge'
+import { boot, rpc, send } from './bridge'
 import { dragFrom, viewLabel } from './canvas'
 import { readers } from './connect'
 import { face } from './faces'
@@ -11,6 +11,7 @@ import { type ExplorerState, type Project, type View,cv, hostOf, invalidate, loc
 import { terms } from './term'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, setKids } from './ui'
 import { absPath, copyPath, dropDoc } from './views'
+import { tr } from './words'
 
 interface Entry { n: string; d: boolean; l?: boolean; ig?: boolean; out?: boolean }
 
@@ -21,9 +22,9 @@ export function resolveRoot(): { rootId: string | null; why: string } {
   const v = currentView(c)
   if (v) {
     const rid = v.t === 's' ? sess(v.sid)?.root : v.root
-    if (rid && rootById(rid)) return { rootId: rid, why: `Following ${viewLabel(v).label}` }
+    if (rid && rootById(rid)) return { rootId: rid, why: tr('Following {label}', { label: viewLabel(v).label }) }
   }
-  if (c.lastRoot && rootById(c.lastRoot)) return { rootId: c.lastRoot, why: 'Last used here' }
+  if (c.lastRoot && rootById(c.lastRoot)) return { rootId: c.lastRoot, why: tr('Last used here') }
   const p = c.project ? proj(c.project) : undefined
   const r = p?.roots[0] ?? visibleProjects()[0]?.roots[0]
   return { rootId: r?.id ?? null, why: '' }
@@ -33,7 +34,7 @@ const rootPath = (id: string): string | undefined => (id === '~' ? boot.home : r
 
 /** The faces of whoever is reading a file of a shared project, or something under a folder that is folded. */
 export function readerFaces(p: Project | undefined, path: string, diff = false): HTMLElement[] {
-  return readers(p, path, diff).slice(0, 3).map(id => face(p!.shared!.host, id, `${person(p!.shared!.host, id)} is ${diff ? 'looking at these changes' : path.endsWith('/') ? 'reading in here' : 'reading this'}`))
+  return readers(p, path, diff).slice(0, 3).map(id => face(p!.shared!.host, id, tr('{name} is {what}', { name: person(p!.shared!.host, id), what: diff ? tr('looking at these changes') : path.endsWith('/') ? tr('reading in here') : tr('reading this') })))
 }
 const rootName = (id: string): string => (id === '~' ? '~' : rootById(id)?.root.name ?? '')
 
@@ -65,7 +66,7 @@ class Explorer {
   private head = h('div', { class: 'ex-head' })
   private crumb = h('div', { class: 'ex-crumb' })
   // Shown while any folder is expanded, as in VS Code.
-  private collapser = ibtn('collapse', 'Collapse All', () => { this.state().open = []; save(); this.renderTree() })
+  private collapser = ibtn('collapse', tr('Collapse All'), () => { this.state().open = []; save(); this.renderTree() })
   private tree = h('div', { class: 'tree', role: 'tree' })
   private shown: string | null = null
   private timer = 0
@@ -112,7 +113,7 @@ class Explorer {
 
   private renderHead(rootId: string | null, why: string): void {
     if (!rootId || !cv()) {
-      this.head.replaceChildren(h('span', { class: 'rootname dim' }, 'No folder'))
+      this.head.replaceChildren(h('span', { class: 'rootname dim' }, tr('No folder')))
       this.crumb.replaceChildren()
       return
     }
@@ -122,12 +123,12 @@ class Explorer {
       r?.git?.branch ? h('span', { class: 'branch' }, h('span', null, r.git.branch)) : '',
       h('span', { class: 'grow' }),
       this.collapser,
-      ibtn('more', 'View options', e => menuAt(e.currentTarget as Element, [
-        { label: 'Show Hidden Files', checked: ws.settings.showHidden, run: () => { ws.settings.showHidden = !ws.settings.showHidden; save(); this.renderTree() } },
-        { label: 'Show Ignored Files', checked: ws.settings.showIgnored, run: () => { ws.settings.showIgnored = !ws.settings.showIgnored; save(); this.renderTree() } },
+      ibtn('more', tr('View options'), e => menuAt(e.currentTarget as Element, [
+        { label: tr('Show Hidden Files'), checked: ws.settings.showHidden, run: () => { ws.settings.showHidden = !ws.settings.showHidden; save(); this.renderTree() } },
+        { label: tr('Show Ignored Files'), checked: ws.settings.showIgnored, run: () => { ws.settings.showIgnored = !ws.settings.showIgnored; save(); this.renderTree() } },
         { sep: true },
-        { label: 'Refresh', run: () => this.refresh() },
-        ...(local(rootId) ? [{ label: `Reveal in ${fileManager}`, run: () => rpc('reveal', { path: rootPath(rootId) }) }] : []),
+        { label: tr('Refresh'), run: () => this.refresh() },
+        ...(local(rootId) ? [{ label: tr('Reveal in {fileManager}'), run: () => rpc('reveal', { path: rootPath(rootId) }) }] : []),
       ])),
     )
     this.crumb.replaceChildren(h('span', { class: 'ell' }, why))
@@ -152,14 +153,14 @@ class Explorer {
   private async load(): Promise<void> {
     const g = ++this.gen
     this.late = false
-    if (!this.shown) { this.tree.replaceChildren(h('div', { class: 'empty-side' }, 'Open a folder to browse its files.')); return }
+    if (!this.shown) { this.tree.replaceChildren(h('div', { class: 'empty-side' }, tr('Open a folder to browse its files.'))); return }
     const base = rootPath(this.shown)
     if (!base) return
     const st = await rpc<any>('fs.stat', { path: base, host: hostOf(this.shown) }).catch(() => null)
     if (g !== this.gen) return
     if (!st?.exists) {
-      this.tree.replaceChildren(h('div', { class: 'empty-side' }, h('b', null, 'This folder is missing. '), `${tildify(base)} was moved, deleted or unmounted.`,
-        h('div', { style: { marginTop: '10px', display: 'flex', gap: '6px' } }, h('button', { class: 'btn', onclick: () => this.shown && void changeFolder(this.shown) }, 'Change Folder…'), h('button', { class: 'btn', onclick: () => this.refresh() }, 'Retry'))))
+      this.tree.replaceChildren(h('div', { class: 'empty-side' }, h('b', null, `${tr('This folder is missing.')} `), tr('{path} was moved, deleted or unmounted.', { path: tildify(base) }),
+        h('div', { style: { marginTop: '10px', display: 'flex', gap: '6px' } }, h('button', { class: 'btn', onclick: () => this.shown && void changeFolder(this.shown) }, tr('Change Folder…')), h('button', { class: 'btn', onclick: () => this.refresh() }, tr('Retry')))))
       return
     }
     await Promise.all(this.showing(base).map(d => this.list(d)))
@@ -171,6 +172,7 @@ class Explorer {
   repaint(): void { if (this.el.isConnected) this.renderTree() }
 
   private renderTree(): void {
+    this.collapser.title = tr('Collapse All')
     this.collapser.hidden = !this.shown || !this.state().open.length
     if (!this.shown) return
     const base = rootPath(this.shown)
@@ -191,7 +193,7 @@ class Explorer {
         const mark = !e.d ? marks.get(path) : undefined
         const row = h('div', {
           class: 'tr' + (e.d ? ' dir' : '') + (isOpen ? ' open' : '') + (e.ig ? ' ig' : '') + (e.n.startsWith('.') ? ' hid' : '') + (st.sel === path ? ' sel' : ''),
-          style: { paddingLeft: 6 + depth * 12 + 'px' }, role: 'treeitem', title: e.out ? 'Link to a location outside this folder' : path, 'data-path': path,
+          style: { paddingLeft: 6 + depth * 12 + 'px' }, role: 'treeitem', title: e.out ? tr('Link to a location outside this folder') : path, 'data-path': path,
         },
           e.d ? icon('chev', 'tw') : h('span', { style: { width: '12px', flex: 'none' } }),
           icon(e.d ? 'folder' : 'file', 'ic'),
@@ -212,7 +214,7 @@ class Explorer {
       }
     }
     walk('', 0)
-    if (!rows.length) rows.push(h('div', { class: 'empty-side' }, 'This folder is empty.'))
+    if (!rows.length) rows.push(h('div', { class: 'empty-side' }, tr('This folder is empty.')))
     // Drawn again whenever the focus moves or someone else does: a row that says the same stays. What its handlers
     // hold is on it (its path, and what kind of thing it is), and the folder is asked for when they run.
     setKids(this.tree, rows)
@@ -223,7 +225,7 @@ class Explorer {
     st.sel = path
     if (e.d) {
       if (e.out) {
-        const r = await alert('This link points outside the folder', `“${e.n}” leads to a location outside ${rootName(this.shown!)}. Still doesn’t browse it from here. Open it as its own project to explore it.`, ['OK'])
+        const r = await alert(tr('This link points outside the folder'), tr('“{file}” leads to a location outside {folder}. Still doesn’t browse it from here. Open it as its own project to explore it.', { file: e.n, folder: rootName(this.shown!) }), ['OK'])
         void r
         return
       }
@@ -249,28 +251,28 @@ class Explorer {
     const items: MenuItem[] = []
     if (!e.d) {
       items.push(
-        { label: 'Open', run: () => openPreview({ t: 'f', root, path }, true) },
-        { label: 'Open to the Right', run: () => { const c = cv(); if (c) openView({ t: 'f', root, path }, 'here', { gid: c.focus, side: 'right' }) } },
+        { label: tr('Open'), run: () => openPreview({ t: 'f', root, path }, true) },
+        { label: tr('Open to the Right'), run: () => { const c = cv(); if (c) openView({ t: 'f', root, path }, 'here', { gid: c.focus, side: 'right' }) } },
         { sep: true },
       )
     }
     const dir = e.d ? abs : abs.slice(0, abs.lastIndexOf('/'))
     if (root !== '~') {
       items.push(
-        { label: 'New Shell Here', run: () => newSession('shell', { rootId: root, cwd: dir }) },
-        { label: 'New Claude Here', run: () => newSession('claude', { rootId: root, cwd: dir }) },
-        { label: 'New Codex Here', run: () => newSession('codex', { rootId: root, cwd: dir }) },
-        { label: 'New Antigravity Here', run: () => newSession('agy', { rootId: root, cwd: dir }) },
+        { label: tr('New Shell Here'), run: () => newSession('shell', { rootId: root, cwd: dir }) },
+        { label: tr('New Claude Here'), run: () => newSession('claude', { rootId: root, cwd: dir }) },
+        { label: tr('New Codex Here'), run: () => newSession('codex', { rootId: root, cwd: dir }) },
+        { label: tr('New Antigravity Here'), run: () => newSession('agy', { rootId: root, cwd: dir }) },
         { sep: true },
       )
     }
     items.push(
-      { label: 'Insert Path in Terminal', run: () => insertPath(root, abs) },
-      { label: 'Copy Path', run: () => copyPath(root, path) },
-      { label: 'Copy Relative Path', run: () => copyPath(root, path, true) },
+      { label: tr('Insert Path in Terminal'), run: () => insertPath(root, abs) },
+      { label: tr('Copy Path'), run: () => copyPath(root, path) },
+      { label: tr('Copy Relative Path'), run: () => copyPath(root, path, true) },
       ...(local(root) ? [{ sep: true },
-      { label: `Reveal in ${fileManager}`, run: () => rpc('reveal', { path: abs }) },
-      { label: 'Open in Editor', run: () => rpc('open.file', { path: abs, app: ws.settings.editor }) }] : []),
+      { label: tr('Reveal in {fileManager}'), run: () => rpc('reveal', { path: abs }) },
+      { label: tr('Open in Editor'), run: () => rpc('open.file', { path: abs, app: ws.settings.editor }) }] : []),
     )
     return items
   }
@@ -284,10 +286,10 @@ async function insertPath(rootId: string, abs: string): Promise<void> {
   const target = v?.t === 's' ? v.sid : [...terms.keys()].find(id => terms.get(id)?.live && terms.get(id)?.mounted)
   const s = target ? sess(target) : undefined
   const t = target ? terms.get(target) : undefined
-  if (!s || !t?.live || !t.run) { void alert('No running terminal', 'Focus a running shell or agent session first.', ['OK']); return }
+  if (!s || !t?.live || !t.run) { void alert(tr('No running terminal'), tr('Focus a running shell or agent session first.'), ['OK']); return }
   const from = rootById(rootId)?.project.id
   if (from && from !== s.project) {
-    const r = await alert(`Insert into “${s.name}”?`, `The path belongs to ${rootById(rootId)?.project.name} but “${s.name}” runs in ${proj(s.project)?.name}:\n\n${tildify(abs)}`, ['Insert', 'Cancel'])
+    const r = await alert(tr('Insert into “{name}”?', { name: s.name }), tr('The path belongs to {project} but “{name}” runs in {other}:', { project: rootById(rootId)?.project.name ?? '', name: s.name, other: proj(s.project)?.name ?? '' }) + `\n\n${tildify(abs)}`, [tr('Insert'), tr('Cancel')])
     if (r !== 0) return
   }
   const quoted = /^[\w@%+=:,./-]+$/.test(abs) ? abs : `'${abs.replace(/'/g, `'\\''`)}'`

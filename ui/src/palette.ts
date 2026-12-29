@@ -7,9 +7,10 @@ import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
 import { commands, keyLabel } from './keymap'
 import { basename, dirname, hostOf, isLive, proj, rootById, rt, visibleProjects, ws } from './store'
-import { THEME_CHOICES, openSettings, setTheme, settingSections, settingsIndex } from './settings'
+import { openSettings, setTheme, settingSections, settingsIndex, themeChoices } from './settings'
 import { showUsage } from './sidebar'
 import { h, icon, kindIcon } from './ui'
+import { tr } from './words'
 
 type Mode = 'sessions' | 'commands' | 'files'
 const CAP: Record<string, number> = { Sessions: 10, Projects: 5, Canvases: 5, Files: 8, Settings: 6, Themes: 12, Usage: 1, Commands: 6 }
@@ -53,13 +54,13 @@ let fileCache: { root: string; at: number; files: string[] } | undefined
 export function openPalette(mode: Mode = 'sessions'): void {
   const overlay = document.getElementById('overlay')!
   const prevFocus = document.activeElement as HTMLElement | null
-  const input = h('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Search' }) as HTMLInputElement
+  const input = h('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': tr('Search') }) as HTMLInputElement
   const list = h('div', { class: 'list', role: 'listbox' })
   let items: Item[] = []
   let sel = 0
   let files: string[] | null = null
   const root = resolveRoot().rootId
-  input.placeholder = mode === 'commands' ? 'Run a command…' : mode === 'files' ? `Open a file in ${root ? rootById(root)?.root.name ?? '' : 'the workspace'}…` : 'Search sessions, files, settings and commands…'
+  input.placeholder = mode === 'commands' ? tr('Run a command…') : mode === 'files' ? root ? tr('Open a file in {name}…', { name: rootById(root)?.root.name ?? '' }) : tr('Open a file…') : tr('Search sessions, files, settings and commands…')
   if (mode === 'commands') input.value = '>'
 
   // The keyboard goes back to where it was, also before a command runs: one that takes it nowhere leaves it there.
@@ -94,17 +95,17 @@ export function openPalette(mode: Mode = 'sessions'): void {
         const f = fuzzy(q.replace(/\barchived?\b/i, ''), s.name) ?? fuzzy(q, `${s.name} ${p?.name ?? ''}`)
         if (!f) continue
         const r = rt(s.id)
-        const state = r.attn && !r.attn.acked ? (r.attn.kind === 'failed' ? 'Failed' : 'Needs input') : isLive(s.id) ? (r.agent === 'working' ? 'Working' : 'Running') : s.archived ? 'Archived' : 'Stopped'
-        out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), run: () => openView({ t: 's', sid: s.id }), group: 'Sessions' })
+        const state = r.attn && !r.attn.acked ? (r.attn.kind === 'failed' ? tr('Failed') : tr('Needs input')) : isLive(s.id) ? (r.agent === 'working' ? tr('Working') : tr('Running')) : s.archived ? tr('Archived~one') : tr('Stopped')
+        out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), run: () => openView({ t: 's', sid: s.id }), group: tr('Sessions') })
       }
       for (const p of visibleProjects()) {
         const f = fuzzy(q, p.name)
-        if (f) out.push({ glyph: 'folder', title: p.name, sub: 'Project', ...f, score: f.score - 1, run: () => activate(p.canvas), group: 'Projects' })
+        if (f) out.push({ glyph: 'folder', title: p.name, sub: tr('Project'), ...f, score: f.score - 1, run: () => activate(p.canvas), group: tr('Projects') })
       }
       for (const c of Object.values(ws.canvases)) {
         if (c.project) continue
         const f = fuzzy(q, c.name)
-        if (f) out.push({ glyph: 'canvas', title: c.name, sub: 'Canvas', ...f, score: f.score - 1, run: () => activate(c.id), group: 'Canvases' })
+        if (f) out.push({ glyph: 'canvas', title: c.name, sub: tr('Canvas'), ...f, score: f.score - 1, run: () => activate(c.id), group: tr('Canvases') })
       }
       if (q.trim()) everything(q, out)
     }
@@ -127,31 +128,31 @@ export function openPalette(mode: Mode = 'sessions'): void {
       let n = 0
       for (const p of files) {
         const f = fuzzy(q, basename(p)) ?? fuzzy(q, p)
-        if (close(f)) out.push({ glyph: 'file', title: basename(p), sub: dirname(p), ...f!, idx: fuzzy(q, basename(p))?.idx ?? [], score: f!.score - 2, run: () => root && openPreview({ t: 'f', root, path: p }, true), group: 'Files' })
+        if (close(f)) out.push({ glyph: 'file', title: basename(p), sub: dirname(p), ...f!, idx: fuzzy(q, basename(p))?.idx ?? [], score: f!.score - 2, run: () => root && openPreview({ t: 'f', root, path: p }, true), group: tr('Files') })
         if (++n > 20000) break
       }
     }
     for (const r of settingsIndex()) {
       const f = fuzzy(q, r.label)
       const inHint = words.every(w => `${r.label} ${r.hint} ${r.sectionLabel}`.toLowerCase().includes(w))
-      if (close(f) || inHint) out.push({ glyph: 'gear', title: r.label, sub: `Settings · ${r.sectionLabel}`, score: close(f) ? f!.score : 0, idx: close(f) ? f!.idx : [], run: () => openSettings(r.section, r.label), group: 'Settings' })
+      if (close(f) || inHint) out.push({ glyph: 'gear', title: r.label, sub: tr('Settings · {section}', { section: r.sectionLabel }), score: close(f) ? f!.score : 0, idx: close(f) ? f!.idx : [], run: () => openSettings(r.section, r.label), group: tr('Settings') })
     }
     for (const x of settingSections()) {
       const f = fuzzy(q, x.label)
-      if (close(f) || /^settings?|prefer/i.test(q.trim())) out.push({ glyph: 'gear', title: x.label, sub: 'Settings', score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => openSettings(x.id), group: 'Settings' })
+      if (close(f) || /^settings?|prefer/i.test(q.trim()) || tr('Settings').toLowerCase() === q.trim().toLowerCase()) out.push({ glyph: 'gear', title: x.label, sub: tr('Settings'), score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => openSettings(x.id), group: tr('Settings') })
     }
-    for (const t of THEME_CHOICES) {
-      const f = fuzzy(q, `${t.label} theme`)
-      if (close(f) || (words.includes('theme') && words.length === 1)) out.push({ glyph: 'appearance', title: `${t.label} theme`, sub: ws.settings.theme === t.id ? 'Current' : 'Switch theme', score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => setTheme(t.id), group: 'Themes' })
+    for (const t of themeChoices()) {
+      const f = fuzzy(q, tr('{label} theme', { label: t.label }))
+      if (close(f) || (words.includes('theme') && words.length === 1)) out.push({ glyph: 'appearance', title: tr('{label} theme', { label: t.label }), sub: ws.settings.theme === t.id ? tr('Current') : tr('Switch theme'), score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => setTheme(t.id), group: tr('Themes') })
     }
     const u = ws.usage
-    if (!boot.web && words.some(w => /^(usage|limits?|quota|week(ly)?|session|fable|plan|reset)/.test(w))) {
-      const parts = [u?.session ? `Session ${Math.round(u.session.pct)}%` : '', u?.week ? `Week ${Math.round(u.week.pct)}%` : ''].filter(Boolean)
-      out.push({ glyph: 'gauge', title: 'Usage limits', sub: parts.join(' · ') || 'Claude Code', score: 30, idx: [], run: () => showUsage(), group: 'Usage' })
+    if (!boot.web && (fuzzy(q, tr('Usage limits')) || words.some(w => /^(usage|limits?|quota|week(ly)?|session|fable|plan|reset)/.test(w)))) {
+      const parts = [u?.session ? tr('Session {n}%', { n: Math.round(u.session.pct) }) : '', u?.week ? tr('Week {n}%', { n: Math.round(u.week.pct) }) : ''].filter(Boolean)
+      out.push({ glyph: 'gauge', title: tr('Usage limits'), sub: parts.join(' · ') || 'Claude Code', score: 30, idx: [], run: () => showUsage(), group: tr('Usage') })
     }
     for (const c of commands) {
       const f = fuzzy(q, c.label)
-      if (close(f)) out.push({ glyph: 'chev', title: c.label, sub: c.group, kbd: keyLabel(c.id), ...f!, score: f!.score - 1, run: () => runCommand(c.id), group: 'Commands' })
+      if (close(f)) out.push({ glyph: 'chev', title: c.label, sub: c.group, kbd: keyLabel(c.id), ...f!, score: f!.score - 1, run: () => runCommand(c.id), group: tr('Commands') })
     }
   }
 
@@ -170,7 +171,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
       el.addEventListener('click', () => { close(); it.run() })
       return [...head, el]
     }))
-    if (!items.length && (input.value.replace(/^>/, '').trim() || mode === 'files')) list.replaceChildren(h('div', { class: 'none' }, files === null && mode === 'files' ? 'Loading files…' : 'No matches'))
+    if (!items.length && (input.value.replace(/^>/, '').trim() || mode === 'files')) list.replaceChildren(h('div', { class: 'none' }, files === null && mode === 'files' ? tr('Loading files…') : tr('No matches')))
   }
   const paint = () => {
     list.querySelectorAll('.it').forEach((el, i) => el.classList.toggle('on', i === sel))
@@ -186,7 +187,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
     else if (e.key === 'Escape') { e.preventDefault(); close() }
   })
 
-  overlay.replaceChildren(h('div', { class: 'scrim', onclick: () => close() }), h('div', { class: 'palette', role: 'dialog', 'aria-label': 'Command palette' }, h('div', { class: 'field' }, icon(mode === 'commands' ? 'chev' : 'search'), input), list))
+  overlay.replaceChildren(h('div', { class: 'scrim', onclick: () => close() }), h('div', { class: 'palette', role: 'dialog', 'aria-label': tr('Command palette') }, h('div', { class: 'field' }, icon(mode === 'commands' ? 'chev' : 'search'), input), list))
   input.focus()
   render()
 

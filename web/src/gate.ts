@@ -1,5 +1,8 @@
 // The page before the app: signing in, the first account of a new server, or joining with an invite link.
 
+import { hear } from '../../ui/src/lang'
+import { tr } from './words'
+
 export interface Field { name: string; label: string; type?: string; autocomplete?: string; placeholder?: string; value?: string }
 
 export interface Form {
@@ -29,7 +32,7 @@ export function gate(f: Form): void {
     input.value = x.value ?? ''
     return { x, input }
   })
-  const button = f.submit ? el('button', { class: 'gate-ok', type: 'submit' }, f.ok ?? 'Continue') : null
+  const button = f.submit ? el('button', { class: 'gate-ok', type: 'submit' }, f.ok ?? tr('Continue')) : null
   const form = el('form', { class: 'gate-card', novalidate: '' },
     el('img', { src: 'icon.png', alt: '', class: 'gate-logo' }),
     el('h1', {}, f.title),
@@ -49,7 +52,7 @@ export function gate(f: Form): void {
     try {
       await f.submit!(Object.fromEntries(inputs.map(({ x, input }) => [x.name, input.value])))
     } catch (err) {
-      error.textContent = String((err as Error).message ?? err)
+      error.textContent = hear(err)
       button.disabled = false
     }
   })

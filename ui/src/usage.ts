@@ -3,6 +3,8 @@
 
 import { type UsageWindow } from './store'
 import { h } from './ui'
+import { locale } from './lang'
+import { tr } from './words'
 
 export const SESSION = 5 * 3600_000, WEEK = 7 * 86400_000
 
@@ -10,10 +12,14 @@ export const SESSION = 5 * 3600_000, WEEK = 7 * 86400_000
 export const passed = (resets: number, len: number, now: number) => Math.max(0, Math.min(100, (1 - (resets - now) / len) * 100))
 export const clampPct = (p: number) => Math.max(0, Math.min(100, Math.round(p)))
 export const heat = (pct: number) => (pct >= 90 ? ' hot' : pct >= 75 ? ' warm' : '')
-export const span = (ms: number) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m` }
+export const span = (ms: number) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? tr('{n}m', { n: m }) : tr('{h}h {m}m', { h: Math.floor(m / 60), m: m % 60 }) }
 /** When a limit resets, briefly: in 3h 12m, or Thu 4 AM. */
-export const weekTime = (t: number) => { const d = new Date(t); return d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', ...(d.getMinutes() ? { minute: '2-digit' } : {}) }) }
-export const resetsText = (t: number, now: number) => (t <= now ? 'Reset' : 'Resets ' + (t - now < 24 * 3600_000 ? `in ${span(t - now)}` : weekTime(t)))
+export const weekTime = (t: number) => {
+  // A full hour goes without its minutes beside am or pm; on a 24-hour clock a bare 4 wouldn't read as a time.
+  const d = new Date(t), short = !d.getMinutes() && new Intl.DateTimeFormat(locale(), { hour: 'numeric' }).resolvedOptions().hour12
+  return d.toLocaleString(locale(), { weekday: 'short', hour: 'numeric', ...(short ? {} : { minute: '2-digit' }) })
+}
+export const resetsText = (t: number, now: number) => (t <= now ? tr('Reset~done') : t - now < 24 * 3600_000 ? tr('Resets in {span}', { span: span(t - now) }) : tr('Resets {when}', { when: weekTime(t) }))
 export const lower = (t: string) => t[0].toLowerCase() + t.slice(1)
 
 export function usageBar(pct: number, resets: number, len: number, now: number): HTMLElement {

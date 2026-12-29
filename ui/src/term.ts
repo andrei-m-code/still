@@ -10,6 +10,7 @@ import { b64, boot, mobile, mod, pc, rpc, send, windows } from './bridge'
 import { type Session, isAgent, sess, ws } from './store'
 import { cssVars, termColors, themeById } from './themes'
 import { h, icon } from './ui'
+import { tr } from './words'
 
 export const MONO = '"Berkeley Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace'
 const system = matchMedia('(prefers-color-scheme: dark)')
@@ -369,7 +370,7 @@ export class TermView {
   away(): void {
     this.live = false
     this.typing()
-    this.showVeil('Waiting for the server…')
+    this.showVeil(tr('Waiting for the server…'))
   }
 
   /** Says who types in a shared terminal, for as long as it is theirs. `who` is their face. */
@@ -379,7 +380,7 @@ export class TermView {
     this.chip = undefined
     if (!name || until <= Date.now()) return
     this.poked = performance.now() + until - Date.now() // what they type is drawn here too
-    this.chip = h('div', { class: 'term-typing' }, face ?? null, `${name} is typing`)
+    this.chip = h('div', { class: 'term-typing' }, face ?? null, tr('{name} is typing', { name }))
     this.el.append(this.chip)
     this.chipTimer = window.setTimeout(() => this.typing(), until - Date.now())
   }
@@ -433,7 +434,7 @@ export class TermView {
     this.el.classList.remove('inert')
     this.term.options.disableStdin = false
     this.clearEnd()
-    if (!fresh) this.showVeil('Reconnecting…')
+    if (!fresh) this.showVeil(tr('Reconnecting…'))
   }
   private freshAttach = false
 
@@ -547,7 +548,7 @@ export class TermView {
   /** Shows a finished run's saved output. The view stays inert. */
   async showHistory(runId: string): Promise<boolean> {
     // A long run takes a moment to read and play: it says so, instead of leaving an empty pane.
-    const slow = window.setTimeout(() => this.showVeil('Loading…'), 250)
+    const slow = window.setTimeout(() => this.showVeil(tr('Loading…')), 250)
     this.cover(true)
     try {
       const hist = await rpc<any>('run.history', { id: runId, max: 4 << 20, host: sess(this.sid)?.host }).catch(() => null)
@@ -623,7 +624,7 @@ export class TermView {
     const away = b.viewportY < b.baseY - 1
     this.el.classList.toggle('away', away)
     if (away && !this.jump) {
-      this.jump = h('button', { class: 'live-jump', onclick: () => { this.term.scrollToBottom(); this.focus() } }, icon('arrowDown'), 'Jump to live')
+      this.jump = h('button', { class: 'live-jump', onclick: () => { this.term.scrollToBottom(); this.focus() } }, icon('arrowDown'), tr('Jump to live'))
       this.el.append(this.jump)
     } else if (!away && this.jump) {
       this.jump.remove()
@@ -633,7 +634,7 @@ export class TermView {
 
   openFind(): void {
     if (this.findbar) { this.findbar.querySelector('input')!.select(); return }
-    const input = h('input', { type: 'text', placeholder: 'Find', spellcheck: 'false' }) as HTMLInputElement
+    const input = h('input', { type: 'text', placeholder: tr('Find'), spellcheck: 'false' }) as HTMLInputElement
     const cnt = h('span', { class: 'cnt' })
     const deco = {
       matchBackground: isDark() ? '#5a4a1f' : '#f5e3a8', activeMatchBackground: isDark() ? '#8a6a1f' : '#f0c75e',
@@ -644,15 +645,15 @@ export class TermView {
       if (!q) { this.search.clearDecorations(); cnt.textContent = ''; return }
       back ? this.search.findPrevious(q, { decorations: deco }) : this.search.findNext(q, { decorations: deco, incremental: !back })
     }
-    this.findCount = this.search.onDidChangeResults(r => { cnt.textContent = r.resultCount ? `${r.resultIndex + 1} of ${r.resultCount}` : input.value ? 'No results' : '' })
+    this.findCount = this.search.onDidChangeResults(r => { cnt.textContent = r.resultCount ? tr('{i} of {n}', { i: r.resultIndex + 1, n: r.resultCount }) : input.value ? tr('No results') : '' })
     input.addEventListener('input', () => go())
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey) }
       if (e.key === 'Escape') { e.preventDefault(); this.closeFind() }
     })
     this.findbar = h('div', { class: 'findbar' }, input, cnt,
-      h('button', { class: 'ibtn', title: 'Previous', onclick: () => go(true) }, icon('back')),
-      h('button', { class: 'ibtn', title: 'Close', onclick: () => this.closeFind() }, icon('close')))
+      h('button', { class: 'ibtn', title: tr('Previous'), onclick: () => go(true) }, icon('back')),
+      h('button', { class: 'ibtn', title: tr('Close'), onclick: () => this.closeFind() }, icon('close')))
     this.el.append(this.findbar)
     const sel = this.term.getSelection()
     if (sel && !sel.includes('\n')) input.value = sel

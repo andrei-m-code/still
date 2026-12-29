@@ -50,6 +50,7 @@ the Mac no framework: a 2 MB download that opens instantly.
   that run next to your agents.
 - **Yours to set up.** Light, dark and fifteen color themes that color the terminals too, or a theme per session.
   ⌘K searches everything, and every shortcut can be changed.
+- **In your language.** English, Spanish, French, Chinese and Russian: the system's, or the one you choose in Settings.
 
 <br>
 

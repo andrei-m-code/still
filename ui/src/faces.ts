@@ -3,6 +3,7 @@
 import { deviceOf, present } from './connect'
 import { type Session, mine, person, proj, sess, ws } from './store'
 import { h, icon } from './ui'
+import { tr } from './words'
 
 /** A picture a server sends is shown only as what it says it is: it goes into a style. */
 const PICTURE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/
@@ -23,21 +24,21 @@ export function bubble(name: string, id: string, avatar: string | undefined, tit
 export function face(host: string, id: string | undefined, title: string, cls = ''): HTMLElement {
   const h_ = ws.hosts?.[host]
   const on = id && id === h_?.person ? deviceOf(host, id) : undefined
-  if (on) return h('span', { class: ['face me', cls].filter(Boolean).join(' '), 'data-who': id, title: on === 'phone' ? 'You, on your phone' : 'You, on another computer' }, icon(on))
+  if (on) return h('span', { class: ['face me', cls].filter(Boolean).join(' '), 'data-who': id, title: on === 'phone' ? tr('You, on your phone') : tr('You, on another computer') }, icon(on))
   return bubble(person(host, id), id ?? '', h_?.people?.[id ?? '']?.avatar, title, cls)
 }
 
 /** The faces of whoever else has a session in front, for its row, its tab and its window. */
 export function lookers(sid: string): HTMLElement[] {
   const p = proj(sess(sid)?.project)
-  return p?.shared ? present(p, sid).slice(0, 3).map(id => face(p.shared!.host, id, `${person(p.shared!.host, id)} is here`)) : []
+  return p?.shared ? present(p, sid).slice(0, 3).map(id => face(p.shared!.host, id, tr('{name} is here', { name: person(p.shared!.host, id) }))) : []
 }
 
 /** Whose session it is, when that is someone else: unless they are looking at it, and their bubble is there already. */
 export function ownerFace(s: Session, cls = ''): HTMLElement | null {
   const p = proj(s.project)
   if (!s.host || mine(s) || (p && present(p, s.id).includes(s.owner ?? ''))) return null
-  return face(s.host, s.owner, `${person(s.host, s.owner)}’s session`, cls)
+  return face(s.host, s.owner, tr('{name}’s session', { name: person(s.host, s.owner) }), cls)
 }
 
 /** A bubble that wasn't there a moment ago pops in. A row drawn again with the same people in it stays still. */

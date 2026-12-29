@@ -2,10 +2,12 @@
 // Cloud passes a connection through to each. This opens one to every computer that is on, is let in on the
 // account's word, then loads the desktop's own page (app.js) with each computer as one of its servers.
 
-import { boot, deviceName, type Env, frame, kept, leave, local, outgoing, workspace } from './browser'
+import { boot, deviceName, type Env, frame, kept, languages, leave, local, outgoing, workspace } from './browser'
 import { deviceKey, forgetKey } from './device'
 import { gate } from './gate'
 import { Link, type Listener } from './link'
+import { hear, speak } from '../../ui/src/lang'
+import { tr, type Constant } from './words'
 
 interface Computer { id: string; name: string; os?: string; online: boolean; summary: string }
 interface Account { id: string; name: string; email: string; standing: string; may: boolean; left: string }
@@ -154,7 +156,7 @@ function send(m: string, a: any): void {
 
 // ------------------------------------------------------------ the foot of the sidebar
 
-const STANDING: Record<string, string> = { active: 'Subscribed', past_due: 'Payment failed', comp: 'Free' }
+const STANDING: Record<string, Constant> = { active: 'Subscribed', past_due: 'Payment failed', comp: 'Free' }
 const el = (tag: string, cls: string, ...kids: (Node | string)[]): HTMLElement => {
   const node = document.createElement(tag)
   node.className = cls
@@ -170,19 +172,19 @@ function foot(): void {
   if (!started || !side || !under) return
   let box = side.querySelector<HTMLElement>('.cloud-foot')
   const state = [...peers.values()].map(p => [p.c.id, p.c.name, p.link ? 'on' : p.c.online ? 'wait' : 'off', p.c.summary, p.link ? '' : p.why])
-  const plan = account.standing === 'trial' ? `Trial · ${account.left}` : STANDING[account.standing] ?? ''
+  const plan = account.standing === 'trial' ? tr('Trial · {left}', { left: hear(account.left) }) : STANDING[account.standing] ? tr(STANDING[account.standing]) : ''
   const now = JSON.stringify([state, plan])
   if (box && now === drawn) return
   drawn = now
   if (!box) side.insertBefore(box = el('div', 'cloud-foot'), under)
   const rows = state.map(([, name, how, summary, why]) => {
-    const row = el('div', `cloud-comp ${how}`, el('i', 'cloud-dot'), el('span', 'cloud-name', name), el('small', '', how === 'on' ? 'Online' : how !== 'wait' ? 'Offline' : why ? 'Can’t connect' : 'Connecting…'))
-    row.title = how !== 'wait' ? summary : why ? `${name} is on, but Still couldn’t connect to it: ${why}` : `${name} is on. Connecting to it…`
+    const row = el('div', `cloud-comp ${how}`, el('i', 'cloud-dot'), el('span', 'cloud-name', name), el('small', '', how === 'on' ? tr('Online') : how !== 'wait' ? tr('Offline') : why ? tr('Can’t connect') : tr('Connecting…')))
+    row.title = how !== 'wait' ? hear(summary) : why ? tr('{name} is on, but Still couldn’t connect to it: {why}', { name, why: hear(why) }) : tr('{name} is on. Connecting to it…', { name })
     return row
   })
   const acct = el('a', 'cloud-acct', el('span', '', 'Still Cloud'), el('small', '', plan))
   acct.setAttribute('href', '/account')
-  acct.title = 'Your Still Cloud account: computers, plan and billing'
+  acct.title = tr('Your Still Cloud account: computers, plan and billing')
   box.replaceChildren(...rows, acct)
 }
 
@@ -193,7 +195,7 @@ async function start(): Promise<void> {
   try {
     first = await listing()
   } catch (e) {
-    gate({ title: 'Still Cloud', note: String((e as Error).message), ok: 'Try Again', submit: async () => location.reload() })
+    gate({ title: 'Still Cloud', note: hear(e), ok: tr('Try Again'), submit: async () => location.reload() })
     return
   }
   if (!first) return
@@ -227,4 +229,5 @@ async function start(): Promise<void> {
   foot()
 }
 
+speak(languages()[0])
 void start()

@@ -20,7 +20,7 @@ if (!existsSync(join(root, 'node_modules', 'esbuild'))) execSync('npm ci --no-au
 const esbuild = createRequire(join(root, 'package.json'))('esbuild')
 esbuild.buildSync({
   entryPoints: [join(root, 'ui', 'src', 'main.ts')], bundle: true, minify: true, format: 'iife', target: 'chrome120',
-  legalComments: 'none', logLevel: 'warning', outfile: join(dist, 'app.js'),
+  charset: 'utf8', legalComments: 'none', logLevel: 'warning', outfile: join(dist, 'app.js'),
 })
 for (const f of ['ui/index.html', 'ui/style.css', 'node_modules/@xterm/xterm/css/xterm.css', 'docs/icon.png']) {
   copyFileSync(join(root, f), join(dist, f.split('/').pop()))

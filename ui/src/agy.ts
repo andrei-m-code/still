@@ -60,9 +60,9 @@ export function readQuota(q: any): AgyLimits {
 export const GROUPS = [['gemini', 'Gemini models'], ['other', 'Claude and GPT models']] as const
 
 /** The group of models whose limit is nearest, which is the one worth a place in the sidebar. */
-export function nearest(u: AgyUsage | undefined, now = Date.now()): (Usage & { of: string }) | undefined {
+export function nearest(u: AgyUsage | undefined, now = Date.now()): (Usage & { of: (typeof GROUPS)[number][1] }) | undefined {
   const full = (w?: UsageWindow) => (w && w.resets > now ? w.pct : 0)
-  let best: (Usage & { of: string }) | undefined, most = -1
+  let best: (Usage & { of: (typeof GROUPS)[number][1] }) | undefined, most = -1
   for (const [k, of] of GROUPS) {
     const g = u?.[k], n = Math.max(full(g?.session), full(g?.week))
     if (g && n > most) { best = { at: u!.at, ...g, of }; most = n }

@@ -1,8 +1,8 @@
 // Settings sheet.
 
-import { boot, keepsAwake, rpc, fileManager, windows, pc, computer } from './bridge'
+import { boot, keepsAwake, rpc, send, windows, pc } from './bridge'
 import { commands, conflicts, eventKey, prettyKey, resetTable, bindingOf } from './keymap'
-import { type Host, type Kind, type Settings, invalidate, isAdmin, save, setShown, shown, syncBadge, ws } from './store'
+import { type Host, type Kind, type Settings, invalidate, isAdmin, save, sayAgain, setShown, shown, syncBadge, ws } from './store'
 import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, invite, isOnline, join, known, present, setServer, signIn, takeOffer, watch } from './connect'
 import { accountHost, accountHosts, accountPage, chooseHost } from './account'
 import { addProject, projectsPage, usersPage } from './admin'
@@ -14,7 +14,9 @@ import { type MenuItem, h, ibtn, icon, menuAt } from './ui'
 import { fmtSize } from './views'
 import { exportProjects, importProjects } from './transfer'
 import { defaultEffort, defaultModel, effortName, effortSlider, modelMenu, modelName, refreshUsage, setAwake } from './actions'
+import { LANGS, type Lang, speak } from './lang'
 import { THEMES as COLOR_THEMES, paint, sidebarVars, swatch, themeById } from './themes'
+import { tr, type Constant } from './words'
 
 export function applyTheme(): void {
   const t = themeById(ws.settings.theme)
@@ -35,8 +37,24 @@ export function setTheme(id: string): void {
   save()
 }
 
+const TITLES = ['About Still', 'Settings…', 'Hide Still', 'Hide Others', 'Show All', 'Quit Still', 'File', 'Open Folder…', 'Join Shared Project…', 'Quick Open File…',
+  'Edit~menu', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All', 'View', 'Command Palette…', 'Find Session…', 'Sessions', 'Files', 'Changes', 'Toggle Sidebar',
+  'Enter Full Screen', 'Full Screen', 'Window', 'Minimize', 'Maximize', 'Zoom', 'Bring All to Front'] as const
+/** Gives the app its menu bar's titles in the language of the moment. */
+export const sayTitles = (): void => { if (!boot.web) send('titles', { words: Object.fromEntries(TITLES.map(t => [t.replace('~menu', ''), tr(t)])) }) }
+
+/** Speaks the language in the settings from here on, everywhere at once. */
+export function applyLanguage(): void {
+  speak(ws.settings.language)
+  if (boot.web) send('language', { language: ws.settings.language })
+  index = null
+  sayTitles()
+  sayAgain()
+  invalidate('toolbar', 'sidebar', 'canvas', 'headers', 'usage', 'explorer', 'changes')
+}
+
 export type Section = 'general' | 'appearance' | 'sidebar' | 'terminal' | 'claude' | 'codex' | 'agy' | 'connect' | 'account' | 'users' | 'projects' | 'activity' | 'shortcuts'
-const SECTIONS: { id: Section; label: string; icon: string }[] = [
+const SECTIONS: { id: Section; label: Constant; icon: string }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'appearance', label: 'Appearance', icon: 'appearance' },
   { id: 'sidebar', label: 'Sidebar', icon: 'sidebar' },
@@ -56,7 +74,7 @@ let lastSection: Section = boot.web ? 'account' : 'general'
 
 /** The sections there is something to show in. A browser and the Windows and Linux apps have an account's pages,
  *  and a super admin's; what was done on a server is there for every app signed in to one. A browser has these first. */
-export function settingSections(): typeof SECTIONS {
+export function settingSections(): { id: Section; label: string; icon: string }[] {
   const host = accountHost()
   const account = boot.web || pc ? host : undefined
   const admin = isAdmin(account)
@@ -64,13 +82,12 @@ export function settingSections(): typeof SECTIONS {
   const own = !!account && !ws.hosts?.[account]?.cloud
   const has = (id: Section): boolean => id === 'account' ? own : id === 'users' ? admin && own : id === 'projects' ? admin
     : id === 'activity' ? !!host : id !== 'connect' || !boot.web
-  const list = SECTIONS.filter(x => has(x.id))
+  const list = SECTIONS.filter(x => has(x.id)).map(x => ({ ...x, label: tr(x.label) }))
   return boot.web ? list.sort((a, b) => Number(OF_A_SERVER.includes(b.id)) - Number(OF_A_SERVER.includes(a.id))) : list
 }
 
-export const THEME_CHOICES: { id: string; label: string }[] = [
-  { id: 'system', label: 'Auto' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }, ...COLOR_THEMES,
-]
+export const themeChoices = (): { id: string; label: string }[] =>
+  [{ id: 'system', label: tr('Auto') }, { id: 'light', label: tr('Light') }, { id: 'dark', label: tr('Dark') }, ...COLOR_THEMES]
 
 /** Every section's page. `changed` runs after a control changes a setting. */
 function builders(changed: () => void): Record<Section, () => HTMLElement> {
@@ -100,7 +117,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     menu: (cur: string, def: string, set: (v: string) => void) => Promise<MenuItem[]>) => {
     const name = h('span')
     const b = h('button', { class: 'btn pick' }, name, icon('chev'))
-    const paint = async () => { const v = get(), d = v ? '' : await def(); name.textContent = v ? await label(v) : d ? `Default (${await label(d)})` : 'Default' }
+    const paint = async () => { const v = get(), d = v ? '' : await def(); name.textContent = v ? await label(v) : d ? tr('Default ({name})', { name: await label(d) }) : tr('Default') }
     b.addEventListener('click', async () => void menuAt(b, await menu(get(), await def(), v => { set(v); for (const p of picks) p(); changed() })))
     picks.push(() => void paint())
     void paint()
@@ -120,8 +137,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
   const show = (key: string, topic: 'sidebar' | 'usage') => toggle(() => shown(key), v => { setShown(key, v); invalidate(topic); if (v && topic === 'usage') void refreshUsage() })
   // ---- sections
   const themes = () => {
-    const wrap = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Theme' })
-    const paint = () => wrap.replaceChildren(...THEME_CHOICES.map(t => {
+    const wrap = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': tr('Theme') })
+    const paint = () => wrap.replaceChildren(...themeChoices().map(t => {
       const c = themeById(t.id)
       const sw = c ? swatch(c) : null
       const part = (cls: keyof ReturnType<typeof swatch>) => h('i', { class: cls, style: sw ? `background: ${sw[cls]}` : '' })
@@ -142,14 +159,14 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       const groups = [...new Set(commands.map(c => c.group))]
       const changedAny = Object.keys(st.keys).length > 0
       out.replaceChildren(h('div', { class: 'set-lead' },
-        h('span', null, 'Click a shortcut, then press the new keys. Backspace clears it.'),
-        changedAny ? h('button', { class: 'btn', onclick: () => { st.keys = {}; resetTable(); save(); paint() } }, 'Reset All') : null),
+        h('span', null, tr('Click a shortcut, then press the new keys. Backspace clears it.')),
+        changedAny ? h('button', { class: 'btn', onclick: () => { st.keys = {}; resetTable(); save(); paint() } }, tr('Reset All')) : null),
       ...groups.map(g => card(g, ...commands.filter(c => c.group === g).map(c => {
-        const b = h('button', { class: 'kb' + (bad.has(c.id) ? ' conflict' : ''), 'aria-label': c.label, title: bad.has(c.id) ? 'Another command uses this shortcut.' : '' }, prettyKey(bindingOf(c.id)) || '—')
+        const b = h('button', { class: 'kb' + (bad.has(c.id) ? ' conflict' : ''), 'aria-label': c.label, title: bad.has(c.id) ? tr('Another command uses this shortcut.') : '' }, prettyKey(bindingOf(c.id)) || '—')
         b.addEventListener('click', () => {
           stopRec?.() // one shortcut is recorded at a time
           b.classList.add('rec')
-          b.textContent = 'Press keys…'
+          b.textContent = tr('Press keys…')
           const onKey = (e: KeyboardEvent) => {
             if (!b.isConnected) { stopRec?.(); return } // Settings was closed, or showed another page: the key is not for it
             e.preventDefault()
@@ -173,7 +190,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
           }
         })
         const reset = st.keys[c.id] !== undefined
-          ? h('button', { class: 'tbtn small', onclick: () => { delete st.keys[c.id]; resetTable(); save(); paint() } }, 'Reset')
+          ? h('button', { class: 'tbtn small', onclick: () => { delete st.keys[c.id]; resetTable(); save(); paint() } }, tr('Reset'))
           : null
         return h('div', { class: 'set' }, h('label', null, c.label), reset, b)
       }))))
@@ -185,20 +202,20 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
   const data = () => {
     const size = h('span', { class: 'dim num' }, '…')
     rpc<number>('run.bytes').then(n => { size.textContent = fmtSize(n) }).catch(() => { size.textContent = '' })
-    return card('Data',
-      row('Export projects', 'Folders, sessions and windows in one file. Code and conversations stay where they are.', h('button', { class: 'btn', onclick: exportProjects }, 'Export…')),
-      row('Import projects', 'Adds projects from a file. Nothing you have is changed, and nothing is started.', h('button', { class: 'btn', onclick: () => void importProjects() }, 'Import…')),
-      row('Saved terminal history', `Kept on this ${computer}, readable only by your user, not encrypted. Deleting a session’s history removes it.`, size),
-      row('Data folder', null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, `Show in ${fileManager}`)))
+    return card(tr('Data'),
+      row(tr('Export projects'), tr('Folders, sessions and windows in one file. Code and conversations stay where they are.'), h('button', { class: 'btn', onclick: exportProjects }, tr('Export…'))),
+      row(tr('Import projects'), tr('Adds projects from a file. Nothing you have is changed, and nothing is started.'), h('button', { class: 'btn', onclick: () => void importProjects() }, tr('Import…'))),
+      row(tr('Saved terminal history'), tr('Kept on this {computer}, readable only by your user, not encrypted. Deleting a session’s history removes it.'), size),
+      row(tr('Data folder'), null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, tr('Show in {fileManager}'))))
   }
   // Still Connect: the servers this Mac has joined. Each is switched on or off here, and with none on, nothing
   // of this shows anywhere else in Still.
   const server = (host: Host): HTMLElement => {
     const on = !host.off, up = isOnline(host.id), me = host.people?.[host.person]?.name
     const where = host.addrs[0] ?? ''
-    const state = !on ? 'Off. Still holds no connection to it, and its projects don’t show.'
+    const state = !on ? tr('Off. Still holds no connection to it, and its projects don’t show.')
       : host.cloud ? cloudState(host).text
-      : up ? `Connected to ${where}${me ? ` as ${me}` : ''}.` : `Can’t reach ${where}. Still keeps trying.`
+      : up ? (me ? tr('Connected to {where} as {name}.', { where, name: me }) : tr('Connected to {where}.', { where })) : tr('Can’t reach {where}. Still keeps trying.', { where })
     const own = !host.cloud // joined by link or login: an account of its own there, and this app's to forget
     const projects = ws.projects.filter(p => p.shared?.host === host.id)
     const there = new Set(projects.flatMap(p => present(p)))
@@ -206,37 +223,37 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     const to = (section: Section) => () => { chooseHost(host.id); openSettings(section) }
     // Everyone with an account there has all of it.
     const people = Object.entries(host.people ?? {}).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, who]) =>
-      sub(row(who.name + (id === host.person ? ' (you)' : ''), [who.admin ? 'Super admin' : '', who.email, there.has(id) ? 'here now' : ''].filter(Boolean).join(' · ') || null,
+      sub(row(id === host.person ? tr('{name} (you)', { name: who.name }) : who.name, [who.admin ? tr('Super admin') : '', who.email, there.has(id) ? tr('here now') : ''].filter(Boolean).join(' · ') || null,
         null, bubble(who.name, id, who.avatar, ''))))
-    return card(host.name || 'Server',
-      row(own ? 'Use this server' : 'Use this computer', state, toggle(() => !host.off, v => setServer(host.id, v))),
-      pc && up && own ? row('Your account', 'Your picture, name, password and other devices.', button('Open…', to('account'))) : null,
-      pc && up && admin ? row(own ? 'Manage server' : 'Shared folders', own ? 'Who has an account, and which folders are shared.' : 'The folders of this computer that show as projects.',
-        h('span', { class: 'set-acts' }, own ? button('Users…', to('users')) : null, button('Projects…', to('projects')))) : null,
-      up ? row('Activity', `What has been done on this ${own ? 'server' : 'computer'}, and by whom.`, button('Open…', to('activity'))) : null,
-      up && admin && own ? row('Invite link', 'Adds one person to the server, with all its projects. It works once, within a week.', button('Copy Link', () => void invite(host.id))) : null,
+    return card(host.name || tr('Server'),
+      row(own ? tr('Use this server') : tr('Use this computer'), state, toggle(() => !host.off, v => setServer(host.id, v))),
+      pc && up && own ? row(tr('Your account'), tr('Your picture, name, password and other devices.'), button(tr('Open…'), to('account'))) : null,
+      pc && up && admin ? row(own ? tr('Manage server') : tr('Shared folders'), own ? tr('Who has an account, and which folders are shared.') : tr('The folders of this computer that show as projects.'),
+        h('span', { class: 'set-acts' }, own ? button(tr('Users…'), to('users')) : null, button(tr('Projects…'), to('projects')))) : null,
+      up ? row(tr('Activity'), own ? tr('What has been done on this server, and by whom.') : tr('What has been done on this computer, and by whom.'), button(tr('Open…'), to('activity'))) : null,
+      up && admin && own ? row(tr('Invite link'), tr('Adds one person to the server, with all its projects. It works once, within a week.'), button(tr('Copy Link'), () => void invite(host.id))) : null,
       ...(on ? projects.map(p => row(p.name, p.roots[0]?.path ?? '', null, 'folder')) : []),
-      on && up && !projects.length ? row('No projects yet', admin ? `A project is a folder on the ${own ? 'server' : 'computer'}.` : 'A super admin adds them.',
-        admin ? button('Add Project…', () => void addProject(host.id)) : null) : null,
-      ...(on && own && people.length ? [row('People', null, null, 'people'), ...people] : []),
-      own ? row('Forget this server', 'Takes it and its projects out of this Still. Nothing changes on the server.', h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, 'Forget…')) : null)
+      on && up && !projects.length ? row(tr('No projects yet'), admin ? (own ? tr('A project is a folder on the server.') : tr('A project is a folder on the computer.')) : tr('A super admin adds them.'),
+        admin ? button(tr('Add Project…'), () => void addProject(host.id)) : null) : null,
+      ...(on && own && people.length ? [row(tr('People'), null, null, 'people'), ...people] : []),
+      own ? row(tr('Forget this server'), tr('Takes it and its projects out of this Still. Nothing changes on the server.'), h('button', { class: 'btn', onclick: () => void forgetServer(host.id) }, tr('Forget…'))) : null)
   }
   // Still Cloud: the account this app is signed in to. Its computers are servers like the others, listed above.
   const stillCloud = (): { el: HTMLElement; paint: () => void } => {
     const el = h('div')
     // The form is built once: what is typed in it stays while the page is redrawn.
-    const addr = field('cloud.example.com', '', true), email = field('you@example.com'), password = field('Password', '', false, 'password')
-    const go = button('Sign In', async () => {
+    const addr = field('cloud.example.com', '', true), email = field('you@example.com'), password = field(tr('Password'), '', false, 'password')
+    const go = button(tr('Sign In'), async () => {
       go.disabled = true
       if (await cloudSignIn(addr.value, email.value, password.value)) password.value = ''
       go.disabled = false
     }, true)
     password.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
     const form = card('Still Cloud',
-      CLOUD ? null : row('Address', 'Where your Still Cloud account is.', addr),
-      row('Email', null, email),
-      row('Password', null, password),
-      row('Sign in', `The computers linked to your account come here as servers, each with its projects and sessions, while it is on.`, go))
+      CLOUD ? null : row(tr('Address'), tr('Where your Still Cloud account is.'), addr),
+      row(tr('Email'), null, email),
+      row(tr('Password'), null, password),
+      row(tr('Sign in'), tr('The computers linked to your account come here as servers, each with its projects and sessions, while it is on.'), go))
     let drawn = ''
     const paint = () => {
       const now = cloudNow(), a = now.account
@@ -246,33 +263,33 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       if (!a) { el.replaceChildren(form); return }
       el.replaceChildren(card('Still Cloud',
         row(a.email, [a.name, cloudPlan(a)].filter(Boolean).join(' · ') || null, h('span', { class: 'set-acts' },
-          button('Account…', () => void rpc('open.url', { url: `${now.url}/account` })), button('Sign Out', () => void cloudSignOut())), 'person')))
+          button(tr('Account…'), () => void rpc('open.url', { url: `${now.url}/account` })), button(tr('Sign Out'), () => void cloudSignOut())), 'person')))
     }
     paint()
     return { el, paint }
   }
   // Windows and Linux can also sign in with a login, where there is no invite link to paste.
   const login = () => {
-    const addr = field('still.example.com:7455', '', true), name = field('Your login'), password = field('Password', '', false, 'password')
-    const go = button('Sign In', async () => {
+    const addr = field('still.example.com:7455', '', true), name = field(tr('Your login')), password = field(tr('Password'), '', false, 'password')
+    const go = button(tr('Sign In'), async () => {
       go.disabled = true
       if (await signIn(addr.value, name.value, password.value)) password.value = ''
       go.disabled = false
     })
     password.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
-    return card('Sign in with a login',
-      row('Server address', 'Where you’d open it in a browser.', addr),
-      row('Login', null, name),
-      row('Password', null, password),
-      row('Sign in', 'Still shows the server’s fingerprint first, for you to check.', go))
+    return card(tr('Sign in with a login'),
+      row(tr('Server address'), tr('Where you’d open it in a browser.'), addr),
+      row(tr('Login'), null, name),
+      row(tr('Password'), null, password),
+      row(tr('Sign in'), tr('Still shows the server’s fingerprint first, for you to check.'), go))
   }
   // A page of a server's, with which server it is when there are several.
   const onServer = (page: (host: string) => HTMLElement): (() => HTMLElement) => () => {
     const host = accountHost()
     const out = h('div')
-    if (!host) { out.append(note('No server answers right now.')); return out }
+    if (!host) { out.append(note(tr('No server answers right now.'))); return out }
     const all = accountHosts()
-    if (all.length > 1) out.append(card(null, row('Server', null, picker(ws.hosts![host].name, () => all.map(x => ({ label: x.name, checked: x.id === host, run: () => { chooseHost(x.id); out.replaceWith(onServer(page)()) } }))))))
+    if (all.length > 1) out.append(card(null, row(tr('Server'), null, picker(ws.hosts![host].name, () => all.map(x => ({ label: x.name, checked: x.id === host, run: () => { chooseHost(x.id); out.replaceWith(onServer(page)()) } }))))))
     out.append(page(host))
     return out
   }
@@ -280,8 +297,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
   const permission = () => {
     if (!boot.web || !('Notification' in window) || Notification.permission === 'granted') return null
     const blocked = Notification.permission === 'denied'
-    const allow = button('Allow…', () => void Notification.requestPermission().then(p => { if (p === 'granted') allow.closest('.set')?.remove() }))
-    return row('Browser permission', blocked ? 'Notifications are blocked for this page. Allow them in the browser’s settings to get them.' : 'The browser asks before a page may notify you.', blocked ? null : allow)
+    const allow = button(tr('Allow…'), () => void Notification.requestPermission().then(p => { if (p === 'granted') allow.closest('.set')?.remove() }))
+    return row(tr('Browser permission'), blocked ? tr('Notifications are blocked for this page. Allow them in the browser’s settings to get them.') : tr('The browser asks before a page may notify you.'), blocked ? null : allow)
   }
   const connect = () => {
     const list = h('div'), account = stillCloud()
@@ -290,8 +307,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     paint()
     // The form is built once: what is typed in it stays while the servers above are redrawn.
     const me = known()
-    const link = field('still://join/…', takeOffer(), true), name = field('As your team will see you', me.name), email = field('Optional', me.email)
-    const go = h('button', { class: 'btn primary' }, 'Join') as HTMLButtonElement
+    const link = field('still://join/…', takeOffer(), true), name = field(tr('As your team will see you'), me.name), email = field(tr('Optional'), me.email)
+    const go = h('button', { class: 'btn primary' }, tr('Join')) as HTMLButtonElement
     go.addEventListener('click', async () => {
       go.disabled = true
       const ok = await join(link.value, name.value, email.value)
@@ -300,93 +317,100 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     })
     link.addEventListener('keydown', e => { if (e.key === 'Enter') go.click() })
     return h('div', null, list, account.el,
-      card('Join a server',
-        row('Invite link', 'From whoever shares their projects with you. It works once.', link),
-        row('Your name', null, name),
-        row('Email', 'Goes on the commits you make there.', email),
-        row('Join', `This ${computer} gets a key of its own for the server. There is no password.`, go)),
+      card(tr('Join a server'),
+        row(tr('Invite link'), tr('From whoever shares their projects with you. It works once.'), link),
+        row(tr('Your name'), null, name),
+        row(tr('Email'), tr('Goes on the commits you make there.'), email),
+        row(tr('Join'), tr('This {computer} gets a key of its own for the server. There is no password.'), go)),
       pc ? login() : null,
-      note('A server is a computer whose projects and sessions a team shares. Switch one off and Still looks as if you had never joined it; nothing stops running there.'))
+      note(tr('A server is a computer whose projects and sessions a team shares. Switch one off and Still looks as if you had never joined it; nothing stops running there.')))
   }
 
   const launch = (kind: Kind, who: string, get: { model: () => string; effort: () => string; args: () => string },
     set: { model: (v: string) => void; effort: (v: string) => void; args: (v: string) => void }, effortHint: string, example: string) =>
-    card('New sessions',
-      row('Model', 'A session can pick its own from its menu.', model(kind, get.model, set.model)),
-      row('Effort', effortHint, effort(kind, get.model, get.effort, set.effort)),
-      row('Extra arguments', `Added to the command of every ${who} session, new or resumed.`, text(get.args, set.args, example, true)))
+    card(tr('New sessions'),
+      row(tr('Model'), tr('A session can pick its own from its menu.'), model(kind, get.model, set.model)),
+      row(tr('Effort'), effortHint, effort(kind, get.model, get.effort, set.effort)),
+      row(tr('Extra arguments'), tr('Added to the command of every {who} session, new or resumed.', { who }), text(get.args, set.args, example, true)))
+
+  const language = (id: Lang | undefined) => { st.language = id; save(); applyLanguage(); openSettings('general') }
 
   const build: Record<Section, () => HTMLElement> = {
     general: () => h('div', null,
       card(null,
-        row('Notifications', 'When an agent needs you, while Still is in the background.', toggle(() => st.notifications, v => (st.notifications = v))),
+        row(tr('Language'), null, picker(LANGS.find(([id]) => id === st.language)?.[1] ?? tr('Auto'), () => [
+          { label: tr('Auto'), checked: !st.language, run: () => language(undefined) },
+          { sep: true },
+          ...LANGS.map(([id, label]) => ({ label, checked: st.language === id, run: () => language(id) })),
+        ])),
+        row(tr('Notifications'), tr('When an agent needs you, while Still is in the background.'), toggle(() => st.notifications, v => (st.notifications = v))),
         permission()),
-      !keepsAwake ? null : card('Keep awake',
-        row(`Keep ${computer} awake`, 'Holds off sleep while Still is open: always, or only while an agent works.',
-          choice<'working' | 'always' | undefined>([[undefined, 'Never'], ['working', 'While Working'], ['always', 'Always']],
+      !keepsAwake ? null : card(tr('Keep awake'),
+        row(tr('Keep {computer} awake'), tr('Holds off sleep while Still is open: always, or only while an agent works.'),
+          choice<'working' | 'always' | undefined>([[undefined, tr('Never')], ['working', tr('While Working')], ['always', tr('Always')]],
             () => (st.awake ? st.awakeWhen ?? 'working' : undefined), v => setAwake(!!v, v ? v === 'always' : undefined))),
-        row(pc ? 'Screen' : 'Lid open', `While the ${computer} is kept awake, its screen can still turn off and lock, or stay on as well.`,
-          choice<boolean>([[false, 'Screen Can Sleep'], [true, 'Screen Stays On']], () => !!st.awakeDisplay, v => { st.awakeDisplay = v || undefined; syncBadge() })),
-        pc ? null : row('Lid closed', 'Keep Running lets the work go on with the lid shut while the Mac is on power. On battery it sleeps, as macOS requires.',
-          choice<boolean>([[false, 'Sleep'], [true, 'Keep Running']], () => !!st.awakeLid, v => { st.awakeLid = v || undefined; syncBadge(); invalidate('toolbar') })),
-        row('Show Keep Awake in toolbar', 'A coffee cup button at the top of the window that turns Keep Awake on and off, with a menu for when. Hiding it changes nothing else: Keep Awake still works as set here.',
+        row(pc ? tr('Screen') : tr('Lid open'), tr('While the {computer} is kept awake, its screen can still turn off and lock, or stay on as well.'),
+          choice<boolean>([[false, tr('Screen Can Sleep')], [true, tr('Screen Stays On')]], () => !!st.awakeDisplay, v => { st.awakeDisplay = v || undefined; syncBadge() })),
+        pc ? null : row(tr('Lid closed'), tr('Keep Running lets the work go on with the lid shut while the Mac is on power. On battery it sleeps, as macOS requires.'),
+          choice<boolean>([[false, tr('Sleep')], [true, tr('Keep Running')]], () => !!st.awakeLid, v => { st.awakeLid = v || undefined; syncBadge(); invalidate('toolbar') })),
+        row(tr('Show Keep Awake in toolbar'), tr('A coffee cup button at the top of the window that turns Keep Awake on and off, with a menu for when. Hiding it changes nothing else: Keep Awake still works as set here.'),
           toggle(() => shown('btn.awake'), v => { setShown('btn.awake', v); invalidate('toolbar') }))),
-      card('Windows view',
-        row('Snapping', 'How far apart the dots are that windows snap to.',
-          choice<Settings['snap']>([['fine', 'Fine'], [undefined, 'Medium'], ['coarse', 'Coarse']], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),
-      card('Files',
-        boot.web ? null : row('External editor', windows
-          ? 'A program’s name or the full path of its .exe, for Open in Editor. Empty picks Visual Studio Code, Cursor or Sublime Text, else Notepad.'
-          : pc ? 'A program’s name or full path, for Open in Editor. Empty takes the system default.'
-          : 'App name or bundle ID for Open in Editor. Empty picks Visual Studio Code, Cursor, Zed or Sublime Text, else the system default.', text(() => st.editor, v => (st.editor = v), 'Automatic')),
-        row('Show hidden files', 'Files whose names start with a dot.', toggle(() => st.showHidden, v => (st.showHidden = v))),
-        row('Show ignored files', 'Files matched by .gitignore.', toggle(() => st.showIgnored, v => (st.showIgnored = v)))),
+      card(tr('Windows view'),
+        row(tr('Snapping'), tr('How far apart the dots are that windows snap to.'),
+          choice<Settings['snap']>([['fine', tr('Fine')], [undefined, tr('Medium~snap')], ['coarse', tr('Coarse')]], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),
+      card(tr('Files'),
+        boot.web ? null : row(tr('External editor'), windows
+          ? tr('A program’s name or the full path of its .exe, for Open in Editor. Empty picks Visual Studio Code, Cursor or Sublime Text, else Notepad.')
+          : pc ? tr('A program’s name or full path, for Open in Editor. Empty takes the system default.')
+          : tr('App name or bundle ID for Open in Editor. Empty picks Visual Studio Code, Cursor, Zed or Sublime Text, else the system default.'), text(() => st.editor, v => (st.editor = v), tr('Automatic'))),
+        row(tr('Show hidden files'), tr('Files whose names start with a dot.'), toggle(() => st.showHidden, v => (st.showHidden = v))),
+        row(tr('Show ignored files'), tr('Files matched by .gitignore.'), toggle(() => st.showIgnored, v => (st.showIgnored = v)))),
       boot.web ? null : data()),
     appearance: () => h('div', null,
-      card(null, h('div', { class: 'set col' }, h('label', null, 'Theme', h('small', null, 'Auto follows the system. A color theme also colors the terminals. A session can have its own from its menu.')), themes()))),
+      card(null, h('div', { class: 'set col' }, h('label', null, tr('Theme'), h('small', null, tr('Auto follows the system. A color theme also colors the terminals. A session can have its own from its menu.'))), themes()))),
     sidebar: () => h('div', null,
-      card('Projects',
-        row('Project layout', 'Headings set each project apart, with its sessions flush under it. Tree indents them under a row for the project.',
-          choice<Settings['projects']>([[undefined, 'Headings'], ['tree', 'Tree']], () => st.projects, v => { st.projects = v; invalidate('sidebar') })),
-        row('Uncommitted files', 'Marks a project in a Git repository with how many of its files have changes that aren’t committed.', show('git.changes', 'sidebar'))),
-      card('On each project',
-        row('New Claude button', null, show('btn.claude', 'sidebar'), 'agent'),
-        row('New Codex button', 'Only when Codex is installed.', show('btn.codex', 'sidebar'), 'codex'),
-        row('New Antigravity button', 'Only when Antigravity’s CLI is installed.', show('btn.agy', 'sidebar'), 'agy')),
-      ...(boot.web ? [] : [card('Usage limits',
-        row('Claude session', null, show('usage.claude.session', 'usage')),
-        row('Claude week', null, show('usage.claude.week', 'usage')),
-        row('Codex session', null, show('usage.codex.session', 'usage')),
-        row('Codex week', null, show('usage.codex.week', 'usage')),
-        row('Antigravity session', 'Of Google’s models or the others it runs, whichever is nearer its limit.', show('usage.agy.session', 'usage')),
-        row('Antigravity week', null, show('usage.agy.week', 'usage'))),
-      note('Claude’s limits come from its own usage data and its status line; your status line keeps working. Codex’s and Antigravity’s show once they have run here. With an agent’s rows off, Still doesn’t read its limits.')])),
+      card(tr('Projects'),
+        row(tr('Project layout'), tr('Headings set each project apart, with its sessions flush under it. Tree indents them under a row for the project.'),
+          choice<Settings['projects']>([[undefined, tr('Headings')], ['tree', tr('Tree')]], () => st.projects, v => { st.projects = v; invalidate('sidebar') })),
+        row(tr('Uncommitted files'), tr('Marks a project in a Git repository with how many of its files have changes that aren’t committed.'), show('git.changes', 'sidebar'))),
+      card(tr('On each project'),
+        row(tr('New Claude button'), null, show('btn.claude', 'sidebar'), 'agent'),
+        row(tr('New Codex button'), tr('Only when Codex is installed.'), show('btn.codex', 'sidebar'), 'codex'),
+        row(tr('New Antigravity button'), tr('Only when Antigravity’s CLI is installed.'), show('btn.agy', 'sidebar'), 'agy')),
+      ...(boot.web ? [] : [card(tr('Usage limits'),
+        row(tr('Claude session'), null, show('usage.claude.session', 'usage')),
+        row(tr('Claude week'), null, show('usage.claude.week', 'usage')),
+        row(tr('Codex session'), null, show('usage.codex.session', 'usage')),
+        row(tr('Codex week'), null, show('usage.codex.week', 'usage')),
+        row(tr('Antigravity session'), tr('Of Google’s models or the others it runs, whichever is nearer its limit.'), show('usage.agy.session', 'usage')),
+        row(tr('Antigravity week'), null, show('usage.agy.week', 'usage'))),
+      note(tr('Claude’s limits come from its own usage data and its status line; your status line keeps working. Codex’s and Antigravity’s show once they have run here. With an agent’s rows off, Still doesn’t read its limits.'))])),
     terminal: () => h('div', null,
-      card('Text',
-        row('Font', 'Empty picks Berkeley Mono or IBM Plex Mono if installed, else SF Mono.', text(() => st.fontFamily, v => (st.fontFamily = v), 'Automatic')),
-        row('Size', null, num(() => st.fontSize, v => (st.fontSize = v), 9, 24, 1, 'pt')),
-        row('Line height', null, num(() => st.lineHeight, v => (st.lineHeight = v), 1, 2, 0.05)),
-        row('Minimum contrast', 'Raises faint colors. 1 leaves colors as programs send them.', num(() => st.minContrast, v => (st.minContrast = v), 1, 7, 0.5))),
-      pc ? null : card('Keyboard',
-        row('Use Option as Meta', 'Option-arrows move by word and Option-Return adds a line in an agent’s prompt. Turn off to type accented characters with Option.', toggle(() => st.optionMeta, v => (st.optionMeta = v))))),
+      card(tr('Text'),
+        row(tr('Font'), tr('Empty picks Berkeley Mono or IBM Plex Mono if installed, else SF Mono.'), text(() => st.fontFamily, v => (st.fontFamily = v), tr('Automatic'))),
+        row(tr('Size'), null, num(() => st.fontSize, v => (st.fontSize = v), 9, 24, 1, tr('pt'))),
+        row(tr('Line height'), null, num(() => st.lineHeight, v => (st.lineHeight = v), 1, 2, 0.05)),
+        row(tr('Minimum contrast'), tr('Raises faint colors. 1 leaves colors as programs send them.'), num(() => st.minContrast, v => (st.minContrast = v), 1, 7, 0.5))),
+      pc ? null : card(tr('Keyboard'),
+        row(tr('Use Option as Meta'), tr('Option-arrows move by word and Option-Return adds a line in an agent’s prompt. Turn off to type accented characters with Option.'), toggle(() => st.optionMeta, v => (st.optionMeta = v))))),
     claude: () => h('div', null,
       launch('claude', 'Claude', { model: () => st.claudeModel ?? '', effort: () => st.claudeEffort ?? '', args: () => st.claudeArgs },
         { model: v => (st.claudeModel = v), effort: v => (st.claudeEffort = v), args: v => (st.claudeArgs = v) },
-        'How hard Claude thinks. More is slower and uses more of your limits.', '--add-dir ../shared'),
-      card('Integration',
-        row('Status from hooks', 'Shows when Claude works, waits for you or is done, with its background tasks.', toggle(() => st.claudeHooks, v => (st.claudeHooks = v))),
-        row('Match Still’s theme', 'Starts Claude light or dark like Still, keeping your colorblind or ANSI variant.', toggle(() => st.claudeTheme !== false, v => (st.claudeTheme = v)))),
-      note('These apply to sessions started afterwards. Still passes them for each session; your Claude configuration isn’t changed.')),
+        tr('How hard Claude thinks. More is slower and uses more of your limits.'), '--add-dir ../shared'),
+      card(tr('Integration'),
+        row(tr('Status from hooks'), tr('Shows when Claude works, waits for you or is done, with its background tasks.'), toggle(() => st.claudeHooks, v => (st.claudeHooks = v))),
+        row(tr('Match Still’s theme'), tr('Starts Claude light or dark like Still, keeping your colorblind or ANSI variant.'), toggle(() => st.claudeTheme !== false, v => (st.claudeTheme = v)))),
+      note(tr('These apply to sessions started afterwards. Still passes them for each session; your Claude configuration isn’t changed.'))),
     codex: () => h('div', null,
       launch('codex', 'Codex', { model: () => st.codexModel ?? '', effort: () => st.codexEffort ?? '', args: () => st.codexArgs },
         { model: v => (st.codexModel = v), effort: v => (st.codexEffort = v), args: v => (st.codexArgs = v) },
-        'How hard Codex thinks. The levels depend on the model.', '--search'),
-      note('These apply to sessions started afterwards. Still follows Codex through its terminal title and notifications, set for each session; your Codex configuration isn’t changed.')),
+        tr('How hard Codex thinks. The levels depend on the model.'), '--search'),
+      note(tr('These apply to sessions started afterwards. Still follows Codex through its terminal title and notifications, set for each session; your Codex configuration isn’t changed.'))),
     agy: () => h('div', null,
       launch('agy', 'Antigravity', { model: () => st.agyModel ?? '', effort: () => st.agyEffort ?? '', args: () => st.agyArgs },
         { model: v => (st.agyModel = v), effort: v => (st.agyEffort = v), args: v => (st.agyArgs = v) },
-        'How hard it thinks. The levels depend on the model, and one it doesn’t have becomes the nearest.', '--mode plan'),
-      note('These apply to sessions started afterwards. Still follows Antigravity’s CLI (agy) through its status reports and status line, set for each session; your own status line keeps working and your settings aren’t changed.')),
+        tr('How hard it thinks. The levels depend on the model, and one it doesn’t have becomes the nearest.'), '--mode plan'),
+      note(tr('These apply to sessions started afterwards. Still follows Antigravity’s CLI (agy) through its status reports and status line, set for each session; your own status line keeps working and your settings aren’t changed.'))),
     connect,
     account: onServer(accountPage),
     users: onServer(usersPage),
@@ -406,7 +430,7 @@ export function settingsIndex(): SettingRow[] {
   const b = builders(() => {})
   index = SECTIONS.filter(x => x.id !== 'shortcuts' && x.id !== 'connect' && !OF_A_SERVER.includes(x.id)).flatMap(x =>
     [...b[x.id]().querySelectorAll('.set > label')].map(l => ({
-      section: x.id, sectionLabel: x.label,
+      section: x.id, sectionLabel: tr(x.label),
       label: (l.firstChild?.textContent ?? '').trim(), hint: l.querySelector('small')?.textContent ?? '',
     })))
   return index
@@ -420,7 +444,7 @@ export function openSettings(section: Section = lastSection, focus?: string): vo
   const build = builders(changed)
 
   // ---- layout
-  const nav = h('nav', { class: 'set-nav', role: 'tablist', 'aria-label': 'Settings sections' })
+  const nav = h('nav', { class: 'set-nav', role: 'tablist', 'aria-label': tr('Settings sections') })
   const title = h('h2')
   const pane = h('div', { class: 'set-body' })
   const sections = settingSections()
@@ -428,7 +452,7 @@ export function openSettings(section: Section = lastSection, focus?: string): vo
   const show = (id: Section) => {
     lastSection = id
     nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.id === id))
-    title.textContent = SECTIONS.find(x => x.id === id)!.label
+    title.textContent = tr(SECTIONS.find(x => x.id === id)!.label)
     pane.replaceChildren(build[id]())
     pane.scrollTop = 0
   }
@@ -442,9 +466,9 @@ export function openSettings(section: Section = lastSection, focus?: string): vo
     ;(nav.querySelector(`[data-id="${next}"]`) as HTMLElement).focus()
   })
 
-  const sheet = h('div', { class: 'sheet settings', role: 'dialog', 'aria-label': 'Settings' },
-    h('div', { class: 'set-side' }, h('div', { class: 'set-title' }, 'Settings'), nav),
-    h('div', { class: 'set-main' }, h('header', null, title, ibtn('close', 'Close', close)), pane))
+  const sheet = h('div', { class: 'sheet settings', role: 'dialog', 'aria-label': tr('Settings') },
+    h('div', { class: 'set-side' }, h('div', { class: 'set-title' }, tr('Settings')), nav),
+    h('div', { class: 'set-main' }, h('header', null, title, ibtn('close', tr('Close'), close)), pane))
   overlay.replaceChildren(h('div', { class: 'scrim', onclick: close }), sheet)
   sheet.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } })
   show(section)

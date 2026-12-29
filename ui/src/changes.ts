@@ -1,6 +1,6 @@
 // Changes: Git status of the selected checkout, scoped like Files.
 
-import { rpc, fileManager, pc } from './bridge'
+import { rpc, pc } from './bridge'
 import { dragFrom } from './canvas'
 import { openPreview, readerFaces, resolveRoot } from './explorer'
 import { prettyKey } from './keymap'
@@ -8,6 +8,8 @@ import { type Item, type Porcelain, parse } from './porcelain'
 import { basename, dirname,hostOf, invalidate, rootById, shown, tildify, touched, visibleProjects } from './store'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, prompt, setKids, toast } from './ui'
 import { absPath, copyPath, refreshDocs } from './views'
+import { locale } from './lang'
+import { tr } from './words'
 
 /** `raw`: what Git said, as it said it. */
 interface Status extends Porcelain { error?: string; at: number; raw?: string }
@@ -72,18 +74,18 @@ export function gitMarks(rootId: string): Map<string, string> {
 /** How long ago, briefly: 5m, 3h, 2d, then the date. */
 function ago(sec: number): string {
   const d = Date.now() / 1000 - sec
-  if (d < 3600) return Math.max(1, Math.round(d / 60)) + 'm'
-  if (d < 86400) return Math.round(d / 3600) + 'h'
-  if (d < 86400 * 14) return Math.round(d / 86400) + 'd'
-  return new Date(sec * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  if (d < 3600) return tr('{n}m', { n: Math.max(1, Math.round(d / 60)) })
+  if (d < 86400) return tr('{n}h', { n: Math.round(d / 3600) })
+  if (d < 86400 * 14) return tr('{n}d', { n: Math.round(d / 86400) })
+  return new Date(sec * 1000).toLocaleDateString(locale(), { month: 'short', day: 'numeric' })
 }
 
 class Changes {
   private headEl = h('div')
   private listEl = h('div')
-  private msg = h('textarea', { class: 'ch-msg', rows: '1', placeholder: 'Commit message', spellcheck: 'true', 'aria-label': 'Commit message' }) as HTMLTextAreaElement
-  private commitBtn = h('button', { class: 'btn primary', onclick: () => void this.commit() }, 'Commit') as HTMLButtonElement
-  private moreBtn = h('button', { class: 'btn', title: 'More', 'aria-label': 'More commit actions', onclick: () => void this.commitMenu() }, icon('chev'))
+  private msg = h('textarea', { class: 'ch-msg', rows: '1', spellcheck: 'true' }) as HTMLTextAreaElement
+  private commitBtn = h('button', { class: 'btn primary', onclick: () => void this.commit() }) as HTMLButtonElement
+  private moreBtn = h('button', { class: 'btn', onclick: () => void this.commitMenu() }, icon('chev'))
   private boxEl = h('div', { class: 'ch-commit', hidden: true }, this.msg, h('div', { class: 'ch-commit-row' }, this.commitBtn, this.moreBtn))
   el = h('div', { class: 'changes' }, this.headEl, this.boxEl, this.listEl)
   private shown: string | null = null
@@ -143,7 +145,7 @@ class Changes {
     this.render()
     const res = await rpc<any>('git.act', { root: r.path, op, ...args, host: r.host }).catch((e: Error) => ({ error: e.message }))
     this.busy = ''
-    if (res.error) void alert('Git couldn’t finish', String(res.error).slice(0, 1200))
+    if (res.error) void alert(tr('Git couldn’t finish'), String(res.error).slice(0, 1200))
     await this.update(true)
     return !res.error
   }
@@ -160,11 +162,13 @@ class Changes {
     const st = this.shown ? byRoot.get(this.shown) : undefined
     const staged = st?.items.some(i => i.kind === 'staged') ?? false, any = !!st?.items.length
     this.boxEl.hidden = !st || !!st.error
-    const label = this.busy === 'commit' ? 'Committing…' : this.amend ? 'Amend Commit' : staged || !any ? 'Commit' : 'Commit All'
+    const label = this.busy === 'commit' ? tr('Committing…') : this.amend ? tr('Amend Commit') : staged || !any ? tr('Commit') : tr('Commit All')
     if (this.commitBtn.textContent !== label) this.commitBtn.textContent = label
-    this.commitBtn.title = `${staged ? 'Commit what is staged' : 'Stage everything and commit'}  ${prettyKey(pc ? 'Ctrl+Enter' : 'Cmd+Enter')}`
+    this.commitBtn.title = `${staged ? tr('Commit what is staged') : tr('Stage everything and commit')}  ${prettyKey(pc ? 'Ctrl+Enter' : 'Cmd+Enter')}`
     this.commitBtn.disabled = !!this.busy || !this.msg.value.trim() || (!any && !this.amend)
-    this.msg.placeholder = this.amend ? 'Message for the amended commit' : `Message${st?.branch && st.branch !== '(detached)' ? ` for ${st.branch}` : ''}`
+    this.msg.placeholder = this.amend ? tr('Message for the amended commit') : st?.branch && st.branch !== '(detached)' ? tr('Message for {branch}', { branch: st.branch }) : tr('Message')
+    this.msg.setAttribute('aria-label', tr('Commit message'))
+    this.moreBtn.title = tr('More commit actions')
   }
 
   private async commit(): Promise<void> {
@@ -173,7 +177,7 @@ class Changes {
     if (!st || !message || this.busy) return
     const staged = st.items.some(i => i.kind === 'staged')
     if (!staged && !st.items.length && !this.amend) return
-    if (st.items.some(i => i.kind === 'conflict')) { void alert('Resolve the conflicts first', 'Stage each conflicted file once it is fixed, then commit.'); return }
+    if (st.items.some(i => i.kind === 'conflict')) { void alert(tr('Resolve the conflicts first'), tr('Stage each conflicted file once it is fixed, then commit.')); return }
     const rootId = this.shown!
     if (await this.act('commit', { message, all: !staged && !this.amend, amend: this.amend }, 'commit')) {
       this.msg.value = ''
@@ -189,7 +193,7 @@ class Changes {
     const log = rootId ? this.logs.get(rootId) : undefined
     const last = log?.commits[0]
     void menuAt(this.moreBtn, [
-      { label: 'Amend Last Commit', checked: this.amend, disabled: !last, run: async () => {
+      { label: tr('Amend Last Commit'), checked: this.amend, disabled: !last, run: async () => {
         this.amend = !this.amend
         if (this.amend && !this.msg.value.trim() && r) {
           const m = await rpc<any>('git.act', { root: r.path, op: 'message', host: r.host }).catch(() => null)
@@ -198,16 +202,16 @@ class Changes {
         this.paintBox()
         this.msg.focus()
       } },
-      { label: 'Undo Last Commit', disabled: !last || !last.local, run: async () => {
-        if (await alert(`Undo “${last!.subject}”?`, 'The commit is removed and its changes stay staged.', ['Undo Commit', 'Cancel']) === 0) void this.act('undo')
+      { label: tr('Undo Last Commit'), disabled: !last || !last.local, run: async () => {
+        if (await alert(tr('Undo “{subject}”?', { subject: last!.subject }), tr('The commit is removed and its changes stay staged.'), [tr('Undo Commit'), tr('Cancel')]) === 0) void this.act('undo')
       } },
     ])
   }
 
   private async sync(st: Status): Promise<void> {
-    if (st.behind && !(await this.act('pull', {}, 'Pulling…'))) return
-    if (st.ahead || !st.upstream) { if (await this.act('push', {}, 'Pushing…')) toast('Pushed') }
-    else if (st.behind) toast('Pulled')
+    if (st.behind && !(await this.act('pull', {}, tr('Pulling…')))) return
+    if (st.ahead || !st.upstream) { if (await this.act('push', {}, tr('Pushing…'))) toast(tr('Pushed')) }
+    else if (st.behind) toast(tr('Pulled'))
   }
 
   private async branchMenu(at: HTMLElement, st: Status): Promise<void> {
@@ -222,46 +226,46 @@ class Changes {
     }
     // A remote branch with no local one yet: switching to it by name starts one that tracks it.
     const only = [...new Set(remote.map(x => x.slice(x.indexOf('/') + 1)))].filter(x => !local.includes(x))
-    const to = (name: string): MenuItem => ({ label: name, checked: name === st.branch, run: () => { if (name !== st.branch) void this.act('switch', { name }, 'Switching…') } })
+    const to = (name: string): MenuItem => ({ label: name, checked: name === st.branch, run: () => { if (name !== st.branch) void this.act('switch', { name }, tr('Switching…')) } })
     void menuAt(at, [
-      { label: 'New Branch…', run: async () => {
-        const v = await prompt('New Branch', `Starts at ${st.branch === '(detached)' ? 'the current commit' : st.branch} and switches to it. Your changes come along.`, [{ label: 'Name', value: '' }], 'Create')
+      { label: tr('New Branch…'), run: async () => {
+        const v = await prompt(tr('New Branch'), st.branch === '(detached)' ? tr('Starts at the current commit and switches to it. Your changes come along.') : tr('Starts at {branch} and switches to it. Your changes come along.', { branch: st.branch }), [{ label: tr('Name'), value: '' }], tr('Create'))
         const name = v?.[0]?.trim().replace(/\s+/g, '-')
-        if (name) void this.act('branch', { name }, 'Switching…')
+        if (name) void this.act('branch', { name }, tr('Switching…'))
       } },
       { sep: true },
       ...local.slice(0, 30).map(to),
-      ...(only.length ? [{ label: 'Remote Branches', sub: only.slice(0, 40).map(to) } as MenuItem] : []),
+      ...(only.length ? [{ label: tr('Remote Branches'), sub: only.slice(0, 40).map(to) } as MenuItem] : []),
       { sep: true },
-      { label: 'Fetch', run: async () => { if (await this.act('fetch', {}, 'Fetching…')) toast('Fetched') } },
-      { label: st.behind ? `Pull ${st.behind} Commit${st.behind > 1 ? 's' : ''}` : 'Pull', disabled: !st.upstream, run: async () => { if (await this.act('pull', {}, 'Pulling…')) toast('Pulled') } },
-      { label: !st.upstream ? 'Publish Branch' : st.ahead ? `Push ${st.ahead} Commit${st.ahead > 1 ? 's' : ''}` : 'Push', disabled: st.branch === '(detached)', run: async () => { if (await this.act('push', {}, 'Pushing…')) toast('Pushed') } },
+      { label: tr('Fetch'), run: async () => { if (await this.act('fetch', {}, tr('Fetching…'))) toast(tr('Fetched')) } },
+      { label: st.behind ? tr('Pull {n} {n#Commit|Commits}', { n: st.behind }) : tr('Pull'), disabled: !st.upstream, run: async () => { if (await this.act('pull', {}, tr('Pulling…'))) toast(tr('Pulled')) } },
+      { label: !st.upstream ? tr('Publish Branch') : st.ahead ? tr('Push {n} {n#Commit|Commits}', { n: st.ahead }) : tr('Push'), disabled: st.branch === '(detached)', run: async () => { if (await this.act('push', {}, tr('Pushing…'))) toast(tr('Pushed')) } },
     ])
   }
 
   private async discard(items: Item[]): Promise<void> {
     if (!items.length) return
     const fresh = items.filter(i => i.kind === 'untracked'), tracked = items.filter(i => i.kind !== 'untracked')
-    const one = items.length === 1 ? `“${basename(items[0].path)}”` : `${items.length} files`
-    const title = !tracked.length ? `Delete ${one}?` : `Discard changes to ${one}?`
-    const body = fresh.length && tracked.length ? `${fresh.length} untracked file${fresh.length > 1 ? 's are' : ' is'} deleted. This can’t be undone.`
-      : fresh.length ? 'Untracked files aren’t in Git, so this can’t be undone.' : 'This can’t be undone.'
-    if (await alert(title, body, [tracked.length ? 'Discard' : 'Delete', 'Cancel'], 0) !== 0) return
+    const one = items.length === 1 ? tr('“{name}”', { name: basename(items[0].path) }) : tr('{n} {n#file|files}', { n: items.length })
+    const title = !tracked.length ? tr('Delete {one}?', { one }) : tr('Discard changes to {one}?', { one })
+    const body = fresh.length && tracked.length ? tr('{n} untracked {n#file is|files are} deleted. This can’t be undone.', { n: fresh.length })
+      : fresh.length ? tr('Untracked files aren’t in Git, so this can’t be undone.') : tr('This can’t be undone.')
+    if (await alert(title, body, [tracked.length ? tr('Discard') : tr('Delete'), tr('Cancel')], 0) !== 0) return
     void this.act('discard', { paths: tracked.map(i => i.path), untracked: fresh.map(i => i.path) })
   }
 
   private render(): void {
     const rootId = this.shown
     const r = rootId ? rootById(rootId)?.root : undefined
-    if (!rootId || !r) { this.boxEl.hidden = true; this.headEl.replaceChildren(); this.listEl.replaceChildren(h('div', { class: 'empty-side' }, 'Open a folder to see its changes.')); return }
+    if (!rootId || !r) { this.boxEl.hidden = true; this.headEl.replaceChildren(); this.listEl.replaceChildren(h('div', { class: 'empty-side' }, tr('Open a folder to see its changes.'))); return }
     const st = byRoot.get(rootId)
-    const branch = st?.branch ? h('button', { class: 'branch pick', title: 'Switch branch, fetch, pull or push' }, icon('branch'), h('span', null, st.branch === '(detached)' ? 'detached' : st.branch), icon('chev')) : null
+    const branch = st?.branch ? h('button', { class: 'branch pick', title: tr('Switch branch, fetch, pull or push') }, icon('branch'), h('span', null, st.branch === '(detached)' ? tr('detached') : st.branch), icon('chev')) : null
     // The head stays in place while it says the same, so its buttons ask for the status when they are pressed.
     const now = (f: (st: Status) => void) => { const cur = byRoot.get(this.shown ?? ''); if (cur) f(cur) }
     branch?.addEventListener('click', () => now(cur => void this.branchMenu(branch, cur)))
     const publish = st && !st.error && !st.upstream && st.branch && st.branch !== '(detached)' && !!st.oid && st.oid !== '(initial)'
-    const syncLabel = st && (st.ahead || st.behind) ? `${st.ahead ? '↑' + st.ahead : ''}${st.ahead && st.behind ? ' ' : ''}${st.behind ? '↓' + st.behind : ''}` : publish ? 'Publish' : ''
-    const syncTitle = st?.behind && st.ahead ? `Pull ${st.behind}, then push ${st.ahead}` : st?.behind ? `Pull ${st.behind} commit${st.behind > 1 ? 's' : ''}` : st?.ahead ? `Push ${st.ahead} commit${st.ahead > 1 ? 's' : ''}` : 'Push this branch to the remote'
+    const syncLabel = st && (st.ahead || st.behind) ? `${st.ahead ? '↑' + st.ahead : ''}${st.ahead && st.behind ? ' ' : ''}${st.behind ? '↓' + st.behind : ''}` : publish ? tr('Publish') : ''
+    const syncTitle = st?.behind && st.ahead ? tr('Pull {behind}, then push {ahead}', { behind: st.behind, ahead: st.ahead }) : st?.behind ? tr('Pull {n} {n#commit|commits}', { n: st.behind }) : st?.ahead ? tr('Push {n} {n#commit|commits}', { n: st.ahead }) : tr('Push this branch to the remote')
     const busyNote = this.busy && this.busy.endsWith('…') ? this.busy : ''
     // Drawn again every few seconds while Still is in front: what hasn't changed stays as it is.
     setKids(this.headEl, [h('div', { class: 'ex-head' },
@@ -270,16 +274,16 @@ class Changes {
       h('span', { class: 'grow' }),
       busyNote ? h('span', { class: 'dim ch-busy' }, busyNote)
         : syncLabel ? h('button', { class: 'badge num ch-sync', title: syncTitle, onclick: () => now(cur => void this.sync(cur)) }, syncLabel) : null,
-      ibtn('refresh', 'Refresh', () => this.update(true))),
-      h('div', { class: 'ex-crumb' }, h('span', { class: 'ell' }, r.git?.worktree ? 'Worktree checkout' : tildify(r.path)))])
+      ibtn('refresh', tr('Refresh'), () => this.update(true))),
+      h('div', { class: 'ex-crumb' }, h('span', { class: 'ell' }, r.git?.worktree ? tr('Worktree checkout') : tildify(r.path)))])
     this.paintBox()
     if (!st) { this.listEl.replaceChildren(); return }
     if (st.error) {
-      const msg = /not a git repository/i.test(st.error) ? 'This folder is not a Git repository.' : st.error
+      const msg = /not a git repository/i.test(st.error) ? tr('This folder is not a Git repository.') : st.error
       setKids(this.listEl, [h('div', { class: 'empty-side' }, msg)])
       return
     }
-    const groups: [Item['kind'], string][] = [['conflict', 'Conflicts'], ['staged', 'Staged'], ['unstaged', 'Changes'], ['untracked', 'Untracked']]
+    const groups: [Item['kind'], string][] = [['conflict', tr('Conflicts')], ['staged', tr('Staged')], ['unstaged', tr('Changes')], ['untracked', tr('Untracked')]]
     const out: HTMLElement[] = []
     // A heading that says the same stays in place with the handlers it was made with (`setKids`): they ask what
     // is folded, and what is in the section, when they are pressed.
@@ -289,20 +293,20 @@ class Changes {
       return !this.collapsed.has(key)
     }
     const stop = (f: () => void) => (e?: Event) => { e?.stopPropagation(); f() }
-    if (!st.items.length) out.push(h('div', { class: 'empty-side' }, 'No changes.'))
+    if (!st.items.length) out.push(h('div', { class: 'empty-side' }, tr('No changes.')))
     for (const [kind, label] of groups) {
       const items = st.items.filter(i => i.kind === kind)
       if (!items.length) continue
       const inIt = () => (byRoot.get(this.shown ?? '')?.items ?? []).filter(i => i.kind === kind)
       const all = (op: string) => { const paths = inIt().map(i => i.path); if (paths.length) void this.act(op, { paths }) }
-      const btns = kind === 'staged' ? [ibtn('minus', 'Unstage All', stop(() => all('unstage')))]
+      const btns = kind === 'staged' ? [ibtn('minus', tr('Unstage All'), stop(() => all('unstage')))]
         : kind === 'conflict' ? []
-        : [ibtn('undo', kind === 'untracked' ? 'Delete All' : 'Discard All', stop(() => void this.discard(inIt()))), ibtn('plus', 'Stage All', stop(() => all('stage')))]
+        : [ibtn('undo', kind === 'untracked' ? tr('Delete All') : tr('Discard All'), stop(() => void this.discard(inIt()))), ibtn('plus', tr('Stage All'), stop(() => all('stage')))]
       if (!fold(kind, label, items.length, ...btns)) continue
       for (const it of items) out.push(this.row(rootId, it))
     }
     const log = this.logs.get(rootId)
-    if (log?.commits.length && fold('history', 'History', log.commits.length >= 40 ? '40+' : log.commits.length)) {
+    if (log?.commits.length && fold('history', tr('History'), log.commits.length >= 40 ? '40+' : log.commits.length)) {
       for (const c of log.commits) out.push(...this.commitRows(rootId, r.path, log, c))
     }
     setKids(this.listEl, out)
@@ -310,13 +314,13 @@ class Changes {
 
   private commitRows(rootId: string, rootPath: string, log: Log, c: Commit): HTMLElement[] {
     const open = this.open.has(c.hash)
-    const when = new Date(c.at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    const when = new Date(c.at * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })
     // The checkout and the commit a row is of are written on it: one that looks the same in another checkout, or
     // under another commit, is not the same row, and doesn't stay in its place.
-    const row = h('div', { class: 'ch-row ch-commit-item' + (open ? ' open' : ''), 'data-root': rootId, 'data-commit': c.hash, title: `${c.subject}\n${c.short} · ${c.author} · ${when}${c.local ? '\nNot pushed yet' : ''}` },
+    const row = h('div', { class: 'ch-row ch-commit-item' + (open ? ' open' : ''), 'data-root': rootId, 'data-commit': c.hash, title: `${c.subject}\n${c.short} · ${c.author} · ${when}${c.local ? '\n' + tr('Not pushed yet') : ''}` },
       icon('chev', 'tw'),
       h('span', { class: 'p' }, c.subject),
-      c.local ? h('span', { class: 'ch-local', title: 'Not pushed yet' }, '↑') : null,
+      c.local ? h('span', { class: 'ch-local', title: tr('Not pushed yet') }, '↑') : null,
       h('span', { class: 'ch-when num' }, ago(c.at)))
     row.addEventListener('click', async () => {
       if (open) { this.open.delete(c.hash); this.render(); return }
@@ -330,8 +334,8 @@ class Changes {
     row.addEventListener('contextmenu', e => {
       e.preventDefault()
       void popup([
-        { label: 'Copy Commit Hash', run: () => void navigator.clipboard.writeText(c.hash) },
-        { label: 'Copy Message', run: () => void navigator.clipboard.writeText(c.subject) },
+        { label: tr('Copy Commit Hash'), run: () => void navigator.clipboard.writeText(c.hash) },
+        { label: tr('Copy Message'), run: () => void navigator.clipboard.writeText(c.subject) },
       ], e.clientX, e.clientY)
     })
     if (!open) return [row]
@@ -345,7 +349,7 @@ class Changes {
       fr.addEventListener('pointerdown', e => { if (e.button === 0) dragFrom(e, () => ({ view, label: basename(f.path), icon: 'diff' }), () => openPreview(view)) })
       fr.addEventListener('dblclick', () => openPreview(view, true))
       return fr
-    }), ...(files.length ? [] : [h('div', { class: 'ch-row ch-file dim' }, 'No files changed.')])]
+    }), ...(files.length ? [] : [h('div', { class: 'ch-row ch-file dim' }, tr('No files changed.'))])]
   }
 
   private row(rootId: string, it: Item): HTMLElement {
@@ -357,9 +361,9 @@ class Changes {
     const stage = () => void this.act('stage', { paths: [it.path] })
     const unstage = () => void this.act('unstage', { paths: [it.path] })
     const stop = (f: () => void) => (e?: Event) => { e?.stopPropagation(); f() }
-    const acts = it.kind === 'staged' ? [ibtn('minus', 'Unstage', stop(unstage))]
-      : it.kind === 'conflict' ? [ibtn('plus', 'Mark as Resolved', stop(stage))]
-      : [ibtn('undo', it.kind === 'untracked' ? 'Delete' : 'Discard Changes', stop(() => void this.discard([it]))), ibtn('plus', 'Stage', stop(stage))]
+    const acts = it.kind === 'staged' ? [ibtn('minus', tr('Unstage'), stop(unstage))]
+      : it.kind === 'conflict' ? [ibtn('plus', tr('Mark as Resolved'), stop(stage))]
+      : [ibtn('undo', it.kind === 'untracked' ? tr('Delete') : tr('Discard Changes'), stop(() => void this.discard([it]))), ibtn('plus', tr('Stage'), stop(stage))]
     // Its checkout and both of its states are written on it, as on a commit's rows: the menu reads them.
     const row = h('div', { class: 'ch-row', 'data-root': rootId, 'data-xy': it.x + it.y, title: it.orig ? `${it.orig} → ${it.path}` : it.path },
       h('span', { class: 'gs ' + cls }, letter),
@@ -375,15 +379,15 @@ class Changes {
     row.addEventListener('contextmenu', e => {
       e.preventDefault()
       const items: MenuItem[] = [
-        { label: 'Open Diff', run: () => openPreview(view, true) },
-        { label: 'Open File', disabled: it.y === 'D' || it.x === 'D', run: () => openPreview({ t: 'f', root: rootId, path: it.path }, true) },
+        { label: tr('Open Diff'), run: () => openPreview(view, true) },
+        { label: tr('Open File'), disabled: it.y === 'D' || it.x === 'D', run: () => openPreview({ t: 'f', root: rootId, path: it.path }, true) },
         { sep: true },
-        it.kind === 'staged' ? { label: 'Unstage', run: unstage } : { label: it.kind === 'conflict' ? 'Mark as Resolved' : 'Stage', run: stage },
-        ...(it.kind === 'staged' || it.kind === 'conflict' ? [] : [{ label: it.kind === 'untracked' ? 'Delete…' : 'Discard Changes…', run: () => void this.discard([it]) }]),
+        it.kind === 'staged' ? { label: tr('Unstage'), run: unstage } : { label: it.kind === 'conflict' ? tr('Mark as Resolved') : tr('Stage'), run: stage },
+        ...(it.kind === 'staged' || it.kind === 'conflict' ? [] : [{ label: it.kind === 'untracked' ? tr('Delete…') : tr('Discard Changes…'), run: () => void this.discard([it]) }]),
         { sep: true },
-        { label: 'Copy Path', run: () => copyPath(rootId, it.path) },
-        { label: 'Copy Relative Path', run: () => copyPath(rootId, it.path, true) },
-        ...(hostOf(rootId) ? [] : [{ label: `Reveal in ${fileManager}`, run: () => rpc('reveal', { path: absPath(rootId, it.path) }) }]),
+        { label: tr('Copy Path'), run: () => copyPath(rootId, it.path) },
+        { label: tr('Copy Relative Path'), run: () => copyPath(rootId, it.path, true) },
+        ...(hostOf(rootId) ? [] : [{ label: tr('Reveal in {fileManager}'), run: () => rpc('reveal', { path: absPath(rootId, it.path) }) }]),
       ]
       void popup(items, e.clientX, e.clientY)
     })

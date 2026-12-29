@@ -1,7 +1,9 @@
 // Workspace model (persisted) and runtime state (not persisted).
 
-import { boot, mobile, native, rpc, send } from './bridge'
+import { boot, mobile, native, rpc, send, pc } from './bridge'
 import { toast } from './ui'
+import { type Lang, speak } from './lang'
+import { tr } from './words'
 
 export type Agent = 'claude' | 'codex' | 'agy'
 export type Kind = Agent | 'shell' | 'process'
@@ -91,6 +93,8 @@ export interface Canvas {
 }
 export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
 export interface Settings {
+  /** The language Still speaks. Unset follows the system. */
+  language?: Lang
   theme: string; fontSize: number; fontFamily: string; lineHeight: number
   /** On a phone: open an agent on its terminal rather than its conversation. */
   phoneTerminal?: boolean
@@ -209,6 +213,7 @@ function load(): Workspace {
 }
 
 export const ws: Workspace = load()
+speak(ws.settings.language) // before anything says anything
 
 export const shown = (key: string): boolean => !ws.settings.hide?.includes(key)
 /** Whether any of an agent's limits show in the sidebar. With none, Still doesn't read them. */
@@ -240,7 +245,7 @@ function write(): Promise<unknown> {
   return rpc('ws.save', { json: JSON.stringify(ws) }).then(() => { unsaved = false }, e => {
     // It didn't reach the disk (a full one, say), so what changed is in memory only. That is said once, and the
     // save is tried again every few seconds until it lands: nothing else may change meanwhile to try it.
-    if (!unsaved) toast(`Still couldn’t save your projects and layout: ${String((e as Error)?.message ?? e)}`, true)
+    if (!unsaved) toast(tr('Still couldn’t save your projects and layout: {why}', { why: String((e as Error)?.message ?? e) }), true)
     unsaved = true
     if (!saveTimer) saveTimer = window.setTimeout(write, 5000)
   })
@@ -290,7 +295,7 @@ export const isAdmin = (host: string | undefined): boolean => {
  *  server's computer keeps. Stopping and typing into that one work like any other. */
 export const canRun = (s: Session | undefined): boolean => !!s && !s.appsOwn
 /** A person of a server, by name. */
-export const person = (host: string | undefined, id: string | undefined): string => (host && id && ws.hosts?.[host]?.people?.[id]?.name) || 'Someone'
+export const person = (host: string | undefined, id: string | undefined): string => (host && id && ws.hosts?.[host]?.people?.[id]?.name) || tr('Someone')
 export const lastRun = (s: Session): RunRec | undefined => s.runs[s.runs.length - 1]
 
 export function tildify(p: string): string {
@@ -311,7 +316,7 @@ export type RunState = 'none' | 'starting' | 'live' | 'exited' | 'lost' | 'unrea
 export type AgentState = 'working' | 'needs' | 'ready' | 'unknown'
 /** A session calls for its user. `use` is the tool call that asks (a question, a plan), `by` the subagent that
  *  wants a permission (none: the main conversation): what tells the answer from other work going on. */
-export interface Attn { kind: 'input' | 'question' | 'failed'; since: number; msg: string; acked?: boolean; use?: string; by?: string }
+export interface Attn { kind: 'input' | 'question' | 'failed'; since: number; msg: string; short?: string; acked?: boolean; use?: string; by?: string }
 export interface Rt {
   state: RunState; agent: AgentState; attn?: Attn; unseen?: boolean; stopAt?: number; note?: string
   /** What to tell the agent as its conversation resumes, after closing Still cut it off. */
@@ -417,6 +422,16 @@ export function isWorking(sid: string): boolean {
 // just loaded has told it nothing, and the app may be older than the page (a reload): it could still be holding
 // the Mac awake for the page before, so the first word always goes out.
 let badgeSent = -1, busySent = -1, awakeSent = -1
+/** How many agents closing Still would cut off, with the words to ask about it in. */
+function sayBusy(n: number): void {
+  send('busy', { n: (busySent = n), words: n ? {
+    title: tr('{n} {n#agent is|agents are} still working', { n }),
+    text: tr('Closing Still stops {n#it. It picks|them. They pick} up again when you open Still, but a command that is running now is cut off.', { n }),
+    quit: pc ? tr('Close Still') : tr('Quit'), cancel: tr('Cancel'), again: tr('Don’t ask again'),
+  } : undefined })
+}
+/** After a change of language. */
+export const sayAgain = (): void => { if (busySent > 0) sayBusy(busySent) }
 /** Whether the Mac is being kept awake right now: the toolbar's cup steams. */
 export const keptAwake = (): boolean => awakeSent > 0
 export function syncBadge(): void {
@@ -435,7 +450,7 @@ export function syncBadge(): void {
     const rec = s.runs[s.runs.length - 1]
     if (rec && isAgent(s.kind) && r.state !== 'starting' && (now || r.agent !== 'unknown') && rec.busy !== now) { rec.busy = now; changed = true }
   }
-  if (busy !== busySent) send('busy', { n: (busySent = busy) })
+  if (busy !== busySent) sayBusy(busy)
   if (changed) save()
   // Work that ends lets go of the Mac a little later (`linger`); the switch does at once.
   // What is held, as bits: awake, the display too, with the lid closed too.

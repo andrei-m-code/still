@@ -4,6 +4,7 @@
 import { rpc } from '../../../ui/src/bridge'
 import { isOnline } from '../../../ui/src/connect'
 import { type Session, isWorking, ws } from '../../../ui/src/store'
+import { tr } from './words'
 
 export interface Glance {
   state?: 'working' | 'asking'
@@ -56,7 +57,7 @@ async function readGlances(list: Session[]): Promise<boolean> {
         news = true
       }
     } catch (e) {
-      if (/doesn.t know/.test(String((e as Error).message))) old.add(host)
+      if (/doesn.t know/.test(String((e as { said?: string }).said))) old.add(host)
     }
   }))
   return news
@@ -69,16 +70,16 @@ export function doing(tool: string, arg: string): { icon: string; now: string; d
   const say = (icon: string, now: string, did: string, what = arg) => ({ icon, now, did, what })
   switch (tool) {
     // A command that came with a description ("Run the tests") is said in those words alone.
-    case 'Bash': case 'PowerShell': return /^[A-Z][a-z]+ /.test(arg) ? say('shell', arg, arg, '') : say('shell', 'Running', 'Ran')
-    case 'Read': return say('file', 'Reading', 'Read', short(arg))
-    case 'Edit': case 'MultiEdit': case 'NotebookEdit': return say('pencil', 'Editing', 'Edited', short(arg))
-    case 'Write': return say('pencil', 'Writing', 'Wrote', short(arg))
-    case 'Grep': case 'Glob': return say('search', 'Searching for', 'Searched for')
-    case 'WebFetch': case 'WebSearch': return say('open', 'Looking up', 'Looked up')
-    case 'Task': case 'Agent': return say('agent', 'Delegating', 'Delegated')
-    case 'AskUserQuestion': return say('people', 'Asking:', 'Asked:')
-    case 'ExitPlanMode': return say('file', 'Proposing a plan', 'Proposed a plan', '')
-    case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': return say('check', 'Planning', 'Updated the tasks', '')
+    case 'Bash': case 'PowerShell': return /^[A-Z][a-z]+ /.test(arg) ? say('shell', arg, arg, '') : say('shell', tr('Running~do'), tr('Ran'))
+    case 'Read': return say('file', tr('Reading'), tr('Read~done'), short(arg))
+    case 'Edit': case 'MultiEdit': case 'NotebookEdit': return say('pencil', tr('Editing'), tr('Edited~done'), short(arg))
+    case 'Write': return say('pencil', tr('Writing'), tr('Wrote'), short(arg))
+    case 'Grep': case 'Glob': return say('search', tr('Searching for'), tr('Searched for'))
+    case 'WebFetch': case 'WebSearch': return say('open', tr('Looking up'), tr('Looked up'))
+    case 'Task': case 'Agent': return say('agent', tr('Delegating'), tr('Delegated'))
+    case 'AskUserQuestion': return say('people', tr('Asking:'), tr('Asked:'))
+    case 'ExitPlanMode': return say('file', tr('Proposing a plan'), tr('Proposed a plan'), '')
+    case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': return say('check', tr('Planning'), tr('Updated the tasks'), '')
     default: return say('gear', tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' '), tool.replace(/^mcp__/, '').replace(/__/g, ': ').replace(/_/g, ' '))
   }
 }

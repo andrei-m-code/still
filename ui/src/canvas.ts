@@ -2,7 +2,7 @@
 
 import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, newSession, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
-  effortName, effortNow, muteItem, sessionLaunch, sessionTheme, spin, stop, wake, windowSessions,
+  effortName, effortNow, muteItem, sessionLaunch, sessionTheme, spin, start, stop, wake, windowSessions,
 } from './actions'
 import { accountHost } from './account'
 import { readerFaces } from './explorer'
@@ -11,13 +11,14 @@ import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate
 import { keyLabel } from './keymap'
 import {
   type Canvas, type Group, type Kind, type Node, type Session, type Side, type Split, type View,
-  afterRender, basename, canRun, cv, invalidate, isAdmin,isAgent, isLive, on, proj, rootById, rt, save, sess, tildify, ws, local,
+  afterRender, basename, canRun, cv, invalidate, isAdmin, isAgent, isLive, lastRun, on, proj, rootById, rt, save, sess, tildify, ws, local,
 } from './store'
 import { terms, termFor } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup, setKids } from './ui'
 import { absPath, copyPath, docFor, dropDoc, mayClose } from './views'
 import { sessionMenu } from './sidebar'
-import { boot, rpc, fileManager } from './bridge'
+import { boot, rpc } from './bridge'
+import { tr } from './words'
 
 const mounted = new Map<string, { unmount(): void }>()
 
@@ -28,7 +29,7 @@ export interface Drag { view: View; label: string; icon: string }
 export function viewLabel(v: View): { label: string; glyph: string; title: string } {
   if (v.t === 's') {
     const s = sess(v.sid)
-    return { label: s?.name ?? 'Missing session', glyph: s ? kindIcon(s.kind) : 'warn', title: s ? `${s.name} · ${tildify(s.cwd)}` : 'This session was removed' }
+    return { label: s?.name ?? tr('Missing session'), glyph: s ? kindIcon(s.kind) : 'warn', title: s ? `${s.name} · ${tildify(s.cwd)}` : tr('This session was removed') }
   }
   const r = rootById(v.root)?.root
   const rel = v.path
@@ -46,11 +47,11 @@ function statusMark(sid: string): HTMLElement | null {
     const cls = r.attn.kind === 'failed' ? 'failed' : 'input'
     return h('span', { class: 'st ' + cls, title: r.attn.msg }, h('i'))
   }
-  if (r.state === 'starting') return h('span', { class: 'st starting', title: 'Starting' }, h('i'))
+  if (r.state === 'starting') return h('span', { class: 'st starting', title: tr('Starting') }, h('i'))
   if (!isLive(sid)) return null
   if (isAgent(s.kind)) {
     if (r.agent === 'working') return null // the spark turns instead
-    if (r.unseen) return h('span', { class: 'st unseen', title: 'Finished while you were away' }, h('i'))
+    if (r.unseen) return h('span', { class: 'st unseen', title: tr('Finished while you were away') }, h('i'))
   }
   return null
 }
@@ -115,7 +116,7 @@ function showTabs(): void {
 
 // ------------------------------------------------------------ windows view
 
-// The project's agent sessions as windows on a dotted board. A size picks a window width; the columns
+// The project's sessions as windows on a dotted board. A size picks a window width; the columns
 // share the board's width, windows keep a landscape shape, and the board scrolls past what fits.
 // Dragging a window's edge or corner starts the custom layout: the board becomes a fine grid of COLS columns
 // and ROWS rows to its height, and each window has a place and a span on it: its edges resize it, and its
@@ -130,7 +131,7 @@ function readSnap(): void {
   COLS = ws.settings.snap === 'fine' ? 60 : ws.settings.snap === 'coarse' ? 36 : 48
   ROWS = COLS / 1.5
 }
-const SIZE_NAMES = { s: 'Small', m: 'Medium', l: 'Large' } as const
+const SIZE_NAMES = { s: 'Small windows', m: 'Medium windows', l: 'Large windows' } as const
 type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
 // A drag is on, and whether a redraw was asked for meanwhile.
@@ -195,7 +196,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     ensureHistory(id)
     renderEnd(id)
   })
-  if (!list.length) board.append(h('div', { class: 'board-empty' }, 'No running agent sessions in this project.'))
+  if (!list.length) board.append(h('div', { class: 'board-empty' }, tr('No running sessions in this project.')))
   const n = Math.max(1, list.length)
   const lay = (w: number, hgt: number) => {
     // The dots in the background are the custom layout's grid: a window's corner snaps to one of them.
@@ -213,15 +214,15 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
 
 /** The windows view's controls, for the toolbar: the three sizes, or Reset Layout in a custom layout. */
 export function boardControls(c: Canvas): HTMLElement {
-  if (c.gridCustom) return h('button', { class: 'btn board-reset', title: 'Back to windows of one size', onclick: () => setGridSize(c, c.gridSize ?? 'm') }, 'Reset Layout')
+  if (c.gridCustom) return h('button', { class: 'btn board-reset', title: tr('Back to windows of one size'), onclick: () => setGridSize(c, c.gridSize ?? 'm') }, tr('Reset Layout'))
   // A slider with three stops, as in Finder: a small window on its left, a large one on its right.
   const order: Size[] = ['s', 'm', 'l']
-  const range = h('input', { type: 'range', min: '0', max: '2', step: '1', 'aria-label': 'Window size' }) as HTMLInputElement
-  const show = () => { range.title = `${SIZE_NAMES[order[+range.value]]} windows  ${keyLabel('windowsSmaller')} ${keyLabel('windowsLarger')}` }
+  const range = h('input', { type: 'range', min: '0', max: '2', step: '1', 'aria-label': tr('Window size') }) as HTMLInputElement
+  const show = () => { range.title = `${tr(SIZE_NAMES[order[+range.value]])}  ${keyLabel('windowsSmaller')} ${keyLabel('windowsLarger')}` }
   range.value = String(order.indexOf(c.gridSize ?? 'm'))
   show()
   range.addEventListener('input', () => { show(); setGridSize(c, order[+range.value], true) })
-  const end = (by: 1 | -1) => h('button', { class: 'bs-end ' + (by < 0 ? 'small' : 'large'), 'aria-label': by < 0 ? 'Smaller windows' : 'Larger windows', onclick: () => stepGridSize(c, by) }, h('i'))
+  const end = (by: 1 | -1) => h('button', { class: 'bs-end ' + (by < 0 ? 'small' : 'large'), 'aria-label': by < 0 ? tr('Smaller windows') : tr('Larger windows'), onclick: () => stepGridSize(c, by) }, h('i'))
   return h('div', { class: 'board-size' }, end(-1), range, end(1))
 }
 
@@ -262,13 +263,14 @@ function fillBar(bar: HTMLElement, s: Session): void {
   bar.className = 'win-bar' + (sp.cls ? ' ' + sp.cls : '')
   if (sp.until) bar.dataset.until = String(sp.until)
   else delete bar.dataset.until
-  bar.title = 'Drag to move · double-click to open in the panes'
+  bar.title = tr('Drag to move · double-click to open in the panes')
   const since = removingSince(s.id)
   bar.parentElement?.classList.toggle('removing', since !== undefined)
   const acts = h('span', { class: 'win-acts' })
   if (since !== undefined) acts.append(removeRing(s.id, since))
-  else if (isLive(s.id)) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
-  else if (canRun(s)) acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)), ibtn('trash', 'Remove', () => removeSession(s.id)))
+  else if (isLive(s.id)) acts.append(ibtn('stop', tr('Stop'), () => stop(s.id)))
+  else if (canRun(s)) acts.append(isAgent(s.kind) && lastRun(s) ? ibtn('play', tr('Resume conversation'), () => resume(s.id))
+    : ibtn('play', tr(s.kind === 'shell' ? 'New shell' : 'Start'), () => start(s.id)), ibtn('trash', tr('Remove'), () => removeSession(s.id)))
   // The buttons aren't part of the bar's drag and double-click.
   acts.addEventListener('pointerdown', e => e.stopPropagation())
   acts.addEventListener('dblclick', e => e.stopPropagation())
@@ -277,7 +279,7 @@ function fillBar(bar: HTMLElement, s: Session): void {
   const effort = isAgent(s.kind) ? effortNow(s) : ''
   setKids(bar, [h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name' }, s.name),
     ownerFace(s, 'own'), ...lookers(s.id),
-    effort && h('span', { class: 'win-effort', title: 'Effort' }, effortName(effort)), statusMark(s.id), acts].filter((x): x is HTMLElement => !!x))
+    effort && h('span', { class: 'win-effort', title: tr('Effort') }, effortName(effort)), statusMark(s.id), acts].filter((x): x is HTMLElement => !!x))
 }
 
 /** Whoever else is reading this file, or looking at these changes. */
@@ -286,16 +288,16 @@ const docReaders = (v: Exclude<View, { t: 's' }>): HTMLElement[] => readerFaces(
 /** What a file's tab and its window offer: Edit, for a file that can be edited in place, and Open in Editor. */
 function docButtons(v: Exclude<View, { t: 's' }>): HTMLElement[] {
   const out: HTMLElement[] = []
-  if (v.t === 'f' && !v.chat && v.root !== '/') out.push(ibtn('pencil', `Edit  ${keyLabel('editFile')}`, () => docFor(v).edit?.()))
-  if (local(v.root) || (!boot.web && v.root === '/')) out.push(ibtn('open', `Open in Editor  ${keyLabel('openInEditor')}`, () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
+  if (v.t === 'f' && !v.chat && v.root !== '/') out.push(ibtn('pencil', `${tr('Edit')}  ${keyLabel('editFile')}`, () => docFor(v).edit?.()))
+  if (local(v.root) || (!boot.web && v.root === '/')) out.push(ibtn('open', `${tr('Open in Editor')}  ${keyLabel('openInEditor')}`, () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
   return out
 }
 
 /** The title bar of a file's or a diff's window: its name, where it is, and Close. */
 function fillDocBar(bar: HTMLElement, c: Canvas, v: Exclude<View, { t: 's' }>): void {
   const l = viewLabel(v), key = vkey(v)
-  bar.title = 'Drag to move · double-click to open in the panes'
-  const acts = h('span', { class: 'win-acts' }, ...docButtons(v), ibtn('close', 'Close', async () => {
+  bar.title = tr('Drag to move · double-click to open in the panes')
+  const acts = h('span', { class: 'win-acts' }, ...docButtons(v), ibtn('close', tr('Close'), async () => {
     if (!await mayClose(key)) return
     c.gridViews = c.gridViews?.filter(x => vkey(x) !== key)
     if (c.gridCustom) delete c.gridCustom.by[key]
@@ -314,7 +316,7 @@ const onBoard = (c: Canvas, id: string) => !!sess(id) || !!c.gridViews?.some(v =
 /** The countdown before a session is removed: a ring that fills, picking up where it was after a
  *  redraw. Clicking it cancels. */
 export function removeRing(sid: string, since: number): HTMLElement {
-  const ring = h('button', { class: 'ibtn ring', title: 'Cancel', 'aria-label': 'Cancel removing', onclick: (e: Event) => { e.stopPropagation(); cancelRemove(sid) } })
+  const ring = h('button', { class: 'ibtn ring', title: tr('Cancel'), 'aria-label': tr('Cancel removing'), onclick: (e: Event) => { e.stopPropagation(); cancelRemove(sid) } })
   ring.innerHTML = '<svg viewBox="0 0 16 16" class="i"><circle class="track" cx="8" cy="8" r="6.5"/>'
     + `<circle class="bar" cx="8" cy="8" r="6.5" transform="rotate(-90 8 8)" style="animation-duration:${REMOVE_MS}ms;animation-delay:-${Date.now() - since}ms"/>`
     + '<path d="M6.1 6.1l3.8 3.8M9.9 6.1l-3.8 3.8"/></svg>'
@@ -511,8 +513,8 @@ function renderGroup(c: Canvas, g: Group, visible: Set<string>): HTMLElement {
   visible.add(key)
   if (v.t === 's') {
     if (!sess(v.sid)) {
-      body.append(h('div', { class: 'empty' }, h('div', { class: 'card' }, h('h2', null, 'This session was removed'),
-        h('p', null, 'Its view stayed on this canvas.'), h('button', { class: 'btn', onclick: () => hideView(key, c) }, 'Remove Placeholder'))))
+      body.append(h('div', { class: 'empty' }, h('div', { class: 'card' }, h('h2', null, tr('This session was removed')),
+        h('p', null, tr('Its view stayed on this canvas.')), h('button', { class: 'btn', onclick: () => hideView(key, c) }, tr('Remove Placeholder')))))
       return el
     }
     const t = termFor(v.sid)
@@ -540,7 +542,7 @@ function tabStrip(c: Canvas, g: Group): HTMLElement {
       h('span', { class: 'lbl' + (pre ? ' pre' : '') }, label),
       ...(v.t === 's' ? lookers(v.sid) : docReaders(v)),
       v.t === 's' ? statusMark(v.sid) : null,
-      h('button', { class: 'x', title: v.t === 's' ? 'Hide (keeps running)' : 'Close', 'aria-label': 'Close tab', onclick: (e: MouseEvent) => { e.stopPropagation(); closeTab(c, key) } }, icon('close')))
+      h('button', { class: 'x', title: v.t === 's' ? tr('Hide (keeps running)') : tr('Close'), 'aria-label': tr('Close tab'), onclick: (e: MouseEvent) => { e.stopPropagation(); closeTab(c, key) } }, icon('close')))
     tab.addEventListener('pointerdown', e => {
       if (e.button !== 0 || (e.target as HTMLElement).closest('.x')) return
       dragFrom(e, () => ({ view: v, label, icon: glyph }), () => {
@@ -578,7 +580,7 @@ function groupMeta(c: Canvas, g: Group, v: View | undefined): HTMLElement {
   const acts = h('div', { class: 'acts' })
   if (v && v.t !== 's') acts.append(...docButtons(v))
   acts.append(
-    ibtn('more', 'More', async e => { const el = e.currentTarget as Element; if (v) void menuAt(el, await tabMenu(c, g, v)) }),
+    ibtn('more', tr('More'), async e => { const el = e.currentTarget as Element; if (v) void menuAt(el, await tabMenu(c, g, v)) }),
   )
   // Its buttons are about the view in front, which is written on it: it stays in place only for the same one.
   return h('div', { class: 'gmeta', 'data-k': v ? vkey(v) : null }, where ? h('span', { class: 'where', title: where }, midTrunc(where, 48)) : null, acts)
@@ -592,10 +594,10 @@ function webStart(): HTMLElement {
   const start = (kind: Kind, label: string, primary = false) =>
     h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: () => void newSession(kind, { rootId: root }) }, icon(kindIcon(kind)), label)
   const [title, text, acts] = p
-    ? ['Start a session', 'Claude, Codex, Antigravity or a shell, running on the server in this project’s folder. It runs on when you close the browser.', [start('claude', 'New Claude', true), start('codex', 'New Codex'), start('agy', 'New Antigravity'), start('shell', 'New Shell')]]
+    ? [tr('Start a session'), tr('Claude, Codex, Antigravity or a shell, running on the server in this project’s folder. It runs on when you close the browser.'), [start('claude', tr('New Claude'), true), start('codex', tr('New Codex')), start('agy', tr('New Antigravity')), start('shell', tr('New Shell'))]]
     : admin
-      ? ['Add a project', 'A project is a folder on the server, with its sessions, files and changes, for everyone with an account.', [h('button', { class: 'btn primary', onclick: () => void openFolder() }, 'Add Project…')]]
-      : ['No projects yet', 'A super admin adds them. They show up here as soon as one does.', []]
+      ? [tr('Add a project'), tr('A project is a folder on the server, with its sessions, files and changes, for everyone with an account.'), [h('button', { class: 'btn primary', onclick: () => void openFolder() }, tr('Add Project…'))]]
+      : [tr('No projects yet'), tr('A super admin adds them. They show up here as soon as one does.'), []]
   return h('div', { class: 'empty' }, h('div', { class: 'start' },
     h('img', { src: 'icon.png', alt: '', draggable: 'false' }), h('h2', null, title as string), h('p', null, text as string),
     h('div', { class: 'start-acts' }, ...acts as HTMLElement[])))
@@ -606,10 +608,10 @@ function startScreen(): HTMLElement {
   if (boot.web) return webStart()
   return h('div', { class: 'empty' }, h('div', { class: 'start' },
     h('img', { src: 'icon.png', alt: '', draggable: 'false' }),
-    h('h2', null, 'Start from a folder'),
-    h('p', null, 'Open a folder to make it a project, with its own Claude, Codex and Antigravity sessions, shells, files and changes. A session keeps running when you close its view, and is back where it was when you open Still again.'),
-    h('button', { class: 'btn primary open', onclick: () => openFolder() }, 'Open Folder…', h('kbd', null, keyLabel('openFolder'))),
-    h('div', { class: 'hint' }, 'or drop a folder onto this window'),
+    h('h2', null, tr('Start from a folder')),
+    h('p', null, tr('Open a folder to make it a project, with its own Claude, Codex and Antigravity sessions, shells, files and changes. A session keeps running when you close its view, and is back where it was when you open Still again.')),
+    h('button', { class: 'btn primary open', onclick: () => openFolder() }, tr('Open Folder…'), h('kbd', null, keyLabel('openFolder'))),
+    h('div', { class: 'hint' }, tr('or drop a folder onto this window')),
   ))
 }
 
@@ -640,8 +642,8 @@ async function closeTab(c: Canvas, key: string): Promise<void> {
 /** What a session's tab and its window offer about the session itself: its model, effort, theme and mute. */
 async function sessionItems(s: Session): Promise<MenuItem[]> {
   const items: MenuItem[] = []
-  if (rt(s.id).attn && !rt(s.id).attn!.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
-  if (!isLive(s.id) && isAgent(s.kind) && canRun(s)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { sep: true })
+  if (rt(s.id).attn && !rt(s.id).attn!.acked) items.push({ label: tr('Acknowledge'), run: () => acknowledge(s.id) }, { sep: true })
+  if (!isLive(s.id) && isAgent(s.kind) && canRun(s)) items.push({ label: tr('Resume Conversation'), run: () => resume(s.id) }, { sep: true })
   if (isAgent(s.kind) && canRun(s)) items.push(...await sessionLaunch(s), { sep: true })
   items.push(sessionTheme(s), { sep: true }, muteItem(s))
   return items
@@ -653,21 +655,21 @@ async function tabMenu(c: Canvas, g: Group, v: View): Promise<MenuItem[]> {
   if (v.t === 's') {
     const s = sess(v.sid)
     if (s) items.push(...await sessionItems(s))
-    items.push({ label: 'Hide', key: keyLabel('hidePane'), run: () => closeTab(c, key) })
+    items.push({ label: tr('Hide'), key: keyLabel('hidePane'), run: () => closeTab(c, key) })
   } else {
-    if (v.pre) items.push({ label: 'Keep Open', run: () => { v.pre = false; save(); invalidate('canvas') } })
+    if (v.pre) items.push({ label: tr('Keep Open'), run: () => { v.pre = false; save(); invalidate('canvas') } })
     items.push(
-      { label: 'Copy Path', run: () => copyPath(v.root, v.path) },
-      { label: 'Copy Relative Path', run: () => copyPath(v.root, v.path, true) },
+      { label: tr('Copy Path'), run: () => copyPath(v.root, v.path) },
+      { label: tr('Copy Relative Path'), run: () => copyPath(v.root, v.path, true) },
       ...(local(v.root) || (!boot.web && v.root === '/') ? [
-        { label: `Reveal in ${fileManager}`, run: () => rpc('reveal', { path: absPath(v.root, v.path) }) },
-        { label: 'Open in Editor', run: () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor }) }] : []),
+        { label: tr('Reveal in {fileManager}'), run: () => rpc('reveal', { path: absPath(v.root, v.path) }) },
+        { label: tr('Open in Editor'), run: () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor }) }] : []),
       { sep: true },
-      { label: 'Close', run: () => closeTab(c, key) },
+      { label: tr('Close'), run: () => closeTab(c, key) },
     )
   }
   items.push(
-    { label: 'Close Other Tabs', disabled: g.tabs.length < 2, run: () => { for (const t of [...g.tabs]) if (vkey(t) !== key) closeTab(c, vkey(t)) } },
+    { label: tr('Close Other Tabs'), disabled: g.tabs.length < 2, run: () => { for (const t of [...g.tabs]) if (vkey(t) !== key) closeTab(c, vkey(t)) } },
   )
   return items
 }
@@ -833,8 +835,8 @@ function hit(x: number, y: number, drop: HTMLElement, caret: HTMLElement): Targe
     width: rect.width - inset * 2 + 'px', height: rect.height - inset * 2 + 'px',
   })
   const lbl = drop.querySelector('.lbl') as HTMLElement
-  const sz = side ? (side === 'left' || side === 'right' ? `${Math.round(rect.width)} px wide` : `${Math.round(rect.height)} px tall`) : ''
-  lbl.textContent = tight ? 'Add as tab · not enough room to split' : side ? `Split ${side === 'top' ? 'above' : side === 'bottom' ? 'below' : side} · ${sz}` : 'Add as tab'
+  const sz = side ? (side === 'left' || side === 'right' ? tr('{n} px wide', { n: Math.round(rect.width) }) : tr('{n} px tall', { n: Math.round(rect.height) })) : ''
+  lbl.textContent = tight ? tr('Add as tab · not enough room to split') : side ? `${side === 'top' ? tr('Split above') : side === 'bottom' ? tr('Split below') : side === 'left' ? tr('Split left') : tr('Split right')} · ${sz}` : tr('Add as tab')
   return { gid, side, tight }
 }
 

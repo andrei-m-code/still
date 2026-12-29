@@ -1,5 +1,7 @@
 // The only door to the native side. Requests return promises; fire-and-forget messages carry input.
 
+import { hear } from './lang'
+
 export interface Boot {
   ws: string; home: string; worker: string; runs: string; shell: string; version: string; debug?: boolean
   /** Set by the app for Windows and Linux (desktop/): the system, its build number, and where images load from. */
@@ -7,6 +9,8 @@ export interface Boot {
   /** Set by the page still-server serves (web/): there is no computer of one's own behind it, only the server.
    *  `os` then says which system the visitor's keys are of. */
   web?: boolean
+  /** The system's languages, the preferred one first, where the page can't tell by itself (lang.ts). */
+  langs?: string[]
 }
 
 const w = window as any
@@ -17,19 +21,23 @@ export const windows = boot.os === 'windows'
 export const pc = windows || boot.os === 'linux'
 /** Whether Still can hold off this computer's sleep: a browser can't, and on Linux it isn't there yet. */
 export const keepsAwake = !boot.web && boot.os !== 'linux'
-/** What this system calls its file browser and itself. */
-export const fileManager = windows ? 'File Explorer' : pc ? 'Files' : 'Finder'
 /** Whether this is the phone app (mobile/), on iOS or Android: Still Connect alone, on a touch screen. */
 export const mobile = boot.os === 'ios' || boot.os === 'android'
+/** What this computer is called in a text (`{computer}`, words.ts). */
 export const computer = boot.web ? 'browser' : windows ? 'PC' : pc ? 'computer' : mobile ? 'device' : 'Mac'
 /** Whether an event holds the system's own modifier: ⌘ on the Mac, Ctrl elsewhere (AltGr reads as Ctrl+Alt). */
 export const mod = (e: MouseEvent | KeyboardEvent): boolean => (pc ? e.ctrlKey && !e.altKey : e.metaKey)
 
 const handlers = w.__STILL_HOST__ ?? w.webkit?.messageHandlers
 
+/** Why something failed comes in English, and is given in the language of the moment. `said` is what came. */
 export function rpc<T = any>(m: string, a: Record<string, unknown> = {}): Promise<T> {
   if (!handlers?.rpc) return Promise.reject(new Error('Native bridge unavailable'))
-  return handlers.rpc.postMessage({ m, a }).then((r: string | null) => (r == null ? null : JSON.parse(r)))
+  return handlers.rpc.postMessage({ m, a }).then((r: string | null) => {
+    const v = r == null ? null : JSON.parse(r)
+    if (typeof v?.error === 'string') v.error = hear(v.error)
+    return v
+  }, (e: Error) => { throw Object.assign(new Error(hear(e)), { said: e.message }) })
 }
 
 export function send(m: string, a: Record<string, unknown> = {}): void {

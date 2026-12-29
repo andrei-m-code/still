@@ -6,6 +6,7 @@ import { bubble } from './faces'
 import { button, card, field, note, row } from './form'
 import { type Host, ws } from './store'
 import { h, toast } from './ui'
+import { tr, type Constant } from './words'
 
 /** The servers there is an account to see on: the one that served this page, or those that answer. */
 export const accountHosts = (): Host[] => Object.values(ws.hosts ?? {}).filter(x => !x.off && (boot.web || isOnline(x.id)))
@@ -23,7 +24,7 @@ export const failed = (e: unknown): void => toast(String((e as Error)?.message ?
 interface Account { person: string; login: string; name: string; email: string; avatar: string; admin: boolean; fingerprint: string }
 
 export function accountPage(host: string): HTMLElement {
-  const page = h('div', null, note('Loading…'))
+  const page = h('div', null, note(tr('Loading…')))
   const load = async () => {
     let a: Account
     try { a = await rpc<Account>('account', { host }) } catch (e) { page.replaceChildren(note(String((e as Error).message))); return }
@@ -38,58 +39,58 @@ function sections(host: string, a: Account, load: () => Promise<void>): HTMLElem
     try { await rpc('account.update', { host, ...patch }) } catch (e) { failed(e) }
     await load()
   }
-  const name = field('As your team sees you', a.name), email = field('Optional', a.email)
+  const name = field(tr('As your team sees you'), a.name), email = field(tr('Optional'), a.email)
   name.addEventListener('change', () => void update({ name: name.value.trim() }))
   email.addEventListener('change', () => void update({ email: email.value.trim() }))
 
   const picture = h('section', null, h('div', { class: 'set-card' },
     h('div', { class: 'set acct-head' },
       bubble(a.name, a.person, a.avatar, '', 'huge'),
-      h('label', null, a.name, h('small', null, [a.login, a.admin ? 'Super admin' : ''].filter(Boolean).join(' · ') || 'No login yet')),
-      button('Upload Picture…', () => choosePicture(avatar => void update({ avatar }))),
-      a.avatar ? button('Remove', () => void update({ avatar: '' })) : null),
-    h('div', { class: 'set acct-presets', role: 'group', 'aria-label': 'Pictures to pick from' },
+      h('label', null, a.name, h('small', null, [a.login, a.admin ? tr('Super admin') : ''].filter(Boolean).join(' · ') || tr('No login yet'))),
+      button(tr('Upload Picture…'), () => choosePicture(avatar => void update({ avatar }))),
+      a.avatar ? button(tr('Remove'), () => void update({ avatar: '' })) : null),
+    h('div', { class: 'set acct-presets', role: 'group', 'aria-label': tr('Pictures to pick from') },
       presets().map((url, i) => h('button', {
-        class: 'preset' + (url === a.avatar ? ' on' : ''), title: PRESETS[i][0], 'aria-label': PRESETS[i][0], 'aria-pressed': String(url === a.avatar),
+        class: 'preset' + (url === a.avatar ? ' on' : ''), title: tr(PRESETS[i][0]), 'aria-label': tr(PRESETS[i][0]), 'aria-pressed': String(url === a.avatar),
         style: `background-image:url("${url}")`, onclick: () => void update({ avatar: url }),
       })))))
 
   // Signing in: someone who came by an invite has no login yet and picks one.
-  const login = field('e.g. ann', a.login), old = field('Current password', '', false, 'password'), next = field('At least 8 characters', '', false, 'password')
-  const change = button(a.login ? 'Change Password' : 'Set Password', async () => {
+  const login = field(tr('e.g. ann'), a.login), old = field(tr('Current password'), '', false, 'password'), next = field(tr('At least 8 characters'), '', false, 'password')
+  const change = button(a.login ? tr('Change Password') : tr('Set Password'), async () => {
     change.disabled = true
     try {
       await rpc('account.password', { host, login: login.value.trim(), old: old.value, new: next.value })
-      toast(a.login ? 'Password changed.' : 'You can sign in with it now.')
+      toast(a.login ? tr('Password changed.') : tr('You can sign in with it now.'))
       await load()
     } catch (e) { failed(e) }
     change.disabled = false
   }, true)
   next.addEventListener('keydown', e => { if (e.key === 'Enter') change.click() })
-  const signin = card('Sign-in',
-    a.login ? row('Login', null, h('span', { class: 'dim mono' }, a.login)) : row('Login', 'What you sign in with, in a browser or the Still app.', login),
-    a.login ? row('Current password', null, old) : null,
-    row('New password', a.login ? 'Changing it signs your other devices out.' : null, next),
+  const signin = card(tr('Sign-in'),
+    a.login ? row(tr('Login'), null, h('span', { class: 'dim mono' }, a.login)) : row(tr('Login'), tr('What you sign in with, in a browser or the Still app.'), login),
+    a.login ? row(tr('Current password'), null, old) : null,
+    row(tr('New password'), a.login ? tr('Changing it signs your other devices out.') : null, next),
     row('', null, change))
 
   const link = h('div', { class: 'set col', hidden: true })
-  const apps = card('Still apps',
-    row('Add your computer or phone', 'A link for the Still app: paste it under Join in Settings › Connect, or on a phone. It works once, within a week.',
-      button('Make Link', async () => {
+  const apps = card(tr('Still apps'),
+    row(tr('Add your computer or phone'), tr('A link for the Still app: paste it under Join in Settings › Connect, or on a phone. It works once, within a week.'),
+      button(tr('Make Link'), async () => {
         try {
           const r = await rpc<{ link: string }>('account.link', { host })
           const url = field('', r.link, true)
           url.readOnly = true
-          link.replaceChildren(h('div', { class: 'acct-link' }, url, button('Copy', () => void rpc('clip.write', { text: r.link }).then(() => toast('Link copied.'), failed))))
+          link.replaceChildren(h('div', { class: 'acct-link' }, url, button(tr('Copy'), () => void rpc('clip.write', { text: r.link }).then(() => toast(tr('Link copied.')), failed))))
           link.hidden = false
           url.select()
         } catch (e) { failed(e) }
       })),
     link,
-    row('Server fingerprint', 'An app that signs in with a password shows this before it does. They should match.', h('span', { class: 'mono fingerprint' }, a.fingerprint)),
-    boot.web ? row('Sign out', 'This browser forgets its key to the server.', button('Sign Out', () => void rpc('web.signout').catch(failed))) : null)
+    row(tr('Server fingerprint'), tr('An app that signs in with a password shows this before it does. They should match.'), h('span', { class: 'mono fingerprint' }, a.fingerprint)),
+    boot.web ? row(tr('Sign out'), tr('This browser forgets its key to the server.'), button(tr('Sign Out'), () => void rpc('web.signout').catch(failed))) : null)
 
-  return [picture, card('Profile', row('Name', null, name), row('Email', 'Goes on the commits you make on the server.', email)), signin, apps]
+  return [picture, card(tr('Profile'), row(tr('Name'), null, name), row(tr('Email'), tr('Goes on the commits you make on the server.'), email)), signin, apps]
 }
 
 // ------------------------------------------------------------ pictures
@@ -112,7 +113,7 @@ function choosePicture(done: (url: string) => void): void {
       g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, SIZE, SIZE)
       img.close()
       done(g.canvas.toDataURL('image/jpeg', .86))
-    } catch { toast('That picture can’t be read.', true) }
+    } catch { toast(tr('That picture can’t be read.'), true) }
   })
   input.click()
 }
@@ -131,7 +132,7 @@ const line = (g: G, d: string, color: string, width: number) => { g.strokeStyle 
 const eyes = (g: G, y: number, gap: number, r = 4.5, color = INK) => { disc(g, 48 - gap, y, r, color); disc(g, 48 + gap, y, r, color) }
 
 /** Pictures of Still's own, for someone who would rather not be a photo or two letters. */
-const PRESETS: [string, string, (g: G) => void][] = [
+const PRESETS: [Constant, string, (g: G) => void][] = [
   ['Cat', '#e8915a', g => { shape(g, 'M20 62 22 18 44 34ZM76 62 74 18 52 34Z', '#fff6ee'); disc(g, 48, 57, 30, '#fff6ee', 27); eyes(g, 53, 12); shape(g, 'M43 63h10l-5 6z', '#d9646b') }],
   ['Owl', '#5d6fa8', g => { shape(g, 'M20 22 36 30H60L76 22V60a28 28 0 0 1-56 0Z', '#f4f0e6'); disc(g, 35, 47, 12, '#fff'); disc(g, 61, 47, 12, '#fff'); eyes(g, 47, 13, 6); shape(g, 'M42 58h12l-6 11z', '#e2a33c') }],
   ['Frog', '#4f9d78', g => { disc(g, 30, 36, 14, '#d7f0c9'); disc(g, 66, 36, 14, '#d7f0c9'); disc(g, 48, 61, 32, '#d7f0c9', 24); eyes(g, 35, 18, 6); line(g, 'M34 63q14 11 28 0', INK, 4) }],

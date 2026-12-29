@@ -6,7 +6,7 @@ import {
   changeFolder, dropProject,
   unwake, wake,
 } from './actions'
-import { boot, rpc, fileManager } from './bridge'
+import { boot, rpc } from './bridge'
 import { accountHost } from './account'
 import { stopSharing } from './admin'
 import { bubble, face, lookers, ownerFace } from './faces'
@@ -27,6 +27,8 @@ import {
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo, toast } from './ui'
 import { openSettings } from './settings'
 import { dropDocs } from './views'
+import { locale, sentences } from './lang'
+import { tr, type Constant } from './words'
 
 const sb = () => document.getElementById('sidebar')!
 let bodyEl: HTMLElement
@@ -36,7 +38,7 @@ let modesEl: HTMLElement
 export function buildSidebar(): void {
   const s = sb()
   modesEl = h('div', { class: 'seg sb-modes', role: 'tablist' })
-  sessionsEl = h('div', { class: 'sess-list', role: 'listbox', 'aria-label': 'Sessions' })
+  sessionsEl = h('div', { class: 'sess-list', role: 'listbox', 'aria-label': tr('Sessions') })
   bodyEl = h('div', { class: 'sb-body' })
   usageEl = h('div', { class: 'usage', hidden: true })
   // Right-click picks which limits show, without a trip to Settings.
@@ -45,11 +47,11 @@ export function buildSidebar(): void {
     closeUsage()
     const pick = (label: string, key: string): MenuItem => ({ label, checked: shown(key), run: () => { setShown(key, !shown(key)); save(); invalidate('usage') } })
     void popup([
-      pick('Claude Session', 'usage.claude.session'), pick('Claude Week', 'usage.claude.week'),
-      pick('Codex Session', 'usage.codex.session'), pick('Codex Week', 'usage.codex.week'),
-      pick('Antigravity Session', 'usage.agy.session'), pick('Antigravity Week', 'usage.agy.week'),
+      pick(tr('Claude Session'), 'usage.claude.session'), pick(tr('Claude Week'), 'usage.claude.week'),
+      pick(tr('Codex Session'), 'usage.codex.session'), pick(tr('Codex Week'), 'usage.codex.week'),
+      pick(tr('Antigravity Session'), 'usage.agy.session'), pick(tr('Antigravity Week'), 'usage.agy.week'),
       { sep: true },
-      { label: 'Set Up Usage View…', run: () => openSettings('sidebar', 'Claude session') },
+      { label: tr('Set Up Usage View…'), run: () => openSettings('sidebar', tr('Claude session')) },
     ], e.clientX, e.clientY)
   })
   s.replaceChildren(
@@ -79,8 +81,8 @@ function renderUsage(): void {
   const now = Date.now()
   // Codex's limits stay once it has been used here, with or without a session of it now. Settings hides them.
   const codex = ws.codexUsage
-  const group = (name: string, glyph: string, key: Who, u: typeof ws.usage, of = '') => {
-    const rows = ([['Session', 'session', SESSION], ['Week', 'week', WEEK]] as const).flatMap(([label, k, len]) => {
+  const group = (name: string, glyph: string, key: Who, u: typeof ws.usage, of?: Constant) => {
+    const rows = ([[tr('Session'), 'session', SESSION], [tr('Week'), 'week', WEEK]] as const).flatMap(([label, k, len]) => {
       const w = shown(`usage.${key}.${k}`) ? u?.[k] : undefined
       return w ? [usageRow(label, w, now, len)] : []
     })
@@ -89,7 +91,8 @@ function renderUsage(): void {
     const held = resetsOf(key, now), spare = held.reduce((n, r) => n + r.left, 0), first = Math.min(...held.map(r => r.until ?? Infinity))
     const dot = held.some(r => worth(key, r, now))
     return rows.length ? [h('div', { class: 'usage-group' + (usageWho === key && usagePop ? ' open' : ''), 'data-who': key, onclick: () => void toggleUsage(key),
-      title: `Show ${name} usage details` + (of ? `\n${of}: the nearest of its limits` : '') + (spare ? `\n${spare} limit ${spare > 1 ? 'resets' : 'reset'} available` + (isFinite(first) ? `, ${timeLeft(first - now)} left on the first` : '') : '') },
+      title: [tr('Show {name} usage details', { name }), of ? tr('{of}: the nearest of its limits', { of: tr(of) }) : '',
+        !spare ? '' : isFinite(first) ? tr('{n} limit {n#reset|resets} available, {left} left on the first', { n: spare, left: timeLeft(first - now) }) : tr('{n} limit {n#reset|resets} available', { n: spare })].filter(Boolean).join('\n') },
       h('span', { class: 'usage-who' + (dot ? ' spare' : ''), 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows))] : []
   }
   const agy = nearest(ws.agyUsage, now)
@@ -117,20 +120,20 @@ function worth(who: Who, r: LimitReset, now: number): boolean {
 /** How long is left, the way one would say it: 45 min, 2 hrs, 3 days, 2 months. Rounded down, so it never promises more. */
 const timeLeft = (ms: number) => {
   const m = Math.floor(ms / 60_000), hr = Math.floor(m / 60), d = Math.floor(hr / 24)
-  return m < 60 ? `${Math.max(1, m)} min` : hr < 24 ? `${hr} ${hr === 1 ? 'hr' : 'hrs'}` : d < 60 ? `${d} ${d === 1 ? 'day' : 'days'}` : `${Math.floor(d / 30)} months`
+  return m < 60 ? tr('{n} min', { n: Math.max(1, m) }) : hr < 24 ? tr('{n} {n#hr|hrs}', { n: hr }) : d < 60 ? tr('{n} {n#day|days}', { n: d }) : tr('{n} {n#month|months}', { n: Math.floor(d / 30) })
 }
 /** The moment itself, with its time zone: Fri, Dec 25, 2:59 AM EST. The year is said only when it is far off. */
-const exactTime = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...(t - Date.now() > 300 * 86400_000 ? { year: 'numeric' } : {}), hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
-const longDate = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const exactTime = (t: number) => new Date(t).toLocaleString(locale(), { weekday: 'short', month: 'short', day: 'numeric', ...(t - Date.now() > 300 * 86400_000 ? { year: 'numeric' } : {}), hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+const longDate = (t: number) => new Date(t).toLocaleString(locale(), { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-const money = (v: number, currency: string) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(v) } catch { return `${v.toFixed(2)} ${currency}` } }
+const money = (v: number, currency: string) => { try { return new Intl.NumberFormat(locale(), { style: 'currency', currency }).format(v) } catch { return `${v.toFixed(2)} ${currency}` } }
 const extraPct = (x: ExtraUsage) => clampPct(x.pct ?? (x.limit ? x.used / x.limit * 100 : 0))
-const extraText = (x: ExtraUsage) => (x.limit ? `${money(x.used, x.currency)} of ${money(x.limit, x.currency)}` : `${money(x.used, x.currency)} spent`)
+const extraText = (x: ExtraUsage) => (x.limit ? tr('{used} of {limit}', { used: money(x.used, x.currency), limit: money(x.limit, x.currency) }) : tr('{used} spent', { used: money(x.used, x.currency) }))
 
 function extraRow(x: ExtraUsage): HTMLElement {
   const pct = extraPct(x)
-  return h('div', { class: 'usage-row' + heat(pct), title: 'Extra usage this month, paid for past your limits' },
-    h('div', { class: 'usage-line' }, h('span', { class: 'usage-label' }, 'Extra'), h('span', { class: 'usage-reset' }, extraText(x)), h('span', { class: 'usage-pct' }, x.limit ? `${pct}%` : '')),
+  return h('div', { class: 'usage-row' + heat(pct), title: tr('Extra usage this month, paid for past your limits') },
+    h('div', { class: 'usage-line' }, h('span', { class: 'usage-label' }, tr('Extra')), h('span', { class: 'usage-reset' }, extraText(x)), h('span', { class: 'usage-pct' }, x.limit ? `${pct}%` : '')),
     x.limit ? h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })) : null)
 }
 
@@ -167,7 +170,7 @@ async function toggleUsage(who: Who): Promise<void> {
   const g = groupEl(who)
   if (usagePop || usageWho !== who || !g) return
   const r = g.getBoundingClientRect()
-  usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': 'Usage limits', style: { left: `${r.left + 8}px`, bottom: `${innerHeight - r.top + 8}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } },
+  usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': tr('Usage limits'), style: { left: `${r.left + 8}px`, bottom: `${innerHeight - r.top + 8}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } },
     ...detail(who, d))
   document.body.append(usagePop)
   g.classList.add('open')
@@ -181,7 +184,7 @@ async function toggleUsage(who: Who): Promise<void> {
 
 /** Opens the usage details, from search. */
 export function showUsage(): void {
-  if (!usageOn('claude') && !usageOn('codex') && !usageOn('agy')) { openSettings('sidebar', 'Claude session'); return }
+  if (!usageOn('claude') && !usageOn('codex') && !usageOn('agy')) { openSettings('sidebar', tr('Claude session')); return }
   if (ws.sidebar.hidden) toggleSidebar()
   if (!usagePop) requestAnimationFrame(() => { const g = usageEl.querySelector<HTMLElement>('.usage-group'); if (g) void toggleUsage(g.dataset.who as Who) })
 }
@@ -197,14 +200,14 @@ async function reloadUsage(): Promise<void> {
 }
 
 /** The agent, a way out to its account on the web, where the plan, the limits and the resets are managed, and Refresh. */
-const upopHead = (name: string, glyph: string, at: number, url: string, page = 'Account') => h('div', { class: 'upop-head' }, icon(glyph), h('span', null, name),
+const upopHead = (name: string, glyph: string, at: number, url: string, page = tr('Account')) => h('div', { class: 'upop-head' }, icon(glyph), h('span', null, name),
   h('button', { class: 'upop-acct', title: url.replace('https://', ''), onclick: () => { void rpc('open.url', { url }); closeUsage() } }, icon('open'), page),
-  ibtn('refresh', at ? `Refresh · updated ${timeAgo(at)}` : 'Refresh', () => void reloadUsage()))
+  ibtn('refresh', at ? tr('Refresh · updated {ago}', { ago: timeAgo(at) }) : tr('Refresh'), () => void reloadUsage()))
 
 /** A titled part of the details. `side` sits at the right of the title: as a rule, when its limits reset. */
 const usec = (title: string, side: string, tip: string, ...kids: (HTMLElement | null)[]) => h('div', { class: 'upop-sec' },
   h('div', { class: 'upop-sec-h' }, h('span', null, title), side ? h('span', { class: 'upop-side', ...(tip ? { title: tip } : {}) }, side) : null), ...kids)
-const weekDay = (resets: number, now: number) => (resets > now ? `Day ${Math.min(7, Math.floor(passed(resets, WEEK, now) / 100 * 7) + 1)} of 7` : '')
+const weekDay = (resets: number, now: number) => (resets > now ? tr('Day {n} of 7', { n: Math.min(7, Math.floor(passed(resets, WEEK, now) / 100 * 7) + 1) }) : '')
 
 /** The limit resets an agent holds, set apart at the top: one line each, with the day it must be used by.
  *  Claude Code saves its own only now and then, so they may be an older reading: the tooltip says how old. */
@@ -217,16 +220,16 @@ function resetsCard(who: 'claude' | 'codex', now: number): HTMLElement | null {
   // "New model launch: one Fable reset…" is named by what it is, not by what it was given for.
   const short = (name: string) => { const t = name.slice(name.indexOf(': ') + 1).trim() || name; return t[0].toUpperCase() + t.slice(1) }
   return h('div', { class: 'ureset-card' },
-    h('div', { class: 'ureset-h', ...(counted ? { title: 'One taken off since usage went back. Claude Code hasn’t reported its list since.' }
-      : now - seen > 600_000 ? { title: `As ${who === 'claude' ? 'Claude Code' : 'Codex'} last reported, ${timeAgo(seen)}` } : {}) },
-      icon('gift'), `${n} limit ${n > 1 ? 'resets' : 'reset'} available`),
+    h('div', { class: 'ureset-h', ...(counted ? { title: tr('One taken off since usage went back. Claude Code hasn’t reported its list since.') }
+      : now - seen > 600_000 ? { title: tr('As {agent} last reported, {ago}', { agent: who === 'claude' ? 'Claude Code' : 'Codex', ago: timeAgo(seen) }) } : {}) },
+      icon('gift'), tr('{n} limit {n#reset|resets} available', { n })),
     ...list.map(r => {
       const ms = r.until ? r.until - now : Infinity
       // Hover says which reset it is in full, and the moment it expires.
-      const more = [r.until ? `Expires ${exactTime(r.until)}` : '', r.left > 1 ? `${r.left} uses left` : '', r.usable === false ? 'Not usable right now' : ''].filter(Boolean)
+      const more = [r.until ? tr('Expires {when}', { when: exactTime(r.until) }) : '', r.left > 1 ? tr('{n} {n#use|uses} left', { n: r.left }) : '', r.usable === false ? tr('Not usable right now') : ''].filter(Boolean)
       return h('div', { class: 'ureset' + (r.usable === false ? ' off' : ms < 3600_000 ? ' last' : ms < 86400_000 ? ' soon' : '') },
         h('span', { class: 'ureset-name' }, short(r.name) + (r.left > 1 ? ` ×${r.left}` : '')),
-        r.until ? h('span', { class: 'ureset-by' }, `${timeLeft(ms)} left`) : null,
+        r.until ? h('span', { class: 'ureset-by' }, tr('{time} left', { time: timeLeft(ms) })) : null,
         h('span', { class: 'ureset-tip', role: 'tooltip' }, h('b', null, r.name), ...more.map(l => h('span', null, l))))
     }))
 }
@@ -247,8 +250,8 @@ function codexDetail(): HTMLElement[] {
   const chart = ws.codexUsageLog ? burnup(now, ws.codexUsageLog) : null
   const out: (HTMLElement | null)[] = [upopHead('Codex', 'codex', x?.at ?? 0, 'https://chatgpt.com/settings/usage'),
     resetsCard('codex', now),
-    x?.session ? usec('Current session', resetsText(x.session.resets, now), '', usageItem('All models', x.session.pct, x.session.resets, SESSION, now)) : null,
-    x?.week ? usec('Weekly limit', resetsText(x.week.resets, now), weekDay(x.week.resets, now), usageItem('All models', x.week.pct, x.week.resets, WEEK, now)) : null,
+    x?.session ? usec(tr('Current session'), resetsText(x.session.resets, now), '', usageItem(tr('All models'), x.session.pct, x.session.resets, SESSION, now)) : null,
+    x?.week ? usec(tr('Weekly limit'), resetsText(x.week.resets, now), weekDay(x.week.resets, now), usageItem(tr('All models'), x.week.pct, x.week.resets, WEEK, now)) : null,
     chart ? chartSec(chart) : null,
   ]
   // The first time, the week so far is read from Codex's own records, then drawn.
@@ -259,13 +262,13 @@ function codexDetail(): HTMLElement[] {
 /** Antigravity's limits: Google's models share one pair, the other makers' another, each with its week's chart. */
 function agyDetail(): HTMLElement[] {
   const u = ws.agyUsage, now = Date.now()
-  const out = [upopHead('Antigravity', 'agy', u?.at ?? 0, 'https://antigravity.google/docs/plans', 'Plans')]
+  const out = [upopHead('Antigravity', 'agy', u?.at ?? 0, 'https://antigravity.google/docs/plans', tr('Plans'))]
   for (const [k, name] of GROUPS) {
     const g = u?.[k]
     if (!g) continue
     const item = (label: string, w: UsageWindow | undefined, len: number) => w
-      ? usageItem(label, w.pct, w.resets || undefined, len, now, w.resets > now ? resetsText(w.resets, now) : w.resets ? undefined : 'Nothing used') : null
-    out.push(usec(name, '', '', item('Current session', g.session, SESSION), item('Week', g.week, WEEK)))
+      ? usageItem(label, w.pct, w.resets || undefined, len, now, w.resets > now ? resetsText(w.resets, now) : w.resets ? undefined : tr('Nothing used')) : null
+    out.push(usec(tr(name), '', '', item(tr('Current session'), g.session, SESSION), item(tr('Week'), g.week, WEEK)))
     // A chart for a week that something was used in.
     const log = k === 'gemini' ? ws.agyUsageLog : ws.agyOtherLog
     const chart = g.week?.pct && log ? burnup(now, log) : null
@@ -285,19 +288,19 @@ function usageDetail(d: UsageDetail | null): HTMLElement[] {
   const spare = resetsCard('claude', now)
   if (spare) out.push(spare)
 
-  if (u?.session) out.push(usec('Current session', resetsText(u.session.resets, now), '', item('All models', u.session.pct, u.session.resets, SESSION)))
+  if (u?.session) out.push(usec(tr('Current session'), resetsText(u.session.resets, now), '', item(tr('All models'), u.session.pct, u.session.resets, SESSION)))
 
   const weekly = d?.limits?.filter(l => l.group === 'weekly').length ? d.limits.filter(l => l.group === 'weekly')
     : u?.week ? [{ kind: 'weekly_all', group: 'weekly', pct: u.week.pct, resets: u.week.resets } as UsageLimit] : []
   if (weekly.length) {
     const resets = weekly.find(l => l.resets && l.resets > now)?.resets
-    out.push(usec('Weekly limits', resets ? resetsText(resets, now) : '', resets ? weekDay(resets, now) : '',
+    out.push(usec(tr('Weekly limits'), resets ? resetsText(resets, now) : '', resets ? weekDay(resets, now) : '',
       ...weekly.map(l => {
         const all = l.kind === 'weekly_all'
         const w = all && live && u?.week ? u.week : l
-        return item(all ? 'All models' : l.name ?? l.kind.replace(/_/g, ' '), w.pct, w.resets, WEEK,
+        return item(all ? tr('All models') : l.name ?? l.kind.replace(/_/g, ' '), w.pct, w.resets, WEEK,
           // A model's own limit usually resets with the weekly one; say only what's different about it.
-          all ? undefined : [l.allowance ? `Up to ${Math.round(l.allowance)}% of weekly` : '', l.resets && l.resets !== resets ? lower(resetsText(l.resets, now)) : '']
+          all ? undefined : [l.allowance ? tr('Up to {n}% of weekly', { n: Math.round(l.allowance) }) : '', l.resets && l.resets !== resets ? lower(resetsText(l.resets, now)) : '']
             .filter(Boolean).join(' · ') || undefined)
       })))
   }
@@ -306,9 +309,9 @@ function usageDetail(d: UsageDetail | null): HTMLElement[] {
   const x = u?.extra
   if (x) {
     const pct = extraPct(x)
-    out.push(usec('Extra usage', x.limit ? extraText(x) : 'No monthly cap', 'Paid for past your limits',
+    out.push(usec(tr('Extra usage'), x.limit ? extraText(x) : tr('No monthly cap'), tr('Paid for past your limits'),
       h('div', { class: 'uitem' + heat(pct) },
-        h('div', { class: 'uitem-top' }, h('span', { class: 'uitem-name' }, 'This month'), h('span', { class: 'uitem-pct' }, x.limit ? `${pct}%` : money(x.used, x.currency))),
+        h('div', { class: 'uitem-top' }, h('span', { class: 'uitem-name' }, tr('This month')), h('span', { class: 'uitem-pct' }, x.limit ? `${pct}%` : money(x.used, x.currency))),
         x.limit ? h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })) : null)))
   }
 
@@ -335,13 +338,13 @@ function burnup(now: number, log = ws.usageLog): HTMLElement | null {
   const known = (pts: Pts): Pts => [...pts, [now, pts[pts.length - 1][1]]] // flat from the last reading to now
   const guess = (pts: Pts) => `<path class="ub-guess${pts === model ? ' m' : ''}" d="${line([[start, 0], pts[0]])}"/>`
   const day = 86400_000
-  const days = Array.from({ length: 7 }, (_, i) => `<text class="ub-ax" x="${x(start + (i + .5) * day).toFixed(1)}" y="${CH + 13}" text-anchor="middle">${new Date(start + (i + .5) * day).toLocaleString(undefined, { weekday: 'short' })}</text>`).join('')
+  const days = Array.from({ length: 7 }, (_, i) => `<text class="ub-ax" x="${x(start + (i + .5) * day).toFixed(1)}" y="${CH + 13}" text-anchor="middle">${new Date(start + (i + .5) * day).toLocaleString(locale(), { weekday: 'short' })}</text>`).join('')
   const a = known(all), m = model.length ? known(model) : null
   // Where use went back by much, a limit reset was used: named beside the top of the drop, once per moment.
   const dropsOf = (pts: Pts) => pts.flatMap((p, i) => (i > 0 && pts[i - 1][1] - p[1] >= 15 ? [[p[0], pts[i - 1][1]] as [number, number]] : []))
   const falls = [...dropsOf(all), ...dropsOf(model)]
     .filter((d, i, l) => !l.slice(0, i).some(e => Math.abs(e[0] - d[0]) < 3600_000))
-    .map(d => { const cx = x(d[0]), edge = cx > CW - 30; return `<text class="ub-ax" x="${(edge ? cx : cx + 4).toFixed(1)}" y="${(y(d[1]) + (edge ? -4 : 8)).toFixed(1)}" text-anchor="${edge ? 'end' : 'start'}">reset</text>` }).join('')
+    .map(d => { const cx = x(d[0]), edge = cx > CW - 30; return `<text class="ub-ax" x="${(edge ? cx : cx + 4).toFixed(1)}" y="${(y(d[1]) + (edge ? -4 : 8)).toFixed(1)}" text-anchor="${edge ? 'end' : 'start'}">${tr('reset~chart')}</text>` }).join('')
   const svg = `<svg width="${CW}" height="${CH + 18}" viewBox="0 0 ${CW} ${CH + 18}" aria-hidden="true">`
     + [0, 50, 100].map(p => `<line class="ub-grid" x1="0" x2="${CW}" y1="${y(p)}" y2="${y(p)}"/>`).join('')
     + `<text class="ub-ax" x="0" y="${y(100) - 3}">100%</text><text class="ub-ax" x="0" y="${y(50) - 3}">50%</text>` + days
@@ -351,7 +354,7 @@ function burnup(now: number, log = ws.usageLog): HTMLElement | null {
     + `<path class="ub-all" d="${line(a)}"/>` + falls
     + `<circle class="ub-dot" cx="${x(now).toFixed(1)}" cy="${y(a[a.length - 1][1]).toFixed(1)}" r="4"/>`
     + `<line class="ub-x" x1="0" x2="0" y1="${CTOP - 4}" y2="${y(0)}" visibility="hidden"/></svg>`
-  const box = h('div', { class: 'ub', role: 'img', 'aria-label': `This week: all models at ${clampPct(a[a.length - 1][1])}%, even pace ${Math.round(passed(end, WEEK, now))}%` })
+  const box = h('div', { class: 'ub', role: 'img', 'aria-label': tr('This week: all models at {used}%, even pace {pace}%', { used: clampPct(a[a.length - 1][1]), pace: Math.round(passed(end, WEEK, now)) }) })
   box.innerHTML = svg
   const tip = h('div', { class: 'ub-tip', hidden: true })
   box.append(tip)
@@ -374,7 +377,7 @@ function burnup(now: number, log = ws.usageLog): HTMLElement | null {
     const row = (key: string, name: string, v: number | null) =>
       h('div', { class: 'ub-row' }, h('i', { class: 'ub-k ' + key }), h('span', null, name), h('b', null, v === null ? '—' : `${clampPct(v)}%`))
     tip.replaceChildren(h('div', { class: 'ub-when' }, longDate(t)),
-      row('all', 'All models', at(a, t)), ...(m ? [row('m', log.name ?? 'Model', at(m, t))] : []), row('p', 'Even pace', passed(end, WEEK, t)))
+      row('all', tr('All models'), at(a, t)), ...(m ? [row('m', log.name ?? tr('Model'), at(m, t))] : []), row('p', tr('Even pace'), passed(end, WEEK, t)))
     tip.hidden = false
     const left = x(t) + 10, w = tip.offsetWidth
     tip.style.left = `${left + w > CW ? x(t) - 10 - w : left}px`
@@ -383,13 +386,13 @@ function burnup(now: number, log = ws.usageLog): HTMLElement | null {
 
   const key = (k: string, name: string) => h('span', null, h('i', { class: 'ub-k ' + k }), name)
   const el = h('div', { class: 'ub-wrap' }, box,
-    h('div', { class: 'ub-leg' }, key('all', 'All models'), m ? key('m', log.name ?? 'Model') : null, key('p', 'Even pace')))
+    h('div', { class: 'ub-leg' }, key('all', tr('All models')), m ? key('m', log.name ?? tr('Model')) : null, key('p', tr('Even pace'))))
   // Still began to record partway through the week: its title says since when.
-  if (all[0][0] - start > 3600_000) el.dataset.since = `since ${weekTime(all[0][0])}`
+  if (all[0][0] - start > 3600_000) el.dataset.since = tr('since {when}', { when: weekTime(all[0][0]) })
   return el
 }
 
-const chartSec = (chart: HTMLElement) => usec('This week', chart.dataset.since ?? '', 'Still’s first reading this week. The line before it is dotted.', chart)
+const chartSec = (chart: HTMLElement) => usec(tr('This week'), chart.dataset.since ?? '', tr('Still’s first reading this week. The line before it is dotted.'), chart)
 
 
 export function toggleSidebar(): void {
@@ -410,7 +413,7 @@ export function setMode(m: 'sessions' | 'files' | 'changes'): void {
 function renderModes(): void {
   const mk = (m: 'sessions' | 'files' | 'changes', label: string, k: string) =>
     h('button', { class: ws.sidebar.mode === m ? 'on' : '', role: 'tab', 'aria-selected': String(ws.sidebar.mode === m), title: `${label}  ${keyLabel(k)}`, onclick: () => setMode(m) }, label)
-  modesEl.replaceChildren(mk('sessions', 'Sessions', 'modeSessions'), mk('files', 'Files', 'modeFiles'), mk('changes', 'Changes', 'modeChanges'))
+  modesEl.replaceChildren(mk('sessions', tr('Sessions'), 'modeSessions'), mk('files', tr('Files'), 'modeFiles'), mk('changes', tr('Changes'), 'modeChanges'))
 }
 
 function renderBody(): void {
@@ -466,22 +469,22 @@ function selectedSid(): string | undefined {
 function statusText(s: Session): HTMLElement | null {
   const r = rt(s.id)
   if (r.attn && !r.attn.acked) {
-    if (r.attn.kind === 'failed') return h('span', { class: 'st failed', title: r.attn.msg }, h('i'), r.attn.msg.replace('Exited with code', 'Exit'))
-    const what = r.attn.kind === 'question' ? 'Question' : 'Needs input'
+    if (r.attn.kind === 'failed') return h('span', { class: 'st failed', title: r.attn.msg }, h('i'), r.attn.short ?? r.attn.msg)
+    const what = r.attn.kind === 'question' ? tr('Question') : tr('Needs input')
     return s.muted ? h('span', { class: 'st dead', title: r.attn.msg }, what) : h('span', { class: 'st input', title: r.attn.msg }, h('i'), what)
   }
-  if (r.state === 'starting') return h('span', { class: 'st starting' }, 'Starting…')
-  if (r.state === 'unreachable') return h('span', { class: 'st dead', title: 'Its worker did not answer. It may still be running.' }, 'Unknown')
+  if (r.state === 'starting') return h('span', { class: 'st starting' }, tr('Starting…'))
+  if (r.state === 'unreachable') return h('span', { class: 'st dead', title: tr('Its worker did not answer. It may still be running.') }, tr('Unknown'))
   if (isLive(s.id)) {
     if (isAgent(s.kind)) {
       return null // the spark turns while working, and wears a dot when it finished unseen
     }
-    return s.kind === 'process' ? h('span', { class: 'st dead' }, 'Running') : null
+    return s.kind === 'process' ? h('span', { class: 'st dead' }, tr('Running')) : null
   }
   const rec = lastRun(s)
   if (!rec) return null
-  if (rec.error) return h('span', { class: 'st failed' }, 'Failed')
-  return h('span', { class: 'st dead', title: rec.ended ? new Date(rec.ended).toLocaleString() : '' }, rec.lost ? 'Ended' : 'Exited')
+  if (rec.error) return h('span', { class: 'st failed' }, tr('Failed'))
+  return h('span', { class: 'st dead', title: rec.ended ? new Date(rec.ended).toLocaleString(locale()) : '' }, rec.lost ? tr('Ended') : tr('Exited'))
 }
 
 function onCanvasAnywhere(sid: string): boolean {
@@ -493,15 +496,15 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   const live = isLive(s.id)
   const r = rt(s.id)
   const items: MenuItem[] = []
-  if (r.attn && !r.attn.acked) items.push({ label: 'Acknowledge', run: () => acknowledge(s.id) }, { sep: true })
+  if (r.attn && !r.attn.acked) items.push({ label: tr('Acknowledge'), run: () => acknowledge(s.id) }, { sep: true })
   const can = canRun(s)
-  if (can) items.push({ label: 'Rename…', icon: 'pencil', run: () => beginRename(s.id) })
+  if (can) items.push({ label: tr('Rename…'), icon: 'pencil', run: () => beginRename(s.id) })
   if (!can) { /* kept by the app on the server's computer: that one starts it */ }
-  else if (!live && isAgent(s.kind)) items.push({ label: 'Resume Conversation', run: () => resume(s.id) }, { label: 'New Conversation', run: () => newConversation(s.id) })
-  else if (!live) items.push({ label: s.kind === 'shell' ? 'New Shell' : 'Start', run: () => start(s.id) })
+  else if (!live && isAgent(s.kind)) items.push({ label: tr('Resume Conversation'), run: () => resume(s.id) }, { label: tr('New Conversation'), run: () => newConversation(s.id) })
+  else if (!live) items.push({ label: s.kind === 'shell' ? tr('New Shell') : tr('Start'), run: () => start(s.id) })
   if (s.kind === 'process' && can) {
-    items.push({ label: 'Edit Command…', run: async () => {
-      const v = await prompt('Edit command', `Runs in ${tildify(s.cwd)}. The change applies on the next start.`, [{ label: 'Command', value: s.command, mono: true }], 'Save')
+    items.push({ label: tr('Edit Command…'), run: async () => {
+      const v = await prompt(tr('Edit command'), tr('Runs in {path}. The change applies on the next start.', { path: tildify(s.cwd) }), [{ label: tr('Command'), value: s.command, mono: true }], tr('Save'))
       if (v && v[0].trim()) { s.command = v[0].trim(); speakFor(s.id); save() }
     } })
   }
@@ -513,14 +516,14 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   const ports = child
     ? (await rpc<Record<string, number[]>>('ports', { pids: { [s.id]: child }, skipRoot: s.kind === 'claude' ? [s.id] : [] }).catch(() => ({} as Record<string, number[]>)))[s.id] ?? []
     : []
-  if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: `Open http://localhost:${p}`, run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
-  if (!s.host) items.push({ sep: true }, { label: `Reveal Folder in ${fileManager}`, icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
-  else if (!mine(s)) items.push({ sep: true }, { header: true, label: `${person(s.host, s.owner)}’s session` })
+  if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: tr('Open http://localhost:{p}', { p }), run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
+  if (!s.host) items.push({ sep: true }, { label: tr('Reveal Folder in {fileManager}'), icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
+  else if (!mine(s)) items.push({ sep: true }, { header: true, label: tr('{name}’s session', { name: person(s.host, s.owner) }) })
   items.push({ sep: true })
   items.push(muteItem(s))
-  if (s.archived) items.push({ label: 'Unarchive', icon: 'archivebox', run: () => unarchive(s.id) })
-  else items.push({ label: 'Archive', icon: 'archivebox', run: () => archive(s.id) })
-  if (can) items.push({ label: 'Remove', icon: 'trash', run: () => stopAndRemove(s.id) })
+  if (s.archived) items.push({ label: tr('Unarchive'), icon: 'archivebox', run: () => unarchive(s.id) })
+  else items.push({ label: tr('Archive'), icon: 'archivebox', run: () => archive(s.id) })
+  if (can) items.push({ label: tr('Remove'), icon: 'trash', run: () => stopAndRemove(s.id) })
   return items
 }
 
@@ -611,34 +614,34 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const sp = spin(s.id)
   if (sp.cls) row.classList.add(sp.cls)
   if (sp.until) row.dataset.until = String(sp.until)
-  if (sp.cls === 'working') row.title = 'Working'
+  if (sp.cls === 'working') row.title = tr('Working')
   const since = removingSince(s.id)
   if (since !== undefined) {
     // The ring fills over the countdown, picking up where it was if the list re-renders.
     row.classList.add('removing')
-    row.title = 'Removing · click the ring to cancel'
+    row.title = tr('Removing · click the ring to cancel')
     row.append(h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), name, h('span', { class: 'acts' }, removeRing(s.id, since)))
     return row
   }
   const acts = h('span', { class: 'acts' })
-  if (live) acts.append(ibtn('stop', 'Stop', () => stop(s.id)))
+  if (live) acts.append(ibtn('stop', tr('Stop'), () => stop(s.id)))
   else if (!canRun(s)) { /* kept by the app on the server's computer: that one starts and removes it */ }
-  else if (isAgent(s.kind) && lastRun(s)) acts.append(ibtn('play', 'Resume conversation', () => resume(s.id)))
-  else acts.append(ibtn('play', s.kind === 'shell' ? 'New shell' : 'Start', () => start(s.id)))
-  if (!live && canRun(s)) acts.append(ibtn('trash', 'Remove', () => removeSession(s.id)))
+  else if (isAgent(s.kind) && lastRun(s)) acts.append(ibtn('play', tr('Resume conversation'), () => resume(s.id)))
+  else acts.append(ibtn('play', s.kind === 'shell' ? tr('New shell') : tr('Start'), () => start(s.id)))
+  if (!live && canRun(s)) acts.append(ibtn('trash', tr('Remove'), () => removeSession(s.id)))
   const st = statusText(s)
   const tasks = nest ? [] : runningTasks(s)
   const open = s.tasksOpen === true
   const r = rt(s.id)
   const done = isAgent(s.kind) && isLive(s.id) && !!r.unseen && !isWorking(s.id) && !(r.attn && !r.attn.acked)
-  row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? 'Finished while you were away' : null }, icon(kindIcon(s.kind))),
+  row.append(h('span', { class: 'glyph' + (done ? ' done' : ''), title: done ? tr('Finished while you were away') : null }, icon(kindIcon(s.kind))),
     name, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
   // Whoever has this session in front right now, then whose it is.
   name.after(...[...lookers(s.id), ownerFace(s)].filter(x => !!x))
   if (tasks.length) {
     // The arrow for its background tasks follows the name.
     name.after(h('span', {
-      class: 'disc' + (open ? ' open' : ''), title: open ? 'Hide background tasks' : 'Show background tasks',
+      class: 'disc' + (open ? ' open' : ''), title: open ? tr('Hide background tasks') : tr('Show background tasks'),
       onclick: (e: Event) => { e.stopPropagation(); s.tasksOpen = !open; save(); renderSessions() },
     }, icon('chev')))
   }
@@ -665,11 +668,11 @@ function taskRows(s: Session): HTMLElement | null {
 function taskRow(s: Session, t: BgTask): HTMLElement {
   const chat = t.kind === 'agent'
   // A running subagent's spark turns; a running shell says so.
-  const meta = chat ? null : h('span', { class: 'st dead' }, 'Running')
-  const when = new Date(t.started).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const meta = chat ? null : h('span', { class: 'st dead' }, tr('Running'))
+  const when = new Date(t.started).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
   const title = [
     t.label, t.detail && t.detail !== t.label ? t.detail : '',
-    `${chat ? 'Subagent' : 'Background shell'} · started ${when}`,
+    `${chat ? tr('Subagent') : tr('Background shell')} · ${tr('started {when}', { when })}`,
   ].filter(Boolean).join('\n')
   const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat }) }
   const row = h('div', { class: 'row task' + (chat ? ' working' : ''), title },
@@ -678,9 +681,9 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
   row.addEventListener('contextmenu', e => {
     e.preventDefault()
     const items: MenuItem[] = []
-    if (t.out) items.push({ label: chat ? 'Show Conversation' : 'Show Output', run: showOutput })
-    if (t.out && !s.host) items.push({ label: `Reveal in ${fileManager}`, run: () => void rpc('reveal', { path: t.out }) })
-    if (t.kind === 'shell' && t.detail) items.push({ label: 'Copy Command', run: () => void rpc('clip.write', { text: t.detail }) })
+    if (t.out) items.push({ label: chat ? tr('Show Conversation') : tr('Show Output'), run: showOutput })
+    if (t.out && !s.host) items.push({ label: tr('Reveal in {fileManager}'), run: () => void rpc('reveal', { path: t.out }) })
+    if (t.kind === 'shell' && t.detail) items.push({ label: tr('Copy Command'), run: () => void rpc('clip.write', { text: t.detail }) })
     if (items.length) void popup(items, e.clientX, e.clientY)
   })
   return row
@@ -780,7 +783,7 @@ void envInfo().then(e => { hasCodex = !!e.codex; hasAgy = !!e.agy; if (hasCodex 
 
 // Next to the project name: one click starts Claude (or Codex or Antigravity, when installed); right-click offers a shell or a process.
 function newClaudeButton(p: Project): HTMLElement {
-  const b = ibtn('agent', 'New Claude · right-click for another agent or a shell', () => newSession('claude', { rootId: p.roots[0]?.id }))
+  const b = ibtn('agent', tr('New Claude · right-click for another agent or a shell'), () => newSession('claude', { rootId: p.roots[0]?.id }))
   b.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); void menuAt(b, newMenu(p)) })
   return b
 }
@@ -788,27 +791,33 @@ function newClaudeButton(p: Project): HTMLElement {
 function newMenu(p: Project): MenuItem[] {
   const root = p.roots[0]
   return [
-    { label: 'New Claude', key: keyLabel('newClaude'), run: () => newSession('claude', { rootId: root?.id }) },
-    { label: 'New Codex', key: keyLabel('newCodex'), run: () => newSession('codex', { rootId: root?.id }) },
-    { label: 'New Antigravity', key: keyLabel('newAgy'), run: () => newSession('agy', { rootId: root?.id }) },
-    { label: 'New Shell', key: keyLabel('newShell'), run: () => newSession('shell', { rootId: root?.id }) },
+    { label: tr('New Claude'), key: keyLabel('newClaude'), run: () => newSession('claude', { rootId: root?.id }) },
+    { label: tr('New Codex'), key: keyLabel('newCodex'), run: () => newSession('codex', { rootId: root?.id }) },
+    { label: tr('New Antigravity'), key: keyLabel('newAgy'), run: () => newSession('agy', { rootId: root?.id }) },
+    { label: tr('New Shell'), key: keyLabel('newShell'), run: () => newSession('shell', { rootId: root?.id }) },
   ]
+}
+
+/** Where a shared project is, for its menu and its mark. */
+function sharedFrom(p: Project): string {
+  const host = p.shared!.host, name = ws.hosts?.[host]?.name
+  return [p.own ? tr('Shared from this computer') : name ? tr('On {name}', { name }) : tr('On a server'), isOnline(host) ? '' : tr('not connected')].filter(Boolean).join(' · ')
 }
 
 /** Who a shared project is shared with: where it is, who is here, and who is in it. */
 function sharingMenu(p: Project): MenuItem[] {
-  const { host, id } = p.shared!, h = ws.hosts?.[host]
+  const { host, id } = p.shared!
   const people = present(p).map(who => person(host, who))
   const admin = isAdmin(host)
   return [
-    { header: true, label: `${p.own ? 'Shared from this computer' : `On ${h?.name || 'a server'}`}${isOnline(host) ? '' : ' · not connected'}` },
-    ...(people.length ? [{ header: true, label: `Here now: ${people.join(', ')}` }] : []),
-    { label: 'Chat', icon: 'bubble.left', run: () => openTalk(host, id) },
-    { label: 'Activity…', icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host, id); openSettings('activity') } },
+    { header: true, label: sharedFrom(p) },
+    ...(people.length ? [{ header: true, label: tr('Here now: {names}', { names: people.join(', ') }) }] : []),
+    { label: tr('Chat'), icon: 'bubble.left', run: () => openTalk(host, id) },
+    { label: tr('Activity…'), icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host, id); openSettings('activity') } },
     // A link makes an account, so it is the super admins' to give.
-    ...(admin ? [{ label: 'Invite Someone…', icon: 'person.2', run: () => void invite(host) }] : []),
+    ...(admin ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
     // The Mac has people under Connect; a browser and the other desktops have a page of their own.
-    ...(admin ? [{ label: 'People…', run: () => openSettings(boot.web || boot.os ? 'users' : 'connect') }] : []),
+    ...(admin ? [{ label: tr('People…'), run: () => openSettings(boot.web || boot.os ? 'users' : 'connect') }] : []),
   ]
 }
 
@@ -820,35 +829,35 @@ function projectMenu(p: Project): MenuItem[] {
     return [
       ...newMenu(p), { sep: true },
       ...sharingMenu(p),
-      ...(isAdmin(sh.host) ? [{ sep: true }, { label: 'Rename', icon: 'pencil', run: () => beginProjectRename(p.id) },
-        { label: 'Stop Sharing…', run: () => void stopSharing(sh.host, sh.id, p.name) }] : []),
+      ...(isAdmin(sh.host) ? [{ sep: true }, { label: tr('Rename'), icon: 'pencil', run: () => beginProjectRename(p.id) },
+        { label: tr('Stop Sharing…'), run: () => void stopSharing(sh.host, sh.id, p.name) }] : []),
     ]
   }
   return [
     ...newMenu(p), { sep: true },
     ...(p.shared ? [...sharingMenu(p), { sep: true }] : []),
-    { label: 'Rename', icon: 'pencil', run: () => beginProjectRename(p.id) },
-    { label: `Reveal in ${fileManager}`, icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
-    { label: 'Open in Terminal', icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
-    { label: 'Change Folder…', icon: 'folder.badge.gearshape', run: () => root && void changeFolder(root.id) },
+    { label: tr('Rename'), icon: 'pencil', run: () => beginProjectRename(p.id) },
+    { label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
+    { label: tr('Open in Terminal'), icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
+    { label: tr('Change Folder…'), icon: 'folder.badge.gearshape', run: () => root && void changeFolder(root.id) },
     { sep: true },
-    { label: 'Remove', icon: 'trash', run: () => removeProject(p) },
+    { label: tr('Remove'), icon: 'trash', run: () => removeProject(p) },
   ]
 }
 
 async function removeProject(p: Project): Promise<void> {
   const live = p.sessions.filter(id => isLive(id) && !sess(id)?.host) // a teammate's are the server's to stop
   const n = live.length, sh = p.own ? p.shared : undefined
-  const unshares = sh ? ' It stops being shared: others lose it, and what they started in it is stopped.' : ''
+  const unshares = sh ? tr('It stops being shared: others lose it, and what they started in it is stopped.') : ''
   const r = n
-    ? await alert(`Stop ${n} running session${n === 1 ? '' : 's'} and remove “${p.name}”?`, 'The running sessions are stopped first, which cuts off their work. Project files and saved terminal history on disk are not touched.' + unshares, ['Stop and Remove', 'Cancel'], 0)
-    : await alert(`Remove “${p.name}” from Still?`, 'Its saved layout and session list are removed. Project files and saved terminal history on disk are not touched.' + unshares, ['Remove', 'Cancel'], 0)
+    ? await alert(tr('Stop {n} running {n#session|sessions} and remove “{name}”?', { n, name: p.name }), sentences(tr('The running sessions are stopped first, which cuts off their work. Project files and saved terminal history on disk are not touched.'), unshares), [tr('Stop and Remove'), tr('Cancel')], 0)
+    : await alert(tr('Remove “{name}” from Still?', { name: p.name }), sentences(tr('Its saved layout and session list are removed. Project files and saved terminal history on disk are not touched.'), unshares), [tr('Remove'), tr('Cancel')], 0)
   if (r !== 0) return
   // Left shared, it would come back from the server with the next change.
   if (sh) {
     try { await rpc('project.remove', { host: sh.host, id: sh.id }) } catch (e) {
       // With the server gone for good this would be the only way to be rid of it.
-      if (await alert(`Still couldn’t stop sharing “${p.name}”`, `${(e as Error).message} You can still remove it here. It comes back if that server runs again, unless you forget the server in Settings › Connect.`, ['Remove Anyway', 'Cancel'], 0) !== 0) return
+      if (await alert(tr('Still couldn’t stop sharing “{name}”', { name: p.name }), sentences((e as Error).message, tr('You can still remove it here. It comes back if that server runs again, unless you forget the server in Settings › Connect.')), [tr('Remove Anyway'), tr('Cancel')], 0) !== 0) return
     }
   }
   await Promise.all(live.map(sid => stop(sid)))
@@ -864,15 +873,15 @@ function renderSessions(): void {
 
   const mixed = Object.values(ws.canvases).filter(c => !c.project)
   if (mixed.length) {
-    out.push(h('div', { class: 'sec' }, h('span', { class: 'grow' }, 'Canvases'), ibtn('plus', 'New Canvas', () => promptCanvas())))
+    out.push(h('div', { class: 'sec' }, h('span', { class: 'grow' }, tr('Canvases')), ibtn('plus', tr('New Canvas'), () => promptCanvas())))
     for (const c of mixed) {
       const row = h('div', { class: 'row' + (ws.active === c.id ? ' sel' : ''), 'data-canvas': c.id, onclick: () => activate(c.id) },
         h('span', { class: 'glyph' }, icon('canvas')), h('span', { class: 'name' }, c.name))
       row.addEventListener('contextmenu', e => {
         e.preventDefault()
         void popup([
-          { label: 'Rename…', run: async () => { const v = await prompt('Rename canvas', '', [{ value: c.name }], 'Rename'); if (v?.[0].trim()) { c.name = v[0].trim(); save(); invalidate('sidebar', 'toolbar') } } },
-          { label: 'Delete Canvas', run: () => { dropDocs(c); delete ws.canvases[c.id]; if (ws.active === c.id) ws.active = visibleProjects()[0]?.canvas ?? null; save(); invalidate('sidebar', 'canvas', 'toolbar') } },
+          { label: tr('Rename…'), run: async () => { const v = await prompt(tr('Rename canvas'), '', [{ value: c.name }], tr('Rename')); if (v?.[0].trim()) { c.name = v[0].trim(); save(); invalidate('sidebar', 'toolbar') } } },
+          { label: tr('Delete Canvas'), run: () => { dropDocs(c); delete ws.canvases[c.id]; if (ws.active === c.id) ws.active = visibleProjects()[0]?.canvas ?? null; save(); invalidate('sidebar', 'canvas', 'toolbar') } },
         ], e.clientX, e.clientY)
       })
       out.push(row)
@@ -883,14 +892,14 @@ function renderSessions(): void {
   const tree = ws.settings.projects === 'tree'
   sessionsEl.classList.toggle('tree', tree)
   if (tree) {
-    out.push(h('div', { class: 'sec' }, h('span', { class: 'grow' }, 'Projects'),
-      ibtn('canvas', 'New Canvas', () => promptCanvas()), mayAdd() ? ibtn('plus', boot.web ? 'Add Project' : 'Open Folder', () => openFolder()) : null))
+    out.push(h('div', { class: 'sec' }, h('span', { class: 'grow' }, tr('Projects')),
+      ibtn('canvas', tr('New Canvas'), () => promptCanvas()), mayAdd() ? ibtn('plus', boot.web ? tr('Add Project') : tr('Open Folder'), () => openFolder()) : null))
   }
 
   const list = visibleProjects()
   if (!list.length) {
-    out.push(h('div', { class: 'empty-side' }, h('b', null, 'No projects yet. '), !boot.web ? 'Open a folder to start agents, shells and processes in it.'
-      : mayAdd() ? 'Add a folder on the server to start sessions in it.' : 'A super admin can let you into one. It shows up here as soon as they do.'))
+    out.push(h('div', { class: 'empty-side' }, h('b', null, `${tr('No projects yet.')} `), !boot.web ? tr('Open a folder to start agents, shells and processes in it.')
+      : mayAdd() ? tr('Add a folder on the server to start sessions in it.') : tr('A super admin can let you into one. It shows up here as soon as they do.')))
   }
 
   const activeProject = cv()?.project
@@ -905,15 +914,15 @@ function renderSessions(): void {
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
         : h('span', { class: 'name' }, p.name),
-      p.shared ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: `${p.own ? 'Shared from this computer' : `On ${ws.hosts?.[p.shared.host]?.name || 'a server'}`}${isOnline(p.shared.host) ? '' : ' · not connected'}` }, icon('people')) : null,
+      p.shared ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: sharedFrom(p) }, icon('people')) : null,
       // Folded, its faces say who is here. Open, each of them has a line below.
-      ...(p.shared && !p.open ? present(p).slice(0, 4).map(id => face(p.shared!.host, id, `${person(p.shared!.host, id)} is here`)) : []),
-      loose ? h('span', { class: 'proj-changes', title: `${loose} uncommitted ${loose === 1 ? 'file' : 'files'}\nClick to show Changes`,
+      ...(p.shared && !p.open ? present(p).slice(0, 4).map(id => face(p.shared!.host, id, tr('{name} is here', { name: person(p.shared!.host, id) }))) : []),
+      loose ? h('span', { class: 'proj-changes', title: `${tr('{n} uncommitted {n#file|files}', { n: loose })}\n${tr('Click to show Changes')}`,
         onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
-      h('span', { class: 'glyph', title: p.open ? 'Fold' : 'Unfold', onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
+      h('span', { class: 'glyph', title: p.open ? tr('Fold') : tr('Unfold'), onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
       h('span', { class: 'acts' },
-        hasAgy && shown('btn.agy') ? ibtn('agy', `New Antigravity  ${keyLabel('newAgy')}`, () => newSession('agy', { rootId: p.roots[0]?.id })) : null,
-        hasCodex && shown('btn.codex') ? ibtn('codex', `New Codex  ${keyLabel('newCodex')}`, () => newSession('codex', { rootId: p.roots[0]?.id })) : null,
+        hasAgy && shown('btn.agy') ? ibtn('agy', `${tr('New Antigravity')}  ${keyLabel('newAgy')}`, () => newSession('agy', { rootId: p.roots[0]?.id })) : null,
+        hasCodex && shown('btn.codex') ? ibtn('codex', `${tr('New Codex')}  ${keyLabel('newCodex')}`, () => newSession('codex', { rootId: p.roots[0]?.id })) : null,
         shown('btn.claude') ? newClaudeButton(p) : null))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
     head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; renderSessions() } })
@@ -922,7 +931,7 @@ function renderSessions(): void {
     out.push(head)
     if (!p.open) continue
     for (const w of whereabouts(p)) {
-      out.push(h('div', { class: 'row who', 'data-at': w.sid ?? '', title: `${w.name} is ${w.what}`, onclick: () => { if (w.sid) openView({ t: 's', sid: w.sid }); else activate(p.canvas) },
+      out.push(h('div', { class: 'row who', 'data-at': w.sid ?? '', title: tr('{name} is {what}', { name: w.name, what: w.what }), onclick: () => { if (w.sid) openView({ t: 's', sid: w.sid }); else activate(p.canvas) },
         oncontextmenu: (e: MouseEvent) => { e.preventDefault(); const item = messageItem(p.shared!.host, w.id); if (item) void popup([item], e.clientX, e.clientY) } },
         face(p.shared!.host, w.id, w.name), h('span', { class: 'name' }, w.name), h('span', { class: 'meta' }, w.what)))
     }
@@ -933,7 +942,7 @@ function renderSessions(): void {
     for (const s of active) kids.append(sessionRow(s, sel), taskRows(s) ?? '')
     if (history.length) {
       kids.append(h('div', { class: 'row sess off', onclick: () => { p.historyOpen = !p.historyOpen; save(); renderSessions() } },
-        h('span', { class: 'glyph' }, icon(p.historyOpen ? 'down' : 'chev')), h('span', { class: 'name' }, 'History'), h('span', { class: 'meta' }, h('span', { class: 'badge' }, history.length))))
+        h('span', { class: 'glyph' }, icon(p.historyOpen ? 'down' : 'chev')), h('span', { class: 'name' }, tr('History')), h('span', { class: 'meta' }, h('span', { class: 'badge' }, history.length))))
       if (p.historyOpen) {
         for (const s of history.sort((a, b) => (lastRun(b)?.ended ?? 0) - (lastRun(a)?.ended ?? 0))) {
           const row = sessionRow(s, sel, true)
@@ -950,7 +959,7 @@ function renderSessions(): void {
   const archived = Object.values(ws.sessions).filter(s => s.archived)
   if (archived.length) {
     out.push(h('div', { class: 'row off', style: { marginTop: '10px' }, onclick: () => { showArchived = !showArchived; renderSessions() } },
-      h('span', { class: 'glyph' }, icon(showArchived ? 'down' : 'chev')), h('span', { class: 'name' }, 'Archived'), h('span', { class: 'meta' }, h('span', { class: 'badge' }, archived.length))))
+      h('span', { class: 'glyph' }, icon(showArchived ? 'down' : 'chev')), h('span', { class: 'name' }, tr('Archived')), h('span', { class: 'meta' }, h('span', { class: 'badge' }, archived.length))))
     if (showArchived) for (const s of archived) out.push(sessionRow(s, sel))
   }
 
@@ -961,7 +970,7 @@ function renderSessions(): void {
 let showArchived = false
 
 async function promptCanvas(): Promise<void> {
-  const v = await prompt('New canvas', 'A canvas arranges sessions from any project. Sessions stay owned by their project.', [{ placeholder: 'Checkout' }], 'Create')
+  const v = await prompt(tr('New canvas'), tr('A canvas arranges sessions from any project. Sessions stay owned by their project.'), [{ placeholder: tr('Checkout') }], tr('Create'))
   if (v?.[0].trim()) newCanvas(v[0].trim())
 }
 
@@ -975,10 +984,10 @@ function renderFoot(): void {
   const host = boot.web ? accountHost() : undefined
   const me = host ? ws.hosts?.[host] : undefined, mine_ = me?.people?.[me.person]
   setKids(footEl, [
-    h('div', { class: 'grow' }, mayAdd() ? h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), boot.web ? 'Add Project…' : 'Open Folder…') : null),
-    ...(me ? [h('button', { class: 'me-btn', title: `${mine_?.name ?? 'Your account'} · Account`, 'aria-label': 'Account', onclick: () => openSettings('account') },
+    h('div', { class: 'grow' }, mayAdd() ? h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), boot.web ? tr('Add Project…') : tr('Open Folder…')) : null),
+    ...(me ? [h('button', { class: 'me-btn', title: mine_ ? `${mine_.name} · ${tr('Account')}` : tr('Your account'), 'aria-label': tr('Account'), onclick: () => openSettings('account') },
       bubble(mine_?.name ?? '', me.person, mine_?.avatar, '', 'big'))] : []),
-    ibtn('gear', 'Settings', () => openSettings()),
+    ibtn('gear', tr('Settings'), () => openSettings()),
   ])
 }
 

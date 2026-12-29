@@ -108,7 +108,7 @@ final class Main: UIViewController, WKScriptMessageHandlerWithReply, WKScriptMes
     let boot: [String: Any] = [
       "os": "ios", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
       "ws": (try? String(contentsOf: Paths.workspace, encoding: .utf8)) ?? "",
-      "home": "/", "worker": "", "runs": "", "shell": "/bin/sh",
+      "home": "/", "worker": "", "runs": "", "shell": "/bin/sh", "langs": Locale.preferredLanguages,
     ]
     return "window.__STILL_BOOT__=\(json(boot));"
   }

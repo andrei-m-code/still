@@ -108,6 +108,7 @@ body.fullscreen .sb-modes { margin-top: 9px; }
 
 .seg { display: flex; background: var(--seg-bg); border-radius: 7px; padding: 2px; gap: 2px; }
 .seg button { flex: 1; height: 22px; border-radius: 5px; font-size: 12px; font-weight: 500; color: var(--text2); transition: background .13s, color .13s; }
+html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ more in length */
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--seg-on); color: var(--text); box-shadow: var(--seg-shadow); }
 .set-seg { flex: none; }
@@ -570,7 +571,7 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 .talk-msg { margin: 14px 0; overflow-wrap: anywhere; }
 .talk-mark { margin: 14px 0; text-align: center; font-size: 11px; color: var(--text3); }
 .talk-msg.task { background: var(--seg-bg); border-radius: 10px; padding: 10px 14px; }
-.talk-msg.task::before { content: 'Task'; display: block; font-size: 11px; font-weight: 600; color: var(--text3); margin-bottom: 2px; }
+.talk-msg.task::before { content: attr(data-task); display: block; font-size: 11px; font-weight: 600; color: var(--text3); margin-bottom: 2px; }
 .talk-msg.user { padding-left: 12px; border-left: 2px solid var(--accent); color: var(--text2); }
 .talk-p { white-space: pre-wrap; }
 .talk-p + .talk-p { margin-top: 6px; }
