@@ -2,6 +2,7 @@
 
 import { front, isAway, isOnline, present, sharedOn, writers } from './connect'
 import { type Project, type Session, mine, person, proj, sess, ws } from './store'
+import { calm } from './motion'
 import { h } from './ui'
 import { tr } from './words'
 
@@ -110,7 +111,7 @@ export function popFaces(): void {
     const at = el.closest<HTMLElement>('[data-sid], [data-k], [data-path], [data-at]')
     const key = `${el.dataset.who}@${at?.dataset.sid ?? at?.dataset.k ?? at?.dataset.path ?? at?.dataset.at ?? el.parentElement?.className}`
     now.add(key)
-    if (!seen.has(key)) el.animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.3, 1.4, .6, 1)' })
+    if (!seen.has(key) && !calm()) el.animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.3, 1.4, .6, 1)' })
   }
   seen = now
 }

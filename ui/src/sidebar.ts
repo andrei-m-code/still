@@ -28,7 +28,7 @@ import {
   type Agent, type BgTask, type Device, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, agentName, cv, devices, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
   isAdmin,
 } from './store'
-import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo, toast } from './ui'
+import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, morph, popup, prompt, setKids, timeAgo, toast } from './ui'
 import { openSettings } from './settings'
 import { dropDocs } from './views'
 import { locale, sentences } from './lang'
@@ -104,7 +104,11 @@ function renderUsage(): void {
   const agy = nearest(ws.agyUsage, now)
   const groups = [...group('Claude', 'agent', 'claude', ws.usage), ...group('Codex', 'codex', 'codex', codex), ...group('Antigravity', 'agy', 'agy', agy, agy?.of)]
   usageEl.hidden = !groups.length
-  usageEl.replaceChildren(...groups)
+  // The groups that are there stay and take the new figures: a bar grows to its new width from where it stood, and
+  // one drawn anew would stand at its end already. A group's click only names whose it is, which stays the same.
+  const old = [...usageEl.children] as HTMLElement[]
+  if (old.length === groups.length && old.every((o, i) => o.dataset.who === groups[i].dataset.who)) old.forEach((o, i) => morph(o, groups[i]))
+  else usageEl.replaceChildren(...groups)
   if (usagePop && !groups.some(g => g.dataset.who === usageWho)) closeUsage()
 }
 

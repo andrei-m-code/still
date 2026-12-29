@@ -17,7 +17,7 @@ import { cv, invalidate, on, proj, rootById, tildify, ws } from './store'
 import { messageItem, startTalk, talkButton } from './talkpanel'
 import { terms } from './term'
 import * as transfer from './transfer'
-import { alert, h, ibtn, icon, menuAt } from './ui'
+import { alert, h, ibtn, icon, menuAt, place } from './ui'
 import { startUpdates } from './update'
 import { tr } from './words'
 
@@ -41,7 +41,8 @@ function renderToolbar(): void {
     ]
     return items
   }
-  tb.replaceChildren(
+  // Keep Awake stays where it is while the rest is drawn anew: put in again, it would light up from nothing.
+  place(tb, [
     ibtn('sidebar', `${ws.sidebar.hidden ? tr('Show Sidebar') : tr('Hide Sidebar')}  ${keyLabel('toggleSidebar')}`, () => toggleSidebar()),
     c ? h('button', { class: 'title tbtn', title: (r ? tildify(r.path) + '\n' : '') + tr('Switch project or canvas'), onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
       h('b', null, c.name), sub ? h('span', null, sub) : null, r?.git?.branch ? h('span', null, r.git.branch) : null, icon('updown', 'dim')) : h('span'),
@@ -52,7 +53,7 @@ function renderToolbar(): void {
     c?.grid && c.project ? boardControls(c) : '',
     p && c ? viewSwitch(c, p.id) : '',
     h('button', { class: 'search-pill', onclick: () => runCommand('findSession') }, icon('search'), tr('Search'), h('kbd', null, keyLabel('findSession'))),
-  )
+  ].filter((x): x is HTMLElement => !!x))
   fitToolbar()
 }
 
@@ -85,33 +86,45 @@ function fitToolbar(): void {
 }
 
 /** Keep Awake: a coffee cup that stays pressed while it's on, and beside it when it holds. Steam rises from the
- *  cup while the Mac is being kept awake. Choosing when turns it on. */
+ *  cup while the Mac is being kept awake. Choosing when turns it on. It is one element for as long as the page
+ *  lives, and each redraw of the toolbar changes its classes and words: drawn anew it would be in its final state
+ *  already, with nothing for the button to light up from, the cup to settle from or the steam to come up from.
+ *  So what it does when pressed reads the settings then. */
+let awake: HTMLElement | undefined
 function awakeControl(): HTMLElement {
   const st = ws.settings, on = !!st.awake, always = st.awakeWhen === 'always', held = store.keptAwake()
-  // Each note fits on one line, so the two choices come out the same height.
-  const when = (label: string, note: string, v: boolean) => ({ label, note, checked: always === v, run: () => actions.setAwake(true, v) })
-  const tip = tr('Keep Awake') + '\n' + (held ? tr('Keeping the {computer} awake') : on ? tr('On: keeps the {computer} awake while an agent works') : tr('Keeps the {computer} from going to sleep by itself'))
-  const cup = icon('cup')
-  for (const d of ['M5.6 4.4c-.55-.65.55-1.1 0-2', 'M8.3 4.4c-.55-.65.55-1.1 0-2']) {
-    const steam = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-    steam.setAttribute('d', d)
-    steam.setAttribute('class', 'steam')
-    cup.append(steam)
-  }
-  return h('div', { class: 'awake' + (on ? ' on' : '') + (held ? ' held' : '') },
-    h('button', { class: 'awake-sw', 'aria-pressed': String(on), 'aria-label': tr('Keep Awake'), title: `${tip}  ${keyLabel('toggleAwake')}`.trim(),
-      onclick: () => actions.setAwake(!on) }, cup),
-    h('button', { class: 'awake-when', 'aria-label': tr('Keep awake when'), title: always ? tr('Keep awake: always') : tr('Keep awake: while an agent works'),
-      onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, [
+  if (!awake) {
+    // Each note fits on one line, so the two choices come out the same height.
+    const when = (label: string, note: string, v: boolean) => ({ label, note, checked: (ws.settings.awakeWhen === 'always') === v, run: () => actions.setAwake(true, v) })
+    const cup = icon('cup')
+    for (const d of ['M5.6 4.4c-.55-.65.55-1.1 0-2', 'M8.3 4.4c-.55-.65.55-1.1 0-2']) {
+      const steam = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      steam.setAttribute('d', d)
+      steam.setAttribute('class', 'steam')
+      cup.append(steam)
+    }
+    awake = h('div', null,
+      h('button', { class: 'awake-sw', onclick: () => actions.setAwake(!ws.settings.awake) }, cup),
+      h('button', { class: 'awake-when', onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, [
         { label: tr('Keep the {computer} Awake'), header: true },
         when(tr('While Working'), tr('Only while an agent is on a turn'), false),
         when(tr('Always'), tr('The whole time Still is open'), true),
-        ...(pc ? [] : [{ sep: true }, { label: tr('Keep Running with the Lid Closed'), note: tr('On power; on battery the Mac sleeps'), checked: !!st.awakeLid,
-          run: () => { st.awakeLid = !st.awakeLid || undefined; store.save(); store.syncBadge(); store.invalidate('toolbar') } }]),
+        ...(pc ? [] : [{ sep: true }, { label: tr('Keep Running with the Lid Closed'), note: tr('On power; on battery the Mac sleeps'), checked: !!ws.settings.awakeLid,
+          run: () => { ws.settings.awakeLid = !ws.settings.awakeLid || undefined; store.save(); store.syncBadge(); store.invalidate('toolbar') } }]),
         { sep: true },
         { label: tr('Keep Awake Settings…'), run: () => openSettings('general', tr('Keep {computer} awake')) },
-      ]) },
-      h('span', null, always ? tr('Always') : tr('While Working')), icon('down')))
+      ]) }, h('span'), icon('down')))
+  }
+  const [sw, when] = awake.children as unknown as HTMLElement[]
+  const tip = tr('Keep Awake') + '\n' + (held ? tr('Keeping the {computer} awake') : on ? tr('On: keeps the {computer} awake while an agent works') : tr('Keeps the {computer} from going to sleep by itself'))
+  awake.className = 'awake' + (on ? ' on' : '') + (held ? ' held' : '')
+  sw.setAttribute('aria-pressed', String(on))
+  sw.setAttribute('aria-label', tr('Keep Awake'))
+  sw.title = `${tip}  ${keyLabel('toggleAwake')}`.trim()
+  when.setAttribute('aria-label', tr('Keep awake when'))
+  when.title = always ? tr('Keep awake: always') : tr('Keep awake: while an agent works')
+  when.firstElementChild!.textContent = always ? tr('Always') : tr('While Working')
+  return awake
 }
 
 /** Panes or windows for the project in front. Windows need a session to show. */

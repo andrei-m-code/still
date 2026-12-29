@@ -46,6 +46,28 @@ export function setKids(el: Element, kids: Node[], into?: (n: Element) => boolea
   for (const o of old.slice(kids.length)) o.remove()
 }
 
+/** Puts nodes into an element in this order. One that is there already isn't touched, so what moves on it goes on:
+ *  an element taken out and put in again starts no transition. */
+export function place(into: Element, nodes: Element[]): void {
+  for (const n of [...into.children]) if (!nodes.includes(n)) n.remove()
+  nodes.forEach((n, i) => { if (into.children[i] !== n) into.insertBefore(n, into.children[i] ?? null) })
+}
+
+/** Makes `old` what `now` is while keeping its elements, so that what CSS moves on them (a bar's width) moves from
+ *  where it was. What is kept keeps its own handlers: only for elements whose handlers say the same either way. */
+export function morph(old: Element, now: Element): void {
+  for (const a of [...old.attributes]) if (!now.hasAttribute(a.name)) old.removeAttribute(a.name)
+  for (const a of now.attributes) if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value)
+  const was = [...old.childNodes], want = [...now.childNodes]
+  want.forEach((n, i) => {
+    const o = was[i]
+    if (!o) old.append(n)
+    else if (o instanceof Element && n instanceof Element && o.tagName === n.tagName) morph(o, n)
+    else if (!o.isEqualNode(n)) o.replaceWith(n)
+  })
+  for (const o of was.slice(want.length)) o.remove()
+}
+
 // 16px stroke icons, drawn for this app.
 const paths: Record<string, string> = {
   shell: 'M3 4.75 6.25 8 3 11.25M8.25 11.25h4.75',

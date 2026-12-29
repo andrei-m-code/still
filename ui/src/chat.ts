@@ -7,9 +7,10 @@ import { onSaid, sharedOn, through } from './connect'
 import { promptEmpty } from './actions'
 import { type Session, isAgent, isLive, isWorking, lastRun, person, sess, ws } from './store'
 import { terms } from './term'
-import { h, icon, setKids } from './ui'
+import { h, icon, place, setKids } from './ui'
 import { type ChatEntry } from './views'
 import { copy, markdown, task } from './markdown'
+import { calm } from './motion'
 import { locale } from './lang'
 import { tr } from './words'
 
@@ -154,7 +155,7 @@ export function follow(el: HTMLElement, away?: Around['away']) {
   /** To the end: gliding there when it is near, and at once from afar. */
   const bottom = (glide = false) => {
     const far = el.scrollHeight - el.scrollTop - el.clientHeight
-    if (glide && !mobile && far < el.clientHeight) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    if (glide && !mobile && !calm() && far < el.clientHeight) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
     else el.scrollTop = el.scrollHeight
   }
   el.addEventListener('scroll', () => {
@@ -570,12 +571,6 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     },
     model: () => model,
   }
-}
-
-/** Puts nodes into an element in this order. One that is there already isn't touched, so what moves on it goes on. */
-export function place(into: Element, nodes: Element[]): void {
-  for (const n of [...into.children]) if (!nodes.includes(n)) n.remove()
-  nodes.forEach((n, i) => { if (into.children[i] !== n) into.insertBefore(n, into.children[i] ?? null) })
 }
 
 const short = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-2).join('/')

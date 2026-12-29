@@ -739,7 +739,7 @@ body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
 .gbody { flex: 1; min-height: 0; position: relative; display: flex; }
 
 /* landing preview while dragging */
-#drop { position: fixed; pointer-events: none; z-index: 50; border-radius: 6px; background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); transition: left .12s var(--ease), top .12s var(--ease), width .12s var(--ease), height .12s var(--ease); display: none; }
+#drop { position: fixed; pointer-events: none; z-index: 50; border-radius: 6px; background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); transition: left var(--quick) var(--ease), top var(--quick) var(--ease), width var(--quick) var(--ease), height var(--quick) var(--ease); display: none; }
 #drop .lbl { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 12px; font-weight: 590; color: var(--accent); background: var(--glass); padding: 3px 9px; border-radius: 10px; white-space: nowrap; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 #caret { position: fixed; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 51; display: none; }
 #ghost { position: fixed; pointer-events: none; z-index: 52; padding: 4px 10px; border-radius: 7px; background: var(--glass); box-shadow: var(--shadow); font-weight: 590; display: flex; gap: 6px; align-items: center; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); white-space: nowrap; }
@@ -1048,7 +1048,7 @@ button.talk-ref:hover { background: var(--press); }
 .themes { display: grid; grid-template-columns: repeat(auto-fill, 92px); gap: 14px 16px; }
 .theme { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px; color: var(--text2); }
 .theme.on { color: var(--text); font-weight: 590; }
-.theme .swatch { position: relative; width: 92px; height: 60px; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px var(--sep-strong); transition: box-shadow .12s; }
+.theme .swatch { position: relative; width: 92px; height: 60px; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px var(--sep-strong); }
 .theme.on .swatch { box-shadow: 0 0 0 1px var(--bg-raised), 0 0 0 3.5px var(--accent); }
 .theme .swatch i { position: absolute; display: block; }
 .theme .swatch .side { left: 0; top: 0; bottom: 0; width: 28px; }
@@ -1096,8 +1096,10 @@ button.talk-ref:hover { background: var(--press); }
 .transfer-cmd label { display: flex; align-items: center; gap: 8px; }
 .transfer-cmd pre { margin: 0; font: 12px/17px var(--mono); color: var(--text2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
+/* What says that an agent works goes on: its ring and its spark fade slowly in place of turning. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; }
+  *, *::before, *::after { transition: none !important; }
+  :not(.spinner, .m-spark, .working > .glyph svg), *::before, *::after { animation: none !important; }
 }
 
 /* Windows view: a project's agent sessions as soft windows on a dotted board. */
@@ -1513,13 +1515,15 @@ button.talk-ref:hover { background: var(--press); }
 .launch-chip > span { overflow: hidden; text-overflow: ellipsis; }
 .launch-chip small { font-size: 11.5px; color: var(--accent); }
 .launch-chip svg.i { flex: none; width: 9px; height: 9px; color: var(--text3); transform: rotate(90deg); }
-.reader-go { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 16px; background: var(--seg-bg); color: var(--text3); transition: background .18s, color .18s, transform .18s var(--ease); }
+.reader-go { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 16px; background: var(--seg-bg); color: var(--text3); transition: background .18s, color .18s, transform .18s var(--ease); }
 .reader-go.ready, .reader-go.stops { background: var(--text); color: var(--bg); }
 .reader-go.ready:hover, .reader-go.stops:hover { transform: scale(1.05); }
 .reader-go.ready:active, .reader-go.stops:active { transform: scale(.95); }
-.reader-go svg.i { width: 16px; height: 16px; stroke-width: 1.8; }
-.reader-go svg.i + svg.i, .reader-go.stops svg.i { display: none; }
-.reader-go.stops svg.i + svg.i { display: block; width: 14px; height: 14px; fill: currentColor; }
+/* Send and Stop lie in one cell, and one fades into the other. */
+.reader-go svg.i { grid-area: 1 / 1; width: 16px; height: 16px; stroke-width: 1.8; transition: opacity var(--quick); }
+.reader-go svg.i + svg.i { width: 14px; height: 14px; fill: currentColor; }
+.reader-go svg.i + svg.i, .reader-go.stops svg.i { opacity: 0; }
+.reader-go.stops svg.i + svg.i { opacity: 1; }
 /* Who else writes, in a line kept free for it: nothing moves when they begin. */
 .reader-with { position: absolute; left: max(32px, calc(50% - 348px)); right: 14px; bottom: 7px; display: flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 16px; color: var(--text2); }
 /* The panel over it: the models, and the effort as stops on a line. */

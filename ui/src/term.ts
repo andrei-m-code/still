@@ -7,6 +7,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { b64, boot, type Held, mobile, mod, pc, rpc, send, typed, windows } from './bridge'
+import { calm } from './motion'
 import { type Reader } from './reader'
 import { type Session, isAgent, mine, sess, ws } from './store'
 import { cssVars, termColors, themeById } from './themes'
@@ -633,7 +634,7 @@ export class TermView {
     this.clearEnd()
     this.endbar = card
     this.el.append(card)
-    if (rise) card.animate([{ opacity: 0, transform: 'translate(-50%, 6px)' }], { duration: 180, easing: 'cubic-bezier(.2, .8, .2, 1)' })
+    if (rise && !calm()) card.animate([{ opacity: 0, transform: 'translate(-50%, 6px)' }], { duration: 180, easing: 'cubic-bezier(.2, .8, .2, 1)' })
   }
 
   clearEnd(): void {

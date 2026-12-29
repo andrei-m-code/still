@@ -9,6 +9,7 @@ import { talkers, writeRoom } from './connect'
 import { bubble, typingLine } from './faces'
 import { keyLabel } from './keymap'
 import { currentView } from './layout'
+import { calm } from './motion'
 import { basename, cv, invalidate, on, proj, rootById, save, sess, ws } from './store'
 import { type Msg, type Ref, type Room, canUnsay, hasOlder, loadOlder, markRead, mentioned, mentions, messages, onTalk, parts, rooms, say, talkHosts, unread, unsay } from './talk'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, setKids, toast } from './ui'
@@ -98,7 +99,7 @@ function build(): void {
   input = h('textarea', { rows: '1', maxlength: '4000', 'aria-label': tr('Message'), autocorrect: 'off', autocapitalize: 'off', autocomplete: 'off' }) as HTMLTextAreaElement
   shape = h('div', { class: 'reader-shape', 'aria-hidden': 'true' })
   go = h('button', { class: 'reader-go', title: tr('Send'), 'aria-label': tr('Send'), onclick: () => { void submit(); input.focus() } }, icon('arrowUp'))
-  latest = h('button', { class: 'reader-latest', onclick: () => list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }) }, icon('arrowDown'), h('span', null, tr('New messages')))
+  latest = h('button', { class: 'reader-latest', onclick: () => list.scrollTo({ top: list.scrollHeight, behavior: calm() ? 'auto' : 'smooth' }) }, icon('arrowDown'), h('span', null, tr('New messages')))
   company = h('div', { class: 'reader-with' })
   input.addEventListener('input', () => { keep({ ...draft(), text: input.value }); grow(); suggest(); writeRoom(host, room, !!input.value) })
   input.addEventListener('click', suggest)

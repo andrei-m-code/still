@@ -95,10 +95,13 @@ export function renderCanvas(): void {
   let content: HTMLElement
   boardSize?.disconnect() // the board it watched goes with this redraw
   boardSize = undefined
+  // Every redraw makes a new board: the same workspace's stays scrolled to where it was.
+  const was = root.querySelector<HTMLElement>('.board'), top = was && was.dataset.c === c?.id ? was.scrollTop : 0
   if (!c) content = startScreen()
   else if (c.grid && c.project) content = renderWindows(c, visible, root)
   else content = renderNode(c, c.tree, visible)
   root.replaceChildren(content)
+  if (top) content.querySelector('.board')?.scrollTo({ top }) // none, when it has just left the windows view
   for (const [k, inst] of mounted) if (!visible.has(k)) { inst.unmount(); mounted.delete(k) }
   if (held?.isConnected && document.activeElement !== held) held.focus({ preventScroll: true })
   afterRender(showTabs)
@@ -163,7 +166,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
   const all: Win[] = [...windowSessions(c.project).map(s => ({ id: s.id, s })), ...(c.gridViews ?? []).map(v => ({ id: vkey(v), v }))]
   const list = all.map((w, i) => ({ w, i })).sort((a, b) => (rank(a.w.id) - rank(b.w.id)) || a.i - b.i).map(x => x.w)
   const size: Size = c.gridSize ?? 'm'
-  const board = h('div', { class: ws.settings.glued ? 'board glued' : 'board' })
+  const board = h('div', { class: ws.settings.glued ? 'board glued' : 'board', 'data-c': c.id })
   list.forEach(({ id, s, v }, i) => {
     const key = s ? vkey({ t: 's', sid: s.id }) : id
     visible.add(key)
@@ -851,11 +854,13 @@ function el(id: string): HTMLElement {
 function hit(x: number, y: number, drop: HTMLElement, caret: HTMLElement): Target {
   const at = document.elementFromPoint(x, y) as HTMLElement | null
   const group = at?.closest('.group') as HTMLElement | null
-  drop.style.display = 'none'
+  const head = at?.closest('.ghead') as HTMLElement | null
+  // The preview goes only where there is no half of a pane to show: hidden before each measuring, it came back
+  // with nowhere to glide from, and jumped from half to half. It takes no pointer events, so it is never in its own way.
+  if (!group || head) drop.style.display = 'none'
   caret.style.display = 'none'
   if (!group) return null
   const gid = group.dataset.g!
-  const head = at?.closest('.ghead') as HTMLElement | null
   if (head) {
     const tabs = [...head.querySelectorAll<HTMLElement>('.tab')]
     let index = tabs.length

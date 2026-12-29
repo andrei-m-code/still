@@ -6,16 +6,17 @@
 
 import { awaitsHelpers, effortName, effortNow, modelNow, openView, promptText, resume, start, suggested } from './actions'
 import { boot, type Held, rpc, typed } from './bridge'
-import { type Chat, type Sent, asText, chat, place, told } from './chat'
+import { type Chat, type Sent, asText, chat, told } from './chat'
 import { carry, isOnline, through, typist, whyAway, write } from './connect'
 import { writing } from './faces'
 import { chooseLaunch } from './launch'
 import { lines } from './lines'
 import { Asking, menuCard, takesWords } from './menu'
+import { calm } from './motion'
 import { type Command, Offer } from './slash'
 import { type Session, afterRender, agentName, canRun, isLive, isWorking, lastRun, person, rt, save, sess, syncSpin } from './store'
 import { type TermView, termFor, terms } from './term'
-import { h, icon, kindIcon, setKids, toast } from './ui'
+import { h, icon, kindIcon, place, setKids, toast } from './ui'
 import { tr } from './words'
 
 /** A message on its way: sent once the ones before it are, with nobody typing and no unsent text in the terminal. */
@@ -134,7 +135,7 @@ export class Reader {
         if (pick) { e.preventDefault(); pick.click() }
       } else if (e.key === 'PageUp' || e.key === 'PageDown') {
         e.preventDefault()
-        this.talk.el.scrollBy({ top: (e.key === 'PageUp' ? -.85 : .85) * this.talk.el.clientHeight, behavior: 'smooth' })
+        this.talk.el.scrollBy({ top: (e.key === 'PageUp' ? -.85 : .85) * this.talk.el.clientHeight, behavior: calm() ? 'auto' : 'smooth' })
       }
     })
     // A picture off the clipboard, or files copied in Finder, whose names come along as text.
@@ -463,7 +464,7 @@ export class Reader {
     this.now.title = tr('Stops {agent}, which then reads these at once', { agent: agentName(sess(this.sid)?.kind ?? 'claude') })
     if (more) this.rows.scrollTop = this.rows.scrollHeight
     const is = this.queue.offsetHeight
-    if (was !== is && this.el.isConnected) this.queue.animate([{ height: `${was}px` }, { height: `${is}px` }], { duration: 200, easing: 'cubic-bezier(.3, .8, .3, 1)' })
+    if (was !== is && this.el.isConnected && !calm()) this.queue.animate([{ height: `${was}px` }, { height: `${is}px` }], { duration: 200, easing: 'cubic-bezier(.3, .8, .3, 1)' })
   }
 
   private submit(): void {
