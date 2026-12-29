@@ -32,10 +32,10 @@ func TestOpenAtLogin(t *testing.T) {
 
 	// A test copy never puts itself there.
 	h, on := &host{custom: true}, true
-	if got, err := h.login(nil); err != nil || got.(map[string]any)["can"] != false || got.(map[string]any)["on"] != false {
+	if got, err := h.login(atLogin{}); err != nil || got.(map[string]any)["can"] != false || got.(map[string]any)["on"] != false {
 		t.Errorf("a test copy says %v, %v", got, err)
 	}
-	if _, err := h.login(&on); err == nil {
+	if _, err := h.login(atLogin{On: &on}); err == nil {
 		t.Error("a test copy set it")
 	}
 }

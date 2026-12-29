@@ -313,6 +313,16 @@ func (c *connector) cloudSignOut() (any, error) {
 	return true, c.keep(nil)
 }
 
+// shareAtBoot hands this computer's server to the system, to run from the moment the computer starts, or takes it
+// back to run beside Still.
+func (c *connector) shareAtBoot(on bool) error {
+	at := c.signedIn()
+	if at == nil {
+		return errBoot
+	}
+	return c.server.setBoot(on, at.URL)
+}
+
 // leaveCloud lets go of every computer that is reached through Still Cloud, and takes this one offline.
 func (c *connector) leaveCloud() {
 	c.server.note("")

@@ -269,18 +269,36 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
   // A browser asks before a page may notify you, and only when you press something.
   // Whether Still opens at login is the system's to keep (the Mac's Login Items, the Run key, an autostart entry),
   // where it can be changed as well: so it is asked, and the switch shows what the system answers. A test copy can't.
-  const atLogin = () => {
-    if (boot.web) return null
-    const sw = h('button', { class: 'toggle', role: 'switch', 'aria-checked': 'false' })
-    const show = (on: boolean) => { sw.classList.toggle('on', on); sw.setAttribute('aria-checked', String(on)) }
-    const r = row(tr('Open at login'), tr('Still opens by itself when you log in: your sessions come back, and what you share through Still Cloud can be reached again.'), sw)
-    void rpc<{ can: boolean; on: boolean }>('login.get').then(x => { if (x.can) show(x.on); else r.remove() }, () => r.remove())
-    sw.addEventListener('click', () => {
-      const on = !sw.classList.contains('on')
-      show(on)
-      void rpc<{ on: boolean }>('login.set', { on }).then(x => show(x.on), e => { show(!on); toast(String((e as Error).message), true) })
+  // What the system keeps of Still at login, so each is asked for every time. The last two are for a Linux computer
+  // that starts with nobody at its keyboard, and show where the native side says it can do them.
+  const atLogin = (): HTMLElement[] => {
+    if (boot.web) return []
+    type Kept = { can: boolean; on: boolean; auto?: boolean; boot?: boolean }
+    const rows = ([
+      ['on', tr('Open at login'), tr('Still opens by itself when you log in: your sessions come back, and what you share through Still Cloud can be reached again.')],
+      ['auto', tr('Log in automatically'), tr('This computer logs you in by itself when it starts, so Still can open with nobody at the keyboard. Whoever switches the computer on is then in your account.')],
+      ['boot', tr('Share from startup'), tr('What you share through Still Cloud can be reached from the moment this computer starts, before anyone logs in, and while Still is closed. Your own sessions still come back when Still opens.')],
+    ] as const).map(([key, label, hint]) => {
+      const sw = h('button', { class: 'toggle', role: 'switch', 'aria-checked': 'false' })
+      const show = (on: boolean) => { sw.classList.toggle('on', on); sw.setAttribute('aria-checked', String(on)) }
+      const r = row(label, hint, sw)
+      if (key !== 'on') r.style.display = 'none' // until it is known to be there
+      sw.addEventListener('click', () => {
+        const on = !sw.classList.contains('on')
+        show(on)
+        void rpc<Kept>('login.set', { [key]: on }).then(all, e => { show(!on); toast(String((e as Error).message), true) })
+      })
+      return { key, r, show }
     })
-    return r
+    const all = (x: Kept) => {
+      for (const { key, r, show } of rows) {
+        const on = key === 'on' ? (x.can ? x.on : undefined) : x[key]
+        if (on === undefined) r.remove()
+        else { show(on); r.style.display = '' }
+      }
+    }
+    void rpc<Kept>('login.get').then(all, () => rows.forEach(x => x.r.remove()))
+    return rows.map(x => x.r)
   }
   const permission = () => {
     if (!boot.web || !('Notification' in window) || Notification.permission === 'granted') return null
@@ -336,7 +354,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         permission(),
         boot.web ? null : row(tr('Update automatically'), tr('You have Still {version}. A new version is downloaded from GitHub by itself and put in place when Still closes, or while you’re away: it then restarts by itself, within a day even if something runs in it.', { version: boot.version }),
           toggle(() => st.updates !== false, v => { st.updates = v ? undefined : false })),
-        atLogin()),
+        ...atLogin()),
       boot.web ? null : card(tr('Keep awake'),
         row(tr('Keep {computer} awake'), tr('Holds off sleep while Still is open: always, or only while an agent works.'),
           choice<'working' | 'always' | undefined>([[undefined, tr('Never')], ['working', tr('While Working')], ['always', tr('Always')]],

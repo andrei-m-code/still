@@ -170,7 +170,7 @@ func main() {
 		fail(err)
 	}
 	var left sync.WaitGroup // what others started on this computer ends at the same time
-	left.Go(func() { h.remote.server.leave(true) })
+	left.Go(h.remote.server.quit)
 	h.endSessions()
 	left.Wait()
 	h.remote.close()

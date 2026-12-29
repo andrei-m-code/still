@@ -117,14 +117,19 @@ func (a *attachments) detach(id string) {
 // by then), and what that one starts is in the same folder.
 func (h *host) endSessions() {
 	h.att.detachAll()
-	ids := h.runs.Live()
+	endRuns(h.runs)
+}
+
+// endRuns hangs up every run of m, and kills what stays.
+func endRuns(m *runs.Manager) {
+	ids := m.Live()
 	for _, sig := range []int{1, 9} {
 		for _, id := range ids {
-			h.runs.Signal(id, sig)
+			m.Signal(id, sig)
 		}
 		for i := 0; i < 100 && len(ids) > 0; i++ {
 			time.Sleep(20 * time.Millisecond)
-			ids = slices.DeleteFunc(ids, func(id string) bool { return h.runs.Status(id).S != "live" })
+			ids = slices.DeleteFunc(ids, func(id string) bool { return m.Status(id).S != "live" })
 		}
 	}
 }

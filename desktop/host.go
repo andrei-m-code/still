@@ -77,6 +77,9 @@ func newHost(out *outbox) (*host, error) {
 	}
 	h.att = newAttachments(h.runs, runsDir, out)
 	h.remote = newConnector(h.data, out)
+	if cfg, err := os.UserConfigDir(); err == nil && runtime.GOOS == "linux" && !h.custom && !h.hidden {
+		h.remote.server.units = filepath.Join(cfg, "systemd", "user")
+	}
 	h.env = runs.NewEnv()
 	h.shell = h.env.Shell
 	h.gitExe = h.env.Which("git")
