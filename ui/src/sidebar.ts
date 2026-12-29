@@ -12,7 +12,7 @@ import { stopSharing } from './admin'
 import { bubble, face, ownFace, sessionFaces, stack } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
-import { cloudHere, front, invite, isOnline, pauseProject, present, shareHere, speakFor, whereabouts } from './connect'
+import { cloudHere, cloudState, front, invite, isOnline, pauseProject, present, shareHere, speakFor, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
 import { openTalk } from './talkpanel'
@@ -24,7 +24,7 @@ import { activeView, focusedGroup, locate } from './layout'
 import { turnSession } from './reader'
 import { GROUPS, nearest } from './agy'
 import {
-  type Agent, type BgTask, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, cv, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
+  type Agent, type BgTask, type Device, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, cv, devices, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
   isAdmin,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, popup, prompt, setKids, timeAgo, toast } from './ui'
@@ -750,8 +750,8 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
       document.body.classList.add('dragging')
       sessionsEl.append(line)
     }
-    // The drop goes before the first project whose row is below the pointer.
-    const heads = [...sessionsEl.querySelectorAll<HTMLElement>('.row.proj')]
+    // The drop goes before the first project whose row is below the pointer, among those of the same computer.
+    const heads = [...sessionsEl.querySelectorAll<HTMLElement>('.row.proj')].filter(x => x.dataset.dev === head.dataset.dev)
     to = heads.findIndex(x => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2 })
     if (to < 0) to = heads.length
     const last = heads[heads.length - 1]
@@ -770,7 +770,7 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
     window.addEventListener('click', swallow, { capture: true, once: true })
     setTimeout(() => window.removeEventListener('click', swallow, true), 0)
     // Before the project it was dropped above, or at the end. Those that don't show keep their places.
-    const vis = visibleProjects(), before = vis[to]
+    const vis = devices().find(d => d.host === head.dataset.dev)?.projects ?? [], before = vis[to]
     if (before !== p && vis[to - 1] !== p) {
       ws.projects = ws.projects.filter(x => x !== p)
       ws.projects.splice(before ? ws.projects.indexOf(before) : ws.projects.length, 0, p)
@@ -800,6 +800,50 @@ function newMenu(p: Project): MenuItem[] {
     { label: tr('New Codex'), key: keyLabel('newCodex'), run: () => newSession('codex', { rootId: root?.id }) },
     { label: tr('New Antigravity'), key: keyLabel('newAgy'), run: () => newSession('agy', { rootId: root?.id }) },
     { label: tr('New Shell'), key: keyLabel('newShell'), run: () => newSession('shell', { rootId: root?.id }) },
+  ]
+}
+
+/** What is known of a computer's connection: Still Cloud's words for one of the account's, else its address. */
+function deviceSays(host: string): string {
+  const h = ws.hosts?.[host]
+  if (!h) return isOnline(host) ? '' : tr('not connected')
+  return h.cloud ? cloudState(h).text : [h.addrs[0], isOnline(host) ? '' : tr('not connected')].filter(Boolean).join(' · ')
+}
+
+/** A computer over its projects: its name, how many sessions show under it, and a light while it is connected.
+ *  This computer has the light while others reach it through Still Cloud. A click folds it. */
+function deviceRow(d: Device, n: number): HTMLElement {
+  const host = d.host ? ws.hosts?.[d.host] : undefined
+  const mine = !d.host && cloudHere()
+  // This computer is never offline to itself: it has the light only while it can be reached.
+  const on = d.host ? isOnline(d.host) : mine && isOnline(mine) ? true : undefined
+  const open = !ws.sidebar.folded?.includes(d.host)
+  const says = d.host ? deviceSays(d.host) : mine ? deviceSays(mine) : ''
+  const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on === false && d.host ? ' off' : ''), 'data-dev': d.host, title: says },
+    icon(!d.host || host?.os === 'darwin' || host?.os === 'windows' ? 'computer' : 'server'),
+    h('span', { class: 'name' }, d.host ? host?.name || tr('On a server') : tr('This {computer}')),
+    n ? h('span', { class: 'badge' }, n) : null,
+    h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')),
+    on === undefined ? null : h('span', { class: 'dev-light' + (on ? ' on' : ''), title: on ? tr('Online') : tr('Offline') }))
+  row.addEventListener('click', () => {
+    const was = ws.sidebar.folded ?? []
+    ws.sidebar.folded = was.includes(d.host) ? was.filter(x => x !== d.host) : [...was, d.host]
+    save()
+    renderSessions()
+  })
+  row.addEventListener('contextmenu', e => { e.preventDefault(); const m = deviceMenu(d.host); if (m.length) void popup(m, e.clientX, e.clientY) })
+  return row
+}
+
+function deviceMenu(host: string): MenuItem[] {
+  if (!host) return boot.web ? [] : [{ label: tr('Open Folder…'), icon: 'folder', run: () => void openFolder() }]
+  const admin = isAdmin(host), says = deviceSays(host)
+  return [
+    ...(says ? [{ header: true, label: says }] : []),
+    { label: tr('Chat'), icon: 'bubble.left', run: () => openTalk(host) },
+    { label: tr('Activity…'), icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host); openSettings('activity') } },
+    ...(admin ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
+    ...(admin ? [{ label: tr('People…'), run: () => openSettings(boot.web || boot.os ? 'users' : 'connect') }] : []),
   ]
 }
 
@@ -902,8 +946,9 @@ function renderSessions(): void {
       ibtn('canvas', tr('New Canvas'), () => promptCanvas()), mayAdd() ? ibtn('plus', boot.web ? tr('Add Project') : tr('Open Folder'), () => openFolder()) : null))
   }
 
-  const list = visibleProjects()
-  if (!list.length) {
+  // With more than one computer to show, each is a row over its projects.
+  const devs = devices(), grouped = devs.length > 1
+  if (!grouped && !devs[0]?.projects.length) {
     out.push(h('div', { class: 'empty-side' }, h('b', null, `${tr('No projects yet.')} `), !boot.web ? tr('Open a folder to start agents, shells and processes in it.')
       : mayAdd() ? tr('Add a folder on the server to start sessions in it.') : tr('A super admin can let you into one. It shows up here as soon as they do.')))
   }
@@ -912,23 +957,33 @@ function renderSessions(): void {
   // Uncommitted files beside each project: the checkouts not read yet are read now.
   const marks = shown('git.changes')
   if (marks) void scanChanges()
-  for (const p of list) {
-    const root = p.roots[0]
-    const loose = marks && root?.git ? uncommitted(root.id) : 0
+  // A project's sessions: those that show, and those under History.
+  const parts = (p: Project) => {
     const list = p.sessions.map(id => ws.sessions[id]).filter((s): s is Session => !!s && !s.archived)
     const active = list.filter(s => isLive(s.id) || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
-    const history = list.filter(s => !active.includes(s))
+    return { active, history: list.filter(s => !active.includes(s)) }
+  }
+  for (const d of devs) {
+   if (grouped) {
+     out.push(deviceRow(d, d.projects.reduce((n, p) => n + parts(p).active.length, 0)))
+     if (ws.sidebar.folded?.includes(d.host)) continue
+     if (!d.projects.length) out.push(h('div', { class: 'dev-none' }, tr('No projects yet.')))
+   }
+   for (const p of d.projects) {
+    const root = p.roots[0]
+    const loose = marks && root?.git ? uncommitted(root.id) : 0
+    const { active, history } = parts(p)
     // Everyone is one bubble, where they are: on the row of the session they have in front, and here on the heading
     // when no row below is theirs (they read a file, their session is under History, or the project is folded).
     const onRow = new Set(!p.open ? [] : [...active, ...(p.historyOpen ? history : [])].map(s => s.id))
     const elsewhere = p.shared ? whereabouts(p).filter(w => !w.sid || !onRow.has(w.sid)) : []
     const at = front(), own = at.p === p && !onRow.has(at.sid) ? ownFace(p) : null
     // The name, then the arrow that folds it: after the name on hover or while folded, or before it in the Tree layout.
-    const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (activeProject === p.id ? ' cur' : ''), title: root ? tildify(root.path) : '' },
+    const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (activeProject === p.id ? ' cur' : ''), title: root ? tildify(root.path) : '', 'data-dev': d.host },
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
         : h('span', { class: 'name' }, p.name),
-      p.shared ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: sharedFrom(p) }, icon('people')) : null,
+      p.shared && (p.own || !grouped || p.paused) ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: sharedFrom(p) }, icon('people')) : null,
       // A click on one goes where they are. Where that is shows in the bubble, since a row that looks the same keeps its handlers.
       stack([own, ...elsewhere.slice(0, 4).map(w => {
         const f = face(p.shared!.host, w.id, tr('{name} is {what}', { name: w.name, what: w.what }))
@@ -965,6 +1020,7 @@ function renderSessions(): void {
       }
     }
     out.push(kids)
+   }
   }
 
   const archived = Object.values(ws.sessions).filter(s => s.archived)

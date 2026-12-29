@@ -392,6 +392,24 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 /* A project is a heading, as in Finder's sidebar: small, quiet, with air above it. The one in front is brighter. */
 .proj { height: 26px; margin-top: 14px; gap: 2px; font-size: 11px; font-weight: 600; letter-spacing: .01em; }
 .sess-list > .proj:first-child { margin-top: 2px; }
+/* A computer over its projects, once there is more than one to show: a quiet bar, so that what is on another
+   computer stands apart from what is here. Its light is on while it is connected. */
+.row.dev { height: 28px; margin-top: 14px; gap: 7px; background: var(--hover); font-size: 12px; font-weight: 600; }
+.sess-list > .dev:first-child { margin-top: 2px; }
+.row.dev:hover { background: var(--press); }
+.row.dev > svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
+.row.dev .name { flex: 0 1 auto; color: var(--text2); }
+.row.dev.off .name, .row.dev.off > svg.i { opacity: .55; }
+.row.dev .badge { flex: none; font-weight: 500; }
+.row.dev > .glyph { opacity: 0; }
+.row.dev:hover > .glyph, .row.dev:not(.open) > .glyph { opacity: 1; }
+.row.dev .chev { width: 12px; height: 12px; color: var(--text3); transition: transform .15s var(--ease); }
+.row.dev.open .chev { transform: rotate(90deg); }
+.dev-light { flex: none; width: 7px; height: 7px; margin: 0 2px 0 auto; border-radius: 50%; background: var(--text3); opacity: .45; }
+.dev-light.on { background: var(--ok); opacity: 1; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 20%, transparent); }
+.dev + .proj { margin-top: 6px; }
+.sess-list.tree .dev + .proj { margin-top: 2px; }
+.dev-none { padding: 6px 8px 0; font-size: 11.5px; color: var(--text3); }
 /* How many files in the project's checkout are uncommitted: a dot and the count, which opens Changes. */
 .proj-changes { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 16px; margin-left: 5px; padding: 0 4px; border-radius: 4px; font-size: 10.5px; font-weight: 500; letter-spacing: 0; color: var(--text3); font-variant-numeric: tabular-nums; }
 /* Still Connect: a project on a server, and the people in it. */

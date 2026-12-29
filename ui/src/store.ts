@@ -169,7 +169,8 @@ export interface Workspace {
   active: string | null
   /** The chat panel's width, once it has been dragged. */
   talkWidth?: number
-  sidebar: { w: number; hidden: boolean; mode: 'sessions' | 'files' | 'changes' }
+  /** `folded` are the computers folded in the Sessions list: a server's id, or '' for this one. */
+  sidebar: { w: number; hidden: boolean; mode: 'sessions' | 'files' | 'changes'; folded?: string[] }
   explorer: Record<string, ExplorerState>
   settings: Settings
   hiddenRecent: string[]
@@ -282,8 +283,23 @@ export function rootById(id: string | null | undefined): { root: Root; project: 
 export const cv = (): Canvas | undefined => (ws.active ? ws.canvases[ws.active] : undefined)
 /** Whether a project is out of sight: it lives on a server that is switched off. */
 export const hidden = (p: Project | undefined): boolean => !!p?.shared && !p.own && !!ws.hosts?.[p.shared.host]?.off
-/** The projects that show: this Mac's, and those of the servers that are on. */
-export const visibleProjects = (): Project[] => (ws.hosts ? ws.projects.filter(p => !hidden(p)) : ws.projects)
+/** A computer whose projects show: this one (`host` is '') or a server that is on. */
+export interface Device { host: string; projects: Project[] }
+/** The computers whose projects show, each with its projects: this one first, then the servers that are on, by name.
+ *  A server that runs on this computer shows this app's own projects, and a computer reached twice shows once. */
+export function devices(): Device[] {
+  const hosts = ws.hosts ?? {}
+  const vis = ws.projects.filter(p => !hidden(p))
+  const where = (p: Project) => (p.shared && !p.own ? p.shared.host : '')
+  const twice = (h: Host) => !!h.cloud && !!h.pin && !!hosts[h.pin] && !hosts[h.pin].off
+  const ids = new Set([...Object.values(hosts).filter(h => !h.off && !h.self && !twice(h)).map(h => h.id), ...vis.map(where).filter(Boolean)])
+  const name = (id: string) => hosts[id]?.name ?? ''
+  const there = [...ids].sort((a, b) => name(a).localeCompare(name(b)) || a.localeCompare(b)).map(host => ({ host, projects: vis.filter(p => where(p) === host) }))
+  const here = vis.filter(p => !where(p))
+  return boot.web && !here.length ? there : [{ host: '', projects: here }, ...there]
+}
+/** The projects that show, in the list's order: this Mac's, then those of each server that is on. */
+export const visibleProjects = (): Project[] => (ws.hosts ? devices().flatMap(d => d.projects) : ws.projects)
 /** The canvas to show when the one in front goes away. */
 export const fallbackCanvas = (): string | null => visibleProjects()[0]?.canvas ?? Object.values(ws.canvases).find(c => !c.project)?.id ?? null
 /** The servers that answer right now. */
