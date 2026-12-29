@@ -401,7 +401,7 @@ const table = {
   'Hide Still Cloud': ['Ocultar Still Cloud', 'Masquer Still Cloud', '隐藏 Still Cloud', 'Скрыть Still Cloud'],
   'Your sessions, anywhere': ['Tus sesiones, donde estés', 'Vos sessions, partout', '随处访问你的会话', 'Ваши сессии где угодно'],
   'How it works and what’s protected': ['Cómo funciona y qué está protegido', 'Fonctionnement et protection', '工作原理与安全', 'Как это работает и что защищено'],
-  'How It Works': ['Cómo funciona', 'En détail', '工作原理', 'Как это работает'],
+  'How It Works': ['Cómo funciona', 'En savoir plus', '工作原理', 'Как это работает'],
   'How Still Cloud works': ['Cómo funciona Still Cloud', 'Comment fonctionne Still Cloud', 'Still Cloud 的工作原理', 'Как работает Still Cloud'],
   'Encrypted': ['Cifrado', 'Chiffré', '已加密', 'Шифруется'],
   'Agents, files and terminals': ['Agentes, archivos y terminales', 'Agents, fichiers et terminaux', '智能体、文件和终端', 'Агенты, файлы и терминалы'],

@@ -37,16 +37,21 @@ export function cloudLine(): HTMLElement {
 /** An account that can't reach its computers until something is paid. */
 const stopped = (a: CloudAccount): boolean => !a.may
 
+/** What opens the sheet that explains Still Cloud: an i in a circle says that there is more to read. */
+const info = (text: string, cls: string) => h('button', { class: cls, 'aria-haspopup': 'dialog', onclick: (e: Event) => { e.stopPropagation(); howItWorks() } }, icon('info'), text)
+
 export function renderCloud(): void {
   if (!line) return
   line.hidden = !shown('cloud')
   if (line.hidden) { closeCloud(); return }
   const a = cloudNow().account
-  setKids(line, [h('button', { class: 'cl-row' + (pop ? ' open' : ''), 'aria-haspopup': 'dialog', onclick: () => (pop ? closeCloud() : showCloud()) },
-    a ? bubble(a.name || a.email, a.id, undefined, '', 'big') : icon('cloud'),
-    h('span', { class: 'cl-text' }, h('b', null, a ? a.name || a.email : 'Still Cloud'),
-      h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? `Still Cloud · ${cloudPlan(a)}` : tr('Your sessions, anywhere'))),
-    a ? null : h('span', { class: 'cl-in' }, tr('Sign In')))])
+  // A press on it opens the panel over it. Sign In goes to the browser at once, and the panel says that Still waits.
+  setKids(line, [h('div', { class: 'cl-row' + (pop ? ' open' : ''), onclick: () => (pop ? closeCloud() : showCloud()) },
+    h('button', { class: 'cl-main', 'aria-haspopup': 'dialog' },
+      a ? bubble(a.name || a.email, a.id, undefined, '', 'big') : icon('cloud'),
+      h('span', { class: 'cl-text' }, h('b', null, a ? a.name || a.email : 'Still Cloud'),
+        h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? `Still Cloud · ${cloudPlan(a)}` : tr('Your sessions, anywhere')))),
+    a ? null : h('div', { class: 'cl-ways' }, info(tr('How It Works'), 'cl-way'), h('button', { class: 'cl-way in', onclick: (e: Event) => { e.stopPropagation(); showCloud(); browser() } }, tr('Sign In'))))])
   if (!pop) return
   if (popFor !== (a?.id ?? '')) { signing = ''; popFor = a?.id ?? ''; fill(true) } else if (a) fill(false)
 }
@@ -102,7 +107,7 @@ function offer(): HTMLElement[] {
     h('div', { class: 'cl-price' }, h('b', null, tr('Free for 3 days, no card needed')),
       h('span', null, tr('Then {price} a month for each computer you link. That pays for the connection to it. Still itself stays free, with no account.', { price: PRICE }))),
     h('div', { class: 'cl-acts' }, start, have),
-    h('div', { class: 'cl-links mid' }, h('button', { class: 'cl-link', onclick: howItWorks }, tr('How it works and what’s protected'))),
+    h('div', { class: 'cl-links mid' }, info(tr('How it works and what’s protected'), 'cl-link info')),
   ]
 }
 
@@ -183,6 +188,6 @@ function account(a: CloudAccount): HTMLElement[] {
         : [h('span', { class: 'cl-none' }, tr('Link the computer your agents run on, and its sessions open here and in any browser.'))]),
       h('div', { class: 'cl-acts' }, button(tr('Link a Computer…'), web('/account#computers'), !computers.length))),
     ...(down ? [h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))] : []),
-    h('div', { class: 'cl-links' }, h('button', { class: 'cl-link', onclick: web('/account') }, tr('Account…')), h('button', { class: 'cl-link', onclick: howItWorks }, tr('How It Works')), h('button', { class: 'cl-link', onclick: () => void cloudSignOut() }, tr('Sign Out'))),
+    h('div', { class: 'cl-links' }, h('button', { class: 'cl-link', onclick: web('/account') }, tr('Account…')), info(tr('How It Works'), 'cl-link info'), h('button', { class: 'cl-link', onclick: () => void cloudSignOut() }, tr('Sign Out'))),
   ]
 }
