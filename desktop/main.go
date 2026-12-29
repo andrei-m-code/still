@@ -147,6 +147,7 @@ func main() {
 	ui.win.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) { out.call("focus", true) })
 	ui.win.OnWindowEvent(events.Common.WindowLostFocus, func(*application.WindowEvent) { out.call("focus", false) })
 
+	h.remote.serveEarly()
 	h.remote.browse = func(page string) error {
 		if h.hidden { // nothing opens on anyone's screen: whoever tests it finds the page in the log
 			log.Println("open", page)

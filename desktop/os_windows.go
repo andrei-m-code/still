@@ -6,7 +6,51 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
+
+// What Windows starts at login, and where Task Manager's Startup page switches an entry off without taking it out.
+const (
+	runKey      = `Software\Microsoft\Windows\CurrentVersion\Run`
+	runApproved = `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
+)
+
+func loginItem(exe string) bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	if v, _, err := k.GetStringValue("Still"); err != nil || !strings.EqualFold(v, `"`+exe+`"`) {
+		return false
+	}
+	a, err := registry.OpenKey(registry.CURRENT_USER, runApproved, registry.QUERY_VALUE)
+	if err != nil {
+		return true
+	}
+	defer a.Close()
+	state, _, err := a.GetBinaryValue("Still")
+	return err != nil || len(state) == 0 || state[0]&1 == 0 // an odd first byte is off
+}
+
+func setLoginItem(exe string, on bool) error {
+	if a, err := registry.OpenKey(registry.CURRENT_USER, runApproved, registry.SET_VALUE); err == nil {
+		a.DeleteValue("Still") // switched off in Task Manager: on again, or gone with the entry
+		a.Close()
+	}
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if on {
+		return k.SetStringValue("Still", `"`+exe+`"`)
+	}
+	if err := k.DeleteValue("Still"); err != nil && err != registry.ErrNotExist {
+		return err
+	}
+	return nil
+}
 
 // fail says why the app can’t start: a windowed program has no console to say it in.
 func fail(err error) {

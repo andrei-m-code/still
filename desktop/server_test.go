@@ -152,13 +152,24 @@ func TestLinkThisComputer(t *testing.T) {
 	if got := read("said"); got != "gone\n" {
 		t.Errorf("a stop that ends nothing said %q", got)
 	}
+
+	// As Still opens it starts by itself, for the sign-in Still Cloud listed this computer under and for no other.
+	next.note("me")
+	early := newServer(data)
+	if early.early(web.URL, "someone else"); early.on() {
+		t.Error("it started for another sign-in")
+	}
+	if early.early(web.URL, "me"); !early.on() {
+		t.Error("it didn't start for the sign-in it is listed under")
+	}
+	early.leave(false)
 	web.Close()
 	last := newServer(data)
 	if last.start(web.URL); !last.on() {
 		t.Error("it doesn't start without Still Cloud's list")
 	}
 	last.forget()
-	if last.on() || last.computer() != "" {
+	if last.on() || last.computer() != "" || read("listed") != "" {
 		t.Error("it is linked still")
 	}
 }

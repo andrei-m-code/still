@@ -325,6 +325,9 @@ const away = new Map<string, string>()
 /** What the last try to reach a computer came to, while it is on and still being tried. */
 const tried = new Map<string, string>()
 let cloudTimer = 0, asking: Promise<void> | undefined, comingOn = 0
+/** How often in a row this computer's own server is asked about soon, and Still Cloud while it hasn't answered yet. */
+const SOON = 8, EARLY = 20
+let heard = false, early = 0
 
 /** Whether a server is a computer this app reaches through its own sign-in to Still Cloud, and so connects to
  *  when Still Cloud says it is on. In a browser the page Still Cloud serves does that for itself (`web/src/cloud.ts`). */
@@ -461,6 +464,7 @@ export async function followCloud(fresh = false): Promise<void> {
   asking = rpc<Listing | null>('cloud.computers').then(x => { now = x }, () => {})
   await asking
   asking = undefined
+  if (now !== undefined) heard = true
   const before = JSON.stringify([cloud, cloudDown])
   if (now === undefined) {
     // Still Cloud can't be reached. What is connected stays so; it is asked again in a while. Only somebody who is
@@ -509,10 +513,13 @@ export async function followCloud(fresh = false): Promise<void> {
   }
   if (JSON.stringify([cloud, cloudDown]) !== before) { invalidate('sidebar', 'headers'); watcher?.(); sayAway() }
   if (following || Object.values(hosts()).some(h => h.cloud)) {
-    // This computer's own server starts with Still and is on a second later: asked about again soon, a few times.
-    const self = cloudHere(), soon = !!self && cloudShared() && !cloud?.computers.find(c => c.id === self)?.online && comingOn < 5
-    comingOn = soon ? comingOn + 1 : self && comingOn < 5 ? 0 : comingOn
-    cloudTimer = window.setTimeout(() => void followCloud(), soon ? 1500 : document.hidden ? 60_000 : 10_000)
+    // This computer's own server starts with Still and is on a moment later: asked about again soon, a few times.
+    const self = cloudHere(), soon = !!self && cloudShared() && !cloud?.computers.find(c => c.id === self)?.online && comingOn < SOON
+    comingOn = soon ? comingOn + 1 : self && comingOn < SOON ? 0 : comingOn
+    // And when Still opens at login, the network comes a moment after the apps: until Still Cloud has answered once
+    // it is asked every other second, whether or not anybody looks at the window.
+    const unheard = !heard && early++ < EARLY
+    cloudTimer = window.setTimeout(() => void followCloud(), soon ? (comingOn < 3 ? 600 : 1500) : unheard ? 2000 : document.hidden ? 60_000 : 10_000)
   }
 }
 

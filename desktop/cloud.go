@@ -161,6 +161,14 @@ func (c *connector) enter(u *url.URL, path string, proof map[string]string) (any
 	return map[string]any{"url": u.String(), "account": out["account"]}, nil
 }
 
+// serveEarly starts this computer's server as Still opens, without waiting for the page to ask Still Cloud for
+// the computers.
+func (c *connector) serveEarly() {
+	if at := c.signedIn(); at != nil {
+		go c.server.early(at.URL, mark(at.Token))
+	}
+}
+
 // cloudComputers lists the account's computers as Still Cloud has them now: nothing (null) when nobody is
 // signed in, or when Still Cloud no longer takes the sign-in.
 func (c *connector) cloudComputers() (any, error) {
@@ -186,8 +194,10 @@ func (c *connector) cloudComputers() (any, error) {
 		var list []struct{ ID string }
 		_ = json.Unmarshal(out["computers"], &list)
 		if slices.ContainsFunc(list, func(x struct{ ID string }) bool { return x.ID == id }) {
+			c.server.note(mark(at.Token))
 			go c.server.start(at.URL)
 		} else {
+			c.server.note("")
 			go c.server.leave(true)
 		}
 	}
@@ -280,6 +290,7 @@ func (c *connector) cloudSignOut() (any, error) {
 
 // leaveCloud lets go of every computer that is reached through Still Cloud, and takes this one offline.
 func (c *connector) leaveCloud() {
+	c.server.note("")
 	go c.server.leave(true)
 	c.mu.Lock()
 	var ids []string

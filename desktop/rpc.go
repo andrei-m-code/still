@@ -145,6 +145,12 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 	case "claude.transcript":
 		return h.transcript(arg[struct{ ID string }](raw).ID), nil
 
+	case "login.get":
+		return h.login(nil)
+	case "login.set":
+		on := arg[struct{ On bool }](raw).On
+		return h.login(&on)
+
 	case "update.check":
 		r, err := h.newer()
 		if r == nil || err != nil {

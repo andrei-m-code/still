@@ -18,6 +18,8 @@ final class Server {
   private var off = false
   /// Whether the newest build was looked for since Still opened.
   private var fresh = false
+  /// What `listed` holds, once it was read or written. "" before that, which no sign-in's mark is.
+  private var noted: String? = ""
 
   /// Whether sharing this Mac is switched off, which outlasts Still: nobody reaches it, though it stays linked.
   private var held: URL { dir.appendingPathComponent("off") }
@@ -32,6 +34,30 @@ final class Server {
   var computer: String { linked(dir) }
   /// A still-server someone installed and linked with the one-line command shows this app's sessions as well.
   private var hand: String { Paths.custom == nil ? linked(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".still-server")) : "" }
+
+  /// The sign-in Still Cloud last listed this Mac under: a mark of it, never its token. With it the server starts
+  /// as Still opens, before the page is there to ask Still Cloud again.
+  private var listed: URL { dir.appendingPathComponent("listed") }
+  static func mark(_ token: String) -> String { SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined() }
+
+  /// Still Cloud lists this Mac for the sign-in `who`, or (nil) no longer does.
+  func note(_ who: String?) {
+    lock.lock()
+    defer { lock.unlock() }
+    if who == noted { return }
+    noted = who
+    if let who { try? who.write(to: listed, atomically: true, encoding: .utf8) } else { try? FileManager.default.removeItem(at: listed) }
+  }
+
+  /// Starts as Still opens, when Still Cloud listed this Mac under the same sign-in the last time it was asked. What
+  /// it says now is heard a moment later, and stops the server again if this Mac is no longer the account's.
+  func early(from cloud: URL, as who: String) {
+    guard !computer.isEmpty, (try? String(contentsOf: listed, encoding: .utf8)) == who else { return }
+    lock.lock()
+    noted = who
+    lock.unlock()
+    start(from: cloud)
+  }
 
   private func linked(_ folder: URL) -> String {
     guard let d = try? Data(contentsOf: folder.appendingPathComponent("cloud.json")),
@@ -100,6 +126,7 @@ final class Server {
   /// Forgets the account this Mac was linked to. The projects that were chosen stay chosen for the next time.
   func forget() {
     leave(ending: true)
+    note(nil)
     try? FileManager.default.removeItem(at: dir.appendingPathComponent("cloud.json"))
   }
 
@@ -145,13 +172,13 @@ final class Server {
   // MARK: the program
 
   /// Brings the newest build here, looked for once each time Still opens. Without Still Cloud's answer the one that is
-  /// here will do.
+  /// here will do, and isn't kept waiting for it: at login the network comes a moment after the apps.
   private func fetch(_ cloud: URL) -> String? {
     let fm = FileManager.default
     let have = fm.isExecutableFile(atPath: program)
     if have && fresh { return nil }
     let from = cloud.appendingPathComponent("download")
-    let list = get(from.appendingPathComponent("SHA256SUMS"), 20).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    let list = get(from.appendingPathComponent("SHA256SUMS"), have ? 4 : 20).map { String(decoding: $0, as: UTF8.self) } ?? ""
     let row = list.split(separator: "\n").map { $0.components(separatedBy: "  ") }.first {
       $0.count == 2 && $0[0].count == 64 && $0[1].range(of: "^still-server-[0-9A-Za-z._+-]+-darwin-universal\\.tar\\.gz$", options: .regularExpression) != nil
     }

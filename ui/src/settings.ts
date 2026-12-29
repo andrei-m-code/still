@@ -11,7 +11,7 @@ import { activityPage } from './activity'
 import { bubble } from './faces'
 import { button, card, field, note, picker, row, sub } from './form'
 import { refreshTermThemes, terms } from './term'
-import { type MenuItem, h, ibtn, icon, menuAt } from './ui'
+import { type MenuItem, h, ibtn, icon, menuAt, toast } from './ui'
 import { fmtSize } from './views'
 import { exportProjects, importProjects } from './transfer'
 import { defaultEffort, defaultModel, effortName, effortSlider, modelMenu, modelName, refreshUsage, setAwake } from './actions'
@@ -265,6 +265,21 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     return out
   }
   // A browser asks before a page may notify you, and only when you press something.
+  // Whether Still opens at login is the system's to keep (the Mac's Login Items, the Run key, an autostart entry),
+  // where it can be changed as well: so it is asked, and the switch shows what the system answers. A test copy can't.
+  const atLogin = () => {
+    if (boot.web) return null
+    const sw = h('button', { class: 'toggle', role: 'switch', 'aria-checked': 'false' })
+    const show = (on: boolean) => { sw.classList.toggle('on', on); sw.setAttribute('aria-checked', String(on)) }
+    const r = row(tr('Open at login'), tr('Still opens by itself when you log in: your sessions come back, and what you share through Still Cloud can be reached again.'), sw)
+    void rpc<{ can: boolean; on: boolean }>('login.get').then(x => { if (x.can) show(x.on); else r.remove() }, () => r.remove())
+    sw.addEventListener('click', () => {
+      const on = !sw.classList.contains('on')
+      show(on)
+      void rpc<{ on: boolean }>('login.set', { on }).then(x => show(x.on), e => { show(!on); toast(String((e as Error).message), true) })
+    })
+    return r
+  }
   const permission = () => {
     if (!boot.web || !('Notification' in window) || Notification.permission === 'granted') return null
     const blocked = Notification.permission === 'denied'
@@ -318,7 +333,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row(tr('Notifications'), tr('When an agent needs you, while Still is in the background.'), toggle(() => st.notifications, v => (st.notifications = v))),
         permission(),
         boot.web ? null : row(tr('Update automatically'), tr('You have Still {version}. A new version is downloaded from GitHub by itself and put in place when Still closes, or while you’re away: it then restarts by itself, within a day even if something runs in it.', { version: boot.version }),
-          toggle(() => st.updates !== false, v => { st.updates = v ? undefined : false }))),
+          toggle(() => st.updates !== false, v => { st.updates = v ? undefined : false })),
+        atLogin()),
       !keepsAwake ? null : card(tr('Keep awake'),
         row(tr('Keep {computer} awake'), tr('Holds off sleep while Still is open: always, or only while an agent works.'),
           choice<'working' | 'always' | undefined>([[undefined, tr('Never')], ['working', tr('While Working')], ['always', tr('Always')]],

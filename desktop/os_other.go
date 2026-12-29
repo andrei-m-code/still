@@ -14,6 +14,20 @@ func fail(err error) {
 	os.Exit(1)
 }
 
+// loginItem is whether a Linux desktop starts Still at login: an entry in its autostart folder.
+func loginItem(exe string) bool {
+	dir, err := os.UserConfigDir()
+	return err == nil && autostart(dir, exe)
+}
+
+func setLoginItem(exe string, on bool) error {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	return setAutostart(dir, exe, on)
+}
+
 // holdAwake is not there yet for this system.
 func holdAwake(system, display bool) {}
 

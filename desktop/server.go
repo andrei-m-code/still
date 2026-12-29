@@ -41,6 +41,7 @@ type server struct {
 	ended chan struct{} // closed when the program that runs has ended
 	off   bool          // nothing starts any more: Still is quitting, or the account was left
 	fresh bool          // the newest build was looked for since Still opened
+	noted *string       // what listed holds, once it was read or written
 }
 
 func newServer(data string) *server { return &server{app: data, dir: filepath.Join(data, "server")} }
@@ -60,6 +61,43 @@ func byHand() string {
 		return ""
 	}
 	return linkedAs(filepath.Join(home, ".still-server"))
+}
+
+// listed holds a mark of the sign-in Still Cloud last listed this computer under, never its token. With it the
+// server starts as Still opens, before the page is there to ask Still Cloud again.
+func (s *server) listed() string { return filepath.Join(s.dir, "listed") }
+
+func mark(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// note keeps that Still Cloud lists this computer for the sign-in who, or ("") that it no longer does.
+func (s *server) note(who string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.noted != nil && *s.noted == who {
+		return
+	}
+	s.noted = &who
+	if who == "" {
+		os.Remove(s.listed())
+	} else {
+		os.WriteFile(s.listed(), []byte(who), 0o600)
+	}
+}
+
+// early starts it as Still opens, when Still Cloud listed this computer under the same sign-in the last time it was
+// asked. What it says now is heard a moment later, and stops the server again if this computer is no longer the
+// account's.
+func (s *server) early(cloud, who string) {
+	if was, _ := os.ReadFile(s.listed()); s.computer() == "" || string(was) != who {
+		return
+	}
+	s.mu.Lock()
+	s.noted = &who
+	s.mu.Unlock()
+	s.start(cloud)
 }
 
 func linkedAs(dir string) string {
@@ -225,6 +263,7 @@ func (s *server) leave(end bool) {
 // forget forgets the account this computer was linked to. The projects that were chosen stay chosen for the next time.
 func (s *server) forget() {
 	s.leave(true)
+	s.note("")
 	os.Remove(filepath.Join(s.dir, "cloud.json"))
 }
 
@@ -247,7 +286,7 @@ func plainEnv() (env []string) {
 // ------------------------------------------------------------ the program
 
 // fetch brings the newest build here, looked for once each time Still opens. Without Still Cloud's answer the one
-// that is here will do.
+// that is here will do, and isn't kept waiting for it: at login the network comes a moment after the apps.
 func (s *server) fetch(cloud string) error {
 	names := []string{"still-worker", "still-server"}
 	_, err := os.Stat(s.program(names[1]))
@@ -277,7 +316,11 @@ func (s *server) fetch(cloud string) error {
 	case "darwin":
 		kind = `darwin-universal\.tar\.gz`
 	}
-	list, err := get(cloud+"/download/SHA256SUMS", 20*time.Second)
+	within := 20 * time.Second
+	if have {
+		within = 4 * time.Second
+	}
+	list, err := get(cloud+"/download/SHA256SUMS", within)
 	row := regexp.MustCompile(`(?m)^([0-9a-f]{64})  (still-server-[0-9A-Za-z._+-]+-` + kind + `)\r?$`).FindSubmatch(list)
 	if err != nil || row == nil {
 		return without(errServerGet)

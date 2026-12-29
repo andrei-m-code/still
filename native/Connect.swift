@@ -190,6 +190,11 @@ final class Connect {
   /// This Mac as one of the account's computers.
   let server = Server()
 
+  /// As Still opens, this Mac's server starts without waiting for the page to ask Still Cloud for the computers.
+  func serveEarly() {
+    if let c = cloud { server.early(from: c.url, as: Server.mark(c.token)) }
+  }
+
   /// Links this Mac to the account that is signed in, and brings it online.
   func cloudLink(reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
     guard let c = cloud else { fail("Sign in to Still Cloud first."); return }
@@ -273,8 +278,13 @@ final class Connect {
       #if os(macOS)
       // Linked to this account, its server runs while Still does. Taken off it, or another's, it doesn't.
       if !id.isEmpty {
-        if (o["computers"] as? [[String: Any]] ?? []).contains(where: { $0["id"] as? String == id }) { self.server.start(from: c.url) }
-        else { DispatchQueue.global().async { self.server.leave(ending: true) } }
+        if (o["computers"] as? [[String: Any]] ?? []).contains(where: { $0["id"] as? String == id }) {
+          self.server.note(Server.mark(c.token))
+          self.server.start(from: c.url)
+        } else {
+          self.server.note(nil)
+          DispatchQueue.global().async { self.server.leave(ending: true) }
+        }
       }
       out["here"] = self.server.here
       #endif
@@ -292,6 +302,7 @@ final class Connect {
   private func leaveCloud() {
     for (id, l) in links where l.through != nil { forget(host: id) }
     #if os(macOS)
+    server.note(nil)
     DispatchQueue.global().async { [server] in server.leave(ending: true) }
     #endif
   }

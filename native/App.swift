@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     runs.eval = { [weak self] js in self?.web.evaluateJavaScript(js, completionHandler: nil) }
     connect.event = { [weak self] host, name, json in self?.js("__still.remote(\(lit(host)),\(lit(name)),\(json))") }
     connect.frame = { [weak self] run, type, payload in self?.runs.remote(run, type, payload) }
+    connect.serveEarly()
 
     if debug { installDebugHooks() }
 
@@ -598,6 +599,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
         return NSNull() as Any
       }
+    case "login.get": bg { Login.state }
+    case "login.set": bg { try Login.set(a["on"] as? Bool ?? false) }
     case "update.check": bg { try Update.newer().map { ["version": $0.version] } ?? NSNull() as Any }
     case "update.fetch", "update.install": // answered once the new version is here; to install it, Still then quits, which may still ask
       Update.queue.async {
