@@ -433,8 +433,8 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 /* History folds what has ended: a short quiet row, its arrow where a session has its icon. */
 .row.sess.hist { height: 24px; gap: 5px; font-size: 12px; }
 .row.sess.hist > .glyph { flex: none; width: 10px; justify-content: center; color: var(--text3); }
-.row.sess.hist > .glyph svg { width: 10px; height: 10px; transition: transform .15s var(--ease); }
-.row.sess.hist.open > .glyph svg { transform: rotate(90deg); }
+.row.sess.hist > .glyph svg { width: 10px; height: 10px; }
+.row.sess.hist.open > .glyph svg, .row.arch.open > .glyph svg { transform: rotate(90deg); }
 .row.sess.hist > .name { flex: 0 1 auto; }
 .row.sess.hist > .meta { font-size: 11px; font-variant-numeric: tabular-nums; }
 .sess-list.icons .row.sess.hist { gap: 6px; }
@@ -442,7 +442,7 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 /* A session's background tasks fold behind a small count after its name. */
 .row.sess.tasked > .name { flex: 0 1 auto; }
 .tchip { flex: none; display: inline-flex; align-items: center; gap: 1px; height: 16px; margin-right: auto; padding: 0 5px 0 2px; border-radius: 5px; background: var(--seg-bg); color: var(--text3); font-size: 10.5px; font-weight: 500; line-height: 16px; font-variant-numeric: tabular-nums; }
-.tchip svg { width: 9px; height: 9px; transition: transform .15s var(--ease); }
+.tchip svg { width: 9px; height: 9px; }
 .tchip.open svg { transform: rotate(90deg); }
 .tchip:hover { color: var(--text); }
 /* Each task has an elbow before it, under its session's icon, and its words under the session's name. */
@@ -474,7 +474,7 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 @media (hover: none) { .row.dev .acts { opacity: .6; } }
 .row.dev .acts .ibtn svg { width: 14px; height: 14px; }
 .row.dev .acts + .dev-light { margin-left: 0; }
-.row.dev .chev { width: 10px; height: 10px; color: var(--text3); transition: transform .15s var(--ease); }
+.row.dev .chev { width: 10px; height: 10px; color: var(--text3); }
 .row.dev.open .chev { transform: rotate(90deg); }
 .dev-light { flex: none; width: 7px; height: 7px; margin: 0 2px 0 auto; border-radius: 50%; background: var(--text3); opacity: .45; }
 .dev-light.on { background: var(--ok); opacity: 1; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 20%, transparent); }
@@ -549,7 +549,7 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.proj input.rename { font-size: 12px; font-weight: 500; letter-spacing: 0; }
 .row.proj.lifting { opacity: .45; }
 .proj-drop { position: absolute; left: 10px; right: 10px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 3; }
-.proj .chev { width: 10px; height: 10px; color: var(--text3); transition: transform .15s var(--ease); }
+.proj .chev { width: 10px; height: 10px; color: var(--text3); }
 .proj.open .chev { transform: rotate(90deg); }
 
 /* Cards (Layout in Settings › Sidebar, `settings.projects`): each workspace in a card of its own, a tone over the

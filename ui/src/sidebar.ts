@@ -33,6 +33,7 @@ import { openSettings } from './settings'
 import { dropDocs } from './views'
 import { locale, sentences } from './lang'
 import { tr, type Constant } from './words'
+import { type Spot, fade, forget, glide, pop } from './motion'
 
 const sb = () => document.getElementById('sidebar')!
 let bodyEl: HTMLElement
@@ -428,6 +429,7 @@ function renderBody(): void {
     editing?.blur() // a name being typed is kept, as when clicking away: a field taken off the page gets no blur
     bodyEl.replaceChildren(want)
     bodyEl.scrollTop = 0
+    forget('sessions') // a list that comes back stands as it is, with nothing moving
   }
   if (m === 'sessions') renderSessions()
   else if (m === 'files') explorer.update()
@@ -654,7 +656,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
     row.classList.add('tasked')
     name.after(h('span', {
       class: 'tchip' + (open ? ' open' : ''), title: open ? tr('Hide background tasks') : tr('Show background tasks'),
-      onclick: (e: Event) => { e.stopPropagation(); s.tasksOpen = !open; save(); renderSessions() },
+      onclick: (e: Event) => { e.stopPropagation(); s.tasksOpen = !open; save(); fold() },
     }, icon('chev'), String(tasks.length)))
   }
   if (renaming !== s.id) {
@@ -833,7 +835,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
     const was = ws.sidebar.folded ?? []
     ws.sidebar.folded = was.includes(d.host) ? was.filter(x => x !== d.host) : [...was, d.host]
     save()
-    renderSessions()
+    fold()
   })
   row.addEventListener('contextmenu', e => { e.preventDefault(); const m = deviceMenu(d.host); if (m.length) void popup(m, e.clientX, e.clientY) })
   return row
@@ -922,6 +924,48 @@ async function removeProject(p: Project): Promise<void> {
   dropProject(p)
 }
 
+/** The list as it stands, for `glide`: each row by its key, a block's rows measured against the block. */
+function places(): Spot[] | null {
+  if (!sessionsEl.offsetParent) return null
+  const out: Spot[] = [], cards = sessionsEl.classList.contains('cards')
+  const walk = (box: HTMLElement, within?: string) => {
+    let head = '' // a block belongs to the row before it
+    for (const el of box.children as HTMLCollectionOf<HTMLElement>) {
+      const d = el.dataset, c = el.classList, block = c.contains('kids') || c.contains('tasks')
+      const key = block ? head + '/' : d.sid ? 's' + d.sid : d.p ? 'p' + d.p : c.contains('dev') ? 'd' + (d.dev ?? '') : c.contains('hist') ? 'h' + within
+        : c.contains('dev-none') ? 'n' + head : c.contains('arch') ? 'a' : d.canvas ? 'c' + d.canvas : ''
+      if (!key) continue
+      // What folds: a row with an arrow of its own, or the count of a session's background tasks.
+      const folds = c.contains('tasked') ? el.querySelector('.tchip') : c.contains('proj') || c.contains('dev') || c.contains('hist') || c.contains('arch') ? el : null
+      out.push({
+        key, el, x: 0, y: el.offsetTop - (el.offsetParent === box ? 0 : box.offsetTop), h: el.offsetHeight, in: within, block,
+        round: block && cards && !within ? '0 0 10px 10px' : undefined, // a card's foot keeps its corners while it is uncovered
+        open: folds?.classList.contains('open'), arrow: folds?.querySelector('.i-chev'),
+        state: d.sid ? el.querySelector(':scope > .meta > *')?.className ?? '' : undefined,
+      })
+      if (c.contains('kids')) walk(el, key)
+      if (!block) head = key
+    }
+  }
+  walk(sessionsEl)
+  return out
+}
+
+// What one of the list's own arrows folds or unfolds is uncovered from its top; what comes otherwise fades in.
+let folding = false
+function fold(): void { folding = true; renderSessions() }
+
+/** Rows glide to where they stand now, and the status that has just changed shows it: the dot of an agent that
+ *  finished pops in where its ring was, and the words of one that asks fade in. */
+function moveSessions(): void {
+  for (const s of glide('sessions', places(), folding)) {
+    const st = s.el.querySelector(':scope > .meta > .st')
+    if (s.state === 'st unseen') pop(st?.firstElementChild)
+    else if (s.state === 'st input') fade(st)
+  }
+  folding = false
+}
+
 function renderSessions(): void {
   if (ws.sidebar.mode !== 'sessions' || !sessionsEl || editing?.isConnected) return
   const sel = selectedSid()
@@ -946,6 +990,7 @@ function renderSessions(): void {
 
   sessionsEl.classList.toggle('icons', shown('session.icons'))
   const cards = ws.settings.projects === 'cards'
+  if (cards !== sessionsEl.classList.contains('cards')) forget('sessions') // another layout is another picture
   sessionsEl.classList.toggle('cards', cards)
   // With more than one computer to show, each is a row over its projects.
   const devs = devices(), grouped = devs.length > 1
@@ -980,8 +1025,8 @@ function renderSessions(): void {
     const at = front(), own = at.p === p && !onRow.has(at.sid) ? ownFace(p) : null
     // The arrow that folds it, a folder and its name, as in a file list (the user's wish). Its + shows under the
     // pointer, and stays on a project with nothing in it, which has no other way to begin.
-    const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (active.length ? '' : ' bare'), title: root ? tildify(root.path) : '', 'data-dev': d.host },
-      h('span', { class: 'glyph', title: p.open ? tr('Fold') : tr('Unfold'), onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); renderSessions() } }, icon('chev', 'chev')),
+    const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (active.length ? '' : ' bare'), title: root ? tildify(root.path) : '', 'data-dev': d.host, 'data-p': p.id },
+      h('span', { class: 'glyph', title: p.open ? tr('Fold') : tr('Unfold'), onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); fold() } }, icon('chev', 'chev')),
       icon('folder'),
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
@@ -998,7 +1043,7 @@ function renderSessions(): void {
         onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
       h('span', { class: 'acts' }, ibtn('plus', tr('New session'), e => void menuAt(e.currentTarget as Element, newMenu(p)))))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
-    head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; renderSessions() } })
+    head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; fold() } })
     head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph, .proj-changes, .faces')) beginProjectRename(p.id) })
     head.addEventListener('contextmenu', e => { e.preventDefault(); void popup(projectMenu(p), e.clientX, e.clientY) })
     out.push(head)
@@ -1007,7 +1052,7 @@ function renderSessions(): void {
     for (const s of active) kids.append(sessionRow(s, sel), taskRows(s) ?? '')
     if (history.length) {
       // In a card it is the card's foot, and says how many there are.
-      kids.append(h('div', { class: 'row sess off hist' + (p.historyOpen ? ' open' : ''), onclick: () => { p.historyOpen = !p.historyOpen; save(); renderSessions() } },
+      kids.append(h('div', { class: 'row sess off hist' + (p.historyOpen ? ' open' : ''), onclick: () => { p.historyOpen = !p.historyOpen; save(); fold() } },
         h('span', { class: 'glyph' }, icon('chev')), ...(cards ? [h('span', { class: 'name' }, tr('{n} in history', { n: history.length }))]
           : [h('span', { class: 'name' }, tr('History')), h('span', { class: 'meta' }, history.length)])))
       if (p.historyOpen) {
@@ -1026,14 +1071,15 @@ function renderSessions(): void {
 
   const archived = Object.values(ws.sessions).filter(s => s.archived)
   if (archived.length) {
-    out.push(h('div', { class: 'row off', style: { marginTop: '10px' }, onclick: () => { showArchived = !showArchived; renderSessions() } },
-      h('span', { class: 'glyph' }, icon(showArchived ? 'down' : 'chev')), h('span', { class: 'name' }, tr('Archived')), h('span', { class: 'meta' }, h('span', { class: 'badge' }, archived.length))))
+    out.push(h('div', { class: 'row off arch' + (showArchived ? ' open' : ''), style: { marginTop: '10px' }, onclick: () => { showArchived = !showArchived; fold() } },
+      h('span', { class: 'glyph' }, icon('chev')), h('span', { class: 'name' }, tr('Archived')), h('span', { class: 'meta' }, h('span', { class: 'badge' }, archived.length))))
     if (showArchived) for (const s of archived) out.push(sessionRow(s, sel))
   }
 
   const scroll = bodyEl.scrollTop
   setKids(sessionsEl, out, n => n.classList.contains('kids'))
   bodyEl.scrollTop = scroll
+  afterRender(moveSessions)
 }
 let showArchived = false
 
