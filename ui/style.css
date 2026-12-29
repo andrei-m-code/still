@@ -377,11 +377,12 @@ svg.i.i-agent { fill: #d97757; stroke: none; }
 svg.i.i-codex { fill: currentColor; stroke: none; scale: 1.415; }
 svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.off .name, .row.off .glyph { color: var(--text3); }
-/* Sessions stand under their project's name. What folds has its arrow in front, as in a file list: a project's
-   before its folder, and under the folder a session's, for its background tasks, and History's. */
-.row.sess { padding-left: 46px; }
-.row.sess.nest { padding-left: 58px; }
-.row.sess > .glyph, .row .disc { flex: none; width: 16px; margin: 0 -2px 0 -22px; display: flex; align-items: center; justify-content: center; color: var(--text3); }
+/* Sessions stand a step in from their project's folder. What folds has its arrow in front, as in a file list: a
+   project's before its folder, and a session's, for its background tasks, and History's between the project's line
+   and the row. Few sessions have one, so the step is small. */
+.row.sess { padding-left: 36px; }
+.row.sess.nest { padding-left: 48px; }
+.row.sess > .glyph, .row .disc { flex: none; width: 16px; margin: 0 -5px 0 -19px; display: flex; align-items: center; justify-content: center; color: var(--text3); }
 .row.sess > .glyph svg { width: 10px; height: 10px; }
 /* What a session is, before its name (Session icons in Settings). It never moves: the ring at the right does. */
 .row.sess > svg.kind { width: 14px; height: 14px; margin-right: -3px; color: var(--text2); }
@@ -391,14 +392,14 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row .disc.open svg { transform: rotate(90deg); }
 .row .disc:hover { color: var(--text); }
 .tasks { position: relative; }
-.tasks::before { content: ''; position: absolute; left: 49.5px; top: 0; bottom: 13px; width: 1px; background: var(--sep-strong); }
-.row.task { height: 26px; padding-left: 60px; font-size: 12px; }
-.sess-list.icons .tasks::before { left: 52.5px; }
-.sess-list.icons .row.task { padding-left: 65px; }
+.tasks::before { content: ''; position: absolute; left: 39.5px; top: 0; bottom: 13px; width: 1px; background: var(--sep-strong); }
+.row.task { height: 26px; padding-left: 50px; font-size: 12px; }
+.sess-list.icons .tasks::before { left: 42.5px; }
+.sess-list.icons .row.task { padding-left: 55px; }
 .row input.rename { flex: 1; min-width: 0; height: 22px; margin: 0 -4px; padding: 0 4px; border: 0; border-radius: 4px; outline: 2px solid var(--accent); background: var(--bg-raised); }
 
 /* A project is a heading, as in Finder's sidebar: small, quiet, with air above it, the arrow that folds it and a
-   folder in the accent color. Its sessions stand under its name, so names make one column. */
+   folder in the accent color. Its sessions stand a step in from the folder, along a line from its arrow. */
 .proj { height: 26px; margin-top: 14px; gap: 2px; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
 .sess-list > .proj:first-child { margin-top: 2px; }
 /* A computer over its projects, once there is more than one to show: an outlined bar, fainter than a selected
