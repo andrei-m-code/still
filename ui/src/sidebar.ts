@@ -648,18 +648,20 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   const who = sessionFaces(s)
   if (who) name.after(who)
   if (tasks.length) {
-    // The arrow for its background tasks stands before the name, under its project's folder.
-    named[0].before(h('span', {
-      class: 'disc' + (open ? ' open' : ''), title: open ? tr('Hide background tasks') : tr('Show background tasks'),
+    // Its background tasks fold behind a small count after the name, so that no row keeps room in front for an
+    // arrow that most of them lack.
+    row.classList.add('tasked')
+    name.after(h('span', {
+      class: 'tchip' + (open ? ' open' : ''), title: open ? tr('Hide background tasks') : tr('Show background tasks'),
       onclick: (e: Event) => { e.stopPropagation(); s.tasksOpen = !open; save(); renderSessions() },
-    }, icon('chev')))
+    }, icon('chev'), String(tasks.length)))
   }
   if (renaming !== s.id) {
     row.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .disc')) return
+      if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .tchip')) return
       dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => { openFromList(s.id); wake(s.id) }, reorder(s, row))
     })
-    row.addEventListener('dblclick', e => { if (canRun(s) && !(e.target as HTMLElement).closest('.acts')) { unwake(s.id); beginRename(s.id) } })
+    row.addEventListener('dblclick', e => { if (canRun(s) && !(e.target as HTMLElement).closest('.acts, .tchip')) { unwake(s.id); beginRename(s.id) } })
   }
   row.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
   return row
@@ -683,7 +685,7 @@ function taskRow(s: Session, t: BgTask): HTMLElement {
   ].filter(Boolean).join('\n')
   const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat }) }
   const row = h('div', { class: 'row task', title },
-    h('span', { class: 'name' }, t.label), chat ? h('span', { class: 'meta' }, h('span', { class: 'spinner', title: tr('Working') })) : null)
+    icon('elbow'), h('span', { class: 'name' }, t.label), chat ? h('span', { class: 'meta' }, h('span', { class: 'spinner', title: tr('Working') })) : null)
   row.addEventListener('click', () => { if (t.out) showOutput(); else openFromList(s.id) })
   row.addEventListener('contextmenu', e => {
     e.preventDefault()
@@ -813,8 +815,8 @@ function deviceSays(host: string): string {
 function deviceRow(d: Device, n: number): HTMLElement {
   const host = d.host ? ws.hosts?.[d.host] : undefined
   const mine = !d.host && cloudHere()
-  // This computer is never offline to itself: it has the light only while it can be reached.
-  const on = d.host ? isOnline(d.host) : mine && isOnline(mine) ? true : undefined
+  // This computer is here, and looks as a connected one does (the user's wish: grey, with no light, it read as off).
+  const on = d.host ? isOnline(d.host) : true
   const open = !ws.sidebar.folded?.includes(d.host)
   const says = d.host ? deviceSays(d.host) : mine ? deviceSays(mine) : ''
   const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on ? ' on' : '') + (on === false && d.host ? ' off' : '') + (d.projects.length ? '' : ' bare'), 'data-dev': d.host, title: says },
@@ -825,7 +827,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
     // Its + opens a workspace there: a folder of this computer, or one a super admin picks on a server that answers.
     (d.host ? isAdmin(d.host) && isOnline(d.host) : !boot.web)
       ? h('span', { class: 'acts' }, ibtn('plus', boot.web ? tr('Add Project') : tr('Open Workspace'), () => void (d.host ? addProjectHere(d.host) : openFolder()))) : null,
-    on === undefined ? null : h('span', { class: 'dev-light' + (on ? ' on' : ''), title: on ? tr('Online') : tr('Offline') }))
+    h('span', { class: 'dev-light' + (on ? ' on' : ''), title: on ? tr('Online') : tr('Offline') }))
   row.addEventListener('click', () => {
     const was = ws.sidebar.folded ?? []
     ws.sidebar.folded = was.includes(d.host) ? was.filter(x => x !== d.host) : [...was, d.host]
@@ -940,6 +942,8 @@ function renderSessions(): void {
   }
 
   sessionsEl.classList.toggle('icons', shown('session.icons'))
+  const cards = ws.settings.projects === 'cards'
+  sessionsEl.classList.toggle('cards', cards)
   // With more than one computer to show, each is a row over its projects.
   const devs = devices(), grouped = devs.length > 1
   if (!grouped && !devs[0]?.projects.length) {
@@ -999,8 +1003,10 @@ function renderSessions(): void {
     const kids = h('div', { class: 'kids' })
     for (const s of active) kids.append(sessionRow(s, sel), taskRows(s) ?? '')
     if (history.length) {
-      kids.append(h('div', { class: 'row sess off', onclick: () => { p.historyOpen = !p.historyOpen; save(); renderSessions() } },
-        h('span', { class: 'glyph' }, icon(p.historyOpen ? 'down' : 'chev')), h('span', { class: 'name' }, tr('History')), h('span', { class: 'meta' }, h('span', { class: 'badge' }, history.length))))
+      // In a card it is the card's foot, and says how many there are.
+      kids.append(h('div', { class: 'row sess off hist' + (p.historyOpen ? ' open' : ''), onclick: () => { p.historyOpen = !p.historyOpen; save(); renderSessions() } },
+        h('span', { class: 'glyph' }, icon('chev')), ...(cards ? [h('span', { class: 'name' }, tr('{n} in history', { n: history.length }))]
+          : [h('span', { class: 'name' }, tr('History')), h('span', { class: 'meta' }, history.length)])))
       if (p.historyOpen) {
         for (const s of history.sort((a, b) => (lastRun(b)?.ended ?? 0) - (lastRun(a)?.ended ?? 0))) {
           const row = sessionRow(s, sel, true)

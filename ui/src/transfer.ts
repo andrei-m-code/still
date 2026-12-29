@@ -132,6 +132,7 @@ function readSettings(f: Rec): Partial<Settings> {
   if (f.agentView === 'terminal') out.agentView = 'terminal'
   if (f.shellView === 'text') out.shellView = 'text'
   if (f.snap === 'fine' || f.snap === 'coarse') out.snap = f.snap
+  if (f.projects === 'cards') out.projects = 'cards'
   if (f.awakeWhen === 'always') out.awakeWhen = 'always'
   if (Array.isArray(f.hide)) out.hide = f.hide.filter(k => /^(btn|usage|git|session)\.[a-z.]{1,40}$/.test(str(k)))
   if (isRec(f.keys)) out.keys = Object.fromEntries(Object.entries(f.keys).filter(([k, v]) => commands.some(c => c.id === k) && typeof v === 'string' && v.length < 60))

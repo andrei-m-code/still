@@ -12,7 +12,9 @@
   --sep-strong: rgba(32, 35, 32, .14);
   --hover: rgba(32, 35, 32, .05);
   --press: rgba(32, 35, 32, .08);
-  --sel: rgba(32, 35, 32, .075);
+  --sel: color-mix(in srgb, var(--accent) 11%, transparent);
+  --sel-text: var(--text);
+  --card: rgba(255, 255, 255, .62);
   --sel-key: #355cba;
   --sel-key-text: #fff;
   --warn: #a8650a;
@@ -42,7 +44,9 @@
     --sep-strong: rgba(255, 255, 255, .12);
     --hover: rgba(255, 255, 255, .05);
     --press: rgba(255, 255, 255, .08);
-    --sel: rgba(255, 255, 255, .08);
+    --sel: color-mix(in srgb, var(--accent) 15%, transparent);
+    --sel-text: #f5f7f4;
+    --card: rgba(255, 255, 255, .036);
     --sel-key: #3a5aa8;
     --sel-key-text: #fff;
     --warn: #e5b45c;
@@ -331,6 +335,10 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .row .glyph { color: var(--text2); display: flex; }
 .row .name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .row.sel .name { font-weight: 590; }
+/* The session in front, in the accent's tint in every theme, under the pointer too; on a dark surface its name is
+   a step brighter than the rest. One that isn't running stays dim. */
+.row.sess.sel, .row.sess.sel:hover { background: var(--sel); }
+.row.sess.sel:not(.off) .name { color: var(--sel-text); }
 .row .meta { font-size: 12px; color: var(--text3); display: flex; align-items: center; gap: 6px; flex: none; }
 .row .acts { display: none; gap: 0; margin-right: -4px; }
 .row:hover .acts { display: flex; }
@@ -380,35 +388,43 @@ svg.i.i-agent { fill: #d97757; stroke: none; }
 svg.i.i-codex { fill: currentColor; stroke: none; scale: 1.415; }
 svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.off .name, .row.off .glyph { color: var(--text3); }
-/* Sessions stand a step in from their project's folder. What folds has its arrow in front, as in a file list: a
-   project's before its folder, and a session's, for its background tasks, and History's between the project's line
-   and the row. Few sessions have one, so the step is small. */
-.row.sess { padding-left: 36px; }
-.row.sess.nest { padding-left: 48px; }
-.row.sess > .glyph, .row .disc { flex: none; width: 16px; margin: 0 -5px 0 -19px; display: flex; align-items: center; justify-content: center; color: var(--text3); }
-.row.sess > .glyph svg { width: 10px; height: 10px; }
+/* Sessions stand under their workspace's folder, with no room kept in front for an arrow: small arrows before
+   computers and workspaces say what folds, and no lines are drawn (the user's wish: the list fits the sidebar's
+   264 points with names, faces and status). */
+.row.sess { padding-left: 22px; gap: 6px; border-radius: 7px; }
+.row.sess.nest { padding-left: 27px; }
 /* What a session is, before its name (Session icons in Settings). It never moves: the ring at the right does. */
-.row.sess > svg.kind { width: 14px; height: 14px; margin-right: -3px; color: var(--text2); }
+.row.sess > svg.kind { width: 14px; height: 14px; color: var(--text2); }
 .row.sess.off > svg.kind { opacity: .5; }
-.row .disc { height: 22px; }
-.row .disc svg { width: 10px; height: 10px; transition: transform .15s var(--ease); }
-.row .disc.open svg { transform: rotate(90deg); }
-.row .disc:hover { color: var(--text); }
-.tasks { position: relative; }
-.tasks::before { content: ''; position: absolute; left: 39.5px; top: 0; bottom: 13px; width: 1px; background: var(--sep-strong); }
-.row.task { height: 26px; padding-left: 50px; font-size: 12px; }
-.sess-list.icons .tasks::before { left: 42.5px; }
-.sess-list.icons .row.task { padding-left: 55px; }
+/* History folds what has ended: a short quiet row, its arrow where a session has its icon. */
+.row.sess.hist { height: 24px; gap: 5px; font-size: 12px; }
+.row.sess.hist > .glyph { flex: none; width: 10px; justify-content: center; color: var(--text3); }
+.row.sess.hist > .glyph svg { width: 10px; height: 10px; transition: transform .15s var(--ease); }
+.row.sess.hist.open > .glyph svg { transform: rotate(90deg); }
+.row.sess.hist > .name { flex: 0 1 auto; }
+.row.sess.hist > .meta { font-size: 11px; font-variant-numeric: tabular-nums; }
+.sess-list.icons .row.sess.hist { gap: 6px; }
+.sess-list.icons .row.sess.hist > .glyph { width: 14px; }
+/* A session's background tasks fold behind a small count after its name. */
+.row.sess.tasked > .name { flex: 0 1 auto; }
+.tchip { flex: none; display: inline-flex; align-items: center; gap: 1px; height: 16px; margin-right: auto; padding: 0 5px 0 2px; border-radius: 5px; background: var(--seg-bg); color: var(--text3); font-size: 10.5px; font-weight: 500; line-height: 16px; font-variant-numeric: tabular-nums; }
+.tchip svg { width: 9px; height: 9px; transition: transform .15s var(--ease); }
+.tchip.open svg { transform: rotate(90deg); }
+.tchip:hover { color: var(--text); }
+/* Each task has an elbow before it, under its session's icon, and its words under the session's name. */
+.row.task { height: 26px; padding-left: 22px; gap: 4px; font-size: 12px; }
+.row.task > svg.i-elbow { width: 10px; height: 10px; color: var(--text3); opacity: .85; }
+.sess-list.icons .row.task > svg.i-elbow { width: 11px; height: 11px; margin: 0 2px 0 3px; }
 .row input.rename { flex: 1; min-width: 0; height: 22px; margin: 0 -4px; padding: 0 4px; border: 0; border-radius: 4px; outline: 2px solid var(--accent); background: var(--bg-raised); }
 
 /* A project is a heading, as in Finder's sidebar: small, quiet, with air above it, the arrow that folds it and a
-   folder in the accent color. Its sessions stand a step in from the folder, along a line from its arrow. */
+   folder in the accent color. Its sessions stand under the folder. */
 .proj { height: 26px; margin-top: 14px; gap: 2px; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
 .sess-list > .proj:first-child { margin-top: 2px; }
 /* A computer over its projects, once there is more than one to show: an outlined bar, fainter than a selected
    session, so that what is on another computer stands apart from what is here. Its icon and its light are green
    while it is connected. */
-.row.dev { height: 28px; margin-top: 14px; gap: 7px; background: color-mix(in srgb, var(--hover) 40%, transparent); box-shadow: inset 0 0 0 1px var(--sep-strong); font-size: 12px; font-weight: 600; }
+.row.dev { height: 28px; margin-top: 14px; gap: 6px; background: color-mix(in srgb, var(--hover) 40%, transparent); box-shadow: inset 0 0 0 1px var(--sep-strong); font-size: 12px; font-weight: 600; }
 .sess-list > .dev:first-child { margin-top: 2px; }
 .row.dev:hover { background: var(--hover); }
 .row.dev > svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
@@ -416,7 +432,7 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.dev .name { flex: 0 1 auto; color: var(--text2); }
 .row.dev.off .name, .row.dev.off > svg.i { opacity: .55; }
 .row.dev .badge { flex: none; font-weight: 500; }
-.row.dev > .glyph { width: 16px; margin: 0 -4px 0 -2px; justify-content: center; }
+.row.dev > .glyph { width: 14px; margin: 0 -3px; justify-content: center; }
 /* Its + shows under the pointer, before the light, and stays on a computer with nothing open on it. */
 .row.dev .acts { display: flex; margin: 0 -2px 0 auto; opacity: 0; }
 .row.dev.bare:not(:hover) .acts { opacity: .6; }
@@ -424,12 +440,12 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 @media (hover: none) { .row.dev .acts { opacity: .6; } }
 .row.dev .acts .ibtn svg { width: 14px; height: 14px; }
 .row.dev .acts + .dev-light { margin-left: 0; }
-.row.dev .chev { width: 12px; height: 12px; color: var(--text3); transition: transform .15s var(--ease); }
+.row.dev .chev { width: 10px; height: 10px; color: var(--text3); transition: transform .15s var(--ease); }
 .row.dev.open .chev { transform: rotate(90deg); }
 .dev-light { flex: none; width: 7px; height: 7px; margin: 0 2px 0 auto; border-radius: 50%; background: var(--text3); opacity: .45; }
 .dev-light.on { background: var(--ok); opacity: 1; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 20%, transparent); }
 .dev + .proj { margin-top: 6px; }
-.dev-none { padding: 6px 8px 0 46px; font-size: 11.5px; color: var(--text3); }
+.dev-none { padding: 6px 8px 0 42px; font-size: 11.5px; color: var(--text3); }
 /* How many files in the project's checkout are uncommitted: a dot and the count, which opens Changes. */
 .proj-changes { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 16px; margin-left: 5px; padding: 0 4px; border-radius: 4px; font-size: 10.5px; font-weight: 500; letter-spacing: 0; color: var(--text3); font-variant-numeric: tabular-nums; }
 /* Still Connect: a project on a server, and the people in it. */
@@ -485,10 +501,10 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .proj-changes::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
 .proj-changes:hover { background: var(--hover); color: var(--text); }
 .row.proj:hover { background: none; }
-.row.proj > svg.i-folder { width: 15px; height: 15px; margin-right: 4px; color: var(--accent); fill: color-mix(in srgb, currentColor 30%, transparent); }
+.row.proj > svg.i-folder { width: 14.5px; height: 14.5px; margin-right: 3.5px; color: var(--accent); fill: color-mix(in srgb, currentColor 24%, transparent); }
 .row.proj .name { flex: 0 1 auto; color: var(--text2); }
 .row.proj:hover .name { color: var(--text); }
-.row.proj > .glyph { width: 16px; height: 18px; margin: 0 1px 0 -2px; align-items: center; justify-content: center; border-radius: 4px; }
+.row.proj > .glyph { width: 14px; height: 18px; margin: 0 1px 0 -3px; align-items: center; justify-content: center; border-radius: 4px; }
 .row.proj > .glyph:hover { background: var(--hover); }
 .row.proj > .glyph:hover .chev { color: var(--text); }
 .row.proj .acts { margin-left: auto; opacity: 0; }
@@ -499,11 +515,38 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.proj input.rename { font-size: 12px; font-weight: 500; letter-spacing: 0; }
 .row.proj.lifting { opacity: .45; }
 .proj-drop { position: absolute; left: 10px; right: 10px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 3; }
-.proj .chev { width: 12px; height: 12px; color: var(--text3); transition: transform .15s var(--ease); }
+.proj .chev { width: 10px; height: 10px; color: var(--text3); transition: transform .15s var(--ease); }
 .proj.open .chev { transform: rotate(90deg); }
-/* A line runs down from a project's arrow past what is in it, as one does from a session past its background tasks. */
-.kids { position: relative; overflow: hidden; }
-.kids::before { content: ''; position: absolute; left: 13.5px; top: 1px; bottom: 6px; width: 1px; background: var(--sep-strong); }
+
+/* Cards (Layout in Settings › Sidebar, `settings.projects`): each workspace in a card of its own, a tone over the
+   sidebar within a hairline. Its heading is the card's top and what is in it the rest: two siblings drawn as one,
+   so dragging and redrawing go as in the list. The arrow that folds stands at the right edge. */
+.sess-list.cards > .row.proj { height: 30px; margin-top: 8px; padding: 0 7px 0 9px; border: .5px solid var(--sep-strong); border-radius: 10px; background: var(--card); }
+.sess-list.cards > .row.proj:first-child { margin-top: 2px; }
+.sess-list.cards > .row.proj.open { border-bottom: 0; border-radius: 10px 10px 0 0; }
+.sess-list.cards > .row.proj > .glyph { order: 9; margin: 0 -2px 0 2px; }
+.sess-list.cards > .kids { display: flex; flex-direction: column; gap: 1px; padding: 0 4px 4px; border: .5px solid var(--sep-strong); border-top: 0; border-radius: 0 0 10px 10px; background: var(--card); }
+/* Its sessions take the card's whole width. */
+.sess-list.cards .kids > .row.sess { flex: none; height: 29px; padding: 0 7px; }
+/* A session's background tasks, in a tray set into the card under its row. */
+.sess-list.cards .tasks { margin-bottom: 2px; padding: 2px; border-radius: 7px; background: color-mix(in srgb, var(--text) 4.5%, transparent); box-shadow: inset 0 0 0 .5px var(--sep); }
+.sess-list.cards .row.task { height: 24px; padding: 0 5px; border-radius: 5px; }
+/* History is the card's foot, under a hairline: how many there are, which open in place as short rows. */
+.sess-list.cards .kids > .row.sess.hist { height: 26px; margin-top: 5px; overflow: visible; }
+.sess-list.cards .kids > .row.sess.hist::before { content: ''; position: absolute; left: 3px; right: 3px; top: -3px; border-top: .5px solid var(--sep-strong); }
+.sess-list.cards .kids > .row.sess.hist:first-child { margin-top: 0; }
+.sess-list.cards .kids > .row.sess.hist:first-child::before { display: none; }
+.sess-list.cards .kids > .row.sess.hist > .glyph { order: 9; width: 14px; margin-left: auto; }
+.sess-list.cards .kids > .row.sess.nest { height: 26px; font-size: 12px; }
+/* A computer is a quiet heading over its cards: its light, its name and how many sessions, then the + and the arrow. */
+.sess-list.cards > .row.dev { height: 24px; margin-top: 14px; padding: 0 7px 0 9px; background: none; box-shadow: none; }
+.sess-list.cards > .row.dev:first-child { margin-top: 2px; }
+.sess-list.cards > .row.dev > svg.i { display: none; }
+.sess-list.cards > .row.dev > .dev-light { order: -1; margin: 0 2px; }
+.sess-list.cards > .row.dev > .glyph { order: 9; margin: 0 -2px 0 auto; }
+.sess-list.cards > .row.dev:has(> .acts) > .glyph { margin-left: 2px; }
+.sess-list.cards > .row.dev + .row.proj { margin-top: 4px; }
+.sess-list.cards > .dev-none { padding-left: 9px; }
 
 .branch { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--text3); max-width: 120px; }
 .branch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

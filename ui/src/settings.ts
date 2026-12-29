@@ -360,6 +360,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       card(null, h('div', { class: 'set col' }, h('label', null, tr('Theme'), h('small', null, tr('Auto follows the system. A color theme also colors the terminals. A session can have its own from its menu.'))), themes()))),
     sidebar: () => h('div', null,
       card(tr('Projects'),
+        row(tr('Layout'), tr('How the Sessions list shows workspaces: as a list under headings, or each in a card of its own.'),
+          choice<'' | 'cards'>([['', tr('List')], ['cards', tr('Cards')]], () => st.projects ?? '', v => { if (v) st.projects = v; else delete st.projects; invalidate('sidebar') })),
         row(tr('Session icons'), tr('Shows what each session is before its name: its agent’s logo, a shell or a process.'), show('session.icons', 'sidebar')),
         row(tr('Uncommitted files'), tr('Marks a project in a Git repository with how many of its files have changes that aren’t committed.'), show('git.changes', 'sidebar')),
         boot.web ? null : row('Still Cloud', tr('Your account, or how to get one, under Open Workspace.'), show('cloud', 'sidebar'))),

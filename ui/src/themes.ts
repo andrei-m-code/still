@@ -93,11 +93,12 @@ export function cssVars(t: Theme): Record<string, string> {
     '--accent': t.accent, '--accent-soft': rgba(t.accent, d ? .16 : .13),
     '--sep': rgba(t.text, d ? .08 : .085), '--sep-strong': rgba(t.text, d ? .13 : .14),
     '--hover': rgba(t.text, d ? .055 : .045), '--press': rgba(t.text, d ? .085 : .075),
-    '--sel': rgba(t.accent, d ? .14 : .1), '--sel-key': d ? mix(t.accent, t.bg, .5) : t.accent, '--sel-key-text': '#fff',
+    '--sel': rgba(t.accent, d ? .15 : .11), '--sel-text': d ? mix(t.text, '#ffffff', .5) : t.text, '--sel-key': d ? mix(t.accent, t.bg, .5) : t.accent, '--sel-key-text': '#fff',
     '--warn': t.ansi[3], '--danger': t.ansi[1], '--ok': t.ansi[2],
     '--shadow': d
       ? '0 0 0 .5px rgba(255, 255, 255, .1), 0 12px 36px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3)'
       : `0 0 0 .5px ${rgba(t.text, .12)}, 0 10px 32px ${rgba(t.text, .12)}, 0 2px 6px ${rgba(t.text, .05)}`,
+    '--card': d ? 'rgba(255, 255, 255, .036)' : 'rgba(255, 255, 255, .62)',
     '--glass': rgba(t.raised, d ? .84 : .86), '--seg-bg': rgba(t.text, .06), '--seg-on': d ? 'rgba(255, 255, 255, .12)' : t.raised,
     '--side': rgba(t.side, d ? .95 : .74),
     '--tk-s': t.ansi[2], '--tk-k': t.ansi[5], '--tk-n': t.ansi[3], '--tk-t': t.ansi[6],
@@ -121,8 +122,8 @@ export function sidebarVars(t: Theme): Record<string, string> | null {
   if (!t.sb) return null
   const v = cssVars({ ...t, ...t.sb, raised: mix(t.sb.bg, t.sb.text, .07), side: t.sb.bg, dark: true })
   const keep = ['--bg', '--bg-raised', '--text', '--text2', '--text3', '--accent', '--accent-soft', '--sep', '--sep-strong', '--hover', '--press',
-    '--sel', '--sel-key', '--glass', '--seg-bg', '--seg-on', '--shadow']
-  return { ...Object.fromEntries(keep.map(k => [k, v[k]])), '--side': rgba(t.sb.bg, .97), color: t.sb.text }
+    '--sel', '--sel-text', '--sel-key', '--glass', '--seg-bg', '--seg-on', '--shadow']
+  return { ...Object.fromEntries(keep.map(k => [k, v[k]])), '--card': 'rgba(255, 255, 255, .045)', '--side': rgba(t.sb.bg, .97), color: t.sb.text }
 }
 
 /** The settings preview: sidebar, toolbar and two lines of text. */
