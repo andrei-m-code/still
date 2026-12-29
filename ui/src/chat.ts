@@ -3,8 +3,9 @@
 
 import { mobile, rpc } from './bridge'
 import { face } from './faces'
-import { through } from './connect'
-import { type Session, isAgent, person, sess, ws } from './store'
+import { onSaid, sharedOn, through } from './connect'
+import { promptEmpty } from './actions'
+import { type Session, isAgent, isLive, isWorking, person, sess, ws } from './store'
 import { terms } from './term'
 import { h, icon, setKids } from './ui'
 import { type ChatEntry } from './views'
@@ -24,7 +25,9 @@ type Entry = ChatEntry & {
   todos?: { content: string; status: string }[]
   task?: { id?: string; subject?: string; status?: string }
 }
-interface Reply { entries?: Entry[]; next?: number; reset?: boolean; more?: boolean; model?: string; error?: string }
+interface Reply { entries?: Entry[]; next?: number; reset?: boolean; more?: boolean; model?: string; error?: string; waiting?: Waits[] }
+/** What anybody has sent to a shared session that its agent hasn't read yet, oldest first. */
+interface Waits { id: number; by: string; t: string; at: number }
 
 /** Whether a session has a conversation to read: an agent's. A shell and a process have what they print (lines.ts). */
 export const told = (s: Session | undefined): boolean => isAgent(s?.kind)
@@ -46,12 +49,32 @@ const FIRST = 384 << 10, MOST = 8 << 20
 /** How often what is new is asked for: while the agent's screen has moved in the last few seconds, and now and
  *  then while it rests. An agent that writes to its conversation draws on its screen too. */
 const EVERY = 1200, MOVED = 3000, RESTING = 6000
+/** How long a message may stand in the conversation unread before it counts as waiting, and how long an agent has to be
+ *  at rest, with nothing on its prompt, for everything it was given to count as read. */
+const SOON = 4000, SETTLED = 8000
 
 /** A message on its way. */
 export interface Sent {
-  /** Says under it what it waits for; with nothing, that it is being sent. */
+  /** Says what keeps it from being sent; with nothing, that it is being sent. */
   say(...what: (Node | string)[]): void
+  /** The agent has it, and reads it when it is ready to. */
+  given(): void
   drop(): void
+}
+
+/** A message that isn't in the conversation yet. One sent to an agent at rest stands there already, as it will be
+ *  read at once; one that waits for its turn stands in the queue over the box (`up`), where there is one. */
+interface Waiting {
+  text: string
+  by?: string
+  own: boolean
+  /** The server's number for it: with it everybody's are in the order the agent got them. */
+  id?: number
+  state: 'held' | 'going' | 'given'
+  up: boolean
+  pictures?: HTMLElement[]
+  why: (Node | string)[]
+  el?: HTMLElement
 }
 
 export interface Chat {
@@ -69,6 +92,9 @@ export interface Chat {
   model(): string
   /** Goes to the newest, and stays with it. */
   toEnd(): void
+  /** Whether these words, which stand on the agent's prompt, begin what it was given last: a message that waits, or
+   *  one it had just read when it was stopped. `mine` is one of one's own that was the only one. */
+  back?(words: string): 'mine' | 'theirs' | undefined
 }
 
 /** What the screen around a conversation has of its own. */
@@ -77,6 +103,9 @@ export interface Around {
   empty?: HTMLElement
   /** Whether what is newest is out of sight, and whether any of it came meanwhile. */
   away?(on: boolean, news: boolean): void
+  /** The messages that wait for their turn, and whether the agent has any of them. Without it they stand in the
+   *  conversation. */
+  queue?(rows: HTMLElement[], given: boolean): void
 }
 
 function when(t: number): string {
@@ -145,6 +174,10 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   const tasks = new Map<string, { subject: string; status: string }>()
   let board: HTMLElement | null = null // the checklist, which stands where it last changed
   let begun = false // the first of it is drawn
+  const queue: Waiting[] = []
+  let asked: { text: string; el: HTMLElement }[] = [] // what was said since the agent last did anything
+  let named = false // whether what was read came from the server, which knows who said it
+  let restAt = 0 // since when the agent is at rest, with nothing on its prompt
 
   const earlier = h('button', { class: 'm-earlier', hidden: true, onclick: () => { keep = el.scrollHeight - el.scrollTop; tail = Math.min(tail * 4, MOST); clear(); void read() } }, tr('Show earlier messages'))
   const list = h('div', { class: 'm-talk' })
@@ -156,7 +189,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   const el = h('div', { class: 'm-chat' }, earlier, empty, loading, list, waiting, now)
   const end = follow(el, around.away)
 
-  const clear = () => { next = 0; last = 0; begun = false; calls.clear(); tasks.clear(); board = null; list.replaceChildren() }
+  const clear = () => { next = 0; last = 0; asked = []; begun = false; calls.clear(); tasks.clear(); board = null; list.replaceChildren() }
   const at = (): string => {
     const running = list.lastElementChild?.classList.contains('m-steps') ? [...list.lastElementChild.querySelectorAll<HTMLElement>('.m-did:not(.done)')] : []
     return running[running.length - 1]?.dataset.now ?? ''
@@ -165,29 +198,42 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   async function read(): Promise<void> {
     const s = sess(sid)
     if (busy || !s) return
-    if ((s.claudeId ?? '') !== conversation) { conversation = s.claudeId ?? ''; clear(); waiting.replaceChildren() }
+    if ((s.claudeId ?? '') !== conversation) {
+      // Its first message is what gives a conversation its id: that one still waits to be seen in it.
+      if (conversation) queue.length = 0
+      conversation = s.claudeId ?? ''
+      clear()
+      draw()
+    }
     busy = true
-    const from = next, asked = conversation, size = tail
+    // What was read here before the server was there has no names on it: it is read again, from the start.
+    const server = through(s), again = !!server && !named && next > 0, begin = next
+    const from = again ? 0 : next, asked = conversation, size = tail
     let wider = false
     try {
-      const ask = (host?: string) => rpc<Reply>('session.chat', { host, session: sid, kind: s.kind, id: s.claudeId, from, tail: size })
-      const server = through(s)
+      const ask = (host?: string) => rpc<Reply>('session.chat', { host, session: sid, kind: s.kind, id: s.claudeId, from, tail: size, rest: settled() || undefined })
       let r = await ask(server).catch(e => { if (s.host) throw e; return { error: 'missing' } as Reply })
       if (r.error && server && !s.host) r = await ask() // this computer's own, which it can read by itself
       // A server from before it could read Codex's says of each that it isn't there. A newer one says there is none yet.
       if (r.error === 'missing' && s.host && s.kind === 'codex') failed('doesn’t know')
-      if (from !== next || asked !== conversation || size !== tail) return // started over while reading
+      if (begin !== next || asked !== conversation || size !== tail) return // started over while reading
+      named = !!server
       // One picture can fill all that a first look reads: it reaches back until it has what a person said last.
       if (!from && r.more && size < MOST && !r.entries?.some(e => e.r === 'u')) { tail = Math.min(size * 4, MOST); wider = true; return }
       if (!r.error) {
-        if (r.reset) clear()
+        if (r.reset || again) {
+          if (el.scrollHeight - el.scrollTop - el.clientHeight > 40) keep = el.scrollHeight - el.scrollTop // what is being read stays where it is
+          clear()
+        }
         if (!from) earlier.hidden = !r.more || tail >= MOST
         next = r.next ?? 0
         if (r.model) model = r.model
         add(r.entries ?? [])
       }
+      if (r.waiting) everyones(r.waiting)
+      else if (queue.some(w => w.id)) { for (const w of [...queue]) if (w.own) w.id = undefined; else if (w.id) queue.splice(queue.indexOf(w), 1); draw() } // no server says any more
       loading.hidden = true
-      empty.hidden = !!(list.childElementCount || waiting.childElementCount)
+      empty.hidden = !!(list.childElementCount || queue.length)
     } catch (e) {
       loading.hidden = true
       failed(String((e as { said?: string }).said))
@@ -208,7 +254,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     if (what) what.textContent = at() || tr('Working')
     if (keep) { el.scrollTop = el.scrollHeight - keep; keep = 0 } else end.grew(begun, entries.some(e => e.r !== 'res'))
     // What comes while you look rises into place; a conversation just opened is simply there.
-    if (begun) for (const e of [...list.children].slice(before)) e.classList.add('new')
+    if (begun) for (const e of [...list.children].slice(before)) e.classList.toggle('new', !e.classList.contains('there'))
     begun = true
   }
 
@@ -219,24 +265,32 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     }
     // The work is over once something is said after it: it folds into a line.
     if (e.r === 'a' || e.r === 'u') { const g = list.lastElementChild; if (g?.classList.contains('m-steps')) g.classList.add('past') }
+    if (e.r !== 'u') asked = []
     if (e.r === 'res') { calls.get(e.id ?? '')?.(e); calls.delete(e.id ?? '') }
     else if (e.r === 'tool') call(e)
     else if (e.r === 'mark') list.append(h('div', { class: 'm-mark' }, e.t ?? ''))
-    else if (e.r === 'u') { const was = heard(e.t ?? ''); list.append(prompt(e, !!was, was?.querySelector('.m-pics'))) }
+    else if (e.r === 'u') {
+      const was = heard(e.t ?? ''), said = prompt(e, was, list.lastElementChild)
+      if (was?.el && !was.up) said.classList.add('there') // it stood in its place already
+      list.append(said)
+      asked.push({ text: bare(e.t ?? ''), el: said })
+    }
     else list.append(h('div', { class: 'm-reply' }, ...markdown(e.t ?? ''), h('button', { class: 'm-copy', title: tr('Copy'), 'aria-label': tr('Copy'), onclick: () => copy(e.t ?? '') }, icon('copy'))))
   }
 
-  /** What a person said, and who, when that is somebody else. One typed into the terminal has no name: it isn't
-   *  known whose it is, only that a session of somebody else's was hardly you. `own` was sent from here just now. */
-  function prompt(e: Entry, own: boolean, pics?: Element | null): HTMLElement {
-    const s = sess(sid), host = s?.host, me = ws.hosts?.[host ?? '']?.person
+  /** What a person said, and who, when that is somebody else: once over all they said in a row. One typed into the
+   *  terminal has no name: it isn't known whose it is, only that a session on another's computer was hardly you.
+   *  `was` is how it waited here. */
+  function prompt(e: Entry, was?: Waiting, before?: Element | null): HTMLElement {
+    const s = sess(sid), host = sharedOn(s), me = ws.hosts?.[host ?? '']?.person, by = e.by ?? was?.by, pics = was?.pictures?.length ? h('span', { class: 'm-pics' }, ...was.pictures) : null
+    const own = !host || (by ? by === me : !!was?.own || !s?.host || s.owner === me)
     // Pictures that were sent from here show; of others only the agent's word for them is known.
     const text = bare(e.t ?? ''), n = pics ? 1 : untagged(e.t ?? '').match(PICTURE)?.length ?? 0
     const what = n ? [pics ?? h('span', { class: 'm-pics' }, h('span', { class: 'm-pic' }, tr('{n} {n#picture|pictures}', { n }))), text] : [text]
-    const said = n ? { 'data-said': text } : {}
-    if (!host || (e.by ? e.by === me : own || s.owner === me)) return h('div', { class: 'm-say', ...said }, ...what)
+    const said = n ? { 'data-said': text } : {}, whose = own ? 'me' : by ?? '', next = (before as HTMLElement | null)?.dataset.by === whose ? ' next' : ''
+    if (own) return h('div', { class: 'm-say' + next, 'data-by': whose, ...said }, ...what)
     const words = h('div', { class: 'm-say other', ...said }, ...what)
-    return e.by ? h('div', { class: 'm-from' }, h('small', { class: 'm-by' }, face(host, e.by, ''), person(host, e.by)), words) : words
+    return h('div', { class: 'm-from' + next, 'data-by': whose }, by && !next ? h('small', { class: 'm-by' }, face(host!, by, ''), person(host, by)) : null, words)
   }
 
   /** A call of a tool: questions, a plan and tasks each have a card; the rest are lines of work. */
@@ -325,18 +379,89 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   }
 
   const plain = (t: string) => t.replace(/\s+/g, ' ').trim()
-  /** The agent has read it: it no longer waits here. Says whether it did. */
-  function heard(text: string): Element | undefined {
-    const found = [...waiting.children].find(x => plain((x as HTMLElement).dataset.said ?? '') === plain(bare(text)))
-    found?.remove()
-    return found
+  /** The agent has read it: it no longer waits here. Returns how it did. Several may have been read as one, as
+   *  Antigravity does after a stop. */
+  function heard(text: string): Waiting | undefined {
+    const t = plain(bare(text)), out = queue.filter(w => w.state !== 'held')
+    let read = out.filter(w => plain(w.text) === t).slice(0, 1)
+    if (!read.length) {
+      let rest = t
+      for (const w of out) { const p = plain(w.text); if (p && rest.startsWith(p)) { rest = rest.slice(p.length).trim(); read.push(w) } }
+      if (rest) read = []
+      // Sent on although something stood on the prompt, it is the end of what was read.
+      if (!read.length) read = out.filter(w => w.text && bare(text).trimEnd().endsWith('\n' + w.text.trim())).slice(0, 1)
+    }
+    if (!read.length) return
+    for (const w of read) queue.splice(queue.indexOf(w), 1)
+    draw()
+    return { ...read[0], by: read.every(w => w.by === read[0].by) ? read[0].by : undefined }
   }
 
+  /** What waits, as the server that everyone's messages go through has it. One's own that was sent from here is
+   *  there already. */
+  function everyones(all: Waits[]): void {
+    const me = ws.hosts?.[sharedOn(sess(sid)) ?? '']?.person
+    for (const w of [...queue]) if (w.id && !all.some(x => x.id === w.id)) queue.splice(queue.indexOf(w), 1)
+    for (const x of all) {
+      if (queue.some(w => w.id === x.id)) continue
+      const mine = x.by === me ? queue.find(w => !w.id && w.own && w.state !== 'held' && plain(w.text) === plain(x.t)) : undefined
+      if (mine) mine.id = x.id
+      else put({ text: x.t, by: x.by, own: x.by === me, id: x.id, state: 'given', up: !!around.queue && isWorking(sid), why: [] })
+    }
+    const at = (w: Waiting) => w.id ?? 1e15
+    queue.sort((a, b) => at(a) - at(b))
+    draw()
+  }
+
+  /** Somebody waits. In the conversation it doesn't stay for long: soon it is read, or it is one of the queue. */
+  function put(w: Waiting): void {
+    queue.push(w)
+    if (!w.up) setTimeout(() => {
+      if (!queue.includes(w) || w.up) return
+      if (around.queue) turn(w)
+      else if (w.state !== 'held') { w.why = [tr('Queued: read when the agent is ready')]; w.el = undefined }
+      draw()
+    }, SOON)
+  }
+  const turn = (w: Waiting): void => { if (around.queue && !w.up) { w.up = true; w.el = undefined } }
+
+  /** Draws what waits: in its place in the conversation, or as a row of the queue. */
+  function draw(): void {
+    const s = sess(sid), host = sharedOn(s)
+    let before = list.lastElementChild
+    for (const w of queue) {
+      if (w.el) { if (!w.up) before = w.el; continue } // it stands, with its buttons on it
+      const why = w.why.length ? h('small', null, ...w.why) : null
+      if (w.up) w.el = h('div', { class: 'q-row' + (w.state === 'held' ? ' held' : ''), title: w.text, onclick: (e: Event) => { if (getSelection()?.isCollapsed && !(e.target as Element).closest('button')) (e.currentTarget as Element).classList.toggle('open') } },
+        host ? face(host, w.by, person(host, w.by)) : null, w.pictures?.length ? h('span', { class: 'q-pics' }, ...w.pictures) : null, h('span', { class: 'q-text' }, w.text || tr('{n} {n#picture|pictures}', { n: w.pictures?.length ?? 0 })), why)
+      else {
+        w.el = prompt({ r: 'u', t: w.text, by: w.by }, w, before)
+        w.el.classList.add('queued')
+        if (why) (w.el.querySelector('.m-say') ?? w.el).append(why)
+        before = w.el
+      }
+    }
+    place(waiting, queue.filter(w => !w.up).map(w => w.el!))
+    around.queue?.(queue.filter(w => w.up).map(w => w.el!), queue.some(w => w.up && w.state === 'given'))
+  }
+
+  /** An agent at rest with nothing on its prompt keeps no message back: one that it wrote down in other words than it
+   *  was sent in would wait here for good. */
+  function settled(): boolean {
+    const t = terms.get(sid)
+    if (!queue.length || !t?.live || t.replaying || !isLive(sid) || isWorking(sid) || !promptEmpty(t)) { restAt = 0; return false }
+    restAt ||= Date.now()
+    return Date.now() - restAt > SETTLED
+  }
+
+  /** Somebody has sent something: it shows at once, not with the next look. */
+  const look = () => { readAt = -Infinity; tick() }
   const tick = () => {
     clearTimeout(timer)
     if (!on) return
     const t = performance.now()
-    if (!document.hidden && (t - readAt >= RESTING || t - (terms.get(sid)?.outAt ?? 0) < MOVED)) { readAt = t; void read() }
+    if (settled()) for (const w of queue.filter(w => w.state === 'given' && !w.id)) { queue.splice(queue.indexOf(w), 1); draw() }
+    if (!document.hidden && (t - readAt >= RESTING || queue.length || t - (terms.get(sid)?.outAt ?? 0) < MOVED)) { readAt = t; void read() }
     timer = window.setTimeout(tick, EVERY)
   }
 
@@ -345,28 +470,53 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     start: () => {
       end.back()
       if (!on) { on = true; readAt = -Infinity; tick() }
+      onSaid.set(sid, look)
     },
-    stop: () => { on = false; clearTimeout(timer) },
+    stop: () => { on = false; clearTimeout(timer); if (onSaid.get(sid) === look) onSaid.delete(sid) },
     sent: (text, pictures) => {
-      const note = h('small')
-      let late = 0
-      const say = (...what: (Node | string)[]) => {
-        clearTimeout(late)
-        note.replaceChildren(...(what.length ? what : [tr('Sending…')]))
-        if (!what.length) late = window.setTimeout(() => { note.textContent = tr('Queued: read when the agent is ready') }, 5000)
-      }
-      const bubble = h('div', { class: 'm-say queued', 'data-said': text }, pictures?.length ? h('span', { class: 'm-pics' }, ...pictures) : null, h('span', null, text), note)
-      waiting.append(bubble)
-      say()
+      const host = sharedOn(sess(sid)), w: Waiting = { text, by: ws.hosts?.[host ?? '']?.person, own: true, state: 'going', up: !!around.queue && (isWorking(sid) || queue.some(x => x.up)), pictures, why: [] }
+      let said = ''
+      const gone = () => { const i = queue.indexOf(w); if (i >= 0) { queue.splice(i, 1); draw() } }
+      put(w)
+      draw()
       empty.hidden = true
       end.toEnd()
-      return { say, drop: () => { clearTimeout(late); bubble.remove() } }
+      return {
+        say: (...what) => {
+          const held = what.length > 0, words = what.map(x => typeof x === 'string' ? x : x.textContent).join()
+          if (words === said || (!held && w.state !== 'held')) return
+          said = words
+          // It is asked over and over: the row stays, for whoever is about to press a button on it.
+          if (held && w.state === 'held' && w.up && w.el) { w.el.querySelector('small')?.replaceChildren(...what); return }
+          w.state = held ? 'held' : 'going'
+          w.why = what
+          w.el = undefined
+          if (held) turn(w)
+          draw()
+        },
+        given: () => { w.state = 'given'; draw() },
+        drop: gone,
+      }
     },
     foot: (...nodes) => { setKids(now, nodes); end.settle() },
     at,
     toEnd: end.toEnd,
+    back: words => {
+      const begins = (t: string) => !!plain(words) && plain(t).startsWith(plain(words))
+      if (queue.some(w => w.state === 'given' && begins(w.text))) return 'theirs'
+      if (!asked.some(x => begins(x.text))) return
+      if (asked.length > 1 || asked[0].el.dataset.by !== 'me') return 'theirs'
+      asked.pop()!.el.remove() // it is in the box again
+      return 'mine'
+    },
     model: () => model,
   }
+}
+
+/** Puts nodes into an element in this order. One that is there already isn't touched, so what moves on it goes on. */
+export function place(into: Element, nodes: Element[]): void {
+  for (const n of [...into.children]) if (!nodes.includes(n)) n.remove()
+  nodes.forEach((n, i) => { if (into.children[i] !== n) into.insertBefore(n, into.children[i] ?? null) })
 }
 
 const short = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-2).join('/')

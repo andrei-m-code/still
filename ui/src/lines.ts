@@ -111,7 +111,7 @@ export function lines(t: TermView, around: Around, leave: () => void): Chat {
     sent: text => {
       const note = h('small'), bubble = h('div', { class: 'm-say queued' }, h('span', null, text), note)
       end.toEnd()
-      return { say: (...what) => { note.replaceChildren(...what); if (what.length) now.before(bubble); else bubble.remove() }, drop: () => bubble.remove() }
+      return { say: (...what) => { note.replaceChildren(...what); if (what.length) now.before(bubble); else bubble.remove() }, given: () => {}, drop: () => bubble.remove() }
     },
     foot: (...nodes) => { setKids(now, nodes); end.settle() },
     at: () => '',

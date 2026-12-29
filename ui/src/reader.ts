@@ -6,7 +6,7 @@
 
 import { effortName, effortNow, modelNow, promptText, resume, start } from './actions'
 import { boot, type Held, rpc, typed } from './bridge'
-import { type Chat, type Sent, asText, chat, told } from './chat'
+import { type Chat, type Sent, asText, chat, place, told } from './chat'
 import { isOnline, through, typist, whyAway, write } from './connect'
 import { writing } from './faces'
 import { chooseLaunch } from './launch'
@@ -63,9 +63,15 @@ export class Reader {
   private find?: Find
   private out: Out[] = []
   private sending = false
-  /** Sent, and not yet seen in the conversation; and since when the agent has been at rest with nothing on its prompt. */
-  private gone: Sent[] = []
-  private restAt = 0
+  /** Over the box: what waits for its turn, everybody's, and the way to have it read now. */
+  private readonly now = h('button', { onclick: () => { this.halt(); this.focus() } }, tr('Read Now'))
+  private readonly queue = h('div', { class: 'reader-queue' })
+  private readonly rows = h('div', { class: 'q-rows' })
+  private waits = false
+  /** When the agent was stopped from here, whether that was for what waits to be read, and what was sent last. */
+  private stopped = 0
+  private again = false
+  private given?: Out
   private timer = 0
   private seen = ''
   /** The server is too old to tell a conversation. */
@@ -87,7 +93,7 @@ export class Reader {
     const s = sess(sid), agent = this.agent = told(s)
     const away = (on: boolean, news: boolean) => { this.latest.classList.toggle('on', on); this.latest.classList.toggle('news', news && agent) }
     this.talk = agent
-      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away })
+      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, queue: (rows, given) => this.next(rows, given) })
       : lines(t, { away }, () => this.turn(true))
     const show = (glyph: string, name: string, title: string, terminal: boolean) => h('button', { title, 'aria-label': name, onclick: () => this.turn(terminal) }, icon(glyph))
     this.flip = h('div', { class: 'seg reader-flip' },
@@ -124,7 +130,7 @@ export class Reader {
       this.files, h('div', { class: 'reader-text' }, this.shape, this.box),
       h('div', { class: 'reader-tools' }, agent && !boot.web && !s?.host ? h('button', { class: 'reader-plus', title: tr('Add Files'), 'aria-label': tr('Add Files'), onclick: () => void this.choose() }, icon('plus')) : null, this.notes, this.launcher, this.go))
     compose.hidden = s?.kind === 'process' // it reads no commands: what it does read is the terminal's
-    this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, compose, this.company))
+    this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, this.queue, compose, this.company))
   }
 
   /** Whether the text is what shows, and has the keyboard. */
@@ -266,11 +272,8 @@ export class Reader {
     const r = rt(this.sid)
     const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), this.hidden(), r.state, isLive(this.sid), isWorking(this.sid), s.host && [isOnline(s.host), whyAway(s.host)], r.attn?.msg])
     if (key !== this.seen) { this.seen = key; this.talk.foot(...this.standing(s)) }
-    // At rest, with nothing on its prompt, an agent keeps no message back: one that is written down in other words than
-    // it was sent in would wait here for good.
-    if (!this.gone.length || this.prompt !== '' || !isLive(this.sid) || isWorking(this.sid) || this.asking.menu) this.restAt = 0
-    else if (!this.restAt) this.restAt = Date.now()
-    else if (Date.now() - this.restAt > 8000) { for (const b of this.gone) b.drop(); this.gone = [] }
+    this.now.hidden = !this.waits || !isWorking(this.sid) || Date.now() - this.stopped < 3000
+    if (this.stopped && this.prompt && !isWorking(this.sid) && Date.now() - this.stopped < 10_000) this.back(this.prompt)
     void this.pump()
   }
 
@@ -322,7 +325,8 @@ export class Reader {
   /** Esc, as in the terminal: takes a question back, stops the agent, or closes a page it shows over its prompt. */
   private escape(): void {
     if (this.asking.menu) this.asking.press('\x1b', true)
-    else if (isWorking(this.sid) || this.prompt == null) this.type('\x1b')
+    else if (isWorking(this.sid)) this.halt()
+    else if (this.prompt == null) this.type('\x1b')
   }
 
   /** ↑ and ↓ bring back what was sent before, as long as nothing else is written. */
@@ -365,7 +369,42 @@ export class Reader {
   }
 
   /** Not by the second press of a double click that has just sent something. */
-  private halt(): void { if (Date.now() - this.sentAt > 800) this.type('\x1b') }
+  private halt(): void {
+    // A second press would stop what the first has just let it read.
+    if (Date.now() - Math.max(this.sentAt, this.stopped) < 800 || !this.type('\x1b')) return
+    this.again = this.waits || (this.again && Date.now() - this.stopped < 5000)
+    this.stopped = Date.now()
+  }
+
+  /** A stopped agent may put what it hasn't answered back on its prompt, where it would keep every later message
+   *  waiting: Antigravity what waits, Claude what it had just read. What waited is sent again. Otherwise the prompt is
+   *  wiped, and a message of your own that was the only one is in your box again, as it would be in the terminal. */
+  private back(words: string): void {
+    const whose = this.talk.back?.(words), was = this.given
+    if (!whose) return
+    this.stopped = 0
+    if (this.again) { this.type('\r'); return }
+    this.type('\x03')
+    if (whose !== 'mine' || !was) return
+    this.held = [...was.pictures, ...this.held]
+    this.box.value = [was.text, this.box.value].filter(Boolean).join('\n')
+    this.showFiles()
+    this.focus()
+  }
+
+  /** What waits for its turn, on a shelf over the box. It opens and closes softly, and the conversation goes along. */
+  private next(rows: HTMLElement[], given: boolean): void {
+    const was = this.queue.offsetHeight, more = rows.length > this.rows.childElementCount
+    place(this.rows, rows)
+    this.waits = given
+    this.now.hidden = !given || !isWorking(this.sid)
+    if (rows.length && !this.queue.firstChild) this.queue.append(h('div', { class: 'q-head' }, h('span', null, tr('Up next')), this.now), this.rows)
+    else if (!rows.length) this.queue.replaceChildren()
+    this.now.title = tr('Stops {agent}, which then reads these at once', { agent: agentName(sess(this.sid)?.kind ?? 'claude') })
+    if (more) this.rows.scrollTop = this.rows.scrollHeight
+    const is = this.queue.offsetHeight
+    if (was !== is && this.el.isConnected) this.queue.animate([{ height: `${was}px` }, { height: `${is}px` }], { duration: 200, easing: 'cubic-bezier(.3, .8, .3, 1)' })
+  }
 
   private submit(): void {
     const menu = this.asking.menu, held = menu ? [] : this.held, pictures = held.filter(isPicture)
@@ -404,10 +443,15 @@ export class Reader {
       if (there == null) return m.bubble.say(tr('Waits for {agent}', { agent: agentName(s.kind) }), back)
       if (there && !IMAGES.test(there)) return m.bubble.say(tr('Waits: there is unsent text in the terminal'), h('button', { onclick: () => { m.now = true; void this.pump() } }, tr('Send Now')), back)
     }
+    const joins = m.now && this.agent && !this.asking.menu && !!promptText(t)
     const held = (who: string) => { m.after = Date.now() + 500; m.bubble.say(tr('Waits while {name} types', { name: person(s.host, who) }), back) }
     this.sending = true
     try {
       m.bubble.say()
+      if (joins && !typist(this.sid)) { // what stands there stays a line of its own
+        t.term.paste('\n')
+        await new Promise(done => setTimeout(done, 150))
+      }
       const host = this.agent && !m.pictures.length ? through(s) : undefined // pictures go in here, and the words after them
       let sent = false
       if (host) {
@@ -435,13 +479,16 @@ export class Reader {
         if (m.text) t.term.paste(m.text)
         await new Promise(done => setTimeout(done, 150))
         t.term.input('\r', true)
+        // The server that shares this session has not seen it go by: it is told whose it was.
+        const on = s.host ? undefined : through(s)
+        if (on && m.text) void rpc('session.said', { host: on, session: this.sid, run: run.id, text: m.text }).catch(() => {}) // one from before it
       }
     } finally {
       this.sending = false
     }
     this.out.shift()
-    this.gone.push(m.bubble)
-    this.restAt = 0
+    this.given = m
+    m.bubble.given()
     // A command of the agent's own is not always written into the conversation, so nothing would take its place there.
     if (this.agent && /^\/[\w:.-]+(\s|$)/.test(m.text)) setTimeout(() => m.bubble.drop(), 1500)
     rt(this.sid).turn = true

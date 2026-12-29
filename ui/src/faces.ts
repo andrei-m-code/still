@@ -11,13 +11,29 @@ const PICTURE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/
 /** The first letters of the first name and the last. */
 export const initials = (name: string): string => name.split(/\s+/).filter(Boolean).filter((_, i, all) => !i || i === all.length - 1).map(w => [...w][0].toUpperCase()).join('')
 
+/** A color of their own, the same for everyone who sees them: what their id gives, or the next that is free among the
+ *  people of the server, so that two of a small team never look alike. */
+const HUES = 12
+function hue(id: string): number {
+  const at = (s: string) => { let n = 0; for (const c of s) n = (n * 31 + c.charCodeAt(0)) >>> 0; return n % HUES }
+  const all = Object.values(ws.hosts ?? {}).find(h => h.people?.[id])?.people
+  let mine = at(id)
+  if (all) {
+    const taken = new Set<number>()
+    for (const x of Object.keys(all).sort()) {
+      let n = at(x)
+      for (let i = 0; i < HUES && taken.has(n); i++) n = (n + 5) % HUES // far from the one it would have had
+      taken.add(n)
+      if (x === id) { mine = n; break }
+    }
+  }
+  return mine * (360 / HUES)
+}
+
 /** Someone's bubble. The picture is a background, so a list drawn again and thrown away decodes nothing. */
 export function bubble(name: string, id: string, avatar: string | undefined, title: string, cls = ''): HTMLElement {
-  // A color of their own, the same everywhere.
-  let n = 0
-  for (const c of id) n = (n * 31 + c.charCodeAt(0)) >>> 0
   const pic = avatar && PICTURE.test(avatar) ? avatar : ''
-  return h('span', { class: ['face', pic ? 'pic' : '', cls].filter(Boolean).join(' '), title: title || null, 'data-who': id, style: `--hue:${n % 360}${pic ? `;background-image:url("${pic}")` : ''}` }, pic ? null : initials(name))
+  return h('span', { class: ['face', pic ? 'pic' : '', cls].filter(Boolean).join(' '), title: title || null, 'data-who': id, style: `--hue:${hue(id)}${pic ? `;background-image:url("${pic}")` : ''}` }, pic ? null : initials(name))
 }
 
 /** Someone on a server. */
@@ -57,8 +73,12 @@ const typingWords = (host: string, [a, b, c]: string[], n = 0): string => c ? tr
 
 /** Who else writes in a session now: their faces, their names, and dots that move for as long as they do. */
 export function writing(sid: string): Node[] {
-  const host = sharedOn(sess(sid)), who = writers(sid)
-  if (!host || !who.length) return []
+  const host = sharedOn(sess(sid))
+  return host ? typingLine(host, writers(sid)) : []
+}
+
+export function typingLine(host: string, who: string[]): Node[] {
+  if (!who.length) return []
   return [...who.slice(0, 3).map(id => face(host, id, '')), h('span', null, typingWords(host, who, who.length)), h('span', { class: 'dots' }, h('i'), h('i'), h('i'))]
 }
 

@@ -42,6 +42,8 @@ const conns = new Map<string, number>() // which of a server's connections is th
 const typing = new Map<string, { person: string; until: number }>()
 const writing = new Map<string, Map<string, number>>() // who writes in a session, each until when that is believed
 let told = ''
+/** What looks again when somebody has sent a session's agent a message: its conversation, where it shows. */
+export const onSaid = new Map<string, () => void>()
 
 /** Whether a server answers right now. */
 export const isOnline = (host: string | undefined): boolean => !!host && online.has(host)
@@ -104,14 +106,21 @@ export function writers(sid: string): string[] {
   return [...new Set([...(t ? [t] : []), ...[...writing.get(sid) ?? []].filter(([id, until]) => until > now && id !== me).map(([id]) => id)])]
 }
 
+/** The same for a room of the team's chat, which is kept among the sessions under a key of its own. */
+export function talkers(host: string, room: string): string[] {
+  const now = Date.now(), me = hosts()[host]?.person
+  return [...writing.get(roomKey(host, room)) ?? []].filter(([id, until]) => until > now && id !== me).map(([id]) => id)
+}
+const roomKey = (host: string, room: string): string => `${host}\n${room}`
+
 const shownWriters = new Map<string, string>(), ends = new Map<string, number>()
 
 /** Shows who writes in a session where it shows, when that has changed, and looks again when the first of it runs out. */
-function wrote(sid: string): void {
-  const now = Date.now(), who = writers(sid).join()
+function wrote(sid: string, all = () => writers(sid)): void {
+  const now = Date.now(), who = all().join()
   clearTimeout(ends.get(sid))
   const next = [typing.get(sid)?.until ?? 0, ...writing.get(sid)?.values() ?? []].filter(t => t > now)
-  if (next.length) ends.set(sid, window.setTimeout(() => wrote(sid), Math.min(...next) - now + 20))
+  if (next.length) ends.set(sid, window.setTimeout(() => wrote(sid, all), Math.min(...next) - now + 20))
   if (who === (shownWriters.get(sid) ?? '')) return
   shownWriters.set(sid, who)
   terms.get(sid)?.typing(inWords(sid))
@@ -125,13 +134,17 @@ const said = new Map<string, number>()
 /** Tells whoever shares a session that you write in it, or that you have stopped: never what. A server says by itself
  *  who types in its terminal, so this is for a box of one's own, and for the app's own terminal, whose keys (`keys`)
  *  don't pass the server. */
-export function write(sid: string, on: boolean, keys = false): void {
-  const host = sharedOn(sess(sid)), last = said.get(sid) ?? 0, now = Date.now()
+export const write = (sid: string, on: boolean, keys = false): void => announce(sharedOn(sess(sid)), sid, on, { session: sid, keys })
+/** The same for a room of the team's chat. */
+export const writeRoom = (host: string, room: string, on: boolean): void => announce(host, roomKey(host, room), on, { room })
+
+function announce(host: string | undefined, key: string, on: boolean, where: object): void {
+  const last = said.get(key) ?? 0, now = Date.now()
   if (!host || !online.has(host) || (on ? now - last < WRITES : !last)) return
-  if (on) said.set(sid, now)
-  else said.delete(sid)
+  if (on) said.set(key, now)
+  else said.delete(key)
   if (!(here.get(host) ?? []).some(t => t.person !== hosts()[host]?.person)) return // nobody to tell
-  void rpc('session.writing', { host, session: sid, on, keys }).catch(() => {}) // a server from before it
+  void rpc('session.writing', { host, on, ...where }).catch(() => {}) // a server from before it
 }
 
 /** Who else is in a project, and what each of them is doing. */
@@ -814,10 +827,16 @@ native.remote = (host, name, data) => {
       wrote(s.id)
       break
     }
+    case 'said': onSaid.get(data?.session)?.(); break
     case 'writing': {
-      const s = sess(data?.session)
+      const s = sess(data?.session), until = data?.on ? Date.now() + 2 * WRITES : 0
+      if (typeof data?.room === 'string' && data.person !== h.person) {
+        const key = roomKey(host, data.room)
+        writing.set(key, (writing.get(key) ?? new Map()).set(data.person, until))
+        wrote(key, () => talkers(host, data.room))
+        break
+      }
       if (!s || sharedOn(s) !== host || data.person === h.person) break
-      const until = data.on ? Date.now() + 2 * WRITES : 0
       if (data.keys) terms.get(s.id)?.touched(until)
       writing.set(s.id, (writing.get(s.id) ?? new Map()).set(data.person, until))
       wrote(s.id)

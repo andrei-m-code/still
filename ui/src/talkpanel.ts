@@ -5,7 +5,8 @@ import { activate, focusActive, openView } from './actions'
 import { dayName } from './activity'
 import { native, rpc } from './bridge'
 import { openPreview } from './explorer'
-import { bubble } from './faces'
+import { talkers, writeRoom } from './connect'
+import { bubble, typingLine } from './faces'
 import { keyLabel } from './keymap'
 import { currentView } from './layout'
 import { basename, cv, invalidate, on, proj, rootById, save, sess, ws } from './store'
@@ -20,13 +21,14 @@ interface Draft { text: string; ref?: Ref }
 let host = '', room = ''
 let panel: HTMLElement | undefined
 let head: HTMLElement, tabs: HTMLElement, list: HTMLElement, attached: HTMLElement, complete: HTMLElement, input: HTMLTextAreaElement
+let shape: HTMLElement, go: HTMLElement, latest: HTMLElement, company: HTMLElement
 /** What is half written in each room stays there. */
 const drafts = new Map<string, Draft>()
 const draft = (): Draft => drafts.get(`${host}\n${room}`) ?? { text: '' }
 const keep = (d: Draft): void => { drafts.set(`${host}\n${room}`, d) }
 /** Whether the window is in front: what is read there is read, and nothing needs to call. */
 let front = true
-let stick = true, loading = false, firstShown = 0, picked = 0
+let stick = true, loading = false, firstShown = 0, lastShown = 0, picked = 0
 
 const me = (at = host): string | undefined => ws.hosts?.[at]?.person
 const clamp = (w: number): number => Math.round(Math.max(260, Math.min(w, 560, window.innerWidth - 80)))
@@ -89,20 +91,26 @@ function build(): void {
     stick = list.scrollHeight - list.scrollTop - list.clientHeight < 40
     if (stick) seen()
     else if (list.scrollTop < 60) void older()
+    below()
   })
   attached = h('div', { class: 'talk-attached' })
   complete = h('div', { class: 'talk-complete', role: 'listbox', hidden: true })
-  input = h('textarea', { class: 'talk-input', rows: '1', maxlength: '4000', 'aria-label': tr('Message') }) as HTMLTextAreaElement
-  input.addEventListener('input', () => { keep({ ...draft(), text: input.value }); grow(); suggest() })
+  input = h('textarea', { rows: '1', maxlength: '4000', 'aria-label': tr('Message'), autocorrect: 'off', autocapitalize: 'off', autocomplete: 'off' }) as HTMLTextAreaElement
+  shape = h('div', { class: 'reader-shape', 'aria-hidden': 'true' })
+  go = h('button', { class: 'reader-go', title: tr('Send'), 'aria-label': tr('Send'), onclick: () => { void submit(); input.focus() } }, icon('arrowUp'))
+  latest = h('button', { class: 'reader-latest', onclick: () => list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }) }, icon('arrowDown'), h('span', null, tr('New messages')))
+  company = h('div', { class: 'reader-with' })
+  input.addEventListener('input', () => { keep({ ...draft(), text: input.value }); grow(); suggest(); writeRoom(host, room, !!input.value) })
   input.addEventListener('click', suggest)
   input.addEventListener('blur', () => { complete.hidden = true })
   input.addEventListener('keydown', typed)
   panel = h('aside', { id: 'talk', class: 'talk-panel', 'aria-label': tr('Chat') }, grip(),
     h('div', { class: 'talk-in' }, head, tabs, list,
-      h('div', { class: 'talk-compose' }, complete, attached,
-        h('div', { class: 'talk-box' }, input,
-          ibtn('paperclip', tr('Attach the session or file in front'), attach),
-          ibtn('arrowUp', tr('Send'), () => void submit())))))
+      h('div', { class: 'talk-compose' }, latest, complete,
+        h('div', { class: 'reader-box', onclick: (e: Event) => { if (!(e.target as Element).closest('button')) input.focus() } }, attached,
+          h('div', { class: 'reader-text' }, shape, input),
+          h('div', { class: 'reader-tools' }, ibtn('paperclip', tr('Attach the session or file in front'), attach), go)),
+        company)))
   panel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); focusActive() } })
   // The window's drag regions are measured again once the slide has ended.
   panel.addEventListener('animationend', () => invalidate('toolbar'))
@@ -137,6 +145,7 @@ function show(at: string, to: string): void {
   host = at
   room = to
   stick = true
+  lastShown = 0
   complete.hidden = true
   write(draft().text)
   chip()
@@ -171,6 +180,7 @@ function render(): void {
     if (left < tabs.scrollLeft || left + current.offsetWidth > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = left - 10
   }
   input.placeholder = tr('Message {name}', { name: all.find(r => r.id === room)!.name })
+  setKids(company, typingLine(host, talkers(host, room)) as HTMLElement[])
   lines()
 }
 
@@ -192,7 +202,9 @@ function lines(): void {
       body = h('div', { class: 'talk-body' }, h('div', { class: 'talk-meta' }, h('b', null, who?.name || m.name), h('time', { class: 'num' }, time(m.at))))
       out.push(h('div', { class: 'talk-group' }, bubble(who?.name || m.name, m.person, who?.avatar, '', 'big'), body))
     }
-    body!.append(line(m))
+    const el = line(m)
+    if (lastShown && m.id > lastShown) el.classList.add('new') // it rises into place
+    body!.append(el)
     before = m
   }
   const more = hasOlder(host, room)
@@ -203,8 +215,16 @@ function lines(): void {
   if (stick) list.scrollTop = list.scrollHeight
   else list.scrollTop = all[0] && all[0].id < firstShown ? top + list.scrollHeight - height : top
   firstShown = all[0]?.id ?? 0
+  lastShown = all[all.length - 1]?.id ?? 1
   if (stick) seen()
+  below()
   if (more && list.scrollHeight <= list.clientHeight) void older() // too little to scroll for more
+}
+
+/** The way back to the end, for whoever reads further up, and whether something new is there. */
+function below(): void {
+  latest.classList.toggle('on', !stick)
+  latest.classList.toggle('news', !stick && !!unread(host, room))
 }
 
 async function older(): Promise<void> {
@@ -299,6 +319,7 @@ function attach(): void {
 
 function chip(): void {
   const ref = draft().ref
+  go.classList.toggle('ready', !!ref || !!input.value.trim())
   if (!ref) { attached.replaceChildren(); return }
   const [glyph, label] = named(ref)
   attached.replaceChildren(h('span', { class: 'talk-ref' }, icon(glyph), h('span', null, label),
@@ -313,13 +334,17 @@ function write(text: string): void {
 }
 
 function grow(): void {
-  input.style.height = 'auto'
-  if (input.scrollHeight) input.style.height = Math.min(input.scrollHeight, 112) + 'px'
+  // A copy of the words gives the box its height: measured by shrinking it, it would pull the messages along.
+  shape.textContent = input.value + '\u200b'
+  if (input.selectionEnd === input.value.length) input.scrollTop = input.scrollHeight
+  go.classList.toggle('ready', !!input.value.trim() || !!draft().ref)
+  if (stick) list.scrollTop = list.scrollHeight
 }
 
 async function submit(): Promise<void> {
   const at = host, to = room, d = draft(), text = input.value.trim()
   if (!text && !d.ref) return
+  writeRoom(at, to, false)
   keep({ text: '' })
   write('')
   chip()
