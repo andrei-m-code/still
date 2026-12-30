@@ -1,73 +1,86 @@
 <p align="center">
-  <img src="docs/icon.png" width="128" height="128" alt="Still app icon">
+  <img src="docs/icon.png" width="112" height="112" alt="Still app icon">
 </p>
 
 <h1 align="center">Still</h1>
 
 <p align="center">
-  <b>One native workspace for Claude Code, Codex, and Antigravity.</b><br>
-  Run coding agents, shells, and dev servers side by side—organized by workspace, with files, Git, and usage limits built in.
+  <b>A calm desk for your coding agents.</b><br>
+  Run Claude Code, Codex and Antigravity side by side, with your files, Git and dev servers in the same window.
 </p>
 
 <p align="center">
-  <a href="#install"><b>Install</b></a>
-  &nbsp;·&nbsp; <a href="#features">Features</a>
-  &nbsp;·&nbsp; <a href="#shortcuts">Shortcuts</a>
-  &nbsp;·&nbsp; <a href="#architecture">How it works</a>
-  &nbsp;·&nbsp; <a href="https://stilldesk.dev">Still Cloud</a>
+  <a href="#install"><img src="docs/buttons/install.svg" height="44" alt="Install Still"></a>
+  &nbsp;
+  <a href="https://stilldesk.dev"><img src="docs/buttons/website.svg" height="44" alt="Website"></a>
 </p>
 
 <p align="center">
-  <sub>macOS, Windows &amp; Linux &nbsp;·&nbsp; ~2 MB native Mac download &nbsp;·&nbsp; No Electron &nbsp;·&nbsp; Free &amp; MIT licensed</sub>
-</p>
-
-<br>
-
-<p align="center">
-  <img src="docs/screenshots/midnight.png" alt="Still in the Midnight theme: three Claude and three Codex sessions and a file as tiles in a custom layout, two in color themes of their own. One glows amber because it is waiting for an answer, one glows blue because it has finished.">
-</p>
-
-## Why Still
-
-Coding agents live in terminals, and terminal tabs weren't built for running six of them at once. Close a tab and the session disappears; step away and you can't tell which agent is waiting on a permission prompt, which one finished, or how close you are to your weekly limit.
-
-Still gives your agents a calm, native desk. It organizes Claude Code, Codex, Antigravity, shells, and dev servers by workspace—alongside your files, diffs, and Git history—and restores every running session the next time you open the app.
-
-- **Not another subscription or wrapper.** Your own Claude Code, Codex, and Antigravity CLIs do the work on your own accounts. Still writes nothing to your agent configs, requires no sign-in, and collects zero telemetry.
-- **Fast and tiny.** Built with Swift + AppKit, xterm.js, and a small C PTY worker per session—no Electron and no UI framework. On macOS it's a ~2 MB download that launches instantly.
-
----
-
-## Features
-
-### Built for multi-agent workflows
-- **Claude Code, Codex, and Antigravity side by side.** Run any mix of agents in the same workspace with unified working, finished, and needs-input indicators, live subagent and background-task tracking, synced session titles, and per-session model and reasoning effort controls (`⇧⌘L`).
-- **Conversation view or live terminal (`⇧⌘C`).** Read any agent as a clean, scrollable conversation—with collapsible tool steps, image/file attachments, and an "Up next" prompt queue—or flip straight to its raw terminal whenever you want.
-- **Instant triage.** Sessions waiting for an answer or permission glow amber; sessions that finished while you were away glow blue until you look. Press `⌘J` to jump to the next agent that needs you, or mute noisy sessions from their menu.
-- **Say it instead of typing it.** Hold the microphone in the message box, speak, and let go to send; or click to start and click again to send. Your Mac writes it down by itself (macOS 26 or newer), so the sound never leaves it.
-- **Everything comes back.** Quit Still and reopen it later: agents resume their conversations (even picking up interrupted turns), and shells and dev servers restart with their previous scrollback intact.
-
-### Designed for parallel focus
-- **Split panes and free-form Tiles view (`⌥⌘G`).** Arrange sessions, files, and diffs in tabs and splits, or switch to Tiles to monitor every session in a workspace at once—either auto-tiled or dragged into a custom grid that scales with your window.
-- **Files and Git built right in.** Browse your workspace tree, preview and edit files in place (`⌘E`), inspect inline or side-by-side diffs, stage/unstage/discard changes, commit (`⌘↩`), switch branches, fetch, pull, and push—while safely skipping untrusted repository hooks on read.
-- **Live usage limits and burn-up charts.** Session and weekly utilization for Claude, Codex, and Antigravity sit quietly in the sidebar. Click any provider for detailed breakdowns, available limit resets, and a weekly burn-up chart plotted against an even pace.
-- **Keep Awake, themes, and languages.** Hold off system sleep while agents are working (with optional display and closed-lid control on macOS), pick from Auto, Light, Dark, and 15 color themes (including per-session themes), remap every keyboard shortcut, export/import workspaces, and run Still in English, Spanish, French, Simplified Chinese, or Russian.
-
-### Optional: Any device & multiplayer ([Still Cloud](https://stilldesk.dev))
-- **Stay 100% local, or connect when you need it.** Link your computers through optional [Still Cloud](https://stilldesk.dev) to access your live sessions from another computer, any web browser, or the iOS and Android apps.
-- **Work together in the same sessions.** Invite teammates into shared workspaces with live presence avatars, typing indicators, shared message queues, and per-project pause controls.
-
-<br>
-
-<p align="center">
-  <img src="docs/screenshots/harbor.png" alt="Still in the Harbor theme: Claude and Codex reviewing the same file side by side, with Codex's usage limits and week chart open">
+  <sub>macOS, Windows and Linux &nbsp;·&nbsp; 2 MB Mac download &nbsp;·&nbsp; No Electron &nbsp;·&nbsp; Free and open source</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/paper.png" alt="Still in the Paper theme: a Claude session on the left, the file it is discussing and a running dev server on the right">
+  <img src="docs/screenshots/hero.webp" alt="Still with a web shop open: a Claude session that has fixed the checkout, its diff beside it, another Claude glowing amber because it asks for permission, one with two subagents, and a Codex session glowing blue because it has finished." width="100%">
 </p>
 
----
+## One window for all of them
+
+<table>
+<tr>
+<td width="50%" valign="top">
+  <img src="docs/screenshots/needs-you.webp" alt="A permission request from Claude, with its four answers as buttons" width="100%">
+  <h3>See who needs you</h3>
+  <p>A session that waits for an answer glows amber, and one that finished while you were away glows blue. <kbd>⌘J</kbd> takes you to the next one.</p>
+</td>
+<td width="50%" valign="top">
+  <img src="docs/screenshots/conversation.webp" alt="A Claude session as a conversation, and a Codex session as its terminal" width="100%">
+  <h3>Conversation or terminal</h3>
+  <p>Read any agent as a clean page you can scroll, search and write in, or switch to its live terminal with <kbd>⇧⌘C</kbd>. It is the same session either way.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+  <img src="docs/screenshots/subagents.webp" alt="Two subagents of a Claude session, both done, over what they found" width="100%">
+  <h3>Follow the subagents</h3>
+  <p>See what each subagent is for, whether it is still working and what it came back with, including other agents that yours started.</p>
+</td>
+<td width="50%" valign="top">
+  <img src="docs/screenshots/git.webp" alt="The Changes panel beside the diff of a file" width="100%">
+  <h3>Review and commit</h3>
+  <p>Browse and edit files, read diffs side by side or inline, then stage, commit, switch branches, pull and push without leaving.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+  <img src="docs/screenshots/limits.webp" alt="Codex session and weekly limits, with a chart of the week against an even pace" width="100%">
+  <h3>Know your limits</h3>
+  <p>Session and weekly limits for every agent stay in the sidebar. Open one to see whether this week will last.</p>
+</td>
+<td width="50%" valign="top">
+  <img src="docs/screenshots/anywhere.webp" alt="Still on two phones: the list of sessions, and a permission request with its answers" width="100%">
+  <h3>Pick it up anywhere</h3>
+  <p>Optional <a href="https://stilldesk.dev">Still Cloud</a> opens your live sessions on another computer, in a browser or on a phone, and lets you invite a teammate.</p>
+</td>
+</tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/themes.webp" alt="One Still window cut into eight slanted strips, each in another color theme" width="100%">
+</p>
+
+<p align="center">
+  <b>Fifteen color themes, for the whole app or for a single session.</b>
+</p>
+
+## Quiet by design
+
+- **Your agents, your accounts.** Still runs the CLIs you already have. It needs no sign-in, collects no telemetry and writes nothing to their settings.
+- **Small and native.** Swift and AppKit on the Mac, with no Electron and no UI framework.
+- **Everything comes back.** Quit, and the next launch resumes each conversation, even one cut off mid-turn, and restarts your shells and dev servers under their old output.
+- **Tiles or splits.** Watch a whole workspace as tiles you can drag and resize (<kbd>⌥⌘G</kbd>), or work in tabs and split panes.
+- **Say it instead.** On macOS 26 or newer, hold the microphone and talk. Your Mac writes it down itself, so the sound never leaves it.
+- **Awake while it matters.** Keep Awake holds off sleep only while an agent works, if you like.
+- **Yours to shape.** Every shortcut can be changed, and Still speaks English, Spanish, French, Simplified Chinese and Russian.
 
 ## Install
 
@@ -108,11 +121,12 @@ To uninstall, delete those paths. Your workspaces and agent conversation histori
 
 </details>
 
----
-
 ## Shortcuts
 
-Every shortcut is remappable in **Settings › Shortcuts** and has a Windows/Linux equivalent (`Ctrl+Shift+…` so `Ctrl+letter` stays with your terminal).
+<details>
+<summary><b>The ones worth knowing</b></summary>
+
+<br>
 
 | Shortcut | Action | | Shortcut | Action |
 | --- | --- | --- | --- | --- |
@@ -125,48 +139,17 @@ Every shortcut is remappable in **Settings › Shortcuts** and has a Windows/Lin
 | `⇧⌘X` / `⇧⌘A` | New Codex / new Antigravity | | `⌘B` | Toggle sidebar |
 | `⌘W` / `⇧⌘H` | Hide pane / reopen pane | | `⌘Z` | Undo layout |
 
----
+On Windows and Linux most are `Ctrl+Shift` and the letter, so `Ctrl` and a letter stays with your terminal. All of them are in **Settings › Shortcuts**.
 
-## Architecture
+</details>
 
-| Path | Role |
-| --- | --- |
-| `native/worker.c` | `still-session` (one per run): double-forks, owns the PTY, serves a uid-checked Unix socket, journals output, and forwards agent hooks & status lines. |
-| `native/*.swift` | macOS AppKit shell: native window, sidebar vibrancy, WKWebView bridge, menus, dialogs, Git, filesystem, and Keep Awake. |
-| `ui/src/*.ts` | Zero-framework TypeScript UI + xterm.js, bundled with esbuild. |
-| `desktop/`, `shared/` | Windows & Linux desktop app ([Wails](https://wails.io) + Go) sharing the same UI and core packages. See [desktop/README.md](desktop/README.md). |
-| `web/` | Browser client serving the same UI for Still Cloud. |
-| `mobile/` | Native-shelled iOS and Android apps reusing `ui/src` session logic. See [mobile/README.md](mobile/README.md). |
-| `scripts/` | Installers, app icon builder, screenshot pipeline, and `still-dbg` debug client. |
+## Under the hood
 
-### Zero-touch agent integration
-- **Claude Code:** Launched with `--session-id` and a transient `--settings` payload for Still's hooks and status line. Your own Claude config is untouched and your existing status line keeps running.
-- **Codex:** Launched with per-run `-c` flags for terminal titles and OSC 9 notifications. Nothing is written to `~/.codex/config.toml`.
-- **Antigravity:** Launched with per-run `--settings` and OSC 7501 state reports enabled. Your own Antigravity settings and status line stay intact.
-
-Workspace state (`workspace.json`) and run journals (`runs/`) live locally in your OS data directory, readable only by your user.
-
----
-
-## Build & Development
-
-Building the macOS app requires **macOS 13+**, Xcode Command Line Tools (`swiftc`, `clang`), and **Node 18+**.
+One small C program per session owns its terminal. A Swift shell on the Mac, and a Go one on Windows and Linux, shows the same TypeScript page. How it fits together, how each agent is started and how to build it is in **[docs/development.md](docs/development.md)**.
 
 ```sh
-make            # Build build/Still.app
-make run        # Build and launch
-make install    # Install to /Applications
-make check      # Type-check UI, mobile, web, and translations
-make go-test    # Run Go tests (shared/ and desktop/)
-make release    # Build universal .zip and .dmg in build/release
+git clone https://github.com/andrei-m-code/still && cd still && make run
 ```
-
-With full Xcode installed, `make ACTOOL=$(xcrun --find actool)` compiles the layered Icon Composer icon.
-
-For isolated UI testing without affecting your running Still instance:
-- `STILL_DATA_DIR=<dir>` isolates workspace data.
-- `STILL_HIDDEN=1` runs headless (no window, Dock icon, or alerts).
-- `STILL_DEBUG=1` enables the Web Inspector and `build/still-dbg` (`eval` / `snap`). `make screenshots` uses all three against demo repos—see [docs/screenshots.md](docs/screenshots.md).
 
 ## License
 
