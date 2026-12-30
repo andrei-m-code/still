@@ -5,7 +5,7 @@ import { b64, boot, native, rpc, windows } from './bridge'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
   type AgentState, type AgyLimits, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
-  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isLive, isWorking, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
+  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isIdle, isLive, isWorking, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
 import { addProjectHere } from './admin'
@@ -1106,23 +1106,38 @@ const removing = new Map<string, { at: number; timer: number }>()
 export function removingSince(sid: string): number | undefined { return removing.get(sid)?.at }
 
 export function removeSession(sid: string): void {
-  if (!sess(sid) || isLive(sid) || removing.has(sid)) return
+  if (sess(sid) && !isLive(sid)) countDown(sid)
+}
+
+function countDown(sid: string): void {
+  if (removing.has(sid)) return
   const timer = window.setTimeout(() => void finishRemove(sid), REMOVE_MS)
   removing.set(sid, { at: Date.now(), timer })
   invalidate('sidebar', 'headers')
 }
 
-/** Remove from a session's menu. A running session is stopped first, once you agree: its work is cut off. */
+/** Whether stopping a live session would cut something off: a turn, a program, words not sent yet, or a teammate. */
+async function cutsOff(s: Session): Promise<boolean> {
+  const r = rt(s.id), child = lastRun(s)?.child
+  if (r.state !== 'live' || r.draft || !mine(s)) return true
+  if (isAgent(s.kind)) return !isIdle(s.id)
+  return s.kind !== 'shell' || !!s.host || !child || rpc<boolean>('shells.busy', { pids: { [s.id]: child } }).catch(() => true)
+}
+
+/** Remove, from a session's row or menu. One that runs is stopped too, and only asked about when that cuts
+ *  something off. The countdown begins at once, over the stopping. */
 export async function stopAndRemove(sid: string): Promise<void> {
   const s = sess(sid)
-  if (!s) return
-  if (isLive(sid)) {
+  if (!s || removing.has(sid)) return
+  if (isLive(sid) && await cutsOff(s)) {
     const r = await alert(tr('Stop and remove “{name}”?', { name: s.name }), tr('The running process is stopped first. The removal can still be cancelled for a few seconds.'), [tr('Stop and Remove'), tr('Cancel')], 0)
     if (r !== 0) return
-    await stop(sid)
-    for (let i = 0; i < 60 && isLive(sid); i++) await new Promise(done => setTimeout(done, 100))
   }
-  removeSession(sid)
+  if (!sess(sid)) return
+  countDown(sid)
+  if (!isLive(sid)) return
+  await stop(sid)
+  for (let i = 0; i < 60 && isLive(sid); i++) await new Promise(done => setTimeout(done, 100))
 }
 
 export function cancelRemove(sid: string): void {

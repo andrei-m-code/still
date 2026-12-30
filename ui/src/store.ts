@@ -462,6 +462,12 @@ export function isWorking(sid: string): boolean {
   return r.agent === 'working' || !!s?.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
 }
 
+/** A live agent is done and waits, with nothing of its own running behind it: ending it cuts nothing off. */
+export function isIdle(sid: string): boolean {
+  const r = rt(sid)
+  return r.agent !== 'unknown' && r.agent !== 'needs' && !isWorking(sid) && !(r.attn && !r.attn.acked) && !sess(sid)?.tasks?.some(t => t.state === 'running')
+}
+
 /** The server this app runs beside itself, for whoever this computer is shared with (Link This Mac). What they
  *  started there runs on this computer, and ends with Still. */
 export const beside = { host: '' }
@@ -480,7 +486,7 @@ export function atRest(shells: Record<string, number>, anyway = false): boolean 
     if (s.host || s.kind === 'process') return false // someone else's doesn't come back with Still
     const child = s.runs[s.runs.length - 1]?.child
     if (s.kind === 'shell') { if (!child) return false; shells[id] = child }
-    else if (r.agent === 'unknown' || r.agent === 'needs' || isWorking(id) || (r.attn && !r.attn.acked) || s.tasks?.some(t => t.state === 'running')) return false
+    else if (!isIdle(id)) return false
   }
   return true
 }

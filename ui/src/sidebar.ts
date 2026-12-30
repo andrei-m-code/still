@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, envInfo, focusActive, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removeSession, removingSince,
+  acknowledge, activate, archive, envInfo, focusActive, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removingSince,
   backfillCodexUsage, refreshAgyUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
   changeFolder, dropProject,
   unwake, wake, setCommand,
@@ -663,8 +663,10 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
     row.append(...named, h('span', { class: 'acts' }, removeRing(s.id, since)))
     return row
   }
-  // Nothing here starts or stops it: a click brings it back (`wake`), and Stop is in its menu.
-  const acts = !live && canRun(s) ? h('span', { class: 'acts' }, ibtn('trash', tr('Remove'), () => removeSession(s.id))) : ''
+  // One button: Stop while it works, else Remove. Nothing here starts it: a click brings it back (`wake`).
+  const act = live && (s.kind === 'process' || isWorking(s.id)) ? ibtn('stop', tr('Stop'), () => stop(s.id))
+    : canRun(s) ? ibtn('trash', tr('Remove'), () => void stopAndRemove(s.id)) : null
+  const acts = act ? h('span', { class: 'acts' }, act) : ''
   const st = statusText(s)
   const tasks = nest ? [] : runningTasks(s)
   const open = s.tasksOpen === true
