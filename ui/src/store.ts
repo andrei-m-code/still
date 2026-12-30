@@ -22,7 +22,7 @@ export interface Project {
   /** A shared project that is this computer's own: its server runs here, its folders and its sessions are
    *  local, and only what others start there lives on the server. */
   own?: boolean
-  /** A shared one that is kept from everyone but the super admins of its server, for now. */
+  /** A shared one that is kept from everyone but the owner, for now. */
   paused?: boolean
 }
 /** A server this Mac has joined. `id` is its key's pin, `rev` the number of the last change of its state seen here.
@@ -328,7 +328,7 @@ export const local = (rootId: string | null | undefined): boolean => !boot.web &
 export const hostOf = (rootId: string | null | undefined): string | undefined => rootById(rootId)?.root.host
 /** Whether a session is yours to answer for: any on this Mac, and on a server those you started. */
 export const mine = (s: Session | undefined): boolean => !!s && (!s.host || s.owner === ws.hosts?.[s.host]?.person)
-/** Whether you are a super admin of a server: the one who makes its accounts and projects. */
+/** Whether you are the owner of a server: the one who makes its accounts and projects. */
 export const isAdmin = (host: string | undefined): boolean => {
   const h = host ? ws.hosts?.[host] : undefined
   return !!h?.people?.[h.person]?.admin

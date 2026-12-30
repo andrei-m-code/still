@@ -21,7 +21,7 @@ const table = {
   'Off': ['Desactivado', 'Désactivé', '已关闭', 'Выключен'],
   'Offline': ['Sin conexión', 'Hors ligne', '离线', 'Не в сети'],
   'Switched off. Tap to connect again.': ['Desactivado. Toca para volver a conectar.', 'Désactivé. Touchez pour rétablir la connexion.', '已关闭。轻点以重新连接。', 'Выключен. Коснитесь, чтобы подключиться снова.'],
-  'No projects yet. A super admin adds them, from a computer.': ['Aún no hay proyectos. Los añade un superadministrador, desde un equipo.', 'Aucun projet. Un super administrateur les ajoute, depuis un ordinateur.', '尚无项目。由超级管理员在电脑上添加。', 'Проектов пока нет. Их добавляет суперадминистратор с компьютера.'],
+  'No projects yet. The owner adds them, from a computer.': ['Aún no hay proyectos. Los añade el propietario, desde un equipo.', 'Aucun projet. Le propriétaire les ajoute, depuis un ordinateur.', '尚无项目。由所有者在电脑上添加。', 'Проектов пока нет. Их добавляет владелец с компьютера.'],
   'Still keeps trying.': ['Still lo sigue intentando.', 'Still continue d’essayer.', 'Still 会继续尝试。', 'Still продолжает попытки.'],
   'No computers yet': ['Aún no hay equipos', 'Aucun ordinateur', '尚无电脑', 'Компьютеров пока нет'],
   'Link a computer to your Still Cloud account, and its projects and sessions come here. Your account page says how.': ['Vincula un equipo a tu cuenta de Still Cloud y sus proyectos y sesiones aparecerán aquí. En la página de tu cuenta se explica cómo.', 'Associez un ordinateur à votre compte Still Cloud, et ses projets et sessions apparaîtront ici. La page de votre compte explique comment faire.', '将电脑关联到你的 Still Cloud 账户，其项目和会话就会显示在这里。具体方法请见你的账户页面。', 'Привяжите компьютер к аккаунту Still Cloud, и его проекты и сессии появятся здесь. Как это сделать, написано на странице аккаунта.'],

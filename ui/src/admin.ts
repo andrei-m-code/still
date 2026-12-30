@@ -1,4 +1,4 @@
-// Who is on a server and what is shared there, for its super admins. Whoever has an account has every project.
+// Who is on a server and what is shared there, for its owner. Whoever has an account has every project.
 
 import { failed, accountHost, accountHosts } from './account'
 import { activate } from './actions'
@@ -39,7 +39,8 @@ export function usersPage(host: string): HTMLElement {
       const v = await prompt(tr('New password for {name}', { name: u.name }), tr('At least 8 characters. Their devices are signed out, and they sign in again with this.'), [{ label: tr('Password'), mono: true }], tr('Set Password'))
       if (v?.[0]) void change('users.update', { id: u.id, password: v[0] })
     } }] : []),
-    { label: tr('Super Admin'), note: tr('Adds people and projects on this server'), checked: !!u.admin, disabled: u.keeper, run: () => void change('users.update', { id: u.id, admin: !u.admin }) },
+    // Nobody is made one from here. Whoever was, before, can stop being one.
+    ...(u.admin && !u.keeper ? [{ label: tr('Remove as Owner'), run: () => void change('users.update', { id: u.id, admin: false }) }] : []),
     { sep: true },
     { label: tr('Remove Account…'), disabled: u.keeper || u.id === me(host), run: async () => {
       if (await alert(tr('Remove {name}?', { name: u.name }), tr('They lose the server and everything on it. Their sessions stay, so others can read what was done.'), [tr('Remove'), tr('Cancel')], 0) !== 0) return
@@ -49,7 +50,7 @@ export function usersPage(host: string): HTMLElement {
   const paint = (): void => people.replaceChildren(card(tr('People'), ...users.map(u => {
     const about = [u.login || tr('no login yet'), tr('{n} {n#device|devices}', { n: u.devices }), u.here ? tr('here now') : ''].filter(Boolean).join(' · ')
     return row(u.id === me(host) ? tr('{name} (you)', { name: u.name }) : u.name, about, h('span', { class: 'set-acts' },
-      u.admin ? h('span', { class: 'badge super' }, tr('Super admin')) : null,
+      u.admin ? h('span', { class: 'badge super' }, tr('Owner')) : null,
       ibtn('more', tr('More for {name}', { name: u.name }), e => void menuAt(e.currentTarget as Element, more(u)))), bubble(u.name, u.id, u.avatar, '', 'big'))
   })))
   // Someone who joins while the page is open shows in it.
@@ -63,12 +64,10 @@ export function usersPage(host: string): HTMLElement {
 
 function addForm(host: string, done: () => Promise<boolean>): HTMLElement {
   const login = field(tr('e.g. ann')), password = field(tr('At least 8 characters'), '', false, 'password')
-  const admin = h('button', { class: 'toggle', role: 'switch', 'aria-checked': 'false', 'aria-label': tr('Super admin') })
-  admin.addEventListener('click', () => admin.setAttribute('aria-checked', String(admin.classList.toggle('on'))))
   const add = button(tr('Add User'), async () => {
     add.disabled = true
     try {
-      await rpc('users.add', { host, login: login.value.trim(), password: password.value, admin: admin.classList.contains('on') })
+      await rpc('users.add', { host, login: login.value.trim(), password: password.value })
       toast(tr('{name} can sign in now.', { name: login.value.trim() }))
       login.value = password.value = ''
       await done()
@@ -79,7 +78,6 @@ function addForm(host: string, done: () => Promise<boolean>): HTMLElement {
     card(tr('Add a user'),
       row(tr('Login'), tr('What they sign in with.'), login),
       row(tr('Password'), tr('Give it to them; they can change it.'), password),
-      row(tr('Super admin'), tr('Adds people and projects on this server.'), admin),
       row('', null, add)),
     !boot.web ? null : card(tr('Or send a link'), // for a browser or a phone: the app takes none
       row(tr('Invite link'), tr('Makes an account for one person. It works once, within a week.'), button(tr('Copy Link'), () => void invite(host)))))
@@ -168,7 +166,7 @@ export async function addProjectHere(on?: string): Promise<Project | undefined> 
     if (i < 0 || i >= able.length) return
     host = able[i].id
   }
-  if (!host || !isAdmin(host)) { toast(tr('Only a super admin adds projects. Ask one to add yours.'), true); return }
+  if (!host || !isAdmin(host)) { toast(tr('Only the owner adds projects. Ask them to add yours.'), true); return }
   const id = await addProject(host)
   if (!id) return
   // The server tells of it in a moment.

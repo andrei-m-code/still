@@ -27,7 +27,7 @@ export function peopleOf(host: string): MenuItem[] {
   const people = Object.entries(x.people ?? {}).sort((a, b) => a[1].name.localeCompare(b[1].name))
   return people.length ? [{ label: tr('People'), sub: people.map(([id, who]) => ({
     label: id === x.person ? tr('{name} (you)', { name: who.name }) : who.name,
-    note: [who.admin ? tr('Super admin') : '', who.email, there.has(id) ? tr('here now') : ''].filter(Boolean).join(' · '),
+    note: [who.admin ? tr('Owner') : '', who.email, there.has(id) ? tr('here now') : ''].filter(Boolean).join(' · '),
   })) }] : []
 }
 

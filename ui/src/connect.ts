@@ -355,7 +355,7 @@ function gone(host: string): void {
   for (const [sid, u] of unanswered) if (u.host === host) { if (agreed.get(sid) === u.now) agreed.set(sid, u.was); unanswered.delete(sid) }
 }
 
-/** Invites someone to a computer of the account by their email. In a browser, a server's super admin gets a link that
+/** Invites someone to a computer of the account by their email. In a browser, a server's owner gets a link that
  *  makes an account for one new person, with the whole of the server. */
 export async function invite(host: string): Promise<void> {
   if (hosts()[host]?.cloud) return inviteTo(host)

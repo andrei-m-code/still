@@ -644,7 +644,7 @@ function webStart(): HTMLElement {
     ? [tr('Start a session'), tr('Claude, Codex, Antigravity or a shell, running on the server in this project’s workspace. It runs on when you close the browser.'), [start('claude', tr('New Claude'), true), start('codex', tr('New Codex')), start('agy', tr('New Antigravity')), start('shell', tr('New Shell'))]]
     : admin
       ? [tr('Add a project'), tr('A project is a workspace on the server, with its sessions, files and changes, for everyone with an account.'), [h('button', { class: 'btn primary', onclick: () => void openFolder() }, tr('Add Project…'))]]
-      : [tr('No projects yet'), tr('A super admin adds them. They show up here as soon as one does.'), []]
+      : [tr('No projects yet'), tr('The owner adds them. They show up here as soon as that happens.'), []]
   return h('div', { class: 'empty' }, h('div', { class: 'start' },
     h('img', { src: 'icon.png', alt: '', draggable: 'false' }), h('h2', null, title as string), h('p', null, text as string),
     h('div', { class: 'start-acts' }, ...acts as HTMLElement[])))

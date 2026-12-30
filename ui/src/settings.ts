@@ -72,7 +72,7 @@ const OF_A_SERVER: Section[] = ['account', 'users', 'projects', 'activity']
 let lastSection: Section = boot.web ? 'account' : 'general'
 
 /** The sections there is something to show in. A browser and the Windows and Linux apps have an account's pages,
- *  and a super admin's; what was done on a server is there for every app signed in to one. A browser has these first. */
+ *  and the owner's; what was done on a server is there for every app signed in to one. A browser has these first. */
 export function settingSections(): { id: Section; label: string; icon: string }[] {
   const host = accountHost()
   const account = boot.web || pc ? host : undefined

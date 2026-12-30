@@ -585,7 +585,7 @@ function nameField(value: string, commit: (name: string | null, how: 'key' | 'bl
 let renamingProject: string | null = null
 function beginProjectRename(id: string): void {
   const p = proj(id)
-  if (p?.shared && !p.own && !isAdmin(p.shared.host)) return // the server's to name, and a super admin's to say
+  if (p?.shared && !p.own && !isAdmin(p.shared.host)) return // the server's to name, and the owner's to say
   if (ws.sidebar.mode !== 'sessions') setMode('sessions')
   renamingProject = id
   renderSessions()
@@ -859,7 +859,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
     icon(!d.host || host?.os === 'darwin' || host?.os === 'windows' ? 'computer' : 'server'),
     h('span', { class: 'name' }, d.host ? host?.name || tr('On a server') : hereName() || tr('This {computer}')),
     n ? h('span', { class: 'badge' }, n) : null,
-    // Its + opens a workspace there: a folder of this computer, or one a super admin picks on a server that answers.
+    // Its + opens a workspace there: a folder of this computer, or one the owner picks on a server that answers.
     (d.host ? isAdmin(d.host) && isOnline(d.host) : !boot.web)
       ? h('span', { class: 'acts' }, ibtn('plus', boot.web ? tr('Add Project') : tr('Open Workspace'), () => void (d.host ? addProjectHere(d.host) : openFolder()))) : null,
     h('span', { class: 'dev-light' + (on ? ' on' : wait ? ' wait' : ''), title: on ? tr('Online') : wait ? tr('Connecting…') : tr('Offline') }))
@@ -1021,7 +1021,7 @@ function renderSessions(): void {
   const devs = devices(), grouped = devs.length > 1
   if (!grouped && !devs[0]?.projects.length) {
     out.push(h('div', { class: 'empty-side' }, h('b', null, `${tr('No projects yet.')} `), !boot.web ? tr('Open a workspace to start agents, shells and processes in it.')
-      : mayAdd() ? tr('Add a workspace on the server to start sessions in it.') : tr('A super admin can let you into one. It shows up here as soon as they do.')))
+      : mayAdd() ? tr('Add a workspace on the server to start sessions in it.') : tr('The owner can let you into one. It shows up here as soon as they do.')))
   }
 
   // Uncommitted files beside each project: the checkouts not read yet are read now.
@@ -1114,7 +1114,7 @@ async function promptCanvas(): Promise<void> {
   if (v?.[0].trim()) newCanvas(v[0].trim())
 }
 
-/** In a browser a project is a folder on the server, and a super admin's to add. */
+/** In a browser a project is a folder on the server, and the owner's to add. */
 function mayAdd(): boolean { return !boot.web || isAdmin(accountHost()) }
 
 let footEl: HTMLElement

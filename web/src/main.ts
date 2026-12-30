@@ -83,7 +83,7 @@ async function enter(k: Known): Promise<void> {
 function setup(): void {
   gate({
     title: tr('Set up Still'),
-    note: tr('Make the super admin of this server. It can add people and projects, and see everything.'),
+    note: tr('Create the owner’s account. It can add people and projects, and see everything.'),
     ok: tr('Create Account'),
     fields: [
       { name: 'name', label: tr('Your name'), autocomplete: 'name' },

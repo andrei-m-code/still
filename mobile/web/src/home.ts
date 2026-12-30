@@ -111,7 +111,7 @@ export function homeScreen(): Screen {
     const title = h('h3', { class: 'm-head' }, h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : through && !through.wait ? '' : ' wait') }), host.name || tr('Server'),
       h('small', null, word))
     if (host.off) return [title, h('button', { class: 'm-row', 'data-id': 'off:' + host.id, onclick: () => setServer(host.id, true) }, h('span', { class: 'm-text' }, h('small', null, tr('Switched off. Tap to connect again.'))))]
-    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? isSynced(host.id) ? tr('No projects yet. A super admin adds them, from a computer.') : tr('Connecting…') : through ? through.text : tr('Still keeps trying.'))]
+    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? isSynced(host.id) ? tr('No projects yet. The owner adds them, from a computer.') : tr('Connecting…') : through ? through.text : tr('Still keeps trying.'))]
     // The only one needs no heading over its projects, out of reach either: the line under the name says so, and a
     // heading that came and went with the connection would push the list from under a finger.
     return [...(only ? [] : [title]), ...projects.map(project)]

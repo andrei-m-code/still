@@ -46,7 +46,7 @@ function sections(host: string, a: Account, load: () => Promise<void>): HTMLElem
   const picture = h('section', null, h('div', { class: 'set-card' },
     h('div', { class: 'set acct-head' },
       bubble(a.name, a.person, a.avatar, '', 'huge'),
-      h('label', null, a.name, h('small', null, [a.login, a.admin ? tr('Super admin') : ''].filter(Boolean).join(' · ') || tr('No login yet'))),
+      h('label', null, a.name, h('small', null, [a.login, a.admin ? tr('Owner') : ''].filter(Boolean).join(' · ') || tr('No login yet'))),
       button(tr('Upload Picture…'), () => choosePicture(avatar => void update({ avatar }))),
       a.avatar ? button(tr('Remove'), () => void update({ avatar: '' })) : null),
     h('div', { class: 'set acct-presets', role: 'group', 'aria-label': tr('Pictures to pick from') },
