@@ -57,7 +57,6 @@ const table = {
   'Failed to start': ['No se pudo iniciar', 'Échec du démarrage', '启动失败', 'Не удалось запустить'],
   'Waiting for your OK: {what}': ['Espera tu visto bueno: {what}', 'En attente de votre accord : {what}', '等待你确认：{what}', 'Ждёт вашего согласия: {what}'],
   'Thinking…': ['Pensando…', 'Réflexion…', '正在思考…', 'Думает…'],
-  'No agent is installed on {name}.': ['No hay ningún agente instalado en {name}.', 'Aucun agent n’est installé sur {name}.', '{name} 上未安装智能体。', 'На «{name}» не установлен ни один агент.'],
   'New session': ['Nueva sesión', 'Nouvelle session', '新会话', 'Новая сессия'],
   'Removing in {n} {n#second|seconds}': ['Se quitará en {n} {n#segundo|segundos}', 'Retrait dans {n} {n#seconde|secondes}', '{n} 秒后移除', 'Исчезнет через {n} {n#секунду|секунды|секунд}'],
   'Here now': ['Aquí ahora', 'Ici en ce moment', '当前在这里', 'Сейчас здесь'],

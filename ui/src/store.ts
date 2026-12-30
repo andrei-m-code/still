@@ -384,6 +384,8 @@ export interface Rt {
   said?: { state: string; at: number }
   /** How many commands Antigravity says it left running, and what was found running below the agent (below.ts). */
   commands?: number; below?: BgTask[]
+  /** Its agent isn't installed where it runs, or was installed from here a moment ago. */
+  setup?: 'missing' | 'fresh'
 }
 const rts = new Map<string, Rt>()
 export function rt(sid: string): Rt {
@@ -462,13 +464,16 @@ export function attention(): { sid: string; a: Attn }[] {
 /** What a session has running behind it: the tasks it tells of, and what was found below it. */
 export const runningTasks = (s: Session): BgTask[] => [...(s.tasks ?? []).filter(t => t.state === 'running'), ...(rt(s.id).below ?? [])]
 
+/** What runs in the session is the installer of its agent. */
+export const isInstalling = (sid: string): boolean => { const s = sess(sid); return !!s && isLive(sid) && lastRun(s)?.mode === 'install' }
+
 /** A live agent session is busy: on its own turn, or (Claude, Antigravity) with a subagent it started still
  *  running in the background. It isn't while it asks you something, whatever else of it runs on: a question
  *  waits for you, and the Mac is not kept awake for it. */
 export function isWorking(sid: string): boolean {
   const s = sess(sid), r = rt(sid)
   if (!isAgent(s?.kind) || !isLive(sid) || r.state === 'starting' || r.agent === 'needs' || (r.attn && !r.attn.acked)) return false
-  return r.agent === 'working' || runningTasks(s!).some(t => t.kind === 'agent')
+  return r.agent === 'working' || isInstalling(sid) || runningTasks(s!).some(t => t.kind === 'agent')
 }
 
 /** A live agent is done and waits, with nothing of its own running behind it: ending it cuts nothing off. */
@@ -532,7 +537,7 @@ export function syncBadge(): void {
     if (s.host) { if (now) others++; continue }
     // One just attached hasn't said yet where it is: what was last known stands.
     const rec = s.runs[s.runs.length - 1]
-    if (rec && isAgent(s.kind) && r.state !== 'starting' && (now || r.agent !== 'unknown') && rec.busy !== now) { rec.busy = now; changed = true }
+    if (rec && rec.mode !== 'install' && isAgent(s.kind) && r.state !== 'starting' && (now || r.agent !== 'unknown') && rec.busy !== now) { rec.busy = now; changed = true }
   }
   if (busy !== busySent || others !== othersSent) sayBusy(busy, others)
   if (changed) save()

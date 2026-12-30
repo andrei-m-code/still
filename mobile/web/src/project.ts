@@ -1,6 +1,6 @@
 // A shared project: its sessions, its files, what has changed in it, and who is in it.
 
-import { REMOVE_MS, cancelRemove, envInfo, newSession, removingSince, settle } from '../../../ui/src/actions'
+import { REMOVE_MS, cancelRemove, envInfo, lacking, newSession, removingSince, settle } from '../../../ui/src/actions'
 import { rpc } from '../../../ui/src/bridge'
 import { invite as byEmail, isOnline, pauseProject, present, stopSharing, whereabouts } from '../../../ui/src/connect'
 import { type Kind, type Project, type Session, invalidate, isAdmin, isAgent, isLive, lastRun, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
@@ -42,34 +42,27 @@ const AGENTS = [
   { kind: 'agy', name: 'Antigravity', note: 'Google Antigravity' },
 ] as const
 
-/** Those a server has installed: asked once, and the screens are drawn again when it answers. */
-const installed = new Map<string, (typeof AGENTS)[number][]>()
-async function ask(host: string): Promise<(typeof AGENTS)[number][]> {
-  const env = await envInfo(host)
-  const have = AGENTS.filter(a => env[a.kind])
-  installed.set(host, have)
-  return have
-}
+/** The servers that have said what they have installed. */
+const asked = new Set<string>()
 
-/** What can be started in a project, each with a picture of its own. */
-function picker(p: Project, have: (typeof AGENTS)[number][], pick: (kind: Kind) => void): HTMLElement {
-  if (!have.length) return h('p', { class: 'm-note' }, tr('No agent is installed on {name}.', { name: hostName(p.shared!.host) }))
-  return h('div', { class: 'm-new' }, ...have.map(({ kind, name, note }) =>
+/** What can be started in a project, each with a picture of its own. One that isn't installed there says so, and its
+ *  session offers to install it. */
+function picker(p: Project, pick: (kind: Kind) => void): HTMLElement {
+  return h('div', { class: 'm-new' }, ...AGENTS.map(({ kind, name, note }) =>
     h('button', { class: 'm-tile ' + kind, onclick: () => pick(kind) },
       h('span', { class: 'm-art' }, icon(kindIcon(kind))),
       h('b', null, name),
-      h('small', null, note))))
+      h('small', null, lacking(kind, p.shared!.host) ? tr('Not installed') : note))))
 }
 
 export async function addSession(pid: string): Promise<void> {
   const p = proj(pid)
   if (!p) return
-  let have: (typeof AGENTS)[number][]
-  try { have = await ask(p.shared!.host) } catch (e) { toast(String((e as Error).message), true); return }
+  try { await envInfo(p.shared!.host) } catch (e) { toast(String((e as Error).message), true); return }
   const kind = await sheet<Kind | null>(null, done => [
     h('h2', null, tr('New session')),
     h('p', null, `${p.name} · ${hostName(p.shared!.host)}`),
-    picker(p, have, done),
+    picker(p, done),
   ])
   if (kind) await create(pid, kind)
 }
@@ -134,13 +127,13 @@ export function projectScreen(pid: string): Screen {
     const rows = sessionRows(p), people = who(p)
     const card = (kids: HTMLElement[]) => h('div', { class: 'm-card' }, ...kids)
     if (rows.length) return people.length ? [h('h3', { class: 'm-head' }, tr('Here now')), card(people), h('h3', { class: 'm-head' }, tr('Sessions')), card(rows)] : [card(rows)]
-    const have = installed.get(p.shared!.host)
-    if (!have) {
-      if (isOnline(p.shared!.host)) void ask(p.shared!.host).then(redraw, () => {})
+    const { host } = p.shared!
+    if (!asked.has(host)) {
+      if (isOnline(host)) void envInfo(host).then(() => { asked.add(host); redraw() }, () => {})
       return [h('p', { class: 'm-note' }, tr('No sessions yet.'))]
     }
     // With nothing to list, what + would offer is on the screen already.
-    return [h('h3', { class: 'm-head' }, tr('Start a session')), picker(p, have, kind => void create(pid, kind))]
+    return [h('h3', { class: 'm-head' }, tr('Start a session')), picker(p, kind => void create(pid, kind))]
   }
 
   /** What isn't streamed is asked about: a run that ended says so to nobody who doesn't listen. */

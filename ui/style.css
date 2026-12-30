@@ -1558,6 +1558,7 @@ button.talk-ref:hover { background: var(--press); }
 .reader-empty[hidden], .m-chat:has(> .m-now > .m-ask) > .reader-empty { display: none; }
 .reader-empty svg.i { flex: 0 1 38px; min-height: 0; width: 38px; } /* gives way in a low window */
 .reader-empty b { margin-top: 14px; font-size: 17px; font-weight: 600; letter-spacing: -.014em; color: var(--text); }
+.reader-empty .btn { margin-top: 14px; }
 .reader-empty p { max-width: 300px; margin: 5px 0 0; font-size: 13px; line-height: 19px; text-wrap: balance; }
 
 /* Where you write. The page dissolves above it. */

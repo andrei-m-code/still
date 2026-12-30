@@ -3,7 +3,7 @@
 // the processes under the session's own (the `procs.below` rpc), so it holds for whatever starts whatever.
 
 import { mobile, rpc } from './bridge'
-import { type Agent, type BgTask, type Kind, type Session, invalidate, isAgent, isLive, isWorking, lastRun, rt, runningTasks, syncBadge, ws } from './store'
+import { type Agent, type BgTask, type Kind, type Session, invalidate, isAgent, isInstalling, isLive, isWorking, lastRun, rt, runningTasks, syncBadge, ws } from './store'
 
 export interface Proc { pid: number; up: number; /** It has a terminal to itself. */ own?: boolean; argv: string[] }
 export interface Found { pid: number; up: number; kind: 'agent' | 'shell'; by?: Agent; label: string; detail: string }
@@ -77,7 +77,7 @@ let asking = false
 /** Only an agent that is at something, or has something under it, can have started anything. */
 const worth = (s: Session): boolean => {
   const r = rt(s.id)
-  return isAgent(s.kind) && isLive(s.id) && !!lastRun(s)?.child && ((since.get(s.id)?.size ?? 1) > 0 || r.agent === 'working' || isWorking(s.id) || !!r.commands || runningTasks(s).length > 0)
+  return isAgent(s.kind) && isLive(s.id) && !isInstalling(s.id) && !!lastRun(s)?.child && ((since.get(s.id)?.size ?? 1) > 0 || r.agent === 'working' || isWorking(s.id) || !!r.commands || runningTasks(s).length > 0)
 }
 
 async function look(): Promise<void> {

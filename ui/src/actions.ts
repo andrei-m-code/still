@@ -4,8 +4,8 @@ import { type AgyStatus, type Model, GROUPS, fitEffort, groupModels, readQuota, 
 import { b64, boot, native, rpc, windows } from './bridge'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
-  type AgentState, type AgyLimits, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
-  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isIdle, isLive, isWorking, lastRun, proj, rootById, rt, runningTasks, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
+  type Agent, type AgentState, type AgyLimits, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
+  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isIdle, isInstalling, isLive, isWorking, lastRun, proj, rootById, rt, runningTasks, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
 import { addProjectHere } from './admin'
@@ -25,14 +25,78 @@ let windowFocused = true
 // ------------------------------------------------------------ environment
 
 interface EnvInfo { shell: string; claude: string | null; codex?: string | null; agy?: string | null; git: string | null; os?: string; claudeTheme?: string | null; worker?: string }
-let envP: Promise<EnvInfo> | undefined
-const envs = new Map<string, Promise<EnvInfo>>()
-/** What this Mac has to start sessions with, or what a server has. */
-export function envInfo(host?: string): Promise<EnvInfo> {
-  if (!host) return (envP ??= rpc('env'))
-  let p = envs.get(host)
-  if (!p) { envs.set(host, (p = rpc<EnvInfo>('env', { host }))); p.catch(() => envs.delete(host)) }
+const envs = new Map<string, Promise<EnvInfo>>(), known = new Map<string, EnvInfo>()
+/** What this Mac has to start sessions with, or what a server has. Asked once, and `again` when that may have changed. */
+export function envInfo(host = '', again = false): Promise<EnvInfo> {
+  let p = again ? undefined : envs.get(host)
+  if (!p) {
+    const asked = p = rpc<EnvInfo>('env', host ? { host } : undefined)
+    envs.set(host, asked)
+    asked.then(e => known.set(host, e), () => { if (envs.get(host) === asked) envs.delete(host) })
+  }
   return p
+}
+/** Whether an agent is known not to be installed there: nothing is said before that computer has answered. */
+export const lacking = (kind: Kind, host = ''): boolean => isAgent(kind) && known.get(host)?.[kind as Agent] === null
+
+/** Each agent's own installer, as its maker gives it: for a Mac and Linux, and for Windows. None needs an administrator. */
+const INSTALL: Record<Agent, [unix: string, windows: string]> = {
+  claude: ['curl -fsSL https://claude.ai/install.sh | bash', 'irm https://claude.ai/install.ps1 | iex'],
+  codex: ['curl -fsSL https://chatgpt.com/codex/install.sh | sh', 'irm https://chatgpt.com/codex/install.ps1 | iex'],
+  agy: ['curl -fsSL https://antigravity.google/cli/install.sh | bash', 'irm https://antigravity.google/cli/install.ps1 | iex'],
+}
+const onWindows = (host = ''): boolean => (host ? known.get(host)?.os === 'windows' : windows)
+const installLine = (s: Session): string => INSTALL[s.kind as Agent][onWindows(s.host) ? 1 : 0]
+
+/** Whether the computer a session is on doesn't have its agent. One that wasn't there is looked for again: it may have
+ *  been installed since. */
+async function lacks(s: Session): Promise<boolean> {
+  if (!isAgent(s.kind)) return false
+  await envInfo(s.host).catch(() => {})
+  if (lacking(s.kind, s.host)) await envInfo(s.host, true).catch(() => {})
+  return lacking(s.kind, s.host)
+}
+
+/** The session's agent isn't there to start: its card says so, with a button to install it. */
+function showLack(sid: string): void {
+  rt(sid).setup = 'missing'
+  renderEnd(sid, true)
+  terms.get(sid)?.front?.paint()
+  invalidate('sidebar', 'headers')
+}
+
+/** What to say of a session whose agent isn't installed where it runs, and the button that installs it. */
+export function installer(s: Session, cls = 'btn'): [says: string, button: HTMLElement | ''] {
+  const agent = agentName(s.kind)
+  return [s.host ? tr('{agent} isn’t installed on {name}', { agent, name: ws.hosts?.[s.host]?.name || tr('Server') }) : tr('{agent} isn’t installed on this {computer}', { agent }),
+    canRun(s) ? h('button', { class: cls, title: installLine(s), onclick: () => void install(s.id) }, tr('Install {agent}', { agent })) : '']
+}
+
+/** Runs the agent's installer in the session's own terminal, on whichever computer that is, and starts the agent after it. */
+export async function install(sid: string): Promise<void> {
+  const s = sess(sid)
+  if (!s || isLive(sid) || resuming.has(sid)) return
+  if (await lacks(s)) await start(sid, 'install')
+  else await installed(sid) // it got there some other way
+}
+
+/** The installs this Still began, by run: it goes on to start the agent. Another device that sees the run end doesn't. */
+const installs = new Set<string>()
+/** An installer is through. How it ended says little, since it came through a pipe: what counts is whether the agent
+ *  is there now. It asks to sign in first, which only its terminal shows (`asText`). */
+async function installed(sid: string): Promise<void> {
+  const s = sess(sid)
+  if (!s) return
+  let none = true, back = false
+  resuming.add(sid)
+  try {
+    none = await lacks(s)
+    back = !none && !!s.claudeId && await hasTranscript(s)
+  } finally { resuming.delete(sid) }
+  if (!sess(sid) || isLive(sid)) return
+  if (none) { showLack(sid); return }
+  rt(sid).setup = 'fresh'
+  await start(sid, back ? 'resume' : 'new')
 }
 /** A request about a session goes to the server it is on, if it is on one. */
 const at = (s: Session | undefined): { host?: string } => (s?.host ? { host: s.host } : {})
@@ -834,19 +898,26 @@ export async function askedFor(s: Session, act: string, want: Wants): Promise<vo
     await start(sid)
   }
   const now = lastRun(s)
+  if (rt(sid).setup === 'missing') throw new Error(`${agentName(s.kind)} isn’t installed on that computer.`)
   if (now === was || now?.error) throw new Error(now?.error || 'It didn’t start.')
 }
 
-export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'): Promise<boolean> {
+export async function start(sid: string, mode: 'new' | 'resume' | 'bg' | 'install' = 'new'): Promise<boolean> {
   const s = sess(sid)
   if (!s || isLive(sid)) return !!s
-  if (s.appsOwn) return startThere(s, mode === 'new' ? 'start' : 'resume')
+  if (s.appsOwn) return startThere(s, mode === 'resume' || mode === 'bg' ? 'resume' : 'start')
   if (s.host) speakFor(sid)
   // Starting from this moment: a second press while the launch is prepared does nothing, and the button says so.
   const r = rt(sid), was = r.state
   r.state = 'starting'
   invalidate('sidebar', 'headers')
   try {
+    if (mode !== 'install' && await lacks(s)) {
+      r.state = was
+      showLack(sid)
+      return false
+    }
+    if (r.setup === 'missing') r.setup = undefined
     return await launch(sid, s, mode)
   } catch (e) {
     if (r.state === 'starting') { r.state = was; invalidate('sidebar', 'headers') }
@@ -854,7 +925,7 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' = 'new'):
   }
 }
 
-async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): Promise<boolean> {
+async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | 'install'): Promise<boolean> {
   cancelRemove(sid)
   const r = rt(sid)
   const t = termFor(sid)
@@ -869,6 +940,9 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
     envKind = 'login'
   } else if (s.kind === 'process') {
     argv = [env?.shell || boot.shell, '-c', s.command || 'true']
+  } else if (mode === 'install') {
+    argv = [onWindows(s.host) ? env?.shell || boot.shell : '/bin/sh', '-c', installLine(s)]
+    vars = { CODEX_NON_INTERACTIVE: '1' } // Codex's would ask whether to start it
   } else if (s.kind === 'codex') {
     const cmd = [env?.codex || 'codex', ...(mode === 'resume' && s.claudeId ? ['resume', s.claudeId] : [])]
     const extra = splitArgs(ws.settings.codexArgs)
@@ -905,9 +979,10 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   if (say) argv.push(s.kind === 'agy' ? '--prompt-interactive' : '--', say)
   const hadRuns = s.runs.length > 0
   const { cols, rows } = t.size()
-  const ctheme = s.kind !== 'claude' || mode === 'bg' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme, s) : env?.claudeTheme ?? undefined
+  const ctheme = s.kind !== 'claude' || mode === 'bg' || mode === 'install' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme, s) : env?.claudeTheme ?? undefined
   const rec: RunRec = { id: uid(), started: Date.now(), mode, titled: titled || undefined, dark: ctheme ? ctheme.startsWith('dark') : undefined, busy: say ? 'working' : undefined }
   s.runs.push(rec)
+  if (mode === 'install') installs.add(rec.id)
   prune([s])
   t.colors()
   for (const t of s.tasks ?? []) if (t.kind === 'agent') agentNames.set(t.id, t.label) // Claude may take one up again
@@ -924,8 +999,9 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg'): P
   r.stopAt = undefined
   await save(true) // the launch intent is durable before anything starts
   invalidate('sidebar', 'headers')
-  if (hadRuns) {
-    const label = mode === 'resume' ? tr('Resumed {clock}', { clock: clock(rec.started) }) : mode === 'bg' ? tr('Attached to background session {clock}', { clock: clock(rec.started) }) : s.kind === 'shell' ? tr('New shell {clock}', { clock: clock(rec.started) }) : tr('Started {clock}', { clock: clock(rec.started) })
+  terms.get(sid)?.front?.paint()
+  if (hadRuns || mode === 'install') {
+    const label = mode === 'install' ? installLine(s) : mode === 'resume' ? tr('Resumed {clock}', { clock: clock(rec.started) }) : mode === 'bg' ? tr('Attached to background session {clock}', { clock: clock(rec.started) }) : s.kind === 'shell' ? tr('New shell {clock}', { clock: clock(rec.started) }) : tr('Started {clock}', { clock: clock(rec.started) })
     t.writeNote(label)
     // Windows' console clears the screen as a program starts: what is on it moves up into the scrollback first.
     if (windows && !s.host) t.term.write('\r\n'.repeat(t.term.rows))
@@ -1038,6 +1114,7 @@ async function resumeOnce(sid: string, quiet: boolean, found: boolean): Promise<
     toast(tr('The workspace {path} no longer exists. Change Workspace in the project’s menu points it to the new place.', { path: tildify(s.cwd) }), true)
     return
   }
+  if (await lacks(s)) { showLack(sid); return }
   if (!found && !await hasTranscript(s)) {
     if (quiet) return
     const r = await alert(
@@ -1321,6 +1398,7 @@ function finished(sid: string): void {
 // hook reports), and the lack of one says nothing: the hooks in `onEvent` say the rest.
 onTitle((sid, title) => {
   const s = sess(sid)
+  if (isInstalling(sid)) return
   if (s?.kind === 'codex') { codexTitle(s, title); return }
   if (s?.kind !== 'claude') return
   const m = /^(\S)\s+(.+)$/u.exec(title.trim())
@@ -1826,6 +1904,11 @@ export function renderEnd(sid: string, rise = false): void {
     } else t.clearEnd()
     return
   }
+  if (r.setup === 'missing') {
+    const [says, button] = installer(s, 'btn primary')
+    t.showEnd(h('div', { class: 'endbar' }, h('span', { class: 'msg' }, h('b', null, says)), button), rise)
+    return
+  }
   if (!rec) {
     t.showEnd(h('div', { class: 'endbar' }, h('span', { class: 'msg' }, h('b', null, tr('Not started'))), startButtons(s)))
     return
@@ -1883,10 +1966,15 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   const failed = !rec.userStop && !st.lost && !!(st.sig || st.code) && s.kind !== 'shell' && !stopped
   if (failed && !quiet) r.attn = { kind: 'failed', since: st.ended, msg: st.sig ? tr('Ended by signal {sig}', { sig: st.sig }) : tr('Exited with code {code}', { code: st.code ?? 0 }), short: st.sig ? undefined : tr('Exit {code}', { code: st.code ?? 0 }) }
   else if (r.attn?.kind !== 'failed') r.attn = undefined
+  if (installs.delete(runId)) {
+    if (rec.userStop) r.setup = 'missing'
+    else void installed(sid)
+  }
   renderEnd(sid, !quiet)
   save()
   invalidate('sidebar', 'headers', 'toolbar')
   syncBadge()
+  if (rec.mode === 'install') return
   if (s.kind === 'claude' && !rec.userStop && rec.mode !== 'bg' && !st.lost && !quiet && !s.host) void checkBackgrounded(sid)
   // Stopped to switch model or effort: back into the conversation, or a new one if nothing was said yet.
   if (again) void (async () => start(sid, s.claudeId && await hasTranscript(s) ? 'resume' : 'new'))()
@@ -2133,7 +2221,7 @@ function pulse(): void {
   let changed = false
   for (const [sid, t] of terms) {
     const s = sess(sid), r = rt(sid)
-    if (s?.kind !== 'claude' || r.state !== 'live' || !t.live) { pulses.delete(sid); continue }
+    if (s?.kind !== 'claude' || r.state !== 'live' || !t.live || isInstalling(sid)) { pulses.delete(sid); continue }
     let p = pulses.get(sid)
     if (!p) pulses.set(sid, (p = { at: now, from: now, still: 0, beats: false, was: r.agent }))
     // Stillness adds up look by look, 3 s a look at most: one that came late (the Mac slept, a hidden page's
@@ -2298,6 +2386,7 @@ export function follow(sid: string): void {
   // Attached already, or being started here. One that its app elsewhere was asked to start is that app's run.
   if (isLive(sid) && ((r.state === 'starting' && !s.appsOwn) || (t.run === rec.id && t.live))) return
   r.state = 'starting'
+  if (r.setup === 'missing') { r.setup = undefined; t.front?.paint() } // it is there now: someone started it
   t.attach(rec.id, false)
   rpc('run.attach', { id: rec.id, host: s.host }).then(ok => { if (!ok) native.closed(rec.id) }, () => native.closed(rec.id, s.host ? 'offline' : undefined))
 }

@@ -5,7 +5,7 @@ import { mobile, rpc } from './bridge'
 import { face } from './faces'
 import { onSaid, sharedOn, through } from './connect'
 import { promptEmpty } from './actions'
-import { type Session, isAgent, isLive, isWorking, lastRun, person, rt, sess, ws } from './store'
+import { type Session, isAgent, isInstalling, isLive, isWorking, lastRun, person, rt, sess, ws } from './store'
 import { terms } from './term'
 import { h, icon, place, setKids } from './ui'
 import { type ChatEntry } from './views'
@@ -42,6 +42,8 @@ export const told = (s: Session | undefined): boolean => isAgent(s?.kind)
  *  another computer: that one is its conversation, since its terminal has one size and one place to scroll for everyone. */
 export function asText(s: Session | undefined): boolean {
   const st = ws.settings
+  // An installer has no conversation, and an agent that was just installed asks to sign in, in its terminal.
+  if (s && told(s) && (isInstalling(s.id) || (rt(s.id).setup === 'fresh' && s.asTerminal === undefined))) return false
   return !!s && (s.asTerminal !== undefined ? !s.asTerminal : told(s) ? !!s.host || st.agentView !== 'terminal' : st.shellView === 'text')
 }
 

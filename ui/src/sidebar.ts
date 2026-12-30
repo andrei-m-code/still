@@ -1,7 +1,7 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, envInfo, focusActive, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removingSince,
+  acknowledge, activate, archive, envInfo, focusActive, lacking, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removingSince,
   backfillCodexUsage, refreshAgyUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
   changeFolder, dropProject,
   unwake, wake, setCommand,
@@ -820,19 +820,16 @@ function dragProject(e: PointerEvent, p: Project, head: HTMLElement): void {
   window.addEventListener('pointerup', up, true)
 }
 
-// Whether Codex and Antigravity are installed: their buttons show only then.
-let hasCodex = false, hasAgy = false
-void envInfo().then(e => { hasCodex = !!e.codex; hasAgy = !!e.agy; if (hasCodex || hasAgy) invalidate('sidebar') }).catch(() => {})
-
-// Next to the project name: one click starts Claude (or Codex or Antigravity, when installed); right-click offers a shell or a process.
-/** What a project's + and its menu start: the agents that are installed, each with its logo, and a shell. What
- *  another computer has isn't known here, so one of its projects is offered them all. */
+void envInfo().catch(() => {})
+/** What a project's + and its menu start: the agents, each with its logo, and a shell. One that isn't installed where the
+ *  project is says so, as far as that is known, and its session offers to install it. */
 function newMenu(p: Project): MenuItem[] {
-  const root = p.roots[0], there = !!root?.host
+  const root = p.roots[0]
+  const note = (kind: Agent) => (lacking(kind, root?.host) ? tr('Not installed') : undefined)
   return [
-    { label: tr('New Claude'), mark: 'agent', key: keyLabel('newClaude'), run: () => newSession('claude', { rootId: root?.id }) },
-    ...(hasCodex || there ? [{ label: tr('New Codex'), mark: 'codex', key: keyLabel('newCodex'), run: () => newSession('codex', { rootId: root?.id }) }] : []),
-    ...(hasAgy || there ? [{ label: tr('New Antigravity'), mark: 'agy', key: keyLabel('newAgy'), run: () => newSession('agy', { rootId: root?.id }) }] : []),
+    { label: tr('New Claude'), note: note('claude'), mark: 'agent', key: keyLabel('newClaude'), run: () => newSession('claude', { rootId: root?.id }) },
+    { label: tr('New Codex'), note: note('codex'), mark: 'codex', key: keyLabel('newCodex'), run: () => newSession('codex', { rootId: root?.id }) },
+    { label: tr('New Antigravity'), note: note('agy'), mark: 'agy', key: keyLabel('newAgy'), run: () => newSession('agy', { rootId: root?.id }) },
     { label: tr('New Shell'), mark: 'shell', key: keyLabel('newShell'), run: () => newSession('shell', { rootId: root?.id }) },
   ]
 }
@@ -1047,6 +1044,7 @@ function renderSessions(): void {
         onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
       h('span', { class: 'acts' }, ibtn('plus', tr('New session'), e => void menuAt(e.currentTarget as Element, newMenu(p)))))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
+    head.addEventListener('pointerenter', () => void envInfo(p.roots[0]?.host).catch(() => {})) // its menu says what is installed there
     head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; fold() } })
     head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph, .proj-changes, .faces, .tmark')) beginProjectRename(p.id) })
     head.addEventListener('contextmenu', e => { e.preventDefault(); void popup(projectMenu(p), e.clientX, e.clientY) })

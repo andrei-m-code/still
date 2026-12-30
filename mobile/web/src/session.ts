@@ -1,12 +1,12 @@
 // One session, full screen: its terminal, the keys a phone's keyboard hasn't, and a box to write in.
 
 import {
-  acknowledge, archive, ensureHistory, follow, hideView, muteItem, openView, isWaking, removeSession, rename, renderEnd, resume, stop, stopAndRemove, wake,
+  acknowledge, archive, ensureHistory, follow, hideView, muteItem, openView, installer, isWaking, removeSession, rename, renderEnd, resume, stop, stopAndRemove, wake,
 } from '../../../ui/src/actions'
 import { chat, told } from '../../../ui/src/chat'
 import { deviceOf, present, typist } from '../../../ui/src/connect'
 import { Asking, menuCard, takesWords } from '../../../ui/src/menu'
-import { type Session, agentName, canRun, isLive, mine, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
+import { type Session, agentName, canRun, isInstalling, isLive, mine, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
 import { type TermView, termFor, terms } from '../../../ui/src/term'
 import { alert, h, icon, kindIcon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
 import { docScreen } from './files'
@@ -155,6 +155,10 @@ export function sessionScreen(sid: string): Screen {
     }
     if (!isLive(sid)) {
       if (isWaking(sid)) return [line(tr('Starting…'))]
+      if (r.setup === 'missing') {
+        const [says, button] = installer(s, 'm-choice')
+        return [line(says), ...(button ? [button] : [])]
+      }
       return [line(s.appsOwn && !canRun(s) ? tr('Not running. Start it on your computer.') : tr('Not running')),
         ...(canRun(s) ? [h('button', { class: 'm-choice', onclick: () => void resume(sid) }, tr('Resume'))] : [])]
     }
@@ -275,6 +279,8 @@ export function sessionScreen(sid: string): Screen {
   const draw = () => {
     const s = sess(sid)
     if (!s) { pop(); return }
+    // An installer shows in the terminal alone, and so does the sign-in that the agent then begins with.
+    if (reading && isInstalling(sid)) { read(false); return }
     const live = isLive(sid) && serverUp(s.host)
     const switcher = told(s) && !older
       ? h('button', { class: 'm-mode', onclick: () => { ws.settings.phoneTerminal = reading; save(); read(!reading) } }, reading ? tr('Terminal') : tr('Chat~mode'))

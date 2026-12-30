@@ -196,6 +196,22 @@ func TestWindowsEnvironmentAndPrograms(t *testing.T) {
 	if e.Which("cmd") == "" || e.Which(e.Shell) == "" || e.Which("no-such-program-here") != "" || e.Which(`..\cmd.exe`) != "" {
 		t.Error("Which is wrong")
 	}
+	// An agent that was installed since this began isn't on its PATH yet.
+	local := t.TempDir()
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("PATH", "")
+	for name, at := range map[string]string{"codex": `Programs\OpenAI\Codex\bin\codex.exe`, "agy": `agy\bin\agy.exe`} {
+		p := filepath.Join(local, at)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.Which(name); got != p {
+			t.Errorf("%s is at %q, found %q", name, p, got)
+		}
+	}
 }
 
 // What the app asks for is said as for a Unix shell.

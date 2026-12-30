@@ -9,7 +9,7 @@ shares on a server, from your phone. A phone runs no sessions of its own, so thi
   its sessions, each saying what it is doing.
 - A Claude or Antigravity session reads as a conversation, with its diffs and questions, and Claude's plans and
   checklists. Choices the agent asks for are buttons, which press the same keys in the terminal.
-- Start Claude, Codex or Antigravity, whichever the server has, and watch or type into any session. A phone is
+- Start Claude, Codex or Antigravity, installing one the server doesn't have, and watch or type into any session. A phone is
   for agents: shells and processes are neither listed nor started there. The terminal keeps the size the
   computer gave it, so looking from a phone reshapes nothing. Under the terminal are
   the keys a phone lacks (esc, arrows, ⇧⇥, ^C and so on) and a message box, which has the phone's dictation

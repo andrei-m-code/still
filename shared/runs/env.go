@@ -237,8 +237,9 @@ func (e *Env) windowsWhich(name string) string {
 	if p, err := exec.LookPath(name); err == nil && filepath.IsAbs(p) {
 		return p
 	}
-	if name == "agy" { // where its installer puts it
-		if p := filepath.Join(os.Getenv("LOCALAPPDATA"), "agy", "bin", "agy.exe"); os.Getenv("LOCALAPPDATA") != "" && Executable(p) {
+	// Where their installers put them, which the PATH that Still was started with doesn't have yet.
+	if at := map[string]string{"agy": `agy\bin\agy.exe`, "codex": `Programs\OpenAI\Codex\bin\codex.exe`}[name]; at != "" && os.Getenv("LOCALAPPDATA") != "" {
+		if p := filepath.Join(os.Getenv("LOCALAPPDATA"), at); Executable(p) {
 			return p
 		}
 	}

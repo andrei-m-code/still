@@ -4,7 +4,7 @@
 // and what is written under it stays this person's until it is sent, whole. The terminal goes on beneath it, a click
 // away, for what only it shows. Which of the two shows is each person's choice, for each session.
 
-import { awaitsHelpers, effortName, effortNow, modelNow, openView, promptText, resume, start, suggested } from './actions'
+import { awaitsHelpers, effortName, effortNow, installer, modelNow, openView, promptText, resume, start, suggested } from './actions'
 import { boot, type Held, rpc, typed } from './bridge'
 import { type Chat, type Sent, asText, chat, told } from './chat'
 import { carry, isOnline, through, typist, whyAway, write } from './connect'
@@ -350,7 +350,8 @@ export class Reader {
     this.flip.classList.toggle('own', !s?.host) // over a terminal of one's own it waits for the pointer
     ;[...this.flip.children].forEach((b, i) => b.classList.toggle('on', on === !i))
     const agent = agentName(s?.kind ?? 'claude')
-    this.greeting.replaceChildren(icon(kindIcon(s?.kind ?? 'claude')), h('b', null, s?.name ?? ''), h('p', null, s && through(s) ? tr('Write to {agent} below. Only you see it until you send it.', { agent }) : tr('Write to {agent} below.', { agent })))
+    const [lack, get] = s && rt(this.sid).setup === 'missing' ? installer(s, 'btn primary') : ['', '']
+    this.greeting.replaceChildren(icon(kindIcon(s?.kind ?? 'claude')), h('b', null, s?.name ?? ''), h('p', null, lack ? lack : s && through(s) ? tr('Write to {agent} below. Only you see it until you send it.', { agent }) : tr('Write to {agent} below.', { agent })), get)
     this.says = this.agent ? tr('Message {agent}', { agent }) : tr('Type a command')
     this.box.setAttribute('aria-label', this.says)
     // A pane is put together before it is in the page, where nothing scrolls yet.
@@ -372,7 +373,7 @@ export class Reader {
     setKids(this.company, writing(this.sid) as HTMLElement[])
     this.ready()
     const r = rt(this.sid)
-    const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), this.hidden(), r.state, isLive(this.sid), isWorking(this.sid), s.host && [isOnline(s.host), whyAway(s.host)], r.attn?.msg])
+    const key = JSON.stringify([this.asking.menu, this.asking.waits(), this.asking.unread(), this.hidden(), r.state, r.setup, this.greeting.hidden, isLive(this.sid), isWorking(this.sid), s.host && [isOnline(s.host), whyAway(s.host)], r.attn?.msg])
     if (key !== this.seen) { this.seen = key; this.talk.foot(...this.standing(s)); syncSpin() }
     this.now.hidden = !this.waits || !this.turning() || Date.now() - this.stopped < 3000
     if (this.stopped && this.prompt && !this.turning() && Date.now() - this.stopped < 10_000) this.back(this.prompt)
@@ -383,6 +384,7 @@ export class Reader {
   private standing(s: Session): Node[] {
     const line = (...kids: (Node | string)[]) => h('div', { class: 'm-state' }, ...kids)
     if (s.host && (rt(this.sid).state === 'unreachable' || !isOnline(s.host))) return [line(whyAway(s.host))]
+    if (!isLive(this.sid) && rt(this.sid).setup === 'missing') return this.greeting.hidden ? [line(...installer(s))] : [] // else the greeting says it
     if (!isLive(this.sid)) return [line(tr('Not running'), canRun(s) ? h('button', { class: 'btn', onclick: () => void (this.agent ? resume : start)(this.sid) }, this.agent ? tr('Resume') : tr('Start')) : '')]
     if (!this.agent) return []
     if (this.asking.menu) return [menuCard(this.asking.menu, { press: this.asking.press, words: () => this.box.focus() }, this.asking.waits())]

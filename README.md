@@ -83,7 +83,7 @@ irm https://github.com/andrei-m-code/still/raw/main/scripts/install.ps1 | iex
 
 **Requirements:** macOS 13+, Windows 11, or a modern Linux distro (Ubuntu 24.04, Debian 13, Fedora 40, etc. with WebKitGTK 6.0, installed automatically by the script). The Mac app is the primary build; Windows and Linux are newer—bug reports welcome.
 
-**Agent CLIs:** Claude sessions use [Claude Code](https://code.claude.com/docs/en/overview), Codex sessions use the Codex CLI (also auto-detected inside the Codex desktop app), and Antigravity sessions use [`agy`](https://antigravity.google/docs). Shells and dev servers work with no agent installed.
+**Agent CLIs:** Claude sessions use [Claude Code](https://code.claude.com/docs/en/overview), Codex sessions use the Codex CLI (also auto-detected inside the Codex desktop app), and Antigravity sessions use [`agy`](https://antigravity.google/docs). One that isn't installed yet, on this computer or another of yours, is a click away: its first session offers to install it. Shells and dev servers work with no agent installed.
 
 <details>
 <summary><b>Manual macOS install (.dmg) &amp; Gatekeeper note</b></summary>
