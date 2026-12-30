@@ -21,7 +21,7 @@ interface Draft { text: string; ref?: Ref }
 /** The server and room shown. */
 let host = '', room = ''
 let panel: HTMLElement | undefined
-let head: HTMLElement, tabs: HTMLElement, list: HTMLElement, attached: HTMLElement, complete: HTMLElement, input: HTMLTextAreaElement
+let head: HTMLElement, tabs: HTMLElement, about: HTMLElement, list: HTMLElement, attached: HTMLElement, complete: HTMLElement, input: HTMLTextAreaElement
 let shape: HTMLElement, go: HTMLElement, latest: HTMLElement, company: HTMLElement
 /** What is half written in each room stays there. */
 const drafts = new Map<string, Draft>()
@@ -87,6 +87,7 @@ export function talkButton(): HTMLElement | '' {
 function build(): void {
   head = h('header', { class: 'talk-head' })
   tabs = h('div', { class: 'talk-rooms', role: 'tablist' })
+  about = h('div', { class: 'talk-about' })
   list = h('div', { class: 'talk-list', 'aria-live': 'polite' })
   list.addEventListener('scroll', () => {
     stick = list.scrollHeight - list.scrollTop - list.clientHeight < 40
@@ -106,7 +107,7 @@ function build(): void {
   input.addEventListener('blur', () => { complete.hidden = true })
   input.addEventListener('keydown', typed)
   panel = h('aside', { id: 'talk', class: 'talk-panel', 'aria-label': tr('Chat') }, grip(),
-    h('div', { class: 'talk-in' }, head, tabs, list,
+    h('div', { class: 'talk-in' }, head, tabs, about, list,
       h('div', { class: 'talk-compose' }, latest, complete,
         h('div', { class: 'reader-box', onclick: (e: Event) => { if (!(e.target as Element).closest('button')) input.focus() } }, attached,
           h('div', { class: 'reader-text' }, shape, input),
@@ -175,6 +176,7 @@ function render(): void {
     ibtn('close', `${tr('Close')}  ${keyLabel('toggleTalk')}`, closeTalk),
   ])
   setKids(tabs, all.map(tab))
+  setKids(about, what(all.find(r => r.id === room)!, name))
   const current = tabs.querySelector<HTMLElement>('.on')
   if (current) {
     const left = current.offsetLeft - tabs.offsetLeft
@@ -185,10 +187,22 @@ function render(): void {
   lines()
 }
 
+/** What a room is for, which computer it is on, and who reads it: everyone there reads every room, but that of a
+ *  workspace that is paused for the others. */
+function what(r: Room, where: string): HTMLElement[] {
+  const all = Object.entries(ws.hosts![host].people ?? {}), closed = !!r.project?.paused
+  const names = all.filter(([id, p]) => id !== me() && (!closed || p.admin)).map(([, p]) => p.name).sort((a, b) => a.localeCompare(b, locale()))
+  const who = new Intl.ListFormat(document.documentElement.lang).format([tr('you'), ...names])
+  return [
+    h('span', null, r.project ? tr('About the workspace {name}, on {where}', { name: r.name, where }) : tr('About anything, on {where}', { where })),
+    h('span', { title: tr('Whoever joins later can read back what was said before.') }, closed ? tr('Paused for others. Can be read by {who}', { who }) : names.length ? tr('Can be read by {who}', { who }) : tr('Nobody else is here yet.')),
+  ]
+}
+
 const tab = (r: Room): HTMLElement => h('button', {
   class: 'talk-room' + (r.id === room ? ' on' : ''), role: 'tab', 'aria-selected': String(r.id === room), 'data-room': r.id, 'data-host': host,
   onclick: () => { show(host, r.id); input.focus() },
-}, r.name, r.id !== room && unread(host, r.id) ? h('span', { class: 'talk-dot' + (mentioned(host, r.id) ? ' at' : '') }) : null)
+}, r.project ? icon('folder') : null, r.name, r.id !== room && unread(host, r.id) ? h('span', { class: 'talk-dot' + (mentioned(host, r.id) ? ' at' : '') }) : null)
 
 function lines(): void {
   const all = messages(host, room)
