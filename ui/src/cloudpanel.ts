@@ -128,8 +128,9 @@ function offer(): HTMLElement[] {
   return [
     h('div', { class: 'upop-head' }, h('span', null, tr('Your sessions, anywhere, with anyone')), ibtn('close', tr('Close'), closeCloud)),
     ...howItWorks(),
-    h('div', { class: 'cl-cost' }, h('b', null, terms.free ? tr('Free for now, no card needed') : terms.trial ? tr('Free for {trial}, no card needed', { trial: hear(terms.trial) }) : tr('Free trial, no card needed')),
-      terms.price ? h('small', null, tr('Then {price} for each computer you link.', { price: hear(terms.price) })) : null),
+    // While Still Cloud is free the panel says nothing of what it costs (the user's choice).
+    ...(terms.free ? [] : [h('div', { class: 'cl-cost' }, h('b', null, terms.trial ? tr('Free for {trial}, no card needed', { trial: hear(terms.trial) }) : tr('Free trial, no card needed')),
+      terms.price ? h('small', null, tr('Then {price} for each computer you link.', { price: hear(terms.price) })) : null)]),
     h('div', { class: 'cl-acts foot' }, start, have),
   ]
 }
