@@ -1,7 +1,7 @@
 // Command palette. ⌘K searches everything: sessions, projects, files in the current project, settings,
 // usage and commands. ⇧⌘P (or ">") runs a command, ⌘P opens a file.
 
-import { activate, openView } from './actions'
+import { activate, openView, wake } from './actions'
 import { boot, rpc } from './bridge'
 import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
@@ -96,7 +96,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
         if (!f) continue
         const r = rt(s.id)
         const state = r.attn && !r.attn.acked ? (r.attn.kind === 'failed' ? tr('Failed') : tr('Needs input')) : isLive(s.id) ? (r.agent === 'working' ? tr('Working') : tr('Running')) : s.archived ? tr('Archived~one') : tr('Stopped')
-        out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), run: () => openView({ t: 's', sid: s.id }), group: tr('Sessions') })
+        out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), run: () => { openView({ t: 's', sid: s.id }); wake(s.id) }, group: tr('Sessions') })
       }
       for (const p of visibleProjects()) {
         const f = fuzzy(q, p.name)

@@ -519,9 +519,10 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   if (r.attn && !r.attn.acked) items.push({ label: tr('Acknowledge'), run: () => acknowledge(s.id) }, { sep: true })
   const can = canRun(s)
   if (can) items.push({ label: tr('Rename…'), icon: 'pencil', run: () => beginRename(s.id) })
-  if (!can) { /* kept by the app on the server's computer: that one starts it */ }
-  else if (!live && isAgent(s.kind)) items.push({ label: tr('Resume Conversation'), run: () => resume(s.id) }, { label: tr('New Conversation'), run: () => newConversation(s.id) })
-  else if (!live) items.push({ label: s.kind === 'shell' ? tr('New Shell') : tr('Start'), run: () => start(s.id) })
+  if (live) items.push({ label: tr('Stop'), icon: 'stop', run: () => stop(s.id) })
+  else if (!can) { /* kept by the app on the server's computer: that one starts it */ }
+  else if (isAgent(s.kind)) items.push({ label: tr('Resume Conversation'), run: () => resume(s.id) }, { label: tr('New Conversation'), run: () => newConversation(s.id) })
+  else items.push({ label: s.kind === 'shell' ? tr('New Shell') : tr('Start'), run: () => start(s.id) })
   if (s.kind === 'process' && can) {
     items.push({ label: tr('Edit Command…'), run: async () => {
       const v = await prompt(tr('Edit command'), tr('Runs in {path}. The change applies on the next start.', { path: tildify(s.cwd) }), [{ label: tr('Command'), value: s.command, mono: true }], tr('Save'))
@@ -616,7 +617,7 @@ function openFromList(sid: string): void {
   afterRender(() => { if (!renaming) focusActive() })
 }
 
-/** Any click on a row: an agent that isn't running is taken up again too. */
+/** Any click on a row: a session that isn't running is taken up again too. */
 function takeRow(sid: string): void {
   openFromList(sid)
   wake(sid)
@@ -662,17 +663,13 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
     row.append(...named, h('span', { class: 'acts' }, removeRing(s.id, since)))
     return row
   }
-  const acts = h('span', { class: 'acts' })
-  if (live) acts.append(ibtn('stop', tr('Stop'), () => stop(s.id)))
-  else if (!canRun(s)) { /* kept by the app on the server's computer: that one starts and removes it */ }
-  else if (isAgent(s.kind) && lastRun(s)) acts.append(ibtn('play', tr('Resume conversation'), () => resume(s.id)))
-  else acts.append(ibtn('play', s.kind === 'shell' ? tr('New shell') : tr('Start'), () => start(s.id)))
-  if (!live && canRun(s)) acts.append(ibtn('trash', tr('Remove'), () => removeSession(s.id)))
+  // Nothing here starts or stops it: a click brings it back (`wake`), and Stop is in its menu.
+  const acts = !live && canRun(s) ? h('span', { class: 'acts' }, ibtn('trash', tr('Remove'), () => removeSession(s.id))) : ''
   const st = statusText(s)
   const tasks = nest ? [] : runningTasks(s)
   const open = s.tasksOpen === true
   // The name, then at the right what it is doing, which is where it asks for you too.
-  row.append(...named, st ? h('span', { class: 'meta hide-on-hover' }, st) : '', acts)
+  row.append(...named, st ? h('span', { class: acts ? 'meta hide-on-hover' : 'meta' }, st) : '', acts)
   // Whose it is and whoever has it in front right now, as one stack.
   const who = sessionFaces(s)
   if (who) name.after(who)

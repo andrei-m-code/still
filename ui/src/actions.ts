@@ -991,19 +991,24 @@ export async function resume(sid: string, quiet = false, found = false): Promise
   }
 }
 
-/** Agents a click is about to bring back, with the timer that will. */
+/** Sessions a click is about to bring back, with the timer that will. */
 const waking = new Map<string, number>()
 
-/** A click on an agent that isn't running takes you back into it, with no card to press first: its background
- *  session if it has one, else its conversation. It waits a moment, since a second click makes it a rename
- *  (`unwake`), and it asks nothing: a conversation that can't be found, or one that just failed to start, keeps its card. */
+/** Selecting a session that isn't running brings it back, with nothing to press first: an agent's background session if
+ *  it has one, else its conversation, and a shell anew under its old output. A process keeps its card: its command
+ *  may be one that shouldn't run again because somebody looked at what it said. It waits a moment, since a second
+ *  click makes it a rename (`unwake`), and it asks nothing: a conversation that can't be found, or a session that
+ *  just failed to start, keeps its card. */
 export function wake(sid: string): void {
   const s = sess(sid), rec = s && lastRun(s)
-  if (!s || !isAgent(s.kind) || s.archived || isLive(sid) || resuming.has(sid) || !mine(s) || !canRun(s)) return
-  if (rec?.error || (rec?.mode === 'resume' && !rec.userStop && !!(rec.code || rec.sig) && (rec.ended ?? 0) - rec.started < 5000)) return
+  if (!s || s.kind === 'process' || s.archived || isLive(sid) || resuming.has(sid) || !mine(s) || !canRun(s)) return
+  const shell = s.kind === 'shell'
+  if (shell && s.host && !online.has(s.host)) return
+  if (rec?.error || ((shell || rec?.mode === 'resume') && rec && !rec.userStop && !!(rec.code || rec.sig) && (rec.ended ?? 0) - rec.started < 5000)) return
   clearTimeout(waking.get(sid))
   waking.set(sid, window.setTimeout(() => {
     waking.delete(sid)
+    if (shell) { void start(sid); return }
     // Its saved output wasn't played, since the agent draws over it (`ensureHistory`), unless nothing came of this.
     void (s.bg ? start(sid, 'bg') : resume(sid, true)).then(() => { if (lastRun(s) === rec) ensureHistory(sid); else historyShown.add(sid) })
   }, 300))
@@ -1747,7 +1752,7 @@ export function hideView(key: string, c: Canvas | undefined = cv()): void {
 
 export function reopenHidden(): void {
   const sid = ws.hiddenRecent.find(id => ws.sessions[id] && !ws.sessions[id].archived)
-  if (sid) openView({ t: 's', sid }, 'here')
+  if (sid) { openView({ t: 's', sid }, 'here'); wake(sid) }
 }
 
 /** Clears the finished dot of every session now in view. */
@@ -2302,7 +2307,7 @@ export function ensureHistory(sid: string): void {
   if (s.host && !online.has(s.host)) return // its output is on the server: read when that answers
   // About to run again (`wake`): megabytes of a long session's old output would be read and played only for the
   // agent to draw over them, and its start would wait for that.
-  if (waking.has(sid)) return
+  if (waking.has(sid) && isAgent(s.kind)) return
   historyShown.add(sid)
   const t = termFor(sid)
   const shown = t.showHistory(rec.id).then(found => {

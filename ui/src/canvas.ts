@@ -2,7 +2,7 @@
 
 import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, newSession, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
-  effortName, effortNow, modelNow, muteItem, sessionLaunch, sessionTheme, spin, start, stop, wake, windowSessions,
+  effortName, effortNow, modelNow, muteItem, sessionLaunch, sessionTheme, spin, start, stop, unwake, wake, windowSessions,
 } from './actions'
 import { mayAdd } from './account'
 import { readerFaces } from './explorer'
@@ -965,9 +965,12 @@ export function cycleTab(d: number): void {
   if (!c) return
   const front = focusedGroup(c), all = stripOf(c, front)
   if (all.length < 2) return
-  const { g, i } = all[(all.findIndex(x => x.g === front && x.i === front.active) + d + all.length) % all.length]
+  const { g, v, i } = all[(all.findIndex(x => x.g === front && x.i === front.active) + d + all.length) % all.length]
+  const was = activeView(front)
+  if (was?.t === 's') unwake(was.sid) // only passed on the way
   g.active = i
   bringForward(c, g)
+  if (v.t === 's') wake(v.sid)
 }
 
 function bringForward(c: Canvas, g: Group): void {
