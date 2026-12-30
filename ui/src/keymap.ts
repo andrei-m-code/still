@@ -10,7 +10,7 @@ export interface Cmd { id: string; label: string; key?: string; win?: string; gr
 type Named = Omit<Cmd, 'label' | 'group'> & { label: Constant; group: Constant }
 const EVERY: Named[] = [
   { id: 'palette', label: 'Command Palette', key: 'Cmd+Shift+P', win: 'Ctrl+Shift+P', group: 'General' },
-  { id: 'findSession', label: 'Find Session', key: 'Cmd+K', win: 'Ctrl+Shift+K', group: 'General' },
+  { id: 'findSession', label: 'Search or Ask', key: 'Cmd+K', win: 'Ctrl+Shift+K', group: 'General' },
   { id: 'quickOpen', label: 'Quick Open File', key: 'Cmd+P', win: 'Ctrl+P', group: 'General' },
   { id: 'nextAttention', label: 'Next Needing Input', key: 'Cmd+J', win: 'Ctrl+Shift+J', group: 'General' },
   { id: 'back', label: 'Back', key: 'Cmd+[', win: 'Ctrl+Shift+[', group: 'General' },

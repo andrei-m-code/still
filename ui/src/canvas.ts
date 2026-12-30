@@ -261,6 +261,21 @@ export function boardControls(c: Canvas): HTMLElement {
   return h('div', { class: 'board-size' }, end(-1), range, end(1))
 }
 
+/** Lays the project's windows out as asked: each with its share of the board, as [x, y, width, height] from 0 to 1. The
+ *  others follow under them, three to a row. */
+export function layOut(c: Canvas, at: Map<string, number[]>): void {
+  readSnap()
+  const by: Record<string, number[]> = {}, cell = (v: number, of: number) => Math.round(v * of)
+  for (const [id, [x, y, w, t]] of at) {
+    const l = cell(x, COLS), top = cell(y, ROWS)
+    by[id] = [Math.max(1, cell(x + w, COLS) - l), Math.max(1, cell(y + t, ROWS) - top), l + 1, top + 1]
+  }
+  const def = [COLS / 3, ROWS / 2]
+  const rest = [...windowSessions(c.project).map(s => s.id), ...(c.gridViews ?? []).map(vkey)].filter(id => !at.has(id))
+  rest.forEach((id, i) => { by[id] = [...def, (i % 3) * def[0] + 1, ROWS + Math.floor(i / 3) * def[1] + 1] })
+  c.gridCustom = { def, by, n: COLS }
+}
+
 /** In the tiles view the wheel scrolls the selected window alone, whatever it shows: over the others, the gaps and
  *  title bars, or with ⌥, the board. Where windows cover the board, each taking the wheel left no way to scroll it.
  *  A terminal under the pointer is found from where the pointer is rather than from the event's target. In panes

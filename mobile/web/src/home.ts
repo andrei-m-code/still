@@ -10,6 +10,7 @@ import { type Host, type Project, attention, invalidate, isAgent, proj, save, se
 import { terms } from '../../../ui/src/term'
 import { h, icon, popup, setKids } from '../../../ui/src/ui'
 import { versionShown } from '../../../ui/src/update'
+import { askButton, askSettings } from './ask'
 import { computerScreen, mayOpen, openWorkspace } from './computer'
 import { refreshLook, usageFoot } from './look'
 import { followGlances } from './glance'
@@ -130,7 +131,7 @@ export function homeScreen(): Screen {
     const calls = attention().filter(x => isAgent(sess(x.sid)!.kind))
     const account = cloudNow().account
     // The welcome says the name itself.
-    setKids(head, hosts.length || account ? [bar('Still', hosts.length ? summary(hosts, calls.length) : account!.email, boot.web ? [meButton()] : [barButton('people', tr('Join a server'), () => push(joinScreen())), barButton('gear', tr('Settings'), () => push(settingsScreen()))], false)] : [])
+    setKids(head, hosts.length || account ? [bar('Still', hosts.length ? summary(hosts, calls.length) : account!.email, boot.web ? [...askButton(), meButton()] : [...askButton(), barButton('people', tr('Join a server'), () => push(joinScreen())), barButton('gear', tr('Settings'), () => push(settingsScreen()))], false)] : [])
     if (!hosts.length) {
       setKids(usage, [])
       setKids(list, [h('div', { class: 'm-welcome' + (account ? ' in' : '') },
@@ -272,6 +273,7 @@ export function settingsScreen(): Screen {
       h('div', { class: 'm-card m-set', 'data-id': 'text' }, h('div', { class: 'm-row plain' },
         h('span', { class: 'm-text' }, h('b', null, tr('Text size'))),
         step(tr('Smaller text'), 'minus', -1), h('span', { class: 'm-num' }, String(ws.settings.fontSize)), step(tr('Larger text'), 'plus', 1))),
+      ...askSettings(draw),
       ...(web ? [
         h('h3', { class: 'm-head' }, tr('This page')),
         h('div', { class: 'm-card m-set', 'data-id': 'page:' + installs },

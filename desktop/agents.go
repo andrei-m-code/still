@@ -5,10 +5,12 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	asker "github.com/andrei-m-code/still/shared/ask"
 	"github.com/andrei-m-code/still/shared/chat"
 	"github.com/andrei-m-code/still/shared/proc"
 	"github.com/andrei-m-code/still/shared/runs"
@@ -61,6 +63,9 @@ func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, er
 	case "agent.commands": // of a session here, as above
 		a := arg[struct{ Kind, Cwd string }](raw)
 		return slash.Asker{Dir: native(a.Cwd), Home: h.home, Env: h.env.For(false, nil), Version: version, Which: h.program}.List(a.Kind), true, nil
+	case "ai.ask": // Spotlight's question, to an agent here
+		text, err := asker.Asker{Dir: filepath.Join(h.data, "ask"), Env: h.env.For(false, nil), Which: h.program}.Ask(arg[asker.Question](raw))
+		return map[string]string{"text": text}, true, err
 	case "agy.session":
 		return h.agySession(arg[struct{ ID string }](raw).ID), true, nil
 	case "shells.busy":

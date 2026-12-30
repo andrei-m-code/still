@@ -410,3 +410,19 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-about .about-link { padding: 15px 4px 13px; border-radius: 14px; gap: 8px; font-size: 13px; line-height: 17px; }
 .m-about .about-link svg.i { width: 20px; height: 20px; }
 .m-about .about-foot { display: block; font-size: 13px; line-height: 18px; margin: 20px 0; }
+
+/* Asking Still (ask.ts). */
+.m-ask-btn { position: relative; }
+.m-ask-btn svg.i { width: 21px; height: 21px; fill: currentColor; stroke: none; color: #7f6cf5; }
+.m-ask-btn.busy svg.i { animation: spark-breathe 1.6s ease-in-out infinite; }
+.m-ask-btn.news::after { content: ''; position: absolute; top: 9px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: #e2609a; box-shadow: 0 0 0 2px var(--bg); }
+.m-asks .sp-chat { max-height: none; border-top: 0; padding: 14px 16px 20px; font-size: 16px; }
+.m-asks .sp-want ul, .m-asks .sp-want blockquote, .m-asks .sp-step small { font-size: 14px; }
+.m-asks .sp-step > i { width: 16px; height: 16px; margin-top: 4px; }
+.m-asks .sp-step .btn { height: 32px; padding: 0 13px; font-size: 14px; }
+.m-asks .sp-yes .btn { flex: 1; height: 44px; justify-content: center; font-size: 16px; border-radius: 12px; }
+.m-ask-none { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.m-ask-none[hidden] { display: none; }
+.m-ask-none .sp-star { width: 46px; height: 46px; margin-bottom: 14px; }
+.m-idea { max-width: 340px; padding: 11px 16px; border-radius: 16px; background: var(--seg-bg); color: var(--text); font-size: 15px; line-height: 20px; }
+.m-asks .m-send:not(.idle) { background: linear-gradient(135deg, #7657e8, #4a7ff0); color: #fff; }

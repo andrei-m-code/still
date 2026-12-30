@@ -27,7 +27,7 @@ export interface Pack { projects: PackedProject[]; canvases: Rec[]; settings?: R
 
 /** Never in a file, and never taken from one: arguments can turn off an agent's permission prompts, and the editor
  *  names a program to open. */
-const PRIVATE = ['claudeArgs', 'codexArgs', 'agyArgs', 'editor']
+const PRIVATE = ['claudeArgs', 'codexArgs', 'agyArgs', 'editor', 'askHost']
 const KINDS: Kind[] = ['claude', 'codex', 'agy', 'shell', 'process']
 
 // ------------------------------------------------------------ export
@@ -134,6 +134,10 @@ function readSettings(f: Rec): Partial<Settings> {
   if (f.snap === 'fine' || f.snap === 'coarse') out.snap = f.snap
   if (f.closeSide === 'left') out.closeSide = 'left'
   if (f.projects === 'cards') out.projects = 'cards'
+  if (f.ask === false) out.ask = false
+  if (f.askWhen === 'tab') out.askWhen = 'tab'
+  if (f.askAgent === 'claude' || f.askAgent === 'codex') out.askAgent = f.askAgent
+  for (const k of ['askModel', 'askEffort']) if (word(f[k])) out[k] = word(f[k])
   if (f.usageView === 'compact') out.usageView = 'compact'
   if (f.awakeWhen === 'always') out.awakeWhen = 'always'
   if (Array.isArray(f.hide)) out.hide = f.hide.filter(k => /^(btn|usage|git|session)\.[a-z.]{1,40}$/.test(str(k)))

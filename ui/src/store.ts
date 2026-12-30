@@ -138,6 +138,9 @@ export interface Settings {
    *  With the lid open the display may still turn off and lock, unless `awakeDisplay` keeps it on too. Closing
    *  the lid puts the Mac to sleep, unless `awakeLid` keeps it running (macOS allows that on power only). */
   awake?: boolean; awakeWhen?: 'always'; awakeDisplay?: boolean; awakeLid?: boolean
+  /** Spotlight (ask.ts): off, it only searches; `tab`, it takes nothing for a question by itself. The agent that answers,
+   *  its model and effort, and in a browser or on a phone which computer it runs on. */
+  ask?: false; askWhen?: 'tab'; askAgent?: 'claude' | 'codex'; askModel?: string; askEffort?: string; askHost?: string
 }
 /** Claude's rate limits as its status line last reported them: percent used and when each resets (ms). */
 export interface UsageWindow { pct: number; resets: number }
@@ -158,8 +161,16 @@ export interface Resets { at: number; list: LimitReset[]; counted?: boolean }
 /** One weekly window's readings, as [time, percent]: all models, and the model with its own limit. */
 export interface UsageLog { resets: number; all: [number, number][]; model?: [number, number][]; name?: string }
 
+/** What Spotlight was asked and what became of it (ask.ts): a chat is what was asked in one go. A step is one thing it
+ *  did, or wants to do: `wait` for a yes, `left` when that was a no. */
+export interface AskStep { tool: string; args: Record<string, unknown>; says: string; state: 'run' | 'wait' | 'done' | 'failed' | 'left'; why?: string; show?: 'usage' }
+export interface AskTurn { q: string; at: number; say?: string; steps: AskStep[]; error?: string; /** It is over. */ done?: boolean; /** It has read what others wrote. */ read?: boolean }
+export interface AskChat { id: string; title: string; at: number; turns: AskTurn[]; /** Its answer hasn't been looked at. */ news?: boolean }
+
 export interface Workspace {
   v: 1
+  /** Spotlight's chats, the newest last. */
+  asks?: AskChat[]
   /** Whether this computer's system is in dark mode, for a phone that follows its colors. */
   dark?: boolean
   usage?: Usage

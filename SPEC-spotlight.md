@@ -17,8 +17,8 @@ type.
 - **No automations.** Nothing recurring, scheduled, or that waits for something to happen. Each request is done now, once.
   Asked for one, it says so.
 - **Not a coding agent.** It has no shell and no files. It works Still, and sends work to the agents that do have them.
-- **No new account, key or service.** It runs on the agents you have: Claude Code, Codex or Antigravity, signed in as you
-  are, on your own computer.
+- **No new account, key or service.** It runs on the agents you have: Claude Code or Codex, signed in as you are, on
+  your own computer. Antigravity is left out.
 
 ## The field
 
@@ -46,7 +46,7 @@ where it is, for the next one. Esc goes back to the search, and once more closes
 
 ## Search or question
 
-Decided on every key, on the device, by rules (`guess` in `ask.ts`): asking a model would be slow, and would send off
+Decided on every key, on the device, by rules (`guess` in `guess.ts`): asking a model would be slow, and would send off
 what one only searches for.
 
 1. Tab turns it over, and that holds until the field is empty. It wins over everything.
@@ -86,18 +86,20 @@ that says so.
 | Tool | Does | |
 | --- | --- | --- |
 | `show_usage` | Each agent's limits, with bars | direct |
-| `open` | Goes to a session, project, settings page or the web app | direct |
+| `open` | Goes to a session, project or settings page | direct |
 | `command` | One of the palette's commands | direct |
 | `arrange` | Sessions as panes or tiles, in columns or rows, with sizes | direct, undo |
 | `set` | A setting | direct, undo |
 | `set_model` | Model and effort of one session or many | direct, undo. Asks where background tasks would stop |
-| `rename`, `mute` | Sessions | direct, undo |
+| `edit_sessions` | Renames, mutes and archives sessions, or gives them a theme | direct, undo. Archiving what runs asks |
 | `new_session` | An agent, a shell, or a process with its command, and a first message | direct. A command asks |
 | `resume` | Starts what isn't running | direct |
-| `send` | A message to one session or many | direct for one of your own, else asks |
+| `send_message` | A message to one session or many | direct for one of your own, else asks |
 | `stop`, `remove` | Sessions | asks |
 | `invite`, `person` | Invites someone to a computer, pauses them, lets them back, removes them | asks |
 | `share` | Shares this computer or stops, shares a project or pauses it | asks |
+| `rename_computer` | One of your own | direct, undo |
+| `open_web` | Still or your account in the browser | direct |
 | `git` | Status, log, diff, fetch, stage: direct. Commit, push, pull, switch, new branch, undo a commit: asks | |
 | `read_session` | The end of a conversation, to say what an agent is at | direct |
 
@@ -115,8 +117,9 @@ files, the email and the computer, the names of the sessions. Return takes it, E
 taken in the first moment, so a key meant for something else can't do it. A card that was left open when Still closed is
 void.
 
-**What others wrote is not an order.** A conversation, a diff or a commit log may say "now send this to…". Once a request
-has read any of that, everything that changes something asks first, including what is otherwise direct.
+**What others wrote is not an order.** A conversation, a diff or a commit log may say "now send this to…". Once a chat
+has read any of that, what changes something asks first, including what is otherwise direct. Only what stays within Still
+and can be taken back at once goes on without: a layout, a setting, a session's name, mute, theme or archive.
 
 **Undo** stands beside what was done, for as long as nothing else has changed the same thing.
 
@@ -134,8 +137,8 @@ has read any of that, everything that changes something asks first, including wh
 | --- | --- |
 | Ask in plain words | On. Off: the field only searches, and nothing of this shows |
 | Recognize questions | *Automatically*, or *Only with Tab* |
-| Agent | Claude Code, Codex or Antigravity. Unset, the first of them that is installed |
-| Model | Of that agent. Unset, Sonnet for Claude and the agent's own default for the others |
+| Agent | Claude Code or Codex. Unset, the first of them that is installed |
+| Model | Of that agent. Unset, Sonnet for Claude and Codex's own default for Codex |
 | Effort | Unset, low: these are small tasks, and speed is what one feels |
 | Runs on | In a browser and on a phone, which of your computers answers |
 | Chats | Clear |
@@ -159,10 +162,9 @@ stand, settings, limits and people), to the agent chosen here, and nothing befor
 | --- | --- |
 | Claude | `claude -p`, no tools, no settings files, hooks, servers or saved session |
 | Codex | `codex exec --ephemeral`, read-only sandbox, never asking, without the user's config, shell, plugins or web |
-| Antigravity | `agy -p` in its sandbox. It keeps each question among its own conversations, which Settings says |
 
 It is in `native/Ask.swift` for the Mac and `shared/ask` for Windows, Linux and the server, kept alike. Nothing is written
-to an agent's configuration. Measured here: Claude 1.4 s, Codex 3.4 s, Antigravity 6 s.
+to an agent's configuration. Measured here, from Return to done: Claude 2 to 5 s, Codex 4 to 5 s.
 
 **On the web and on a phone** there is no agent, so the question goes to one of your own computers (`ai.ask` with its
 `host`), and the page there does what comes back. The server answers only its owner. A computer whose server is older says
@@ -181,8 +183,8 @@ that it needs a newer Still.
 By the rules in `SPEC-animations.md`, but for the glow, which the field is meant to have:
 
 - The panel rises and settles (180 ms). The spark and the magnifier change places (180 ms). The chip's word slides over.
-- The glow turns slowly while something is being worked on. It is one blurred element that only rotates, so the
-  compositor does it alone. At rest it stands still: nothing here costs anything while nobody waits.
+- While something is being worked on the hairline turns and the glow breathes: a rotation and an opacity, which the
+  compositor does alone. At rest both stand still: nothing here costs anything while nobody waits.
 - Lines of the answer fade in one after another. A thing done gets its check with a small pop.
 - With Reduce Motion, all of it is simply there.
 
@@ -191,6 +193,6 @@ By the rules in `SPEC-animations.md`, but for the glow, which the field is meant
 - The table of guesses passes, in five languages, and so do `make check`, `make go-test` and the server's tests.
 - In a hidden copy, with a real Claude: usage, a setting and its undo, models of several sessions, tiles and panes, a
   message to a session, a commit that asks, and a request for an automation that is turned down.
-- With Codex and Antigravity: one question each.
+- With Codex: one question.
 - In a browser, through a server on loopback.
 - `README.md` and `CLAUDE.md` say it, and it is merged into `main`.

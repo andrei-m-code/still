@@ -1,20 +1,25 @@
-// Command palette. ⌘K searches everything: sessions, projects, files in the current project, settings,
-// usage and commands. ⇧⌘P (or ">") runs a command, ⌘P opens a file.
+// Spotlight. ⌘K searches everything: sessions, projects, files in the current project, settings, usage, commands and
+// earlier chats; and what is no search but a wish, in plain words, is asked (ask.ts). What is typed says which of the two
+// it is (guess.ts), the panel shows it while one types, and Tab turns it over. ⇧⌘P (or ">") runs a command, ⌘P opens a file.
 
 import { activate, openView, wake } from './actions'
+import { answer, ask, askAgent, asks, cancel, chatById, chats, dropChat, isAsking, lastChat, lastTurn, onAsk, seen, waits } from './ask'
+import { chatView } from './askview'
 import { boot, rpc } from './bridge'
 import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
-import { commands, keyLabel } from './keymap'
-import { basename, dirname, hostOf, isLive, proj, rootById, rt, visibleProjects, ws } from './store'
-import { openSettings, setTheme, settingSections, settingsIndex, themeChoices } from './settings'
+import { type Reading, guess } from './guess'
+import { commandFor, commands, keyLabel } from './keymap'
+import { calm } from './motion'
+import { type AskChat, afterRender, basename, dirname, hostOf, isLive, proj, rootById, rt, visibleProjects, ws } from './store'
+import { askName, openSettings, setTheme, settingSections, settingsIndex, themeChoices } from './settings'
 import { showUsage } from './sidebar'
-import { h, icon, kindIcon } from './ui'
+import { h, ibtn, icon, kindIcon, timeAgo } from './ui'
 import { tr } from './words'
 
 type Mode = 'sessions' | 'commands' | 'files'
-const CAP: Record<string, number> = { Sessions: 10, Projects: 5, Canvases: 5, Files: 8, Settings: 6, Themes: 12, Usage: 1, Commands: 6 }
-interface Item { glyph: string; title: string; sub?: string; kbd?: string; score: number; idx: number[]; run: () => void; group?: string }
+const CAP: Record<string, number> = { Sessions: 10, Projects: 5, Canvases: 5, Files: 8, Settings: 6, Themes: 12, Usage: 1, Commands: 6, Chats: 4 }
+interface Item { glyph: string; title: string; sub?: string; kbd?: string; score: number; idx: number[]; run: () => void; group?: string; /** It asks what is typed. */ asks?: boolean; /** It leaves the panel open. */ stays?: boolean; chat?: AskChat }
 
 function fuzzy(q: string, s: string): { score: number; idx: number[] } | null {
   q = q.trim().toLowerCase()
@@ -51,17 +56,56 @@ function marked(s: string, idx: number[]): (string | HTMLElement)[] {
 // The files of the folder last searched, for half a minute: one list, not one for every folder ever searched.
 let fileCache: { root: string; at: number; files: string[] } | undefined
 
+/** The field in the toolbar. It is one element for as long as the page lives, so that what moves on it goes on when the
+ *  toolbar is drawn anew: it turns while something is being worked on, and has a dot once an answer waits. */
+let pill: HTMLElement | undefined
+export function searchPill(open: () => void): HTMLElement {
+  if (!pill) {
+    pill = h('button', { class: 'search-pill', onclick: open }, h('i', { class: 'sp-rim' }, h('i')), h('i', { class: 'sp-sheen' }), h('span', { class: 'sp-glyph' }, icon('search'), h('i', { class: 'sp-star' }), h('i', { class: 'sp-dot' })), h('span', { class: 'sp-says' }), h('kbd'))
+    onAsk(paintPill)
+  }
+  paintPill()
+  return pill
+}
+function paintPill(): void {
+  if (!pill) return
+  const ai = asks(), all = ai ? ws.asks ?? [] : [], says = ai ? tr('Search or ask') : tr('Search'), card = all.some(c => waits(c))
+  pill.classList.toggle('ai', ai)
+  pill.classList.toggle('busy', ai && isAsking() && !card)
+  pill.classList.toggle('news', card || all.some(c => c.news))
+  pill.querySelector('.sp-says')!.textContent = says
+  pill.querySelector('kbd')!.textContent = keyLabel('findSession')
+  pill.setAttribute('aria-label', says)
+}
+
+/** What could be asked, for whoever turns to asking with nothing typed. */
+const IDEAS = ['Which of my agents are waiting for me?', 'How much of this week is left?', 'Show the running sessions side by side', 'Commit what changed here with a good message'] as const
+
 export function openPalette(mode: Mode = 'sessions'): void {
   const overlay = document.getElementById('overlay')!
   const prevFocus = document.activeElement as HTMLElement | null
+  const ai = mode === 'sessions' && asks()
   const input = h('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': tr('Search') }) as HTMLInputElement
   const list = h('div', { class: 'list', role: 'listbox' })
   let items: Item[] = []
   let sel = 0
   let files: string[] | null = null
   const root = resolveRoot().rootId
-  input.placeholder = mode === 'commands' ? tr('Run a command…') : mode === 'files' ? root ? tr('Open a file in {name}…', { name: rootById(root)?.root.name ?? '' }) : tr('Open a file…') : tr('Search sessions, files, settings and commands…')
+  const searches = mode === 'commands' ? tr('Run a command…') : mode === 'files' ? root ? tr('Open a file in {name}…', { name: rootById(root)?.root.name ?? '' }) : tr('Open a file…') : ai ? tr('Search, or ask Still to do something…') : tr('Search sessions, files, settings and commands…')
   if (mode === 'commands') input.value = '>'
+
+  // ---- search, question, chat
+  let view: 'search' | 'chat' | 'history' = 'search', chat: AskChat | undefined
+  /** Turned over by hand, until the field is empty again. */
+  let turned: Reading | undefined
+  const reads = (hits: Item[]): Reading => {
+    const q = input.value.trim(), low = q.toLowerCase()
+    if (!ai || q.startsWith('>')) return 'search'
+    if (turned) return turned
+    if (ws.settings.askWhen === 'tab') return /^[?？¿]./.test(q) ? 'ask' : 'search'
+    const words = low.split(/\s+/)
+    return guess(q, low.length > 2 && hits.some(i => i.title.toLowerCase().startsWith(low)), hits.some(i => words.every(w => i.title.toLowerCase().includes(w))))
+  }
 
   // The keyboard goes back to where it was, also before a command runs: one that takes it nowhere leaves it there.
   const close = () => {
@@ -150,46 +194,174 @@ export function openPalette(mode: Mode = 'sessions'): void {
       const parts = [u?.session ? tr('Session {n}%', { n: Math.round(u.session.pct) }) : '', u?.week ? tr('Week {n}%', { n: Math.round(u.week.pct) }) : ''].filter(Boolean)
       out.push({ glyph: 'gauge', title: tr('Usage limits'), sub: parts.join(' · ') || 'Claude Code', score: 30, idx: [], run: () => showUsage(), group: tr('Usage') })
     }
+    if (ai) for (const c of chats()) {
+      const f = fuzzy(q, c.title)
+      if (close(f)) out.push({ ...ofChat(c), ...f!, score: f!.score - 3 })
+    }
     for (const c of commands) {
       const f = fuzzy(q, c.label)
       if (close(f)) out.push({ glyph: 'chev', title: c.label, sub: c.group, kbd: keyLabel(c.id), ...f!, score: f!.score - 1, run: () => runCommand(c.id), group: tr('Commands') })
     }
   }
 
+  const ofChat = (c: AskChat): Item => ({ glyph: 'spark', title: c.title, sub: isAsking(c) ? tr('Working') : timeAgo(c.at), score: 0, idx: [], stays: true, chat: c, run: () => show(c), group: tr('Chats') })
+
   const render = () => {
-    items = compute()
-    sel = Math.min(sel, Math.max(0, items.length - 1))
-    const grouped = mode !== 'commands' && mode !== 'files' && !input.value.startsWith('>') && !!input.value.trim()
-    list.replaceChildren(...items.flatMap((it, i) => {
-      const head = grouped && it.group !== items[i - 1]?.group ? [h('div', { class: 'gh' }, it.group ?? '')] : []
-      const el = h('div', { class: 'it' + (i === sel ? ' on' : ''), role: 'option', 'aria-selected': String(i === sel) },
-        h('span', { class: 'glyph' }, icon(it.glyph)),
-        h('span', { class: 't' }, ...marked(it.title, it.idx)),
+    const q = input.value.trim(), hits = view === 'chat' ? [] : view === 'history' ? chats().filter(c => fuzzy(q, c.title)).map(ofChat) : compute()
+    const reading: Reading = view === 'chat' ? 'ask' : view === 'history' ? 'search' : reads(hits)
+    const asking: Item = { glyph: 'spark', title: q.replace(/^[?？¿]\s*/, ''), score: 0, idx: [], asks: true, stays: true, run: () => put(q) }
+    if (view !== 'search' || !ai || q.startsWith('>')) items = hits
+    else if (!q) items = reading === 'search' ? hits : [...chats().slice(0, 3).map(ofChat), ...IDEAS.map(t => ({ glyph: 'spark', title: tr(t), score: 0, idx: [], stays: true, run: () => put(tr(t)), group: tr('Try asking') }))]
+    else items = reading === 'ask' ? [asking, ...hits.slice(0, 8)] : [...hits, asking]
+    // Nothing found is no question yet: Return asks only what one has turned to.
+    const least = (!q && reading === 'ask') || (reading === 'search' && items[0]?.asks) ? -1 : 0
+    sel = Math.max(least, Math.min(fresh ? least : sel, items.length - 1))
+    fresh = false
+    const grouped = view === 'search' && mode !== 'commands' && mode !== 'files' && !input.value.startsWith('>') && (!!q || reading === 'ask')
+    const rows = items.flatMap((it, i) => {
+      const head = grouped && !it.asks && it.group && it.group !== items[i - 1]?.group ? [h('div', { class: 'gh' }, it.group)] : []
+      const el = h('div', { class: 'it' + (it.asks ? ' asks' : '') + (i === sel ? ' on' : ''), role: 'option', 'aria-selected': String(i === sel) },
+        h('span', { class: 'glyph' }, it.glyph === 'spark' ? h('i', { class: 'sp-star' }) : icon(it.glyph)),
+        h('span', { class: 't' }, ...(it.asks ? [h('b', null, tr('Ask~verb')), ` ${it.title}`] : marked(it.title, it.idx))),
         it.sub ? h('span', { class: 's' }, it.sub) : null,
-        it.kbd ? h('kbd', null, it.kbd) : null)
+        it.kbd ? h('kbd', null, it.kbd) : null,
+        view === 'history' ? ibtn('trash', tr('Delete'), () => { dropChat(it.chat!.id); input.focus() }) : null)
       el.addEventListener('mousemove', () => { if (sel !== i) { sel = i; paint() } })
-      el.addEventListener('click', () => { close(); it.run() })
+      el.addEventListener('click', () => pick(it))
       return [...head, el]
-    }))
-    if (!items.length && (input.value.replace(/^>/, '').trim() || mode === 'files')) list.replaceChildren(h('div', { class: 'none' }, files === null && mode === 'files' ? tr('Loading files…') : tr('No matches')))
+    })
+    const none = view === 'history' ? tr('No chats yet') : files === null && mode === 'files' ? tr('Loading files…') : tr('No matches')
+    if (!hits.length && reading === 'search' && (input.value.replace(/^>/, '').trim() || mode === 'files' || view === 'history')) rows.unshift(h('div', { class: 'none' }, none))
+    sized(() => {
+      list.replaceChildren(...rows)
+      list.hidden = view === 'chat'
+      talk.hidden = view !== 'chat'
+      if (view === 'chat' && chat) drawn.draw(chat)
+      dress(reading)
+    })
   }
   const paint = () => {
     list.querySelectorAll('.it').forEach((el, i) => el.classList.toggle('on', i === sel))
     ;(list.querySelectorAll('.it')[sel] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' })
+    if (ai) dress()
+  }
+  const pick = (it: Item | undefined) => {
+    if (!it) return
+    if (!it.stays) close()
+    it.run()
   }
 
-  input.addEventListener('input', () => { sel = 0; render() })
+  // ---- how it shows which it is
+  const talk = h('div', { class: 'sp-chat', hidden: true }), drawn = chatView(talk, q => put(q))
+  const chip = h('button', { class: 'sp-chip', tabindex: '-1', onclick: () => { turn(); input.focus() } }, h('span', null, h('i', null, tr('Search')), h('i', null, tr('Ask~verb'))), h('kbd', null, '⇥'))
+  const tools = h('div', { class: 'sp-tools' })
+  const foot = h('div', { class: 'sp-foot' })
+  const glyph = ai ? h('span', { class: 'sp-glyph' }, icon('search'), h('i', { class: 'sp-star' })) : icon(mode === 'commands' ? 'chev' : 'search')
+  const palette = h('div', { class: 'palette', role: 'dialog', 'aria-label': ai ? 'Spotlight' : tr('Command palette') }, ai ? h('i', { class: 'sp-rim' }, h('i')) : null,
+    h('div', { class: 'field' }, glyph, input, ai ? chip : null, ai ? tools : null), talk, list, ai ? foot : null)
+  const spot = h('div', { class: 'spot' + (ai ? ' ai' : '') }, ai ? h('i', { class: 'sp-aura' }, h('i')) : null, palette)
+  let fresh = true, who = '', last: Reading = 'search', moving: Animation | undefined
+
+  /** The panel grows and shrinks to what it shows, from where it stands. */
+  const sized = (draw: () => void) => {
+    const was = palette.isConnected ? palette.offsetHeight : 0
+    moving?.cancel()
+    draw()
+    const is = palette.offsetHeight
+    if (was && is !== was && !calm()) moving = palette.animate([{ height: `${was}px` }, { height: `${is}px` }], { duration: 180, easing: 'cubic-bezier(.2, .8, .2, 1)' })
+  }
+  const hint = (key: string, does: string) => h('span', null, h('kbd', null, key), does)
+  const dress = (reading = last) => {
+    last = reading
+    if (!ai) return
+    const card = chat && view === 'chat' ? waits(chat) : undefined, busy = !!chat && view === 'chat' && isAsking(chat)
+    // What Return would do is what shows: the row that asks may be chosen in a search, and a session under a question.
+    const on = view === 'chat' || (view === 'search' && (items[sel] ? !!items[sel].asks || (!input.value.trim() && reading === 'ask') : reading === 'ask'))
+    spot.classList.toggle('asking', on)
+    spot.classList.toggle('busy', busy && !card)
+    chip.hidden = view !== 'search'
+    chip.title = on ? tr('Search instead (Tab)') : tr('Ask instead (Tab)')
+    const says = view === 'chat' ? tr('Go on, or ask something else…') : view === 'history' ? tr('Search chats…') : on && !input.value ? tr('What should Still do?') : searches
+    if (input.placeholder !== says) input.placeholder = says
+    tools.replaceChildren(...[
+      busy && !card ? ibtn('stop', tr('Stop'), () => { cancel(chat!); input.focus() }) : null,
+      view === 'chat' ? ibtn('plus', tr('New Chat'), () => { view = 'search'; chat = undefined; turned = 'ask'; input.value = ''; fresh = true; render(); input.focus() }) : null,
+      chats().length ? ibtn('history', tr('Earlier Chats'), () => { view = view === 'history' ? 'search' : 'history'; input.value = ''; fresh = true; render(); input.focus() }, view === 'history' ? 'on' : '') : null,
+    ].filter(x => !!x))
+    foot.replaceChildren(h('button', { class: 'sp-who', tabindex: '-1', title: tr('Spotlight Settings'), onclick: () => openSettings('spotlight') }, who),
+      ...(card ? [hint('↩', card.all.length > 1 ? tr('Do All') : card.all[0].ok), hint('esc', tr('Cancel'))]
+        : view === 'chat' ? [hint('↩', tr('Ask~verb')), hint('esc', tr('Back'))]
+        : view === 'history' ? [hint('↩', tr('Open')), hint('esc', tr('Back'))]
+        : [hint('↩', on ? tr('Ask~verb') : tr('Open')), hint('⇥', on ? tr('Search') : tr('Ask~verb'))]))
+  }
+
+  const turn = () => {
+    if (view !== 'search') { view = 'search'; turned = 'search' } else turned = spot.classList.contains('asking') ? 'search' : 'ask'
+    fresh = true
+    render()
+  }
+  const show = (c: AskChat) => {
+    chat = c
+    view = 'chat'
+    input.value = ''
+    turned = undefined
+    seen(c)
+    render()
+    input.focus()
+  }
+  /** Asks what is typed, in the chat that shows, or the one that was just being had. */
+  const put = (q: string) => {
+    if (!q.replace(/^[?？¿]\s*/, '').trim()) return
+    // What leads elsewhere takes the panel away, unless it has put something in its place already.
+    show(ask(q, view === 'chat' ? chat : lastChat(), () => { if (palette.isConnected && view === 'chat') overlay.replaceChildren() }))
+  }
+  const back = () => {
+    if (chat && view === 'chat' && waits(chat)) { answer(chat, false); return }
+    if (view === 'search') { close(); return }
+    view = 'search'
+    turned = undefined
+    input.value = ''
+    fresh = true
+    render()
+  }
+
+  input.addEventListener('input', () => { if (!input.value) turned = undefined; fresh = true; if (view === 'chat') dress(); else render() })
   input.addEventListener('keydown', e => {
     e.stopPropagation()
-    if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); paint() }
+    if (e.isComposing) return
+    if (commandFor(e) === 'findSession') { e.preventDefault(); close() }
+    else if (e.key === 'Tab' && ai) { e.preventDefault(); turn() }
+    else if (view === 'chat' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); talk.scrollBy({ top: e.key === 'ArrowDown' ? 60 : -60 }) }
+    else if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); paint() }
     else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) { e.preventDefault(); sel = Math.max(0, sel - 1); paint() }
-    else if (e.key === 'Enter') { e.preventDefault(); const it = items[sel]; close(); it?.run() }
-    else if (e.key === 'Escape') { e.preventDefault(); close() }
+    else if (e.key === 'Enter') {
+      e.preventDefault()
+      if (view !== 'chat') pick(items[sel])
+      else if (input.value.trim()) put(input.value)
+      else if (chat && !e.repeat) answer(chat, true, true)
+    }
+    else if (e.key === 'Escape') { e.preventDefault(); back() }
   })
+  // The keyboard stays with the field: what is done meanwhile may give it to a terminal.
+  const hold = () => { if (palette.isConnected && !palette.contains(document.activeElement)) input.focus() }
+  palette.addEventListener('keydown', e => { if (e.target !== input) { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); back(); input.focus() } } })
 
-  overlay.replaceChildren(h('div', { class: 'scrim', onclick: () => close() }), h('div', { class: 'palette', role: 'dialog', 'aria-label': tr('Command palette') }, h('div', { class: 'field' }, icon(mode === 'commands' ? 'chev' : 'search'), input), list))
+  overlay.replaceChildren(h('div', { class: 'scrim', onclick: () => close() }), spot)
   input.focus()
-  render()
+  if (ai) {
+    // An answer that waits, or one that is being worked on, is what one comes back for.
+    const open = chats().find(c => waits(c)) ?? chats().find(c => c.news || isAsking(c))
+    if (open) show(open)
+    else render()
+    const off = onAsk(() => {
+      if (!palette.isConnected) { off(); return }
+      if (chat && !chatById(chat.id)) { chat = undefined; if (view === 'chat') view = 'search' }
+      if (view === 'chat' && chat && !isAsking(chat) && chat.news && lastTurn(chat)?.done) { seen(chat); return } // which says so again
+      render()
+      afterRender(() => setTimeout(hold, 40))
+    })
+    void askAgent().then(async k => { who = k ? await askName(k) : tr('No agent to ask'); if (palette.isConnected) dress() })
+  } else render()
 
   if (root && mode !== 'commands') {
     const path = root === '~' ? null : rootById(root)?.root.path

@@ -8,6 +8,8 @@ import { type Row } from './lang'
 export const HEARD: Record<string, Row> = {
   '{name} was not found on your PATH': ['No se encontró {name} en tu PATH', '{name} est introuvable dans votre PATH', '在你的 PATH 中找不到 {name}', 'Программа {name} не найдена в PATH'],
   '{name} was not found on the server’s PATH': ['No se encontró {name} en el PATH del servidor', '{name} est introuvable dans le PATH du serveur', '在服务器的 PATH 中找不到 {name}', 'Программа {name} не найдена в PATH сервера'],
+  '{name} didn’t answer in time.': ['{name} no respondió a tiempo.', '{name} n’a pas répondu à temps.', '{name} 未能及时回答。', '{name} не ответил вовремя.'],
+  '{name} gave no answer.': ['{name} no dio respuesta.', '{name} n’a pas donné de réponse.', '{name} 没有回答。', '{name} ничего не ответил.'],
   '{name} isn’t installed on that computer.': ['{name} no está instalado en ese ordenador.', '{name} n’est pas installé sur cet ordinateur.', '那台电脑上未安装 {name}。', '{name} не установлен на том компьютере.'],
   'Node.js, which {name} runs on, was not found on your PATH': ['No se encontró en tu PATH Node.js, que {name} necesita para ejecutarse', 'Node.js, dont {name} a besoin, est introuvable dans votre PATH', '在你的 PATH 中找不到 {name} 运行所需的 Node.js', 'В PATH не найден Node.js, который нужен для {name}'],
   '{name} is a batch launcher, which Still can’t start yet. Install the program’s native build.': ['{name} es un lanzador por lotes, que Still aún no puede iniciar. Instala la versión nativa del programa.', '{name} est un lanceur batch, que Still ne sait pas encore démarrer. Installez la version native du programme.', '{name} 是批处理启动脚本，Still 暂时无法启动。请安装该程序的原生版本。', '{name} запускается через пакетный файл, а Still пока этого не умеет. Установите нативную сборку программы.'],

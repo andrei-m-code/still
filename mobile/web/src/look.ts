@@ -32,6 +32,7 @@ export async function refreshLook(soon = false): Promise<void> {
     if (!l || !(l.style || l.usage || l.codexUsage || l.agyUsage)) continue
     const was = JSON.stringify(look)
     look = l
+    Object.assign(ws, { usage: l.usage, codexUsage: l.codexUsage, agyUsage: l.agyUsage }) // what asking about them reads
     wear(host.id, l)
     if (JSON.stringify(l) !== was) redraw()
     return

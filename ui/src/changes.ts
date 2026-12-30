@@ -21,7 +21,7 @@ const reads = new Map<string, number>()
 
 /** Reads a checkout's status, for the Changes panel and for the count beside its project. A read that a newer
  *  one of the same checkout overtook is dropped. */
-async function readStatus(rootId: string): Promise<Status | null> {
+export async function readStatus(rootId: string): Promise<Status | null> {
   const r = rootById(rootId)?.root
   if (!r) return null
   const mine = (reads.get(rootId) ?? 0) + 1

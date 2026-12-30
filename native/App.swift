@@ -301,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
       item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(NSText.selectAll(_:)), "a"),
     ])
-    sub("View", [cmd("Command Palette…", "palette"), cmd("Find Session…", "findSession"), .separator(),
+    sub("View", [cmd("Command Palette…", "palette"), cmd("Search or Ask…", "findSession"), .separator(),
                  cmd("Sessions", "modeSessions"), cmd("Files", "modeFiles"), cmd("Changes", "modeChanges"), .separator(),
                  cmd("Toggle Sidebar", "toggleSidebar"), .separator(),
                  item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
@@ -585,6 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "agy.models": Env.shared.whenReady { bg { Antigravity.models() } }
     case "agy.session": let id = s("id"); bg { Antigravity.session(id) }
     case "agent.commands": let kind = s("kind"), cwd = s("cwd"); Env.shared.whenReady { bg { Slash.list(kind, cwd: cwd) } } // of a session here, as above
+    case "ai.ask": let kind = s("kind"), model = s("model"), effort = s("effort"), system = s("system"), prompt = s("prompt"); Env.shared.whenReady { bg { try Ask.ask(kind, model: model, effort: effort, system: system, prompt: prompt) } }
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
     case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }

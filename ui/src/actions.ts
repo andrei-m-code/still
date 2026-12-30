@@ -785,7 +785,7 @@ function defaultName(kind: Kind, p: Project): string {
   return `${base} ${n}`
 }
 
-export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string }
+export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean }
 
 /** Set by the sidebar: shows an inline name field for a session. False means it was cancelled. */
 let askName: ((sid: string) => Promise<boolean>) | null = null
@@ -830,7 +830,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   await new Promise<void>(r => afterRender(r))
   // A new agent asks for its name first, so it starts with the right one.
   // Escape cancels the new session, as Escape on a new file's name does in a code editor.
-  if (isAgent(kind) && !o.name && askName && sidebarShows() && ws.sidebar.mode === 'sessions' && !await askName(s.id)) {
+  if (isAgent(kind) && !o.name && !o.quiet && askName && sidebarShows() && ws.sidebar.mode === 'sessions' && !await askName(s.id)) {
     forget(s.id)
     focusActive()
     return
@@ -845,7 +845,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
     }
   }
   await start(s.id, 'new')
-  afterRender(() => terms.get(s.id)?.focus())
+  if (!o.quiet) afterRender(() => terms.get(s.id)?.focus())
   return s.id
 }
 
@@ -1159,11 +1159,11 @@ export async function stop(sid: string, force = false): Promise<void> {
   setTimeout(() => { if (isLive(sid) && rt(sid).stopAt) { invalidate('headers'); renderEnd(sid, true) } }, 5000)
 }
 
-export async function archive(sid: string): Promise<void> {
+export async function archive(sid: string, sure = false): Promise<void> {
   const s = sess(sid)
   if (!s) return
   if (isLive(sid)) {
-    const r = await alert(tr('Stop and archive “{name}”?', { name: s.name }), tr('Archived sessions keep their history and stay searchable. The running process is stopped first.'), [tr('Stop and Archive'), tr('Cancel')], 0)
+    const r = sure ? 0 : await alert(tr('Stop and archive “{name}”?', { name: s.name }), tr('Archived sessions keep their history and stay searchable. The running process is stopped first.'), [tr('Stop and Archive'), tr('Cancel')], 0)
     if (r !== 0) return
     await stop(sid)
   }
@@ -1204,11 +1204,11 @@ async function cutsOff(s: Session): Promise<boolean> {
 }
 
 /** Remove, from a session's row or menu. One that runs is stopped too, and only asked about when that cuts
- *  something off. The countdown begins at once, over the stopping. */
-export async function stopAndRemove(sid: string): Promise<void> {
+ *  something off, unless that has been answered (`sure`). The countdown begins at once, over the stopping. */
+export async function stopAndRemove(sid: string, sure = false): Promise<void> {
   const s = sess(sid)
   if (!s || removing.has(sid)) return
-  if (isLive(sid) && await cutsOff(s)) {
+  if (!sure && isLive(sid) && await cutsOff(s)) {
     const r = await alert(tr('Stop and remove “{name}”?', { name: s.name }), tr('The running process is stopped first. The removal can still be cancelled for a few seconds.'), [tr('Stop and Remove'), tr('Cancel')], 0)
     if (r !== 0) return
   }

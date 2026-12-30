@@ -8,10 +8,12 @@ import { boardControls, renderCanvas, watchCanvas } from './canvas'
 import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
 import * as connect from './connect'
+import './desk'
 import { explorer } from './explorer'
 import { placed } from './faces'
 import { showSidebar, sidebarShows, slim, startFit } from './fit'
 import { commandFor, keyLabel, leftToTerminal } from './keymap'
+import { searchPill } from './palette'
 import { buildSidebar, clickedRow } from './sidebar'
 import { applyTheme, openSettings, sayTitles, setTheme } from './settings'
 import * as store from './store'
@@ -54,7 +56,7 @@ function renderToolbar(): void {
     store.shown('btn.awake') && !bootInfo.web ? awakeControl() : '',
     c?.grid && c.project && !slim() ? boardControls(c) : '',
     p && c && !slim() ? viewSwitch(c, p.id) : '',
-    h('button', { class: 'search-pill', 'aria-label': tr('Search'), onclick: () => runCommand('findSession') }, icon('search'), h('span', null, tr('Search')), h('kbd', null, keyLabel('findSession'))),
+    searchPill(() => runCommand('findSession')),
   ].filter((x): x is HTMLElement => !!x))
   fitToolbar()
 }

@@ -6,6 +6,7 @@ import { type Kind, type Settings, invalidate, isAdmin, save, sayAgain, setShown
 import { computersPage } from './computers'
 import { accountHost, accountHosts, accountPage, chooseHost } from './account'
 import { projectsPage, usersPage } from './admin'
+import { ASK_EFFORT, ASK_MODEL, askAgent, askHost, askHosts, dropChat } from './ask'
 import { activityPage } from './activity'
 import { button, card, fact, note, picker, row } from './form'
 import { refreshTermThemes, terms } from './term'
@@ -37,7 +38,7 @@ export function setTheme(id: string): void {
 }
 
 const TITLES = ['About Still', 'Check for Updates…', 'Settings…', 'Hide Still', 'Hide Others', 'Show All', 'Quit Still', 'File', 'Open Workspace…', 'Quick Open File…',
-  'Edit~menu', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All', 'View', 'Command Palette…', 'Find Session…', 'Sessions', 'Files', 'Changes', 'Toggle Sidebar',
+  'Edit~menu', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Select All', 'View', 'Command Palette…', 'Search or Ask…', 'Sessions', 'Files', 'Changes', 'Toggle Sidebar',
   'Enter Full Screen', 'Full Screen', 'Window', 'Minimize', 'Maximize', 'Zoom', 'Bring All to Front'] as const
 /** Gives the app its menu bar's titles in the language of the moment. */
 export const sayTitles = (): void => { if (!boot.web) send('titles', { words: Object.fromEntries(TITLES.map(t => [t.replace('~menu', ''), tr(t)])) }) }
@@ -52,10 +53,11 @@ export function applyLanguage(): void {
   invalidate('toolbar', 'sidebar', 'canvas', 'headers', 'usage', 'explorer', 'changes')
 }
 
-export type Section = 'general' | 'appearance' | 'sidebar' | 'terminal' | 'claude' | 'codex' | 'agy' | 'connect' | 'account' | 'users' | 'projects' | 'activity' | 'shortcuts'
+export type Section = 'general' | 'appearance' | 'spotlight' | 'sidebar' | 'terminal' | 'claude' | 'codex' | 'agy' | 'connect' | 'account' | 'users' | 'projects' | 'activity' | 'shortcuts'
 const SECTIONS: { id: Section; label: Constant; icon: string }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'appearance', label: 'Appearance', icon: 'appearance' },
+  { id: 'spotlight', label: 'Spotlight', icon: 'spark' },
   { id: 'sidebar', label: 'Sidebar', icon: 'sidebar' },
   { id: 'terminal', label: 'Terminal', icon: 'shell' },
   { id: 'claude', label: 'Claude Code', icon: 'agent' },
@@ -87,6 +89,12 @@ export function settingSections(): { id: Section; label: string; icon: string }[
 
 export const themeChoices = (): { id: string; label: string }[] =>
   [{ id: 'system', label: tr('Auto') }, { id: 'light', label: tr('Light') }, { id: 'dark', label: tr('Dark') }, ...COLOR_THEMES]
+
+/** Who answers in Spotlight, in a word or two: the agent and its model. */
+export async function askName(k: 'claude' | 'codex'): Promise<string> {
+  const m = ws.settings.askModel ?? ASK_MODEL[k], on = askHosts().find(x => x.id === askHost())
+  return [k === 'claude' ? 'Claude' : 'Codex', m && (await modelName(k, m)).replace(/^GPT-/, ''), on?.name].filter(Boolean).join(' · ')
+}
 
 /** Every section's page. `changed` runs after a control changes a setting. */
 function builders(changed: () => void): Record<Section, () => HTMLElement> {
@@ -306,6 +314,31 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       boot.web ? null : data()),
     appearance: () => h('div', null,
       card(null, h('div', { class: 'set col' }, h('label', null, tr('Theme'), h('small', null, tr('Auto follows the system. A color theme also colors the terminals. A session can have its own from its menu.'))), themes()))),
+    spotlight: () => {
+      const page = h('div'), again = () => { changed(); invalidate('toolbar'); page.replaceChildren(...rows()) }
+      const kind = (): 'claude' | 'codex' => st.askAgent ?? found
+      let found: 'claude' | 'codex' = 'claude'
+      const rows = (): (HTMLElement | string)[] => [
+        card(null,
+          row(tr('Ask in plain words'), tr('{key} also takes what you want in your own words, and does it: switch a model, lay out sessions, commit, invite someone. Off, it only searches.', { key: keyLabel('findSession') || tr('Search') }),
+            toggle(() => st.ask !== false, v => { st.ask = v ? undefined : false; again() })),
+          st.ask === false ? null : row(tr('Recognize questions'), tr('Tells a search from a question while you type. Tab turns it over either way.'),
+            choice<Settings['askWhen']>([[undefined, tr('Automatically')], ['tab', tr('Only with Tab')]], () => st.askWhen, v => { st.askWhen = v }))),
+        ...(st.ask === false ? [] : [
+          card(tr('Who answers'),
+            row(tr('Agent'), tr('It runs on your computer, signed in as you are, and uses your limits.'),
+              choice<'claude' | 'codex'>([['claude', 'Claude'], ['codex', 'Codex']], kind, v => { st.askAgent = v; delete st.askModel; delete st.askEffort; again() })),
+            row(tr('Model'), tr('A quick one is best here: these are small tasks.'), pick(() => st.askModel ?? '', v => { if (v) st.askModel = v; else delete st.askModel }, () => ASK_MODEL[kind()] ? Promise.resolve(ASK_MODEL[kind()]) : Promise.resolve(''), v => modelName(kind(), v), (cur, def, to) => modelMenu(kind(), cur, def, to))),
+            row(tr('Effort'), null, pick(() => st.askEffort ?? '', v => { if (v) st.askEffort = v; else delete st.askEffort }, () => Promise.resolve(ASK_EFFORT), effortName, async (cur, def, to) => [await effortSlider(kind(), st.askModel || ASK_MODEL[kind()] || await defaultModel(kind(), true), cur, def, to)])),
+            boot.web && askHosts().length ? row(tr('Runs on'), tr('Which of your computers answers.'), picker(askHosts().find(x => x.id === askHost())?.name ?? '', () => askHosts().map(x => ({ label: x.name, checked: x.id === askHost(), run: () => { st.askHost = x.id; again() } })))) : null),
+          note(tr('What you ask goes to that agent, with what Still shows: the names of your workspaces and sessions, how they stand, your settings, your limits, and the names and addresses of the people you invited. Nothing goes before you press Return.')),
+          card(tr('Chats'), row(tr('Earlier Chats'), tr('The last 30, kept on this {computer}.'), button(tr('Clear'), () => { dropChat(); again() }))),
+        ]),
+      ]
+      page.append(...rows())
+      if (!st.askAgent) void askAgent().then(k => { if (k && k !== found) { found = k; page.replaceChildren(...rows()) } })
+      return page
+    },
     sidebar: () => h('div', null,
       card(tr('Projects'),
         row(tr('Layout'), tr('How the Sessions list shows workspaces: as a list under headings, or each in a card of its own.'),

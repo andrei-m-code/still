@@ -45,7 +45,7 @@ var menus = []struct {
 		{"&Quit Still", (*host).quit}}},
 	{"&File", []menuItem{onPage("&Open Workspace\u2026", "openFolder"), {},
 		onPage("&Quick Open File\u2026", "quickOpen")}},
-	{"&View", []menuItem{onPage("&Command Palette\u2026", "palette"), onPage("&Find Session\u2026", "findSession"), {},
+	{"&View", []menuItem{onPage("&Command Palette\u2026", "palette"), onPage("&Search or Ask\u2026", "findSession"), {},
 		onPage("&Sessions", "modeSessions"), onPage("F&iles", "modeFiles"), onPage("C&hanges", "modeChanges"), {},
 		onPage("&Toggle Sidebar", "toggleSidebar"), {},
 		{"F&ull Screen", func(*host) { desk.ui.win.ToggleFullscreen() }}}},

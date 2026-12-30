@@ -64,6 +64,13 @@
 </tr>
 </table>
 
+### Ask Still itself
+
+Press <kbd>⌘K</kbd> and type a name to find it, or say what you want: *how much of my week is left?*, *switch every
+agent in api to Opus*, *put the two reviews side by side*, *commit this with a good message*. Still tells a search from
+a request as you type, does it through your own Claude Code or Codex, and asks first before anything that can't be taken
+back.
+
 <p align="center">
   <img src="docs/screenshots/themes.webp" alt="One Still window cut into eight slanted strips, each in another color theme" width="100%">
 </p>
@@ -130,7 +137,7 @@ To uninstall, delete those paths. Your workspaces and agent conversation histori
 
 | Shortcut | Action | | Shortcut | Action |
 | --- | --- | --- | --- | --- |
-| `⌘K` | Find session | | `⇧⌘C` | Toggle conversation / terminal |
+| `⌘K` | Search, or ask Still | | `⇧⌘C` | Toggle conversation / terminal |
 | `⌘P` | Quick open file | | `⇧⌘L` | Choose model & effort |
 | `⇧⌘P` | Command palette | | `⌘E` | Edit file in place |
 | `⌘J` | Next session needing you | | `⌥⌘G` | Toggle Tiles view |
