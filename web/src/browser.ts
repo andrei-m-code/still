@@ -63,7 +63,7 @@ export function frame(run: string, type: string, p: Uint8Array): void {
   const still = w.__still
   if (type === 'o') still.d(run, encode(p))
   else if (type === 'I') still.info(run, text.decode(p))
-  else if (type === 'R' || type === 'T') still.replay(run, encode(p), type === 'T')
+  else if (type === 'R' || type === 'T' || type === 'S') still.replay(run, encode(p), type === 'T', type === 'S')
   else if (type === 'r') { if (p.length >= 4) still.size(run, p[0] | (p[1] << 8), p[2] | (p[3] << 8)) }
   else if (type === 'e') still.ev(run, text.decode(p))
   else if (type === 'x') still.exit(run, text.decode(p))

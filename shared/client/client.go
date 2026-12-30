@@ -87,6 +87,7 @@ func Over(ctx context.Context, w *ws.Conn, pin string) (*Client, error) {
 
 func (c *Client) read() {
 	defer close(c.done)
+	var parts wire.Joiner
 	for {
 		msg, err := c.ws.Read()
 		if err != nil {
@@ -104,6 +105,10 @@ func (c *Client) read() {
 			return
 		}
 		wire.Each(msg, func(f wire.Frame) error {
+			f, whole := parts.Join(f)
+			if !whole {
+				return nil
+			}
 			f.Payload = append([]byte(nil), f.Payload...)
 			switch {
 			case f.Channel != wire.Control:
@@ -198,7 +203,7 @@ func (c *Client) nonce() []byte {
 // Join signs in with an invite link and a new device key.
 func (c *Client) Join(link invite.Link, dev *keys.Device, name, email, device string) (SignedIn, error) {
 	var in SignedIn
-	err := c.Call("join", map[string]string{"secret": link.Secret, "name": name, "email": email, "device": device, "key": dev.Public(),
+	err := c.Call("join", map[string]any{"parts": true, "secret": link.Secret, "name": name, "email": email, "device": device, "key": dev.Public(),
 		"sig": dev.Sign(keys.Challenge("join", c.nonce(), c.pin))}, &in)
 	return in, err
 }
@@ -206,25 +211,30 @@ func (c *Client) Join(link invite.Link, dev *keys.Device, name, email, device st
 // Auth signs in a device that joined before.
 func (c *Client) Auth(dev *keys.Device, device string) (SignedIn, error) {
 	var in SignedIn
-	err := c.Call("auth", map[string]string{"device": device, "sig": dev.Sign(keys.Challenge("auth", c.nonce(), c.pin))}, &in)
+	err := c.Call("auth", map[string]any{"parts": true, "device": device, "sig": dev.Sign(keys.Challenge("auth", c.nonce(), c.pin))}, &in)
 	return in, err
 }
 
 // Cloud signs in a device on a connection Still Cloud passed through, on its word for who this is.
 func (c *Client) Cloud(dev *keys.Device, device string) (SignedIn, error) {
 	var in SignedIn
-	err := c.Call("cloud", map[string]string{"device": device, "key": dev.Public(), "sig": dev.Sign(keys.Challenge("signin", c.nonce(), c.pin))}, &in)
+	err := c.Call("cloud", map[string]any{"parts": true, "device": device, "key": dev.Public(), "sig": dev.Sign(keys.Challenge("signin", c.nonce(), c.pin))}, &in)
 	return in, err
 }
 
 // Open opens a run's terminal on a channel of the caller's choosing and attaches to it. The frames the server
 // sends on it arrive on the returned channel, which closes with the connection.
 func (c *Client) Open(run string, channel uint32, tail int) (<-chan wire.Frame, error) {
+	return c.OpenAfter(run, channel, tail, nil)
+}
+
+// OpenAfter is Open for a client that comes back: after is the last of what it had of the run.
+func (c *Client) OpenAfter(run string, channel uint32, tail int, after []byte) (<-chan wire.Frame, error) {
 	s := make(chan wire.Frame, 4096)
 	c.mu.Lock()
 	c.streams[channel] = s
 	c.mu.Unlock()
-	if err := c.Call("run.open", map[string]any{"run": run, "channel": channel, "tail": tail}, nil); err != nil {
+	if err := c.Call("run.open", map[string]any{"run": run, "channel": channel, "tail": tail, "after": after}, nil); err != nil {
 		c.mu.Lock()
 		delete(c.streams, channel)
 		c.mu.Unlock()

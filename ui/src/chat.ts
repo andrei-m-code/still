@@ -3,7 +3,7 @@
 
 import { type Held, mobile, rpc } from './bridge'
 import { face } from './faces'
-import { onSaid, sharedOn, through } from './connect'
+import { onSaid, sharedOn, soon, through } from './connect'
 import { promptEmpty } from './actions'
 import { type Session, isAgent, isInstalling, isLive, isWorking, lastRun, person, rt, sess, ws } from './store'
 import { terms } from './term'
@@ -239,12 +239,12 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     let wider = false
     try {
       const ask = (host?: string) => rpc<Reply>('session.chat', { host, session: sid, kind: s.kind, id: s.claudeId, from, tail: size, rest: settled() || undefined })
-      let r = await ask(server).catch(e => { if (s.host) throw e; return { error: 'missing' } as Reply })
+      let r = await (server && !s.host ? soon(server, ask(server)) : ask(server)).catch(e => { if (s.host) throw e; return { error: 'missing' } as Reply })
       if (r.error && server && !s.host) r = await ask() // this computer's own, which it can read by itself
       // A server from before it could read Codex's says of each that it isn't there. A newer one says there is none yet.
       if (r.error === 'missing' && s.host && s.kind === 'codex') failed('doesn’t know')
       if (begin !== next || asked !== conversation || size !== tail) return // started over while reading
-      named = !!server
+      named = !!server && !!through(s) // too slow, it was read here
       // One picture can fill all that a first look reads: it reaches back until it has what a person said last.
       if (!from && r.more && size < MOST && !r.entries?.some(e => e.r === 'u')) { tail = Math.min(size * 4, MOST); wider = true; return }
       if (!r.error) {
@@ -493,7 +493,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   }
 
   /** The others need not see any longer what was taken back. A server from before it knows no better until the agent rests. */
-  const forget = (id: number): void => { const s = sess(sid), host = s && through(s); if (host) void rpc('session.unsaid', { host, session: sid, id }).catch(() => {}) }
+  const forget = (id: number): void => { const host = sharedOn(sess(sid)); if (host) void rpc('session.unsaid', { host, session: sid, id }).catch(() => {}) }
 
   async function takeBack(w: Waiting): Promise<void> {
     if (w.state !== 'given' || !await around.cancel!(w, queue.filter(x => x.state === 'given'))) return

@@ -75,6 +75,20 @@ function concat(parts: Uint8Array[], len: number): Uint8Array {
   return out
 }
 
+/** The output in a replay's records, each with its type, length and time in front (native/worker.c). */
+function* printed(d: Uint8Array): Generator<Uint8Array> {
+  for (let off = 0; off + 13 <= d.length;) {
+    const l = (d[off + 1] | (d[off + 2] << 8) | (d[off + 3] << 16) | (d[off + 4] << 24)) >>> 0
+    if (off + 13 + l > d.length) return
+    if (d[off] === 0x6f) yield d.subarray(off + 13, off + 13 + l)
+    off += 13 + l
+  }
+}
+
+/** How much of a run's last output is kept, to say after a lost connection where to go on. An agent at work redraws
+ *  the same few lines, so it takes some to be found in one place only. */
+const LAST = 1 << 10
+
 /** ⌘-click opens a link, as in Terminal: a plain click belongs to the selection and to the program. Web links
  *  go to the browser, and a file link to the editor. On a phone, which has no ⌘, a tap does. */
 function openLink(e: MouseEvent, uri: string, away = false): void {
@@ -116,6 +130,8 @@ export class TermView {
   live = false
   replaying = false
   private pending: Uint8Array[] = []
+  /** The last of what this run printed here, on a server (`after`). */
+  private last: Uint8Array | undefined
   private veil?: HTMLElement
   private endbar?: HTMLElement
   private jump?: HTMLElement
@@ -455,10 +471,9 @@ export class TermView {
 
   /** Binds this view to a run. `fresh` keeps what is on screen (a new run in the same session). */
   attach(runId: string, fresh: boolean): void {
-    if (this.run !== runId) this.title = '' // the last run's title says nothing of this one
+    if (this.run !== runId) { this.title = this.status = ''; this.last = undefined } // the last run's say nothing of this one
     this.run = runId
     this.live = true
-    this.status = ''
     this.sent = ''
     this.pty = undefined
     this.holding = false
@@ -470,19 +485,37 @@ export class TermView {
   }
   private freshAttach = false
 
+  /** What to ask a server to go on after when a run is attached again (`run.attach`): the end of what this terminal has
+   *  of it. Nothing when it has none, or is still playing what came before. */
+  after(runId: string): string | undefined {
+    return this.run === runId && this.last && !this.replaying ? btoa(String.fromCharCode(...this.last)) : undefined
+  }
+
+  /** Keeps the end of what is printed. */
+  private keep(b: Uint8Array): void {
+    if (b.length >= LAST) this.last = b.slice(-LAST)
+    else if (b.length) { const all = this.last ? concat([this.last, b], this.last.length + b.length) : b.slice(); this.last = all.length > LAST ? all.slice(-LAST) : all }
+  }
+
   detach(): void {
     if (this.run) send('detach', { id: this.run })
     this.live = false
+    this.onSynced?.()
   }
 
   markEnded(): void {
     this.live = false
+    this.onSynced?.()
     this.el.classList.add('inert')
     this.term.options.disableStdin = true
   }
 
+  /** The size before a run was attached, at which what came `since` begins: somebody may have changed it meanwhile. */
+  private had = [0, 0]
+
   onInfo(info: RunInfo): void {
     this.info = info
+    this.had = [this.term.cols, this.term.rows]
     if (sess(this.sid)?.host) this.sized(info.cols, info.rows)
   }
 
@@ -490,18 +523,25 @@ export class TermView {
    *  stays out of sight until it is all there, then fades in. */
   private cover(on: boolean): void { this.el.classList.toggle('playing', on) }
 
-  /** `cut`: the app left out the start of what a full-screen program printed. */
-  async onReplay(data: Uint8Array, cut = false): Promise<void> {
+  /** `cut`: the app left out the start of what a full-screen program printed. `since`: the server sent only what came
+   *  after what is here already (`after`), so the screen stays and that is added to it. */
+  async onReplay(data: Uint8Array, cut = false, since = false): Promise<void> {
+    if (sess(this.sid)?.host) {
+      if (!since) this.last = undefined
+      for (const b of printed(data)) this.keep(b)
+    }
+    const stays = since || this.freshAttach
+    if (!since) this.status = ''
     const info = this.info
     // With the start gone (left out, or dropped by a full buffer) a full-screen program is asked to draw its
     // screen again, and the terminal shows once that has had a moment to land, not half a picture before it.
-    const repaint = !!info?.alt && (cut || !!info.trunc)
+    const repaint = !since && !!info?.alt && (cut || !!info.trunc)
     clearTimeout(this.revealTimer)
     this.replaying = true
-    if (!this.freshAttach) { this.cover(true); this.term.reset() }
+    if (!stays) { this.cover(true); this.term.reset() }
     try {
-      await this.play(this.freshAttach ? 0 : info?.rcols ?? 0, this.freshAttach ? 0 : info?.rrows ?? 0, data)
-      if (info && !this.freshAttach) {
+      await this.play(...(since ? this.had : stays ? [0, 0] : [info?.rcols ?? 0, info?.rrows ?? 0]) as [number, number], data)
+      if (info && !stays) {
         let fix = ''
         const isAlt = this.term.buffer.active.type === 'alternate'
         if (!!info.alt !== isAlt) fix += info.alt ? '\x1b[?1049h' : '\x1b[?1049l'
@@ -538,6 +578,7 @@ export class TermView {
   }
 
   data(b: Uint8Array): void {
+    if (sess(this.sid)?.host) this.keep(b)
     if (this.replaying) { this.pending.push(b); return }
     if (this.awaited) { this.awaited = false; this.revealIn(200) }
     const now = (this.outAt = performance.now())
@@ -587,6 +628,7 @@ export class TermView {
       // A run attached while this was read (a teammate started the session again): its screen stays.
       if (!hist || hist.none || this.live) return false
       this.replaying = true
+      this.last = undefined
       this.term.reset()
       await this.play(hist.cols, hist.rows, b64(hist.b64))
       // leave alternate screen so the history reads as a transcript

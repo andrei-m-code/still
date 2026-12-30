@@ -43,3 +43,34 @@ func TestMalformed(t *testing.T) {
 		}
 	}
 }
+
+func TestPiecesAreJoined(t *testing.T) {
+	var j Joiner
+	take := func(ch uint32, typ byte, p string) (string, bool) {
+		f, whole := j.Join(Frame{Channel: ch, Type: typ, Payload: []byte(p)})
+		return string(f.Type) + string(f.Payload), whole
+	}
+	for _, c := range []struct {
+		ch   uint32
+		typ  byte
+		p    string
+		want string // "" for a piece
+	}{
+		{Control, Part, "one ", ""},
+		{7, Part, "scr", ""},
+		{Control, Event, "news", "vnews"}, // what everyone is told passes between
+		{9, Output, "key", "okey"},
+		{Control, Part, "two ", ""},
+		{7, Replay, "een", "Rscreen"},
+		{Control, Reply, "three", "pone two three"},
+		{Control, Reply, "next", "pnext"},
+		{7, Part, "half", ""},
+		{7, Closed, "behind", "cbehind"}, // the rest never comes
+		{7, Output, "x", "ox"},
+	} {
+		got, whole := take(c.ch, c.typ, c.p)
+		if whole != (c.want != "") || whole && got != c.want {
+			t.Errorf("%c %q on %d came to %q, %v", c.typ, c.p, c.ch, got, whole)
+		}
+	}
+}

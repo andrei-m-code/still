@@ -2275,7 +2275,7 @@ native.info = (id, json) => {
   invalidate('sidebar', 'headers')
   syncBadge()
 }
-native.replay = (id, data, cut) => { const sid = runToSid.get(id); if (sid) void terms.get(sid)?.onReplay(b64(data), cut) }
+native.replay = (id, data, cut, since) => { const sid = runToSid.get(id); if (sid) void terms.get(sid)?.onReplay(b64(data), cut, since) }
 native.d = (id, data) => { const sid = runToSid.get(id); if (sid) terms.get(sid)?.data(b64(data)) }
 native.ev = (id, json) => {
   const sid = runToSid.get(id)
@@ -2299,15 +2299,16 @@ native.closed = async (id, why) => {
   if (s.host && !st) { unreachable(sid); return }
   if (st?.s === 'live') {
     // Our connection dropped but the worker is fine: reconnect.
-    const t = termFor(sid)
+    const t = termFor(sid), after = t.after(id)
     t.attach(id, false)
-    await rpc('run.attach', { id, ...at(s) }).catch(() => unreachable(sid))
+    await rpc('run.attach', { id, after, ...at(s) }).catch(() => unreachable(sid))
   } else if (st?.s === 'exited') finishRun(sid, id, { code: st.code, sig: st.sig, ended: st.ended })
   else finishRun(sid, id, { ended: Date.now(), lost: true })
 }
 /** A session on a server that can't be reached now. */
 function unreachable(sid: string): void {
   const r = rt(sid)
+  terms.get(sid)?.onSynced?.()
   if (r.state === 'unreachable') return
   r.state = 'unreachable'
   r.agent = 'unknown'
@@ -2390,8 +2391,28 @@ export function follow(sid: string): void {
   if (isLive(sid) && ((r.state === 'starting' && !s.appsOwn) || (t.run === rec.id && t.live))) return
   r.state = 'starting'
   if (r.setup === 'missing') { r.setup = undefined; t.front?.paint() } // it is there now: someone started it
+  const after = t.after(rec.id)
   t.attach(rec.id, false)
-  rpc('run.attach', { id: rec.id, host: s.host }).then(ok => { if (!ok) native.closed(rec.id) }, () => native.closed(rec.id, s.host ? 'offline' : undefined))
+  rpc('run.attach', { id: rec.id, host: s.host, after }).then(ok => { if (!ok) native.closed(rec.id) }, () => native.closed(rec.id, s.host ? 'offline' : undefined))
+}
+
+/** On a slow line everything at once is nothing for a long time. So the terminals of a server that have only missed some
+ *  output are attached at once, and the others one after another, first what shows. */
+async function inTurn(list: Session[]): Promise<void> {
+  const rest: Session[] = []
+  for (const s of list) {
+    const r = rt(s.id)
+    if (r.state === 'starting' || terms.get(s.id)?.after(lastRun(s)!.id)) follow(s.id)
+    else { rest.push(s); r.state = 'live' }
+  }
+  while (rest.length) {
+    const [s] = rest.splice(Math.max(0, rest.findIndex(s => terms.get(s.id)?.mounted)), 1)
+    if (sess(s.id) !== s || lastRun(s)?.ended) continue // gone while it waited
+    const t = termFor(s.id)
+    if (t.live) continue
+    await new Promise<void>(done => { t.onSynced = done; setTimeout(done, 15_000); follow(s.id) })
+    t.onSynced = undefined
+  }
 }
 
 /** Brings sessions in line with their runs, on this Mac or on one server: a run that is alive is attached,
@@ -2403,6 +2424,7 @@ export async function settle(list: Session[], host?: string): Promise<void> {
     const rec = lastRun(s)
     if (rec && !rec.ended) pending.push(rec.id)
   }
+  const later: Session[] = []
   const st = pending.length ? await rpc<Record<string, any>>('run.status', { ids: pending, host }).catch(() => ({} as Record<string, any>)) : {}
   for (const s of list) {
     if (sess(s.id) !== s) continue
@@ -2415,7 +2437,7 @@ export async function settle(list: Session[], host?: string): Promise<void> {
     }
     const x = st[rec.id]
     if (x?.s === 'live') {
-      if (streams(s)) follow(s.id)
+      if (streams(s)) { if (host) later.push(s); else follow(s.id) }
       else if (!isLive(s.id)) r.state = 'live'
     } else if (x?.s === 'exited') {
       finishRun(s.id, rec.id, { code: x.code, sig: x.sig, ended: x.ended }, !host || !mine(s))
@@ -2426,6 +2448,7 @@ export async function settle(list: Session[], host?: string): Promise<void> {
       r.state = 'unreachable'
     }
   }
+  void inTurn(later)
   invalidate('sidebar', 'headers', 'canvas')
   syncBadge()
 }

@@ -221,7 +221,7 @@ func (c *connector) join(raw json.RawMessage) (any, error) {
 		c.mu.Unlock()
 		var sig string
 		if sig, err = sign(key, "join", nonce, inv.Pin); err == nil {
-			args := map[string]string{"secret": inv.Secret, "name": a.Name, "email": a.Email, "device": computerName(),
+			args := map[string]any{"parts": true, "secret": inv.Secret, "name": a.Name, "email": a.Email, "device": computerName(),
 				"key": key.Public(), "sig": sig}
 			_, err = l.ask("join", args, true, func(r json.RawMessage) {
 				_ = json.Unmarshal(r, &got)
@@ -430,7 +430,8 @@ func (c *connector) forget(host string) {
 
 // attach opens a run's terminal on a server. The run is the server's (has) when it returns; done says later
 // whether the server opened it. It must not block: it is called between keystrokes.
-func (c *connector) attach(hostID, run string, done func(ok bool)) {
+// after is the last of what the page has of the run, in base64: it is told only what came since, where that is found.
+func (c *connector) attach(hostID, run, after string, done func(ok bool)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	l := c.links[hostID]
@@ -444,7 +445,7 @@ func (c *connector) attach(hostID, run string, done func(ok bool)) {
 	l.last++
 	ch, s := l.last, l.sock
 	l.channels[ch], l.runs[run], c.byRun[run] = run, ch, l
-	err := l.request("run.open", map[string]any{"run": run, "channel": ch, "tail": replayTail}, false, func(_ json.RawMessage, err error) {
+	err := l.request("run.open", map[string]any{"run": run, "channel": ch, "tail": replayTail, "after": after}, false, func(_ json.RawMessage, err error) {
 		c.mu.Lock()
 		wanted := l.sock == s && l.channels[ch] == run
 		switch {
@@ -626,10 +627,16 @@ func (l *link) read(ctx context.Context, s *socket, addr string) {
 	s.ws = conn
 	l.c.mu.Unlock()
 	go s.write()
+	var parts wire.Joiner
 	for {
 		msg, err := conn.Read()
 		if err == nil {
-			err = wire.Each(msg, func(f wire.Frame) error { l.frame(s, f); return nil })
+			err = wire.Each(msg, func(f wire.Frame) error {
+				if f, whole := parts.Join(f); whole {
+					l.frame(s, f)
+				}
+				return nil
+			})
 		}
 		if err != nil {
 			why := "The connection to the server was lost."
@@ -743,11 +750,12 @@ func (l *link) signIn() {
 	l.c.mu.Unlock()
 
 	// Through Still Cloud the server takes this computer's key on the account's word, and says which device it is.
-	how, args := "auth", map[string]string{"device": device}
+	how, args := "auth", map[string]any{"device": device}
 	if l.through != nil && keyErr == nil {
-		how, args = "cloud", map[string]string{"device": computerName(), "key": key.Public()}
+		how, args = "cloud", map[string]any{"device": computerName(), "key": key.Public()}
 	}
 	err := keyErr
+	args["parts"] = true // long frames may come in pieces
 	if err == nil {
 		args["sig"], err = sign(key, map[bool]string{true: "signin", false: "auth"}[l.through != nil], nonce, pin)
 	}
@@ -890,8 +898,8 @@ func (l *link) frame(s *socket, f wire.Frame) {
 		c.out.data(run, p[:len(p):len(p)]) // no room behind it: the outbox appends, and p is a part of a larger message
 	case wire.Info:
 		c.tell("info", run, string(p))
-	case wire.Replay, wire.ReplayTail:
-		c.tell("replay", run, base64.StdEncoding.EncodeToString(p), f.Type == wire.ReplayTail)
+	case wire.Replay, wire.ReplayTail, wire.ReplaySince:
+		c.tell("replay", run, base64.StdEncoding.EncodeToString(p), f.Type == wire.ReplayTail, f.Type == wire.ReplaySince)
 	case wire.Resize:
 		if len(p) >= 4 {
 			c.tell("size", run, binary.LittleEndian.Uint16(p), binary.LittleEndian.Uint16(p[2:]))

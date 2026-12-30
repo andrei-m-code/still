@@ -230,7 +230,7 @@ final class Main: UIViewController, WKScriptMessageHandlerWithReply, WKScriptMes
     switch type {
     case UInt8(ascii: "o"): push(.data(run, p))
     case UInt8(ascii: "I"): push(.js("__still.info(\(id),\(text()))"))
-    case UInt8(ascii: "R"), UInt8(ascii: "T"): push(.js("__still.replay(\(id),\"\(p.base64EncodedString())\",\(type == UInt8(ascii: "T")))"))
+    case UInt8(ascii: "R"), UInt8(ascii: "T"), UInt8(ascii: "S"): push(.js("__still.replay(\(id),\"\(p.base64EncodedString())\",\(type == UInt8(ascii: "T")),\(type == UInt8(ascii: "S")))"))
     case UInt8(ascii: "r"):
       if p.count >= 4 { let b = [UInt8](p.prefix(4)); push(.js("__still.size(\(id),\(Int(b[0]) | Int(b[1]) << 8),\(Int(b[2]) | Int(b[3]) << 8))")) }
     case UInt8(ascii: "e"): push(.js("__still.ev(\(id),\(text()))"))

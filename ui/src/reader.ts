@@ -7,14 +7,14 @@
 import { awaitsHelpers, effortName, effortNow, installer, modelNow, openView, promptText, resume, start, suggested } from './actions'
 import { boot, type Held, rpc, typed } from './bridge'
 import { type Chat, type Sent, asText, chat, told } from './chat'
-import { carry, isOnline, through, typist, whyAway, write } from './connect'
+import { carry, isOnline, sharedOn, through, typist, whyAway, write } from './connect'
 import { writing } from './faces'
 import { chooseLaunch } from './launch'
 import { lines } from './lines'
 import { Asking, menuCard, takesWords } from './menu'
 import { calm } from './motion'
 import { type Command, Offer } from './slash'
-import { type Session, afterRender, agentName, canRun, isLive, isWorking, lastRun, person, rt, save, sess, syncSpin } from './store'
+import { type Session, afterRender, agentName, canRun, isLive, isWorking, lastRun, person, rt, save, sess, syncSpin, uid } from './store'
 import { type TermView, termFor, terms } from './term'
 import { h, icon, kindIcon, place, setKids, toast } from './ui'
 import { type Given, give, unsend } from './unsend'
@@ -22,7 +22,7 @@ import { Mic, canListen } from './voice'
 import { tr } from './words'
 
 /** A message on its way: sent once the ones before it are, with nobody typing and no unsent text in the terminal. */
-interface Out { text: string; pictures: Held[]; bubble: Sent; /** Whatever stands in the terminal. */ now?: boolean; /** Not tried again before. */ after?: number }
+interface Out { text: string; pictures: Held[]; bubble: Sent; /** Whatever stands in the terminal. */ now?: boolean; /** Not tried again before. */ after?: number; /** Names it to a server that may have it already, though its answer was lost. */ id?: string }
 
 const isPicture = (f: Held) => !f.dir && /\.(png|jpe?g|gif|webp)$/i.test(f.path)
 const picture = (f: Held) => h('img', { src: f.src ?? (boot.img ?? 'still-img://') + f.path.split('/').map(encodeURIComponent).join('/'), alt: '', draggable: 'false' })
@@ -538,16 +538,17 @@ export class Reader {
         t.term.paste('\n')
         await new Promise(done => setTimeout(done, 150))
       }
-      const host = this.agent && !m.pictures.length ? through(s) : undefined // pictures go in here, and the words after them
+      // Pictures go in here, and the words after them. So does what is for an agent on this computer: the way through the
+      // server that shares it is over the internet and back.
+      const host = this.agent && !m.pictures.length ? s.host : undefined
       let sent = false
       if (host) {
         try {
-          const r = await rpc<{ held?: string }>('session.say', { host, session: this.sid, run: run.id, text: m.text })
+          const r = await rpc<{ held?: string }>('session.say', { host, session: this.sid, run: run.id, text: m.text, id: (m.id ??= uid()) })
           if (r.held) return held(r.held)
           sent = true
         } catch (e) {
-          // This computer's own needs no server, and one from before it could takes a paste.
-          if (s.host && !/doesn.t know/.test(String((e as { said?: string }).said))) {
+          if (!/doesn.t know/.test(String((e as { said?: string }).said))) { // a server from before it could takes a paste
             m.after = Date.now() + 3000
             return m.bubble.say(String((e as Error).message ?? e), back)
           }
@@ -558,8 +559,8 @@ export class Reader {
         if (other) return held(other)
         await give(t, { text: m.text, files: m.pictures })
         // The server that shares this session has not seen it go by: it is told whose it was.
-        const on = s.host ? undefined : through(s)
-        if (on && m.text) void rpc('session.said', { host: on, session: this.sid, run: run.id, text: m.text }).catch(() => {}) // one from before it
+        const on = s.host ? undefined : sharedOn(s)
+        if (on && isOnline(on) && m.text) void rpc('session.said', { host: on, session: this.sid, run: run.id, text: m.text }).catch(() => {}) // one from before it
       }
     } finally {
       this.sending = false

@@ -449,7 +449,7 @@ func TestConnect(t *testing.T) {
 	attach := func(c *connector) {
 		t.Helper()
 		done := make(chan bool, 1)
-		c.attach(pin, run, func(ok bool) { done <- ok })
+		c.attach(pin, run, "", func(ok bool) { done <- ok })
 		if !c.has(run) {
 			t.Fatal("the run isn't the server's once attach returns")
 		}

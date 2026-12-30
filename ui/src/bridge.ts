@@ -51,7 +51,7 @@ export function send(m: string, a: Record<string, unknown> = {}): void {
 export interface NativeEvents {
   d(id: string, b64: string): void
   info(id: string, json: string): void
-  replay(id: string, b64: string, cut?: boolean): void
+  replay(id: string, b64: string, cut?: boolean, since?: boolean): void
   ev(id: string, json: string): void
   exit(id: string, s: string): void
   /** A run's connection closed. For one on a server, `why` says so: ended, behind, denied or offline. */

@@ -2,6 +2,7 @@ package runs
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -78,4 +79,54 @@ func Tail(replay []byte, keep int) (out []byte, cut bool) {
 	}
 	out = make([]byte, 0, len(size)+len(replay)-off)
 	return append(append(out, size...), replay[off:]...), true
+}
+
+// afterLeast is how much of what a client had it takes to find the place again. A run that printed less than that is
+// replayed whole in no time.
+const afterLeast = 64
+
+// Since cuts a replay to what came after the bytes in after, the last that a client got before its connection went.
+// It reports false when they aren't in it, or are there more than once: only the whole replay is sure to be right then.
+func Since(replay, after []byte) (out []byte, ok bool) {
+	if len(after) < afterLeast {
+		return nil, false
+	}
+	// What was printed, without the records it is in: what the client got was cut elsewhere.
+	flat := make([]byte, 0, len(replay))
+	eachRecord(replay, func(rec []byte) {
+		if rec[0] == 'o' {
+			flat = append(flat, rec[recordHeader:]...)
+		}
+	})
+	i := bytes.Index(flat, after)
+	if i < 0 || bytes.Index(flat[i+1:], after) >= 0 {
+		return nil, false
+	}
+	had := i + len(after)
+	eachRecord(replay, func(rec []byte) {
+		if had == 0 {
+			out = append(out, rec...)
+		} else if rec[0] == 'o' { // the client has this one, or the start of it
+			n := min(had, len(rec)-recordHeader)
+			had -= n
+			if rest := rec[recordHeader+n:]; len(rest) > 0 {
+				at := len(out)
+				out = append(append(out, rec[:recordHeader]...), rest...)
+				binary.LittleEndian.PutUint32(out[at+1:], uint32(len(rest)))
+			}
+		}
+	})
+	return out, true
+}
+
+// eachRecord calls fn with every whole record of a replay, its header included.
+func eachRecord(replay []byte, fn func(rec []byte)) {
+	for len(replay) >= recordHeader {
+		n := int(binary.LittleEndian.Uint32(replay[1:]))
+		if n < 0 || n > len(replay)-recordHeader {
+			return
+		}
+		fn(replay[:recordHeader+n])
+		replay = replay[recordHeader+n:]
+	}
 }

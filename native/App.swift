@@ -419,6 +419,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     return q
   }()
 
+  /// Requests that wait for the internet, for minutes when it is bad. They have a queue of their own, or a few of them
+  /// would keep the files, the sessions and Git of this Mac waiting.
+  private let far: OperationQueue = {
+    let q = OperationQueue()
+    q.maxConcurrentOperationCount = 8
+    q.qualityOfService = .userInitiated
+    return q
+  }()
+
   /// Holds off the Mac's idle sleep, and with `display` keeps the screen on too (so it doesn't lock by itself).
   /// With `lid` it also holds off system sleep itself, as `caffeinate -s` does: closing the lid then turns the
   /// screen off and leaves the Mac running. macOS honors that on power only; on battery the lid still sleeps it.
@@ -462,6 +471,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     let fail: (String) -> Void = { e in DispatchQueue.main.async { replyHandler(nil, e) } }
     let bg: (@escaping () throws -> Any) -> Void = { f in
       self.work.addOperation {
+        do { reply(try f()) } catch { fail("\(error)") }
+      }
+    }
+    let net: (@escaping () throws -> Any) -> Void = { f in
+      self.far.addOperation {
         do { reply(try f()) } catch { fail("\(error)") }
       }
     }
@@ -575,25 +589,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       let kind = s("kind"), id = s("id"), from = a["from"] as? Int ?? 0, tail = a["tail"] as? Int ?? 0
       Env.shared.whenReady { bg { Chat.session(kind: kind, id: id, from: from, tail: min(tail, 8 << 20)) } }
     case "claude.usage": bg { ClaudeUsage.cached() }
-    case "claude.usage.refresh": Env.shared.whenReady { bg { ClaudeUsage.fetch() } }
+    case "claude.usage.refresh": Env.shared.whenReady { net { ClaudeUsage.fetch() } }
     case "codex.usage": Env.shared.whenReady { bg { Codex.usage() } }
-    case "codex.account": Env.shared.whenReady { bg { Codex.account() } }
+    case "codex.account": Env.shared.whenReady { net { Codex.account() } }
     case "codex.usage.history": Env.shared.whenReady { bg { Codex.history() } }
     case "codex.models": Env.shared.whenReady { bg { Codex.models() } }
     case "agent.defaults": let kind = s("kind"); Env.shared.whenReady { bg { kind == "codex" ? Codex.defaults() : kind == "agy" ? Antigravity.defaults() : Codex.claudeDefaults() } }
     case "codex.session": let id = s("id"); Env.shared.whenReady { bg { Codex.session(id) } }
-    case "agy.usage": Env.shared.whenReady { bg { Antigravity.usage() } }
-    case "agy.models": Env.shared.whenReady { bg { Antigravity.models() } }
+    case "agy.usage": Env.shared.whenReady { net { Antigravity.usage() } }
+    case "agy.models": Env.shared.whenReady { net { Antigravity.models() } }
     case "agy.session": let id = s("id"); bg { Antigravity.session(id) }
-    case "agent.commands": let kind = s("kind"), cwd = s("cwd"); Env.shared.whenReady { bg { Slash.list(kind, cwd: cwd) } } // of a session here, as above
+    case "agent.commands": let kind = s("kind"), cwd = s("cwd"); Env.shared.whenReady { net { Slash.list(kind, cwd: cwd) } } // of a session here, as above
     case "ai.stop": Ask.stop(s("id")); reply(true)
-    case "ai.ask": let id = s("id"), kind = s("kind"), model = s("model"), effort = s("effort"), system = s("system"), prompt = s("prompt"); Env.shared.whenReady { bg { try Ask.ask(id, kind, model: model, effort: effort, system: system, prompt: prompt) } }
+    case "ai.ask": let id = s("id"), kind = s("kind"), model = s("model"), effort = s("effort"), system = s("system"), prompt = s("prompt"); Env.shared.whenReady { net { try Ask.ask(id, kind, model: model, effort: effort, system: system, prompt: prompt) } }
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
     case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }
     case "git.status": let p = s("path"); Env.shared.whenReady { bg { Git.status(p) } }
     case "git.diff": let p = s("root"), f = s("path"), kind = s("kind"); Env.shared.whenReady { bg { Git.diff(p, f, kind) } }
-    case "git.act": let p = s("root"); Env.shared.whenReady { bg { Git.act(p, a) } }
+    case "git.act": let p = s("root"); Env.shared.whenReady { (["fetch", "pull", "push"].contains(s("op")) ? net : bg) { Git.act(p, a) } }
     case "ports":
       let pids = a["pids"] as? [String: Int] ?? [:]
       let skip = Set(a["skipRoot"] as? [String] ?? [])
@@ -612,7 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "claude.transcript": let id = s("id"); bg { Chat.claude(id) ?? NSNull() as Any }
     case "login.get": bg { Login.state }
     case "login.set": bg { try Login.set(a["on"] as? Bool ?? false) }
-    case "update.check": bg { try Update.newer().map { ["version": $0.version] } ?? NSNull() as Any }
+    case "update.check": net { try Update.newer().map { ["version": $0.version] } ?? NSNull() as Any }
     case "update.fetch", "update.install": // answered once the new version is here; to install it, Still then quits, which may still ask
       Update.queue.async {
         do {

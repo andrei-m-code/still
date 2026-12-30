@@ -186,7 +186,7 @@ final class Connect {
       if (method.equals("run.attach")) {
         String run = args.optString("id", "");
         byRun.put(run, l);
-        l.attach(run, reply::ok);
+        l.attach(run, args.optString("after", ""), reply::ok);
       } else {
         l.call(method, args, true, (r, e) -> { if (e != null) reply.fail(e); else reply.ok(r); });
       }
@@ -538,6 +538,8 @@ final class Connect {
     private List<Done> onGreeted = new ArrayList<>(), onUp = new ArrayList<>();
     private final Map<Integer, String> channels = new HashMap<>();
     final Map<String, Integer> byRun = new HashMap<>();
+    /** What came of a long frame so far, by channel. */
+    private final Map<Integer, ByteArrayOutputStream> pieces = new HashMap<>();
 
     Link(String pin, List<String> addrs) { this(pin, addrs, null); }
 
@@ -608,6 +610,9 @@ final class Connect {
         conn = new WebSocket(at, pin, this);
       }
       conn.start();
+      // A network that takes a connection and then loses what is said on it would keep this one waiting for good.
+      WebSocket c = conn;
+      loop.schedule(() -> { if (!up) lost(c, through != null ? "The computer can’t be reached through Still Cloud." : "The server can’t be reached."); }, 15, TimeUnit.SECONDS);
     }
 
     @Override public void message(WebSocket from, byte[] data) {
@@ -664,6 +669,7 @@ final class Connect {
       }
       channels.clear();
       byRun.clear();
+      pieces.clear();
       if (wasUp) {
         try {
           out.event(pin, "down", new JSONObject().put("reason", why).toString());
@@ -707,7 +713,7 @@ final class Connect {
       WebSocket c = conn;
       long before = c.heard;
       c.ping();
-      loop.schedule(() -> { if (conn == c && c.heard == before) lost(c, "The connection to the server was lost."); }, 3, TimeUnit.SECONDS);
+      loop.schedule(() -> { if (conn == c && c.heard == before) lost(c, "The connection to the server was lost."); }, 6, TimeUnit.SECONDS);
     }
 
     private void signIn() {
@@ -784,9 +790,21 @@ final class Connect {
         if (length < 0 || length > b.remaining()) return;
         byte[] payload = new byte[length];
         b.get(payload);
-        if (channel == 0) { control(type, payload); continue; }
         String run = channels.get(channel);
-        if (run == null) continue; // a frame that was on its way when the channel closed
+        if (channel != 0 && run == null) continue; // a frame that was on its way when the channel closed
+        // A long frame comes in pieces, `+`, up to one of its own type. Among those of an answer there may be events.
+        if (type == '+') {
+          pieces.computeIfAbsent(channel, k -> new ByteArrayOutputStream()).write(payload, 0, payload.length);
+          continue;
+        }
+        if (channel != 0 || type == 'p') {
+          ByteArrayOutputStream whole = pieces.remove(channel);
+          if (whole != null && type != 'c') {
+            whole.write(payload, 0, payload.length);
+            payload = whole.toByteArray();
+          }
+        }
+        if (channel == 0) { control(type, payload); continue; }
         out.frame(run, type, payload);
         if (type == 'c') {
           channels.remove(channel);
@@ -860,6 +878,7 @@ final class Connect {
       long id = ++nextId;
       pending.put(id, done);
       try {
+        if (!needsUp) args.put("parts", true); // signing in says that this end takes long frames in pieces
         String body = new JSONObject().put("id", id).put("m", method).put("a", args).toString();
         write(0, 'q', body.getBytes(StandardCharsets.UTF_8));
       } catch (JSONException e) {
@@ -870,7 +889,8 @@ final class Connect {
 
     // ---- terminals
 
-    void attach(String run, java.util.function.Consumer<Boolean> done) {
+    /** `after`: the last of what the page has of this run, in base64. It is told only what came since, where that is found. */
+    void attach(String run, String after, java.util.function.Consumer<Boolean> done) {
       Integer old = byRun.get(run);
       if (old != null) closeChannel(old);
       int ch = ++nextChannel;
@@ -881,6 +901,7 @@ final class Connect {
         // A phone asks for the end of what was printed, not all of it: a full-screen program draws again when
         // asked, and what an agent said is read from its conversation.
         args.put("run", run).put("channel", ch).put("tail", 256 << 10).put("short", true);
+        if (!after.isEmpty()) args.put("after", after);
       } catch (JSONException e) {
         done.accept(false);
         return;
@@ -900,6 +921,7 @@ final class Connect {
 
     void closeChannel(int ch) {
       channels.remove(ch);
+      pieces.remove(ch);
       if (!up) return;
       try {
         call("run.close", new JSONObject().put("channel", ch), true, (r, e) -> { });

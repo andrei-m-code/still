@@ -220,9 +220,9 @@ func (h *host) serve(ui shell, in *inbox, out *outbox) {
 		}
 		answer := func() { reply(h.call(ui, m.M, m.A)) }
 		// What goes to a server must not hold up the messages behind it.
-		switch a := arg[struct{ ID, Host string }](m.A); {
+		switch a := arg[struct{ ID, Host, After string }](m.A); {
 		case m.M == "run.attach" && a.Host != "":
-			h.remote.attach(a.Host, a.ID, func(ok bool) { out.reply(m.Epoch, m.ID, ok, "") })
+			h.remote.attach(a.Host, a.ID, a.After, func(ok bool) { out.reply(m.Epoch, m.ID, ok, "") })
 		case inOrder[m.M] && a.Host == "":
 			answer()
 		default:

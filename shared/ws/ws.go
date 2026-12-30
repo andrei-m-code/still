@@ -55,6 +55,7 @@ type Conn struct {
 	client bool // a client masks what it sends, and expects the server not to
 
 	idle time.Duration
+	pong func([]byte)
 	max  uint64 // the largest message taken, when less than MaxMessage
 
 	wmu    sync.Mutex
@@ -248,6 +249,9 @@ func (c *Conn) Read() ([]byte, error) {
 				return nil, err
 			}
 		case opPong:
+			if c.pong != nil {
+				c.pong(body)
+			}
 		case opClose:
 			c.write(opClose, body)
 			c.shut()
@@ -297,6 +301,13 @@ func (c *Conn) Write(msg []byte) error { return c.write(opBinary, msg) }
 
 // Ping asks the other side to answer, which shows that the connection still works.
 func (c *Conn) Ping() error { return c.write(opPing, nil) }
+
+// Mark is a ping with up to 125 bytes, which come back to what OnPong was given: everything written before it has
+// arrived by then.
+func (c *Conn) Mark(p []byte) error { return c.write(opPing, p) }
+
+// OnPong has fn called, by Read, with what each answer to a ping carries. Call it before the first Read.
+func (c *Conn) OnPong(fn func([]byte)) { c.pong = fn }
 
 func (c *Conn) write(op byte, body []byte) error {
 	var h [14]byte

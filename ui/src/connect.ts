@@ -127,8 +127,20 @@ export function deviceOf(host: string, me: string): 'phone' | 'computer' | undef
 export const sharedOn = (s: Session | undefined): string | undefined => s?.host ?? proj(s?.project)?.shared?.host
 
 /** The server to ask about a session and to send its messages through: the one it lives on, or for one of this computer's
- *  own that is shared, the one that shows it to the others. That one knows who wrote what, and keeps two who write apart. */
-export const through = (s: Session): string | undefined => s.host ?? (isOnline(sharedOn(s)) ? sharedOn(s) : undefined)
+ *  own that is shared, the one that shows it to the others. That one knows who wrote what, and keeps two who write apart.
+ *  The way to it leads over the internet though, and back: while that is slow, this computer does without. */
+export const through = (s: Session): string | undefined => {
+  const on = sharedOn(s)
+  return s.host ?? (isOnline(on) && (slow.get(on!) ?? 0) < Date.now() ? on : undefined)
+}
+const slow = new Map<string, number>()
+/** What a server says of a session of this computer's own, if it says so soon. */
+export function soon<T>(host: string, answer: Promise<T>): Promise<T> {
+  return new Promise((ok, fail) => {
+    const late = setTimeout(() => { slow.set(host, Date.now() + 120_000); fail(new Error('slow')) }, 2500)
+    answer.then(ok, fail).finally(() => clearTimeout(late))
+  })
+}
 
 /** Who types in a session now, if it is someone else. */
 export function typist(sid: string): string | undefined {

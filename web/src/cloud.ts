@@ -30,7 +30,7 @@ let started = false
 
 /** Asks Still Cloud which computers the account has, and which of them are on. */
 async function listing(): Promise<Listing | null> {
-  const res = await fetch('computers', { headers: { Accept: 'application/json' }, cache: 'no-store' })
+  const res = await fetch('computers', { headers: { Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15_000) })
   if (res.status === 401) { leave('/signin?next=/app/'); return null }
   if (!res.ok) throw new Error('Still Cloud can’t be reached.')
   return res.json()
@@ -120,7 +120,7 @@ async function signOut(): Promise<void> {
 
 /** Account changes go to Still Cloud itself, including while the named computer is offline. */
 async function cloudRequest(path: string, body?: object): Promise<any> {
-  const res = await fetch('/app/' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
+  const res = await fetch('/app/' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal: AbortSignal.timeout(20_000) })
   const got = await res.json()
   if (!res.ok) throw new Error(got.error || 'Still Cloud can’t be reached.')
   return got
@@ -185,7 +185,7 @@ async function answer(m: string, a: any): Promise<unknown> {
     const p = peers.get(a.host)
     if (!p?.link) throw new Error(`${p?.c.name ?? 'That computer'} is offline.`)
     const { host: _, ...args } = a
-    if (m === 'run.attach') return p.link.attach(args.id)
+    if (m === 'run.attach') return p.link.attach(args.id, args.after)
     return p.link.call(m, args)
   }
   switch (m) {
@@ -319,7 +319,7 @@ async function start(): Promise<void> {
 
   // Back at the page: whatever couldn't be reached is tried now. A phone that slept has lost what it had open, often
   // without a word, so it doesn't wait long to find out.
-  const wake = (): void => { for (const l of links()) l.check(3000); for (const p of peers.values()) p.after = 0; lookAgain() }
+  const wake = (): void => { for (const l of links()) l.check(6000); for (const p of peers.values()) p.after = 0; lookAgain() }
   addEventListener('focus', wake)
   addEventListener('online', wake)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })

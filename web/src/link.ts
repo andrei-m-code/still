@@ -25,6 +25,13 @@ interface Waiting { ok(result: any): void; fail(e: Error): void }
  *  forget who it is: it may have joined by a link, and have no password to come back with. */
 export const turnedAway = (e: unknown): boolean => (e as { code?: string }).code === 'sign_in'
 
+const joined = (parts: Uint8Array[]): Uint8Array => {
+  const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+  let at = 0
+  for (const p of parts) { all.set(p, at); at += p.length }
+  return all
+}
+
 const utf8 = new TextEncoder()
 const text = new TextDecoder()
 
@@ -39,6 +46,8 @@ export class Link {
   private pending = new Map<number, Waiting>()
   private channels = new Map<number, string>()
   private runs = new Map<string, number>()
+  /** What came of a long frame so far, by channel. */
+  private pieces = new Map<number, Uint8Array[]>()
   private dead = false
   private heard = 0
   private asked = false
@@ -97,11 +106,18 @@ export class Link {
       const channel = view.getUint32(at, true), type = String.fromCharCode(msg[at + 4]), length = view.getUint32(at + 5, true)
       at += 9
       if (length > msg.length - at) return
-      const payload = msg.subarray(at, at + length)
+      let payload = msg.subarray(at, at + length)
       at += length
-      if (channel === 0) { this.control(type, payload); continue }
       const run = this.channels.get(channel)
-      if (run === undefined) continue // on its way when the channel closed
+      if (channel && run === undefined) continue // on its way when the channel closed
+      // A long frame comes in pieces, `+`, up to one of its own type. Among those of an answer there may be events.
+      const some = this.pieces.get(channel)
+      if (type === '+') { if (some) some.push(payload); else this.pieces.set(channel, [payload]); continue }
+      if (some && (channel || type === 'p')) {
+        this.pieces.delete(channel)
+        if (type !== 'c') payload = joined([...some, payload])
+      }
+      if (run === undefined) { this.control(type, payload); continue }
       if (type === 'c') { this.channels.delete(channel); if (this.runs.get(run) === channel) this.runs.delete(run) }
       this.listener.frame(run, type, payload)
     }
@@ -152,20 +168,22 @@ export class Link {
   async enter(method: 'auth' | 'signin' | 'setup' | 'join' | 'cloud', args: object, dev: Device, device = ''): Promise<{ person: string; device: string; project?: string }> {
     const purpose = method === 'auth' || method === 'join' ? method : 'signin'
     const sig = await sign(dev, purpose, this.hello.nonce, this.hello.pin)
-    const r = await this.call(method, method === 'auth' ? { device, sig } : { ...args, key: dev.publicKey, sig })
+    const give = setTimeout(() => this.close('The server can’t be reached.'), 15_000)
+    const r = await this.call(method, { ...(method === 'auth' ? { device, sig } : { ...args, key: dev.publicKey, sig }), parts: true }).finally(() => clearTimeout(give)) // long frames may come in pieces
     this.up = true
     return r
   }
 
   // ------------------------------------------------------------ terminals
 
-  async attach(run: string): Promise<boolean> {
+  /** `after`: the last of what the page has of this run, in base64. It is told only what came since, where that is found. */
+  async attach(run: string, after?: string): Promise<boolean> {
     this.detach(run)
     const ch = ++this.last
     this.channels.set(ch, run)
     this.runs.set(run, ch)
     try {
-      await this.call('run.open', { run, channel: ch, tail: REPLAY_TAIL })
+      await this.call('run.open', { run, channel: ch, tail: REPLAY_TAIL, after })
     } catch {
       if (this.runs.get(run) === ch) { this.runs.delete(run); this.channels.delete(ch) }
       return false
@@ -185,6 +203,7 @@ export class Link {
     if (ch === undefined) return
     this.runs.delete(run)
     this.channels.delete(ch)
+    this.pieces.delete(ch)
     if (this.up) void this.call('run.close', { channel: ch }).catch(() => {})
   }
 

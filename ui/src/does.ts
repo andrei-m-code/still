@@ -9,7 +9,7 @@ import { type Model } from './agy'
 import { type Args, type Ask, type Plan, Slip, type Tool, describeBy, teachTools } from './ask'
 import { boot, mobile, rpc } from './bridge'
 import { insideRepo, readStatus, uncommitted } from './changes'
-import { type CloudComputer, cloudHere, cloudNow, cloudShared, followCloud, hereName, isOnline, pauseProject, renameComputer, renameHere, shareHere, shareThis, sharedOn, through, typist, whereabouts } from './connect'
+import { type CloudComputer, cloudHere, cloudNow, cloudShared, followCloud, hereName, isOnline, pauseProject, renameComputer, renameHere, shareHere, shareThis, sharedOn, typist, whereabouts } from './connect'
 import { locale } from './lang'
 import { currentView } from './layout'
 import { readMenu } from './menu'
@@ -140,19 +140,19 @@ async function once(sid: string, words: string): Promise<string> {
     if (there == null) return tr('It isn’t ready for a message.')
     if (there) return tr('There is unsent text in its terminal.')
   }
-  const other = typist(sid), host = isAgent(s.kind) ? through(s) : undefined, busy = (id: string) => tr('{name} is typing there.', { name: person(sharedOn(s), id) })
+  const other = typist(sid), host = isAgent(s.kind) ? s.host : undefined, busy = (id: string) => tr('{name} is typing there.', { name: person(sharedOn(s), id) })
   if (other) return busy(other)
   if (host) try {
     const a = await rpc<{ held?: string }>('session.say', { host, session: sid, run: run.id, text: words })
     if (a.held) return busy(a.held)
     r.turn = true
     return ''
-  } catch (e) { if (s.host && !/doesn.t know/.test(String((e as { said?: string }).said))) throw e }
+  } catch (e) { if (!/doesn.t know/.test(String((e as { said?: string }).said))) throw e }
   t.term.paste(words)
   await sleep(150)
   t.term.input('\r', true)
-  const on = s.host ? undefined : through(s)
-  if (on && isAgent(s.kind)) void rpc('session.said', { host: on, session: sid, run: run.id, text: words }).catch(() => {})
+  const on = s.host ? undefined : sharedOn(s)
+  if (on && isOnline(on) && isAgent(s.kind)) void rpc('session.said', { host: on, session: sid, run: run.id, text: words }).catch(() => {})
   r.turn = true
   return ''
 }

@@ -129,7 +129,8 @@ final class Bridge implements Connect.Output {
         break;
       case 'R':
       case 'T':
-        call("replay", id, "\"" + Base64.getEncoder().encodeToString(p) + "\"," + (type == 'T'));
+      case 'S':
+        call("replay", id, "\"" + Base64.getEncoder().encodeToString(p) + "\"," + (type == 'T') + "," + (type == 'S'));
         break;
       case 'r':
         if (p.length >= 4) call("size", id, ((p[0] & 0xff) | (p[1] & 0xff) << 8) + "," + ((p[2] & 0xff) | (p[3] & 0xff) << 8));

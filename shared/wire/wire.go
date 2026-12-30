@@ -43,11 +43,20 @@ const (
 	// ReplayTail is a replay the server cut short for a program that holds the whole screen: the client asks
 	// the program to draw again, with a Nudge, and shows the terminal once it has.
 	ReplayTail = 'T'
-	Output     = 'o' // worker: bytes
-	Hook       = 'e' // worker: an agent's event, json. Clients may not send it
-	Exit       = 'x' // worker: "code sig"
-	Closed     = 'c' // server: the channel is gone. The payload says why: ended, behind or denied
+	// ReplaySince is a replay without what the client had before its connection went (run.open's after): records
+	// that go on where it stopped.
+	ReplaySince = 'S'
+	Output      = 'o' // worker: bytes
+	Hook        = 'e' // worker: an agent's event, json. Clients may not send it
+	Exit        = 'x' // worker: "code sig"
+	Closed      = 'c' // server: the channel is gone. The payload says why: ended, behind or denied
 )
+
+// Part is a piece of a long frame, for a client that takes them (it says so as it signs in, with parts): the pieces and
+// the first frame of another type after them on that channel are one, of that type, with their payloads in a row. On
+// the control channel only answers come in pieces, and events pass between them. So on a slow line a long answer
+// holds up neither a key's echo nor the signs that the connection stands.
+const Part = '+'
 
 // Frame is one unit on a connection.
 type Frame struct {
@@ -85,6 +94,29 @@ func Each(msg []byte, fn func(Frame) error) error {
 		msg = msg[HeaderLen+int(n):]
 	}
 	return nil
+}
+
+// Joiner puts frames that came in pieces together again. The zero value is ready to use.
+type Joiner struct{ held map[uint32][]byte }
+
+// Join takes the next frame of a connection. It reports false for a piece, which it keeps, and otherwise returns the
+// whole frame. A channel that is closed in the middle of one never gets the rest.
+func (j *Joiner) Join(f Frame) (Frame, bool) {
+	held, some := j.held[f.Channel]
+	if f.Type == Part {
+		if j.held == nil {
+			j.held = map[uint32][]byte{}
+		}
+		j.held[f.Channel] = append(held, f.Payload...)
+		return f, false
+	}
+	if some && (f.Channel != Control || f.Type == Reply) {
+		delete(j.held, f.Channel)
+		if f.Type != Closed {
+			f.Payload = append(held, f.Payload...)
+		}
+	}
+	return f, true
 }
 
 // Req is a request. Method names are the ones Still's page already uses for its own Mac.

@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -348,5 +350,42 @@ func TestEnvironment(t *testing.T) {
 	}
 	if e.Which("sh") == "" || e.Which("no-such-program-here") != "" || e.Which("../bin/sh") != "" {
 		t.Error("Which is wrong")
+	}
+}
+
+func TestSinceGoesOnWhereTheClientStopped(t *testing.T) {
+	text := func(from, to int) (b []byte) {
+		for i := from; i < to; i++ {
+			b = fmt.Appendf(b, "line %d\r\n", i)
+		}
+		return b
+	}
+	first, second, third := text(0, 100), text(100, 200), text(200, 300)
+	size := record('r', Size(120, 40))
+	replay := slices.Concat(record('r', Size(80, 24)), record('o', first), record('o', second), size, record('o', third))
+
+	// It stopped within a record, wherever the pieces it got were cut.
+	out, ok := Since(replay, slices.Concat(first, second[:50])[len(first)-200:])
+	if want := slices.Concat(record('o', second[50:]), size, record('o', third)); !ok || !bytes.Equal(out, want) {
+		t.Fatalf("within a record: %v, %q", ok, out)
+	}
+	if out, ok = Since(replay, second[len(second)-200:]); !ok || !bytes.Equal(out, slices.Concat(size, record('o', third))) {
+		t.Fatalf("at the end of a record: %v, %q", ok, out)
+	}
+	if out, ok = Since(replay, third[len(third)-200:]); !ok || len(out) != 0 {
+		t.Fatalf("with nothing missed: %v, %q", ok, out)
+	}
+	if _, ok = Since(replay, bytes.Repeat([]byte("gone "), 40)); ok {
+		t.Error("found what isn't there")
+	}
+	if _, ok = Since(replay, third[len(third)-10:]); ok {
+		t.Error("a few bytes were enough")
+	}
+	twice := slices.Concat(replay, record('o', third))
+	if _, ok = Since(twice, third[:200]); ok {
+		t.Error("took one of two places")
+	}
+	if out, ok = Since(replay[:len(replay)-3], second[:200]); !ok || !bytes.Equal(out, slices.Concat(record('o', second[200:]), size)) {
+		t.Errorf("a torn last record: %v, %q", ok, out)
 	}
 }

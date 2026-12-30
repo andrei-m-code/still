@@ -198,14 +198,14 @@ final class Runs {
   }
 
   /// A frame of a run on a server, as Connect receives it. It reaches the page the way a local run's does, with
-  /// two more: `T`, a replay the server cut to its end, and `c`, the channel closed and why. And `r`: the
-  /// terminal has a new size, which someone else's window set.
+  /// three more: `T`, a replay the server cut to its end, `S`, one of what came since the connection was lost, and
+  /// `c`, the channel closed and why. And `r`: the terminal has a new size, which someone else's window set.
   func remote(_ id: String, _ type: UInt8, _ p: Data) {
     let text = { lit(String(decoding: p, as: UTF8.self)) }
     switch type {
     case UInt8(ascii: "o"): push(.data(id, p))
     case UInt8(ascii: "I"): push(.js("__still.info(\(lit(id)),\(text()))"))
-    case UInt8(ascii: "R"), UInt8(ascii: "T"): push(.js("__still.replay(\(lit(id)),\"\(p.base64EncodedString())\",\(type == UInt8(ascii: "T")))"))
+    case UInt8(ascii: "R"), UInt8(ascii: "T"), UInt8(ascii: "S"): push(.js("__still.replay(\(lit(id)),\"\(p.base64EncodedString())\",\(type == UInt8(ascii: "T")),\(type == UInt8(ascii: "S")))"))
     case UInt8(ascii: "r"): if p.count >= 4 { push(.js("__still.size(\(lit(id)),\(Int(p[p.startIndex]) | Int(p[p.startIndex + 1]) << 8),\(Int(p[p.startIndex + 2]) | Int(p[p.startIndex + 3]) << 8))")) }
     case UInt8(ascii: "e"): push(.js("__still.ev(\(lit(id)),\(text()))"))
     case UInt8(ascii: "x"): push(.js("__still.exit(\(lit(id)),\(text()))"))

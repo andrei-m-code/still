@@ -216,7 +216,7 @@ async function answer(m: string, a: any): Promise<unknown> {
   if (a.host) {
     if (a.host !== pin) throw new Error('This page is only for the server that served it.')
     const { host: _, ...args } = a
-    if (m === 'run.attach') return link.attach(args.id)
+    if (m === 'run.attach') return link.attach(args.id, args.after)
     return link.call(m, args)
   }
   switch (m) {

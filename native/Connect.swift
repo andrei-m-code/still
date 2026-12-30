@@ -368,7 +368,7 @@ final class Connect {
     case "run.attach":
       let run = a["id"] as? String ?? ""
       byRun[run] = l
-      l.attach(run) { ok in reply(ok) }
+      l.attach(run, after: a["after"] as? String ?? "") { ok in reply(ok) }
     default:
       l.call(m, args) { r, e in if let e { fail(e) } else { reply(r ?? NSNull()) } }
     }
@@ -479,6 +479,7 @@ private final class Link {
   private var retry: DispatchWorkItem?
   private var pings: DispatchSourceTimer?
   private var unanswered = 0
+  private var heard = 0  // messages, of this connection or one before
 
   private var nextID: UInt64 = 0
   private var pending: [UInt64: (Any?, String?) -> Void] = [:]
@@ -488,6 +489,7 @@ private final class Link {
   private var nextChannel: UInt32 = 0
   private var channels: [UInt32: String] = [:]
   private var byRun: [String: UInt32] = [:]
+  private var pieces: [UInt32: Data] = [:]  // what came of a long frame so far, by channel
 
   init(_ owner: Connect, pin: String, addrs: [String], through: (url: URL, token: String)? = nil) {
     self.owner = owner
@@ -580,6 +582,10 @@ private final class Link {
       }
     }
     c.start(queue: .main)
+    // A network that takes a connection and then loses what is said on it would keep this one waiting for good.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self, weak c] in
+      if let self, let c, !self.up { self.lost(c, self.through != nil ? "The computer can’t be reached through Still Cloud." : "The server can’t be reached.") }
+    }
   }
 
   private func words(_ e: NWError) -> String {
@@ -592,6 +598,7 @@ private final class Link {
     c.receiveMessage { [weak self, weak c] data, ctx, _, error in
       guard let self, let c, self.conn === c else { return }
       self.unanswered = 0  // whatever comes shows that it stands
+      self.heard += 1
       if let data, !data.isEmpty { self.message(data) }
       if error != nil { self.lost(c, "The connection to the server was lost."); return }
       if let m = ctx?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata, m.opcode == .close {
@@ -620,6 +627,7 @@ private final class Link {
     for run in channels.values { owner.frame?(run, UInt8(ascii: "c"), Data("offline".utf8)); owner.gone(run, from: self) }
     channels = [:]
     byRun = [:]
+    pieces = [:]
     if wasUp { owner.event?(pin, "down", Link.json(["reason": why])) }
     if !closing, !wasGreeted, trying + 1 < route().count { trying += 1; dial(); return }  // the next address may be the one that works from here
     let gs = onGreeted, us = onUp
@@ -722,12 +730,13 @@ private final class Link {
       return
     }
     guard up else { return }
-    var answered = false
+    // On a slow line the answer waits behind what is on its way already, and that shows as well that it stands.
+    let before = heard
     let m = NWProtocolWebSocket.Metadata(opcode: .ping)
-    m.setPongHandler(.main) { err in if err == nil { answered = true } }
+    m.setPongHandler(.main) { [weak self] err in if err == nil { self?.heard += 1 } }
     c.send(content: Data(), contentContext: .init(identifier: "wake", metadata: [m]), isComplete: true, completion: .idempotent)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak c] in
-      if let self, let c, !answered { self.lost(c, "The connection to the server was lost.") }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self, weak c] in
+      if let self, let c, self.heard == before { self.lost(c, "The connection to the server was lost.") }
     }
   }
 
@@ -749,10 +758,17 @@ private final class Link {
     while d.endIndex - off >= 9 {
       let channel = d.le32(at: off), type = d[off + 4], len = Int(d.le32(at: off + 5))
       guard d.endIndex - off - 9 >= len else { return }
-      let payload = d.subdata(in: (off + 9)..<(off + 9 + len))
+      var payload = d.subdata(in: (off + 9)..<(off + 9 + len))
       off += 9 + len
-      if channel == 0 { control(type, payload); continue }
-      guard let run = channels[channel] else { continue }  // a frame that was on its way when the channel closed
+      let run = channels[channel]
+      if channel != 0, run == nil { continue }  // a frame that was on its way when the channel closed
+      // A long frame comes in pieces, `+`, up to one of its own type. Among those of an answer there may be events.
+      if type == UInt8(ascii: "+") { pieces[channel, default: Data()].append(payload); continue }
+      if channel != 0 || type == UInt8(ascii: "p"), var whole = pieces.removeValue(forKey: channel), type != UInt8(ascii: "c") {
+        whole.append(payload)
+        payload = whole
+      }
+      guard let run else { control(type, payload); continue }
       owner.frame?(run, type, payload)
       if type == UInt8(ascii: "c") {
         channels[channel] = nil
@@ -808,6 +824,8 @@ private final class Link {
     guard conn != nil, greeted, up || !signedIn else { done(nil, "Not connected to \(hello["name"] as? String ?? "the server")."); return }
     nextID += 1
     pending[nextID] = done
+    var a = a
+    if !signedIn { a["parts"] = true }  // signing in says that this end takes long frames in pieces
     let body: [String: Any] = ["id": nextID, "m": m, "a": a]
     guard let d = try? JSONSerialization.data(withJSONObject: body) else { pending[nextID] = nil; done(nil, "Bad request"); return }
     write(0, UInt8(ascii: "q"), d)
@@ -815,7 +833,8 @@ private final class Link {
 
   // MARK: terminals
 
-  func attach(_ run: String, _ done: @escaping (Bool) -> Void) {
+  /// `after`: the last of what the page has of this run, in base64. It is told only what came since, where that is found.
+  func attach(_ run: String, after: String, _ done: @escaping (Bool) -> Void) {
     if let old = byRun[run] { close(channel: old) }
     nextChannel += 1
     let ch = nextChannel
@@ -826,6 +845,7 @@ private final class Link {
 #if os(iOS)
     open["short"] = true // a phone asks for the end of any program's output, not all of it
 #endif
+    if !after.isEmpty { open["after"] = after }
     call("run.open", open) { [weak self] r, _ in
       guard let self else { done(false); return }
       guard r != nil, self.channels[ch] == run else {
@@ -849,6 +869,7 @@ private final class Link {
 
   private func close(channel ch: UInt32) {
     channels[ch] = nil
+    pieces[ch] = nil
     if up { call("run.close", ["channel": ch]) { _, _ in } }
   }
 

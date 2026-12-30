@@ -118,14 +118,19 @@ abstract class Base implements DocView {
     if (this.find && this.find.parentElement !== parent) parent.append(this.find) // the find bar sits beside the view
     if (!this.loaded) { this.loaded = true; void this.load() }
     clearInterval(this.poll)
-    this.poll = window.setInterval(() => { if (document.hasFocus()) this.tick() }, 3000)
+    this.poll = window.setInterval(() => {
+      if (this.looking || !document.hasFocus()) return
+      this.looking = true
+      void Promise.resolve(this.tick()).finally(() => { this.looking = false })
+    }, 3000)
   }
   unmount(): void { clearInterval(this.poll); this.el.remove(); this.find?.remove() }
   focus(): void { this.el.focus({ preventScroll: true }) }
   dispose(): void { this.unmount() }
   refresh(): void { void this.load() }
-  /** Every 3 s while it shows and Still is in front. */
-  protected tick(): void { this.refresh() }
+  /** Every 3 s while it shows and Still is in front. On a slow line the look before may still be on its way. */
+  protected tick(): void | Promise<void> { return this.load() }
+  private looking = false
   protected setBanner(text: string | null, warn = false, actions: HTMLElement[] = []): void {
     this.banner?.remove()
     this.banner = undefined
@@ -433,7 +438,7 @@ class DiffView extends Base {
    *  often from a server, where it is a download each time. */
   protected async tick(): Promise<void> {
     const late = !LIVE.includes(this.kind) || Date.now() - this.readAt > (hostOf(this.root) ? 30_000 : 10_000) // a commit is read once
-    if (late || (this.kind !== 'staged' && await this.onDisk() !== this.stamp)) void this.load()
+    if (late || (this.kind !== 'staged' && await this.onDisk() !== this.stamp)) await this.load()
   }
   async load(): Promise<void> {
     const rt = rootById(this.root)?.root
