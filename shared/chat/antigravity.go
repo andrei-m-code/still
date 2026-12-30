@@ -154,6 +154,7 @@ func agyCall(c map[string]any, id string) map[string]any {
 		name = "TaskStop"
 	}
 	e["n"] = name
+	ran(e, text(args["CommandLine"]))
 	switch name {
 	case "Edit":
 		was, is := text(args["Target"]), text(args["Replacement"])

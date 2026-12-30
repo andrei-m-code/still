@@ -149,6 +149,7 @@ func Read(path string, from, tail int) map[string]any {
 					name = "Tool"
 				}
 				e := map[string]any{"r": "tool", "n": name, "a": toolArg(input), "id": text(b["id"])}
+				ran(e, text(input["command"]))
 				was, is := change(input)
 				if was != "" {
 					e["was"] = cut(was, 2000)
@@ -352,6 +353,14 @@ func toolArg(input map[string]any) string {
 		return cut(text(object(q)["question"]), 240)
 	}
 	return ""
+}
+
+// ran keeps the whole of a command that names an agent, which may start one: what the page shows of it is a line, or
+// what it was said to be for.
+func ran(e map[string]any, command string) {
+	if strings.Contains(command, "claude") || strings.Contains(command, "codex") || strings.Contains(command, "agy") {
+		e["run"] = cut(command, 12000)
+	}
 }
 
 // ask adds what a call puts to its reader: questions, a plan to approve, or a list of tasks.

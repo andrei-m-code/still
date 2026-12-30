@@ -1,5 +1,5 @@
 // Checks what is made of the processes below an agent (`readBelow`): which are agents, under whom they stand, and which
-// are the commands Antigravity left running. A process here is its id, the one it is under, and its words; `*` before
+// are the commands Antigravity left running, and which agents a command line starts (`startsIn`). A process here is its id, the one it is under, and its words; `*` before
 // them says that it has a terminal to itself.
 import { join } from 'node:path'
 import { build } from 'esbuild'
@@ -7,7 +7,7 @@ import { build } from 'esbuild'
 const root = join(import.meta.dirname, '..')
 const alone = { name: 'alone', setup: b => { b.onResolve({ filter: /^\.\/(store|bridge)$/ }, a => ({ path: a.path, namespace: 'none' })); b.onLoad({ filter: /./, namespace: 'none' }, () => ({ contents: 'module.exports = { mobile: true }' })) } }
 const { outputFiles: [out] } = await build({ entryPoints: [join(root, 'ui/src/below.ts')], bundle: true, write: false, format: 'esm', logLevel: 'error', plugins: [alone] })
-const { readBelow } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
+const { readBelow, startsIn } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
 
 const mcp = [2, 1, 'node', './mcp-servers/mail/index.js']
 const cases = [
@@ -24,6 +24,10 @@ const cases = [
   ['one of its own kind', 'claude', 0, [[1, 0, 'claude', '--name', 'Main'], [3, 1, 'claude', '-p', 'count the files']], ['3<0 claude: count the files']],
   ['agents that only serve', 'claude', 0, [[1, 0, 'claude'], [2, 1, 'codex', 'mcp-server'], [3, 1, 'claude', '--claude-in-chrome-mcp'], [4, 1, 'codex', 'app-server'], [5, 1, 'codex', '--version'], [6, 1, 'vim', 'codex']], []],
   ['a flag that is no such thing', 'claude', 0, [[1, 0, 'claude'], [2, 1, 'agy', '--sandbox', '-p', 'look around'], [3, 1, 'claude', '--mcp-config', 'x.json', '-p', 'look too']], ['2<0 agy: look around', '3<0 claude: look too']],
+  ['in the sandbox of one that only serves', 'claude', 0, [[1, 0, 'claude'], [2, 1, 'codex', '-c', 'a="b c"', 'sandbox', '--', 'claude', '-p', 'x'], [3, 2, 'claude', '-p', 'read it all']], ['3<0 claude: read it all']],
+  ['serving, after settings', 'codex', 0, [[1, 0, 'codex', 'resume', 'x'], [2, 1, 'codex', '-c', 'features.code_mode_host=true', 'app-server'], [3, 1, 'codex', '--enable', 'x', 'exec-server'], [4, 1, 'claude', 'bg-pty-host', '--', 'x'], [5, 1, 'claude', 'daemon', 'run']], []],
+  ['asked by a file', 'claude', 0, [[1, 0, 'claude'], [2, 1, '/bin/zsh', '-c', 'x'], [3, 2, '/A/CodexCLI.app/Contents/MacOS/codex', 'exec', '-s', 'read-only', '-c', 'model_reasoning_effort=high', '-']], ['3<0 codex: ']],
+  ['named by a version, or by a kind of computer', 'agy', 0, [[1, 0, 'agy'], [2, 1, '/u/.local/share/claude/versions/2.1.358', '-p', 'one two'], [3, 1, 'node', '--no-warnings', '/n/@anthropic-ai/claude-code/cli.js', '-p', 'three four'], [4, 1, '/n/codex-aarch64-apple-darwin', 'exec', 'five six'], [5, 1, '/x/2.1.358', 'a b']], ['2<0 claude: one two', '3<0 claude: three four', '4<0 codex: five six']],
   ['gone', 'claude', 0, [], []],
 ]
 let bad = 0
@@ -31,5 +35,13 @@ for (const [name, kind, commands, list, want] of cases) {
   const got = readBelow(kind, list.map(([pid, up, first, ...rest]) => ({ pid, up, own: first[0] === '*', argv: [first.replace(/^\*/, ''), ...rest] })), commands).map(f => `${f.pid}<${f.up} ${f.by ? f.by + ':' : '$'} ${f.label}`)
   if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.error(`${name}\n  read ${JSON.stringify(got)}\n  not  ${JSON.stringify(want)}`) }
 }
+const lines = [
+  ['codex exec "fix it"', 'codex'], ['cd x && agy --sandbox -p "$(cat brief.md)" > out', 'agy'], ['claude --tools "" -p \'one\ntwo\'', 'claude'],
+  ["claude -p << 'EOF'\nask codex exec about agy -p\nEOF", 'claude'], ['CX=/A/bin/codex\n( "$CX" exec -C "$PWD" - < b.md ) & ( cd run && time agy -p "x" ) & wait', 'codex agy'],
+  ['/A/bin/codex -c a=b -m x exec -', 'codex'], ["zsh -lc 'claude -p hello'", 'claude'], ['echo "$(claude -p hi)"', 'claude'], ['timeout 60 npx codex exec x', 'codex'],
+  ['claude --version; agy --help | head', ''], ['codex exec --help', ''], ['which codex claude', ''], ['grep -n "claude -p" x.md', ''], ['git commit -m "Run codex exec; then agy -p"', ''],
+  ["python3 - <<'E'\nos.system('claude -p x')\nE", ''], ['# claude -p x\nls ~/.claude/projects', ''], ['codex mcp-server', ''], ['ps ax | grep codex', ''],
+]
+for (const [text, want] of lines) if (startsIn(text).join(' ') !== want) { bad++; console.error(`${text}\n  starts ${startsIn(text)}\n  not    ${want}`) }
 if (bad) process.exit(1)
-console.log(`${cases.length} process trees`)
+console.log(`${cases.length} process trees, ${lines.length} command lines`)

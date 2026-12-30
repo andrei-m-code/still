@@ -1337,6 +1337,8 @@ button.talk-ref:hover { background: var(--press); }
 .m-agent > button i svg { width: 14px; height: 14px; }
 .m-agent[data-state=done] > button i { color: var(--ok); }
 .m-agent[data-state=failed] > button i { color: var(--danger); }
+/* whose it is, as in the Sessions list; an agent that a command starts keeps its colors there too */
+.m-agent > button svg.kind { flex: none; width: 14px; height: 14px; }
 .m-agent > button b { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
 .m-agent > button small { flex: none; margin-left: auto; font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; }
 .m-agent > button .i-chev { flex: none; width: 11px; height: 11px; color: var(--text3); transition: transform .18s var(--ease); }
@@ -1515,6 +1517,7 @@ button.talk-ref:hover { background: var(--press); }
 .reader .m-did.open { margin-bottom: 6px; }
 .reader .m-did-line { gap: 9px; font-size: 12.5px; line-height: 21px; }
 .reader .m-did-line svg.i { color: var(--text3); }
+.m-did-line svg.i.i-codex, .reader .m-did-line svg.i.i-codex { color: var(--text); }
 .reader .m-did-line b { font-weight: 500; color: var(--text2); }
 .reader .m-did-line span { font-size: 11.5px; line-height: 21px; }
 .reader .m-did-line em { display: inline; flex: none; font: 500 11px/21px var(--mono); font-variant-numeric: tabular-nums; }

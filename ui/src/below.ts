@@ -9,15 +9,59 @@ export interface Proc { pid: number; up: number; /** It has a terminal to itself
 export interface Found { pid: number; up: number; kind: 'agent' | 'shell'; by?: Agent; label: string; detail: string }
 
 const base = (p = ''): string => (p.split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|ps1|[cm]?js)$/i, '').toLowerCase()
-const RUNS = /^(node|bun|deno|sh|bash|zsh|dash)$/
+const RUNS = /^(sh|bash|zsh|dash)$/, JS = /^(node|bun|deno)$/
 /** What an agent's program also does without being an agent at work: serving tools or an app, or answering a question. */
-const ASIDE = /^(mcp|[a-z]+-server|server|serve|acp|daemon|remote-control|login|logout|update|usage|models|sandbox|version|help)$|^--?([\w-]+-)?(mcp|version|help)$/
+const ASIDE = /^(mcp|[a-z]+-server|server|serve|acp|daemon|remote-control|login|logout|update|usage|models|sandbox|version|help|bg-[a-z-]+)$|^--?([\w-]+-)?(mcp|version|help)$/
+
+/** Whose program this is. Claude's is a file named by its version where it starts itself, and a script of its package
+ *  elsewhere; Codex's may have the kind of computer in its name. */
+function maker(path = ''): Agent | null {
+  const name = base(path)
+  if (name === 'claude' || name === 'codex' || name === 'agy') return name
+  if (name === 'claude-code' || /[\\/]claude[\\/]versions[\\/][\d.]+$/.test(path) || (name === 'cli' && /[\\/]claude-code[\\/]/.test(path))) return 'claude'
+  return /^codex-(aarch64|arm64|x86_64|x64)\b/.test(name) ? 'codex' : null
+}
 
 /** The agent a program is, if it is one, and what it was given. */
 export function agentIn(argv: string[]): { by: Agent; args: string[] } | null {
-  const at = RUNS.test(base(argv[0])) && argv[1] && !argv[1].startsWith('-') ? 1 : 0, name = base(argv[at])
-  const by = name === 'claude' || name === 'codex' || name === 'agy' ? name : name === 'cli' && /[\\/]claude-code[\\/]/.test(argv[at]) ? 'claude' : null
+  const first = base(argv[0]), script = argv.findIndex((a, i) => i > 0 && !a.startsWith('-'))
+  const at = (JS.test(first) && script > 0) || (RUNS.test(first) && script === 1) ? script : 0, by = maker(argv[at])
   return by && { by, args: argv.slice(at + 1) }
+}
+
+/** What an agent was told to be: its first word, for Codex after the settings it takes in front of it. */
+function role(by: Agent, args: string[]): string {
+  if (by !== 'codex') return args[0] ?? ''
+  for (let i = 0; i < args.length; i++) {
+    if (/^(-[cmspPCai]|--(config|model|sandbox|profile|permission-profile|cd|ask-for-approval|image|add-dir|enable|disable))$/.test(args[i])) i++
+    else if (!args[i].startsWith('-') || ASIDE.test(args[i])) return args[i]
+  }
+  return ''
+}
+
+/** The agents that a command line sets to work, as far as its words tell. Asking one for its version, or for help, sets
+ *  none to work. */
+export function startsIn(text: string): Agent[] {
+  const out = new Set<Agent>(), vars = new Map<string, string>()
+  const inner = (t: string) => { for (const a of startsIn(t)) out.add(a) }
+  let t = text.replace(/\\\r?\n/g, ' ').replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?(?:\n\s*\2(?=\s|$)|$)/g, '$3\n') // what a command is fed isn't one
+  for (const [, name, value] of t.matchAll(/(?:^|[\s;&(])(\w+)=("[^"\n]*"|'[^'\n]*'|[^\s;&|)]*)/g)) {
+    const by = maker(value.replace(/^["']|["']$/g, ''))
+    if (by) vars.set(name, by)
+  }
+  t = t.replace(/"\$\{?(\w+)\}?"|\$\{?(\w+)\}?/g, (all, a, b) => vars.get(a ?? b) ?? all)
+  for (const m of t.matchAll(/\b(?:ba|z|da)?sh\s+-\w*c\s+(?:'([^']*)'|"((?:\\.|[^"\\])*)")/g)) inner(m[1] ?? m[2])
+  t = t.replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|(^|\s)#[^\n]*/g, (_, one, two, gap) => {
+    if (gap !== undefined) return ' '
+    if (two?.includes('$(')) inner(two.slice(two.indexOf('$(')))
+    return maker(one ?? two) ?? '""'
+  })
+  for (const part of t.replace(/\d?>&\d?/g, ' ').split(/[;&|\n(){}`]|\b(?:do|then|else)\s/)) {
+    const words = part.trim().replace(/^(?:(?:\w+=\S*|time|nohup|exec|command|env|sudo|caffeinate(?: -\w+)*|npx(?: -\S+)*|timeout(?: -\S+)* \S+|nice(?: -n)?(?: -?\d+)?|!)\s+)+/, '').split(/\s+/)
+    const by = maker(words[0]), args = words.slice(1)
+    if (by && !args.some(a => /^(-h|--help|--version)$/.test(a)) && (by === 'codex' ? /^(exec|e|review)$/.test(role(by, args)) : args.some(a => /^(-p|--print|--prompt)(=|$)/.test(a)))) out.add(by)
+  }
+  return [...out]
 }
 
 /** What it was asked, where that stands among its arguments: the longest of several words. */
@@ -45,7 +89,7 @@ export function readBelow(kind: Kind, list: Proc[], commands = 0): Found[] {
       // An installed agent is often a small program that starts the real one with the same words.
       if (a && up === 0 && !self && a.by === kind) { self = a; top = p.pid; agents(p.pid, 0, a); continue }
       if (!a || (of && a.by === of.by && same(a.args, of.args))) { agents(p.pid, up, of); continue }
-      if (a.args[0] && ASIDE.test(a.args[0])) continue
+      if (ASIDE.test(role(a.by, a.args))) { agents(p.pid, up, of); continue } // what runs in Codex's sandbox may be one
       out.push({ pid: p.pid, up, kind: 'agent', by: a.by, label: line(asked(a.args)), detail: line([a.by, ...a.args].join(' '), 400) })
       agents(p.pid, p.pid, a)
     }

@@ -84,7 +84,11 @@ func codexItem(item map[string]any, entry func(map[string]any)) {
 		}
 	}
 	did := func(name, arg, out string, failed bool) {
-		entry(map[string]any{"r": "tool", "n": name, "a": firstLine(arg), "id": id})
+		e := map[string]any{"r": "tool", "n": name, "a": firstLine(arg), "id": id}
+		if name == "Bash" {
+			ran(e, arg)
+		}
+		entry(e)
 		entry(map[string]any{"r": "res", "t": cut(strings.TrimSpace(out), 600), "err": failed, "id": id})
 	}
 	status := text(item["status"])

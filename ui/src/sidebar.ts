@@ -30,6 +30,7 @@ import {
   type Agent, type BgTask, type Device, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, agentName, cv, devices, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, runningTasks, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
   isAdmin,
 } from './store'
+import { startsIn } from './below'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, morph, popup, prompt, setKids, timeAgo, toast } from './ui'
 import { openSettings } from './settings'
 import { dropDocs } from './views'
@@ -668,7 +669,7 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
     return row
   }
   const st = statusText(s)
-  const tasks = nest ? [] : runningTasks(s)
+  const tasks = nest ? [] : tasksOf(s)
   const open = s.tasksOpen === true
   // The name, then at the right what it is doing, which is where it asks for you too.
   row.append(...named, st ? h('span', { class: acts && !left ? 'meta hide-on-hover' : 'meta' }, st) : '', left ? '' : acts)
@@ -699,27 +700,40 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
 
 // Background shells and subagents under their Claude session, while they run. Finished ones leave the list.
 function taskRows(s: Session): HTMLElement | null {
-  const running = runningTasks(s)
+  const running = tasksOf(s)
   if (!running.length || s.tasksOpen !== true) return null
-  // What another agent started stands under it. One that Claude runs in a background shell is that shell's.
-  const upOf = (t: BgTask) => running.find(x => x.id === t.up) ?? (t.by && !t.up ? running.find(x => x.kind === 'shell' && !x.id.startsWith('p') && new RegExp(`\\b${t.by}\\b`).test(x.detail ?? '')) : undefined)
+  const upOf = (t: BgTask) => running.find(x => x.id === t.up)
   const under = (up: BgTask | undefined, deep: number): HTMLElement[] => running.filter(t => upOf(t) === up).flatMap(t => [taskRow(s, t, deep), ...under(t, deep + 1)])
   return h('div', { class: 'tasks' }, under(undefined, 0))
 }
 
+/** A session's background tasks as they show. An agent that Claude runs in a background shell is that shell's; a shell
+ *  that runs just one is that agent, by what the shell was said to be for, and with its output. */
+function tasksOf(s: Session): BgTask[] {
+  let out = runningTasks(s)
+  for (const sh of out.filter(t => t.kind === 'shell' && !t.by && t.detail)) {
+    const by = startsIn(sh.detail!), in_ = out.filter(t => t.by && !t.up && !t.out && by.includes(t.by))
+    if (in_.length === 1 && by.length === 1) out = out.filter(t => t !== sh).map(t => t === in_[0] ? { ...t, label: t.label || sh.label, detail: sh.detail, out: sh.out, started: sh.started } : t)
+    else if (in_.length) out = out.map(t => in_.includes(t) ? { ...t, up: sh.id } : t)
+  }
+  return out
+}
+
 function taskRow(s: Session, t: BgTask, deep = 0): HTMLElement {
-  const chat = t.kind === 'agent' // it has the ring; a shell is listed only while it runs, and needs no word for it
+  const by = t.by ?? (t.kind === 'agent' && isAgent(s.kind) ? s.kind : undefined) // whose it is always shows: a session's own subagents are its agent's
+  const chat = t.kind === 'agent' && !t.by // a subagent, whose conversation can be read; of another agent there is what it prints
+  const busy = t.kind === 'agent' // it has the ring; a shell is listed only while it runs, and needs no word for it
   const when = new Date(t.started).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
   const title = [
     t.label, t.detail && t.detail !== t.label ? t.detail : '',
-    `${t.by ? agentName(t.by) : chat ? tr('Subagent') : tr('Background shell')} · ${tr('started {when}', { when })}`,
+    `${[by && agentName(by), t.by ? '' : chat ? tr('Subagent') : tr('Background shell')].filter(Boolean).join(' · ')} · ${tr('started {when}', { when })}`,
   ].filter(Boolean).join('\n')
   const showOutput = () => {
     if (s.host && chat && t.out) openView({ t: 'f', root: '/', path: t.id, name: t.label, chat: true, of: s.id })
     else if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat: chat || undefined, of: s.host && s.id })
   }
   const row = h('div', { class: 'row task', title, style: deep ? `--deep: ${Math.min(deep, 5)}` : undefined },
-    icon('elbow'), t.by ? icon(kindIcon(t.by), 'kind') : null, h('span', { class: 'name' }, t.label || (t.by ? agentName(t.by) : '')), chat ? h('span', { class: 'meta' }, h('span', { class: 'spinner', title: tr('Working') })) : null)
+    icon('elbow'), by ? icon(kindIcon(by), 'kind') : null, h('span', { class: 'name' }, t.label || (by ? agentName(by) : '')), busy ? h('span', { class: 'meta' }, h('span', { class: 'spinner', title: tr('Working') })) : null)
   row.addEventListener('click', () => { if (t.out) showOutput(); else openFromList(s.id) })
   row.addEventListener('contextmenu', e => {
     e.preventDefault()

@@ -133,6 +133,7 @@ enum Chat {
           continue
         }
         var e: Record = ["r": "tool", "n": name.isEmpty ? "Tool" : name, "a": toolArg(input), "id": id]
+        ran(&e, text(input["command"]))
         let (was, put) = change(input)
         if !was.isEmpty { e["was"] = cut(was, 2000) }
         if !put.isEmpty { e["is"] = cut(put, 2000) }
@@ -243,7 +244,9 @@ enum Chat {
   private static func codexItem(_ item: Record, _ into: inout Reading) {
     let id = text(item["id"]), failed = ["failed", "declined"].contains(text(item["status"]))
     func did(_ name: String, _ arg: String, _ out: String, _ failed: Bool) {
-      into.add(["r": "tool", "n": name, "a": firstLine(arg), "id": id])
+      var e: Record = ["r": "tool", "n": name, "a": firstLine(arg), "id": id]
+      if name == "Bash" { ran(&e, arg) }
+      into.add(e)
       into.add(["r": "res", "t": cut(trim(out), 600), "err": failed, "id": id])
     }
     switch text(item["type"]) {
@@ -367,6 +370,7 @@ enum Chat {
     if agyTools[known] == nil, !said.isEmpty { name = said; arg = "" } // any other says itself what it is for
     if name == "TaskOutput", text(args["Action"]) == "kill" { name = "TaskStop" }
     var e: Record = ["r": "tool", "n": name, "id": id, "a": arg]
+    ran(&e, text(args["CommandLine"]))
     switch name {
     case "Edit":
       let edits = [args] + list(args["Edits"])
@@ -425,6 +429,12 @@ enum Chat {
     var t = s
     while let a = t.range(of: "<system-reminder>"), let b = t.range(of: "</system-reminder>", range: a.upperBound..<t.endIndex) { t.removeSubrange(a.lowerBound..<b.upperBound) }
     return trim(t)
+  }
+
+  /// Keeps the whole of a command that names an agent, which may start one: what the page shows of it is a line, or
+  /// what it was said to be for.
+  private static func ran(_ e: inout Record, _ command: String) {
+    if ["claude", "codex", "agy"].contains(where: command.contains) { e["run"] = cut(command, 12000) }
   }
 
   private static func toolArg(_ i: Record) -> String {

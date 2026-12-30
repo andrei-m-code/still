@@ -7,8 +7,9 @@ import { onSaid, sharedOn, through } from './connect'
 import { promptEmpty } from './actions'
 import { type Session, isAgent, isInstalling, isLive, isWorking, lastRun, person, rt, sess, ws } from './store'
 import { terms } from './term'
-import { h, icon, place, setKids } from './ui'
+import { h, icon, kindIcon, place, setKids } from './ui'
 import { type ChatEntry } from './views'
+import { startsIn } from './below'
 import { copy, markdown, task } from './markdown'
 import { calm } from './motion'
 import { locale } from './lang'
@@ -23,6 +24,8 @@ type Entry = ChatEntry & {
   q?: { question: string; header?: string; options?: { label: string; description?: string }[] }[]
   answers?: Record<string, string>
   plan?: string
+  /** The whole of a command that names an agent: it may start one (`startsIn`). */
+  run?: string
   todos?: { content: string; status: string }[]
   task?: { id?: string; subject?: string; status?: string }
   /** On a result: how a subagent is doing. It is known by the call that started it, and from then on by its own id. */
@@ -323,7 +326,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   function delegate(e: Entry): void {
     const before = list.lastElementChild, card = before?.classList.contains('m-agents') ? before : h('div', { class: 'm-agents' })
     const row: HTMLElement = h('div', { class: 'm-agent' },
-      h('button', { onclick: () => { if (row.classList.contains('has')) row.classList.toggle('open') } }, h('i'), h('b', null, e.a || tr('Subagent')), h('small'), icon('chev')))
+      h('button', { onclick: () => { if (row.classList.contains('has')) row.classList.toggle('open') } }, h('i'), icon(kindIcon(sess(sid)?.kind ?? 'claude'), 'kind'), h('b', null, e.a || tr('Subagent')), h('small'), icon('chev')))
     card.append(row)
     if (card !== before) list.append(card)
     helpers.set(e.id ?? '', { row, state: 'running', from: e.at ?? 0 })
@@ -420,8 +423,10 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       list.append(group = made)
     }
     const said = doing(e.n ?? tr('Tool'), e.a ?? ''), changed = change(e.was, e.is), [out, put] = changed
+    // One that sets other agents to work has their logos.
+    const others = e.run ? startsIn(e.run).map(kindIcon) : []
     const row: HTMLElement = h('div', { class: 'm-did', 'data-now': `${said.now} ${said.what}`.trim(), onclick: () => row.classList.toggle('open') },
-      h('div', { class: 'm-did-line' }, icon(said.icon), h('b', null, said.now), h('span', null, said.what),
+      h('div', { class: 'm-did-line' }, ...(others.length ? others : [said.icon]).map(i => icon(i)), h('b', null, said.now), h('span', null, said.what),
         put.length ? h('em', { class: 'put' }, `+${put.length}`) : null, out.length ? h('em', { class: 'out' }, `−${out.length}`) : null, h('i')),
       diff(changed))
     group.append(row)
