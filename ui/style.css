@@ -1126,6 +1126,19 @@ button.talk-ref:hover { background: var(--press); }
 .invite-pick { flex: 1; min-width: 0; padding: 7px 8px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .invite-contact .ibtn { flex: none; margin-right: 3px; }
 .invite-sheet footer { display: flex; flex: none; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--sep); }
+.sheet.about { width: 360px; top: 15vh; align-items: center; text-align: center; padding: 36px 24px 20px; }
+.sheet.about:focus { outline: none; }
+.about > .ibtn { position: absolute; top: 10px; right: 10px; }
+.about img { width: 88px; height: 88px; margin-bottom: 10px; -webkit-user-drag: none; }
+.about h2 { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 30px; margin: 0; }
+.about-version { margin-top: 2px; font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; cursor: text; }
+.about p { margin: 14px 0 20px; font-size: 13px; line-height: 19px; color: var(--text2); text-wrap: balance; }
+.about-site { height: 32px; padding: 0 13px 0 16px; border-radius: 8px; font-weight: 590; gap: 8px; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.about-site svg.i { width: 12px; height: 12px; opacity: .8; }
+.about-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin: 18px 0 20px; }
+.about-link { color: var(--text2); font-size: 12px; white-space: nowrap; }
+.about-link:hover { color: var(--text); text-decoration: underline; }
+.about small { font-size: 11px; line-height: 15px; color: var(--text3); text-wrap: balance; }
 .sheet.transfer .btn:disabled { opacity: .45; }
 .sheet.transfer .set input[type=checkbox] { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
 .transfer-cmd label { display: flex; align-items: center; gap: 8px; }

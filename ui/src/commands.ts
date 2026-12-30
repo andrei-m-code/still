@@ -1,5 +1,6 @@
 // Every action reachable by keyboard and palette.
 
+import { openAbout } from './about'
 import {
   focusActive, goBack, goForward, hideView, newCanvas, newSession, nextAttention, openFolder, rename, reopenHidden, resume, setAwake, setWindows, stop,
 } from './actions'
@@ -47,6 +48,7 @@ export function runCommand(id: string): void {
     case 'toggleTalk': talkShortcut(); break
     case 'exportProjects': exportProjects(); break
     case 'importProjects': void importProjects(); break
+    case 'about': openAbout(); break
     case 'checkUpdates': void checkUpdates(); break
     case 'toggleAwake': setAwake(!ws.settings.awake); break
     case 'modeSessions': setMode('sessions'); break

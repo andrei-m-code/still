@@ -15,7 +15,9 @@ import { unsaved } from './views'
 import { tr } from './words'
 
 const EVERY = 6 * 3600e3, IDLE = 3 * 60e3, DAY = 24 * 3600e3
-const NEWEST = 'https://github.com/andrei-m-code/still/releases/latest'
+/** Where Still's source and its releases are. */
+export const REPO = 'https://github.com/andrei-m-code/still'
+const NEWEST = REPO + '/releases/latest'
 
 let card: HTMLElement | null = null
 let looked = 0, touched = Date.now()
@@ -100,7 +102,7 @@ function updated(): void {
   setKids(open(title), [
     h('div', { class: 'cl-title' }, h('b', null, title)),
     h('div', { class: 'cl-links' },
-      h('button', { class: 'cl-link', onclick: () => { void rpc('open.url', { url: NEWEST.replace('latest', 'tag/v' + boot.version) }); close() } }, tr('What’s New')),
+      h('button', { class: 'cl-link', onclick: () => { whatsNew(); close() } }, tr('What’s New')),
       h('button', { class: 'cl-link', onclick: close }, tr('Close'))),
   ])
 }
@@ -121,6 +123,8 @@ function show(version: string, ready: boolean): void {
 }
 
 const openNewest = (): void => { void rpc('open.url', { url: NEWEST }) }
+/** Opens what the version that runs here brought. */
+export const whatsNew = (): void => { void rpc('open.url', { url: NEWEST.replace('latest', 'tag/v' + boot.version) }) }
 
 /** Answered once the new version is here: then Still quits. It may still ask about a working agent, and stay. */
 async function install(version: string, ready: boolean): Promise<void> {

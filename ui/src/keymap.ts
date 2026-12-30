@@ -21,6 +21,7 @@ const EVERY: Named[] = [
   { id: 'exportProjects', label: 'Export Projects', group: 'General' },
   { id: 'importProjects', label: 'Import Projects', group: 'General' },
   { id: 'checkUpdates', label: 'Check for Updates', group: 'General' },
+  { id: 'about', label: 'About Still', group: 'General' },
   { id: 'modeSessions', label: 'Show Sessions', key: 'Cmd+1', win: 'Ctrl+1', group: 'Sidebar' },
   { id: 'modeFiles', label: 'Show Files', key: 'Cmd+2', win: 'Ctrl+2', group: 'Sidebar' },
   { id: 'modeChanges', label: 'Show Changes', key: 'Cmd+3', win: 'Ctrl+3', group: 'Sidebar' },

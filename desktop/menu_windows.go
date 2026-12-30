@@ -41,7 +41,7 @@ var menus = []struct {
 	title string
 	items []menuItem
 }{
-	{"&Still", []menuItem{onPage("&Settings\u2026", "settings"), onPage("&Check for Updates\u2026", "checkUpdates"), {},
+	{"&Still", []menuItem{onPage("&About Still", "about"), {}, onPage("&Settings\u2026", "settings"), onPage("&Check for Updates\u2026", "checkUpdates"), {},
 		{"&Quit Still", (*host).quit}}},
 	{"&File", []menuItem{onPage("&Open Workspace\u2026", "openFolder"), {},
 		onPage("&Quick Open File\u2026", "quickOpen")}},

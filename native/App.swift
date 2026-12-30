@@ -284,7 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       return i
     }
     sub("Still", [
-      item("About Still", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+      cmd("About Still", "about"),
       cmd("Check for Updates…", "checkUpdates"),
       .separator(),
       { let i = cmd("Settings…", "settings"); i.keyEquivalent = ","; return i }(),
