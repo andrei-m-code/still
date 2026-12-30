@@ -291,7 +291,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
           toggle(() => shown('btn.awake'), v => { setShown('btn.awake', v); invalidate('toolbar') }))),
       card(tr('Windows view'),
         row(tr('Gaps'), tr('Spaced keeps room around each window. Glued has them meet on the dots.'),
-          choice<boolean>([[false, tr('Spaced')], [true, tr('Glued')]], () => !!st.glued, v => { st.glued = v || undefined; invalidate('canvas') })),
+          choice<boolean>([[true, tr('Glued')], [false, tr('Spaced')]], () => !!st.glued, v => { st.glued = v; invalidate('canvas') })),
         row(tr('Snapping'), tr('How far apart the dots are that windows snap to.'),
           choice<Settings['snap']>([['fine', tr('Fine')], [undefined, tr('Medium~snap')], ['coarse', tr('Coarse')]], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),
       card(tr('Files'),

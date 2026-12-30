@@ -479,15 +479,11 @@ export async function renameComputer(c: CloudComputer, to?: string): Promise<voi
  *  the name, else as its person named it here. Nothing while it has no name of its own. */
 export const hereName = (): string => cloud?.computers.find(c => c.id === cloudHere())?.name ?? ws.computer ?? ''
 
-/** Names this computer, from its row in the Sessions list. The name is kept here, and is its name at Still Cloud
- *  too when it is linked there, now or later (`linkHere`). */
-export async function renameHere(): Promise<void> {
-  const here = cloud?.computers.find(c => c.id === cloudHere())
-  if (here) return renameComputer(here)
-  const was = ws.computer ?? ''
-  const v = await prompt(tr('Rename computer'), tr('Everyone who can open it sees this name.'), [{ value: was, placeholder: tr('This {computer}') }], tr('Rename'))
-  const name = v?.[0].trim()
-  if (!name || name === was) return
+/** Names this computer before it is linked. The name is kept here, and is its name at Still Cloud too once it is
+ *  linked there (`linkHere`). */
+export function renameHere(to: string): void {
+  const name = to.replace(/\s+/g, ' ').trim()
+  if (!name || name === ws.computer) return
   ws.computer = name
   save()
   invalidate('sidebar')
@@ -568,6 +564,23 @@ export function cloudState(host: Host): { text: string; wait: boolean } {
 
 /** Whether a server isn't connected yet, but is being connected to: neither on nor off. */
 export const connecting = (host: string): boolean => { const h = hosts()[host]; return !!h?.cloud && !online.has(host) && cloudState(h).wait }
+
+/** How a computer shows, by what its row goes by ('' is this one; the user's choice of colors): `on` in green, one that
+ *  answers, or this one while it is shared; `wait` in amber, on its way there; `off` in grey, out of reach; and '' in
+ *  the color of the text, this one while it isn't shared. */
+export function deviceState(host: string): 'on' | 'wait' | 'off' | '' {
+  const id = host || cloudHere()
+  if (!host && (!id || !cloudShared())) return ''
+  return online.has(id) ? 'on' : connecting(id) ? 'wait' : 'off'
+}
+
+/** The same in a sentence. */
+export function deviceSays(host: string): string {
+  const id = host || cloudHere(), x = hosts()[id]
+  if (!id) return tr('Not linked yet, so nobody can open it from elsewhere.')
+  if (!x) return online.has(id) ? '' : tr('not connected')
+  return x.cloud ? cloudState(x).text : [x.addrs[0], online.has(id) ? '' : tr('not connected')].filter(Boolean).join(' · ')
+}
 
 /** What a terminal says while its server can't be reached: what Still Cloud knows of it, such as a paused access. */
 export function whyAway(host: string): string {
@@ -677,7 +690,9 @@ export async function followCloud(fresh = false): Promise<void> {
       let h = hosts()[c.id]
       if (!h) { h = (ws.hosts ??= {})[c.id] = { id: c.id, name: c.name, addrs: [], device: '', person: '', os: c.os, cloud: true }; layout = true }
       if (!h.cloud) continue
-      if (h.off && c.id === cloudHere()) h.off = undefined // switched off in an older Settings, which listed this computer with the others
+      // This one shows as this computer from the start, not as another until it is connected. An older Settings, which
+      // listed it with the others, may have switched it off.
+      if (c.id === cloudHere() && (!h.self || h.off)) { h.self = true; h.off = undefined; layout = true }
       if (h.name !== c.name) { h.name = c.name; layout = true }
       // Off and on again is a new start: whatever kept this app out may be gone. So is leaving the server that
       // was joined by link as well.

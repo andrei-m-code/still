@@ -12,11 +12,11 @@ import { addProjectHere } from './admin'
 import { bubble, ownFace, placed, sessionFaces, stack, whose } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
-import { cloudHere, cloudState, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
+import { cloudHere, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
 import { narrowActivity } from './activity'
-import { cardOpen, cloudLine, hides, renderCloud, showCloud, showComputer } from './cloudpanel'
-import { invites, managing, peopleOf } from './computers'
-import { hereName, renameHere } from './connect'
+import { cardOpen, cloudLine, compIcon, renderCloud, showComputer, standing } from './cloudpanel'
+import { invites, peopleOf } from './computers'
+import { deviceSays, deviceState, hereName } from './connect'
 import { ROOM, showSidebar, sidebarShows, slim } from './fit'
 import { talkItem, talkMark } from './talkpanel'
 import { explorer } from './explorer'
@@ -833,53 +833,28 @@ function newMenu(p: Project): MenuItem[] {
   ]
 }
 
-/** What is known of a computer's connection: Still Cloud's words for one of the account's, else its address. */
-function deviceSays(host: string): string {
-  const h = ws.hosts?.[host]
-  if (!h) return isOnline(host) ? '' : tr('not connected')
-  return h.cloud ? cloudState(h).text : [h.addrs[0], isOnline(host) ? '' : tr('not connected')].filter(Boolean).join(' · ')
-}
-
-/** A computer over its projects: its name, how many sessions show under it, and a light while it is connected.
- *  This computer has the light while others reach it through Still Cloud. A click folds it. */
+/** A computer over its projects: its name, how many sessions show under it, and how it stands, in the color of its icon
+ *  and its light (`deviceState`). A click folds it. */
 function deviceRow(d: Device, n: number): HTMLElement {
-  const host = d.host ? ws.hosts?.[d.host] : undefined
-  const mine = !d.host && cloudHere()
-  // This computer is here, and looks as a connected one does (the user's wish: grey, with no light, it read as off).
-  const on = d.host ? isOnline(d.host) : true, wait = !!d.host && connecting(d.host)
-  const open = !ws.sidebar.folded?.includes(d.host)
-  const says = d.host ? deviceSays(d.host) : mine ? deviceSays(mine) : ''
-  const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on ? ' on' : '') + (on === false && d.host ? ' off' : '') + (d.projects.length ? '' : ' bare') + (cardOpen(d.host) ? ' held' : ''), 'data-dev': d.host, title: says },
+  const st = deviceState(d.host), open = !ws.sidebar.folded?.includes(d.host)
+  const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (st ? ' ' + st : '') + (d.projects.length ? '' : ' bare') + (cardOpen(d.host) ? ' held' : ''), 'data-dev': d.host, title: deviceSays(d.host) },
     h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')),
-    icon(!d.host || host?.os === 'darwin' || host?.os === 'windows' ? 'computer' : 'server'),
-    h('span', { class: 'name' }, d.host ? host?.name || tr('On a server') : hereName() || tr('This {computer}')),
+    compIcon(d.host),
+    h('span', { class: 'name' }, d.host ? ws.hosts?.[d.host]?.name || tr('On a server') : hereName() || tr('This {computer}')),
     n ? h('span', { class: 'badge' }, n) : null,
-    // Its + opens a workspace there: a folder of this computer, or one the owner picks on a server that answers.
-    h('span', { class: 'acts' }, (d.host ? isAdmin(d.host) && isOnline(d.host) : !boot.web) ? ibtn('plus', tr('Open Workspace'), () => void (d.host ? addProjectHere(d.host) : openFolder())) : null,
-      ibtn('more', tr('More'), e => { if (!showComputer(d.host, row)) void menuAt(e.currentTarget as Element, deviceMenu(d.host)) }, 'dev-more')),
-    h('span', { class: 'dev-light' + (on ? ' on' : wait ? ' wait' : ''), title: on ? tr('Online') : wait ? tr('Connecting…') : tr('Offline') }))
+    // Its + opens a workspace there: a folder of this computer, or one the owner picks on a server that answers. The
+    // i opens its card, as a right click on the row does, and always shows (the user's wish).
+    h('span', { class: 'acts' }, (d.host ? isAdmin(d.host) && isOnline(d.host) : !boot.web) ? ibtn('plus', tr('Open Workspace'), () => void (d.host ? addProjectHere(d.host) : openFolder()), 'dev-add') : null,
+      ibtn('info', tr('Details'), () => showComputer(d.host, row), 'dev-info')),
+    h('span', { class: 'dev-light', title: standing(d.host) }))
   row.addEventListener('click', () => {
     const was = ws.sidebar.folded ?? []
     ws.sidebar.folded = was.includes(d.host) ? was.filter(x => x !== d.host) : [...was, d.host]
     save()
     fold()
   })
-  // One of your own is looked after right there, in a card.
-  row.addEventListener('contextmenu', e => { e.preventDefault(); if (!showComputer(d.host, row)) void popup(deviceMenu(d.host), e.clientX, e.clientY) })
+  row.addEventListener('contextmenu', e => { e.preventDefault(); showComputer(d.host, row) })
   return row
-}
-
-/** Of a computer without a card: this one before it is linked, somebody else's, or one that isn't of the account. */
-function deviceMenu(host: string): MenuItem[] {
-  if (!host) return [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void openFolder() }, { label: tr('Rename…'), icon: 'pencil', run: () => void renameHere() }, { sep: true }, { label: tr('Share This {computer}…'), icon: 'cloud', run: () => showCloud() }]
-  const admin = isAdmin(host), says = deviceSays(host)
-  return [
-    ...(says ? [{ header: true, label: says }] : []),
-    ...(admin && isOnline(host) ? [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void addProjectHere(host) }, { sep: true }] : []),
-    ...managing(host),
-    { sep: true },
-    hides(host, ws.hosts?.[host]?.name || tr('Server')),
-  ]
 }
 
 /** Where a shared project is, for its menu and its mark. */
@@ -1016,13 +991,12 @@ function renderSessions(): void {
   const cards = ws.settings.projects === 'cards'
   if (cards !== sessionsEl.classList.contains('cards')) forget('sessions') // another layout is another picture
   sessionsEl.classList.toggle('cards', cards)
-  // With more than one computer to show, each is a row over its projects. A browser is none of them, so there the
-  // only one of an account has its row too, with its name and its light.
-  const devs = devices(), grouped = devs.length > 1 || !!boot.web && !!ws.hosts?.[devs[0]?.host]?.cloud
-  if (!grouped && !devs[0]?.projects.length) {
-    out.push(h('div', { class: 'empty-side' }, h('b', null, `${tr('No projects yet.')} `), mayAdd() ? tr('Open a workspace to start agents, shells and processes in it.')
-      : tr('The owner can let you into one. It shows up here as soon as they do.')))
-  }
+  // Each computer is a row over its projects, this one also when it is alone: what there is to look after of it is
+  // there, linking it included. Only a server's own page, which has nothing of that, does without.
+  const devs = devices(), grouped = !boot.web || devs.length > 1 || !!ws.hosts?.[devs[0]?.host]?.cloud
+  const none = () => h('div', { class: 'empty-side' }, h('b', null, `${tr('No projects yet.')} `), mayAdd() ? tr('Open a workspace to start agents, shells and processes in it.')
+    : tr('The owner can let you into one. It shows up here as soon as they do.'))
+  if (!grouped && !devs[0]?.projects.length) out.push(none())
 
   // Uncommitted files beside each project: the checkouts not read yet are read now.
   const marks = shown('git.changes')
@@ -1037,7 +1011,7 @@ function renderSessions(): void {
    if (grouped) {
      out.push(deviceRow(d, d.projects.reduce((n, p) => n + parts(p).active.length, 0)))
      if (ws.sidebar.folded?.includes(d.host)) continue
-     if (!d.projects.length) out.push(h('div', { class: 'dev-none' }, tr('No projects yet.')))
+     if (!d.projects.length) out.push(devs.length > 1 ? h('div', { class: 'dev-none' }, tr('No projects yet.')) : none())
    }
    for (const p of d.projects) {
     const root = p.roots[0]

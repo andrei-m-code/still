@@ -7,7 +7,7 @@ import { manage, showCloud, web } from './cloudpanel'
 import { cloudHere, cloudNow, cloudShared, cloudState, forgetServer, invite, isOnline, present, removeComputer, renameComputer, setServer, signIn, watch } from './connect'
 import { button, card, field, formSheet, note, picker, row } from './form'
 import { openSettings } from './settings'
-import { type Host, isAdmin, ws } from './store'
+import { type Host, isAdmin, reachedTwice, ws } from './store'
 import { type MenuItem, h, ibtn, menuAt, setKids } from './ui'
 import { tr } from './words'
 
@@ -21,7 +21,7 @@ const panel = () => { document.getElementById('overlay')!.replaceChildren(); sho
 export function peopleOf(host: string): MenuItem[] {
   const x = ws.hosts?.[host], c = cloudNow().computer(host)
   if (!x) return []
-  if (x.cloud) return c && !c.guest ? [{ label: tr('People…'), run: () => manage(host) }] : []
+  if (x.cloud) return c && !c.guest && !x.off ? [{ label: tr('People…'), run: () => manage(host) }] : []
   if (boot.web || pc) return isAdmin(host) ? [{ label: tr('People…'), run: () => { chooseHost(host); openSettings('users') } }] : []
   const there = new Set(ws.projects.filter(p => p.shared?.host === host).flatMap(p => present(p)))
   const people = Object.entries(x.people ?? {}).sort((a, b) => a[1].name.localeCompare(b[1].name))
@@ -38,7 +38,7 @@ export const invites = (host: string): boolean => {
   return !!c && !c.guest || isAdmin(host) && (!!boot.web || !!ws.hosts?.[host]?.cloud)
 }
 
-/** What there is to do with another computer: in Settings, and on its row in the Sessions list where it has no card. */
+/** What there is to do with another computer: in Settings, and in its card where it isn't one of your own. */
 export function managing(host: string): MenuItem[] {
   const x = ws.hosts?.[host], c = cloudNow().computer(host), up = isOnline(host), admin = isAdmin(host), yours = !!c && !c.guest
   if (!x) return []
@@ -60,8 +60,7 @@ export function managing(host: string): MenuItem[] {
 
 // ------------------------------------------------------------ Settings › Connect
 
-/** What others can open of this computer. All of it is kept in its card, or before it is linked in the Still Cloud
- *  panel, a button away. */
+/** What others can open of this computer. All of it is kept in its card, a button away. */
 function here(): HTMLElement {
   const { account: a, computers, down } = cloudNow(), id = cloudHere()
   const shared = ws.projects.filter(p => p.own && p.shared?.host === id).length, people = computers.find(c => c.id === id)?.people?.length
@@ -70,21 +69,22 @@ function here(): HTMLElement {
     : !id ? tr('Not linked yet, so nobody can open it from elsewhere.')
     : !cloudShared() ? tr('Sharing is off. Nobody can open it from elsewhere.')
     : [shared ? tr('{n} {n#workspace|workspaces} shared', { n: shared }) : tr('No workspace is shared yet'), people ? tr('{n} {n#person|people} invited', { n: people }) : ''].filter(Boolean).join(' · ')
-  return card(tr('This {computer}'), row('Still Cloud', says, button(a && id || down ? tr('Manage…') : tr('Set Up…'), () => (a?.may && id ? manage(id) : panel())), 'cloud'))
+  return card(tr('This {computer}'), row('Still Cloud', says, button(a && id || down ? tr('Manage…') : tr('Set Up…'), () => manage('')), 'cloud'))
 }
 
-/** How it stands with a computer, in a line after its light. */
-function state(x: Host): string {
-  if (x.off) return tr('Its workspaces don’t show here.')
+/** What there is to say of a computer besides whether it is on. */
+export function says(x: Host): string {
   if (!isOnline(x.id)) {
     const { account: a } = cloudNow()
     if (!x.cloud) return tr('Can’t reach {where}. Still keeps trying.', { where: x.addrs[0] ?? x.name })
     return a && !a.may ? tr('Offline') : cloudState(x).text // why, for an account that has to pay first, is said once above
   }
   const n = ws.projects.filter(p => p.shared?.host === x.id).length
-  return [tr('Online'), cloudNow().computer(x.id)?.guest ? tr('shared with you') : x.cloud ? '' : x.addrs[0],
+  return [cloudNow().computer(x.id)?.guest ? tr('shared with you') : x.cloud ? '' : x.addrs[0],
     n ? tr('{n} {n#workspace|workspaces}', { n }) : tr('no workspaces yet')].filter(Boolean).join(' · ')
 }
+/** How it stands with a computer, in a line after its light. */
+const state = (x: Host): string => x.off ? tr('Its workspaces don’t show here.') : isOnline(x.id) ? `${tr('Online')} · ${says(x)}` : says(x)
 
 function computer(x: Host): HTMLElement {
   const id = x.id, on = !x.off
@@ -121,7 +121,7 @@ function adding(): HTMLElement {
 export function computersPage(): HTMLElement {
   const page = h('div')
   const paint = (): void => {
-    const all = Object.values(ws.hosts ?? {}), direct = (x: Host) => !!x.cloud && !!x.pin && !!ws.hosts?.[x.pin] && !ws.hosts[x.pin].off
+    const all = Object.values(ws.hosts ?? {}), direct = reachedTwice
     // This computer is the half above, and one that was joined by link as well shows once, as in the Sessions list.
     const others = all.filter(x => x.id !== cloudHere() && !(x.cloud && x.self) && !direct(x)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
     setKids(page, [boot.web ? '' : here(),

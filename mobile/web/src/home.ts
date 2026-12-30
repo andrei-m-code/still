@@ -3,12 +3,12 @@
 
 import { settle } from '../../../ui/src/actions'
 import { boot, rpc, send } from '../../../ui/src/bridge'
-import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, isOnline, isSynced, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
+import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, isOnline, isSynced, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
 import { LANGS, type Lang, speak } from '../../../ui/src/lang'
 import { type Host, type Project, attention, invalidate, isAgent, proj, save, sess, ws } from '../../../ui/src/store'
 import { terms } from '../../../ui/src/term'
 import { h, icon, popup, setKids } from '../../../ui/src/ui'
-import { computerRow, computerScreen, mayOpen, openWorkspace, ownComputer } from './computer'
+import { computerScreen, mayOpen, openWorkspace } from './computer'
 import { refreshLook, usageFoot } from './look'
 import { followGlances } from './glance'
 import { type Screen, bar, barButton, depth, face, glyph, home, push, redraw, screen, sessionRow, setRows, state } from './nav'
@@ -110,18 +110,15 @@ export function homeScreen(): Screen {
     const through = host.cloud && !up ? cloudState(host) : null
     // Over projects the heading says in a word why they are out of reach; with none, the line under it says it whole.
     const word = host.off ? tr('Off') : up ? '' : through ? (projects.length ? (through.wait ? tr('Connecting…') : tr('Offline')) : '') : tr('Connecting…')
-    // One of your own opens from its heading: who may come in, and what they see.
+    // A computer opens from its heading: whether it shows here, and of your own who may come in and what they see.
     const led = h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : through && !through.wait ? '' : ' wait') }), name = host.name || tr('Server')
-    const title = ownComputer(host.id) ? h('h3', { class: 'm-head' }, h('button', { class: 'm-comp', 'data-id': 'comp:' + host.id, onclick: () => push(computerScreen(host.id)) }, led, h('span', null, name), word ? h('small', null, word) : null, icon('chev')))
-      : h('h3', { class: 'm-head' }, led, name, h('small', null, word))
+    const title = h('h3', { class: 'm-head' }, h('button', { class: 'm-comp', 'data-id': 'comp:' + host.id, onclick: () => push(computerScreen(host.id)) }, led, h('span', null, name), word ? h('small', null, word) : null, icon('info')))
     if (host.off) return [title, h('button', { class: 'm-row', 'data-id': 'off:' + host.id, onclick: () => setServer(host.id, true) }, h('span', { class: 'm-text' }, h('small', null, tr('Switched off. Tap to connect again.'))))]
     if (!projects.length && isSynced(host.id) && mayOpen(host.id)) return [title, h('div', { class: 'm-card' }, h('button', { class: 'm-row tight', 'data-id': 'open:' + host.id, onclick: () => void openWorkspace(host.id) },
       h('span', { class: 'glyph' }, icon('plus')), h('span', { class: 'm-text' }, h('b', null, tr('Open Workspace…')))))]
     if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? isSynced(host.id) ? tr('No projects yet. The owner adds them, from a computer.') : tr('Connecting…') : through ? through.text : tr('Still keeps trying.'))]
-    // The only server needs no heading over its projects, out of reach either: the line under the name says so, and a
-    // heading that came and went with the connection would push the list from under a finger. A computer of the
-    // account has one always, which is the way to what there is to look after of it.
-    return [...(only && !host.cloud ? [] : [title]), ...projects.map(project)]
+    // A server's own page is about one server, and has nothing to look after of it.
+    return [...(only && !host.cloud && boot.web ? [] : [title]), ...projects.map(project)]
   }
 
   const draw = () => {
@@ -258,7 +255,7 @@ export function settingsScreen(): Screen {
         h('button', { class: 'm-row danger', onclick: () => void rpc('web.signout').catch(() => {}) }, h('span', { class: 'm-text' }, h('b', null, tr('Sign Out')))))
       : a && web ? h('div', { class: 'm-card m-set', 'data-id': 'cloud:' + a.id },
         h('div', { class: 'm-row plain m-you' }, picture(), h('span', { class: 'm-text' }, h('b', null, a.name || a.email), h('small', null, [a.name ? a.email : '', cloudPlan(a)].filter(Boolean).join(' · ')))),
-        h('button', { class: 'm-row', onclick: () => void rpc('open.url', { url: `${now.url}/account` }) }, h('span', { class: 'm-text' }, h('b', null, a.standing === 'comp' ? tr('Account') : tr('Account and Billing')), h('small', null, a.standing === 'comp' ? tr('Your computers, and who may open them.') : tr('Your plan, your computers, and who may open them.'))), icon('chev')),
+        h('button', { class: 'm-row', onclick: () => void rpc('open.url', { url: `${now.url}/account` }) }, h('span', { class: 'm-text' }, h('b', null, a.standing === 'comp' ? tr('Account') : tr('Account and Billing'))), icon('chev')),
         h('button', { class: 'm-row danger', onclick: () => void cloudSignOut() }, h('span', { class: 'm-text' }, h('b', null, tr('Sign Out…')))))
       : a ? h('div', { class: 'm-card m-set', 'data-id': 'cloud:' + a.id },
         h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, a.email), h('small', null, [a.name, cloudPlan(a)].filter(Boolean).join(' · ')))),
@@ -266,17 +263,6 @@ export function settingsScreen(): Screen {
         h('button', { class: 'm-row danger', onclick: () => void cloudSignOut() }, h('span', { class: 'm-text' }, h('b', null, tr('Sign Out…')))))
       : h('div', { class: 'm-card m-set', 'data-id': 'cloud' },
         h('button', { class: 'm-row', onclick: () => push(cloudScreen()) }, h('span', { class: 'm-text' }, h('b', null, tr('Sign In')), h('small', null, tr('Your computers, wherever you are.'))), icon('chev'))),
-      ...(hosts.length ? [h('h3', { class: 'm-head' }, hosts.every(h => h.cloud) ? tr('Computers') : tr('Servers'))] : []),
-      ...hosts.map(host => {
-        const me = host.people?.[host.person]?.name
-        const computer = ownComputer(host.id)
-        const sw = h('button', { class: 'm-switch' + (host.off ? '' : ' on'), role: 'switch', 'aria-checked': String(!host.off), 'aria-label': tr('Use {name}', { name: host.name }), onclick: () => setServer(host.id, !!host.off) })
-        const what = host.cloud ? cloudState(host).text : [host.addrs[0], me ? tr('as {name}', { name: me }) : ''].filter(Boolean).join(' · ')
-        return h('div', { class: 'm-card m-set', 'data-id': host.id },
-          h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, host.name || tr('Server')), h('small', null, what)), web && !host.cloud ? null : sw),
-          computer ? computerRow(computer, () => push(computerScreen(host.id))) : null,
-          host.cloud || web ? null : h('button', { class: 'm-row danger', onclick: () => void forgetServer(host.id) }, h('span', { class: 'm-text' }, h('b', null, tr('Forget This Server…')))))
-      }),
       h('h3', { class: 'm-head' }, tr('Language')),
       h('div', { class: 'm-card m-set', 'data-id': 'language' }, h('button', { class: 'm-row', onclick: () => void popup([
         { label: tr('Auto'), checked: !ws.settings.language, run: () => language(undefined) },

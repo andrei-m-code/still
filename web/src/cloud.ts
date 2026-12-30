@@ -259,7 +259,7 @@ async function door(first: Listing): Promise<void> {
           ...(ended || asks.length ? [] : [
             el('ol', { class: 'gate-steps' },
               el('li', {}, el('span', {}, tr('Get Still on that computer.'), ' ', el('a', { href: '/#install' }, location.host))),
-              el('li', {}, el('span', {}, tr('In Still, press Still Cloud under Open Workspace, sign in and link it.')))),
+              el('li', {}, el('span', {}, tr('In Still, click the i beside the computer’s name, sign in and link it.')))),
             el('p', { class: 'gate-wait' }, tr('It opens here by itself.')),
           ]),
         ],

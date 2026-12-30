@@ -122,7 +122,7 @@ export interface Settings {
   agentView?: 'terminal'; shellView?: 'text'
   /** How fine the grid is that windows snap to in a custom layout. Unset is medium. */
   snap?: 'fine' | 'coarse'
-  /** Windows meet on the dots, with no room around them. */
+  /** Windows meet on the dots, with no room around them, unless this is off. */
   glued?: boolean
   /** How the Sessions list shows workspaces. Unset, a list under headings; `cards`, each in a card of its own. */
   projects?: 'cards'
@@ -199,6 +199,7 @@ export interface Workspace {
 export const defaultSettings: Settings = {
   theme: 'system', fontSize: 13, fontFamily: '', lineHeight: 1.45, optionMeta: true, claudeHooks: true, notifications: true,
   minContrast: 1, showHidden: true, showIgnored: false, editor: '', keys: {}, claudeArgs: '', claudeTheme: true, codexArgs: '', agyArgs: '',
+  glued: true,
 }
 
 function fresh(): Workspace {
@@ -301,6 +302,8 @@ export function rootById(id: string | null | undefined): { root: Root; project: 
 export const cv = (): Canvas | undefined => (ws.active ? ws.canvases[ws.active] : undefined)
 /** Whether a project is out of sight: it lives on a server that is switched off. */
 export const hidden = (p: Project | undefined): boolean => !!p?.shared && !p.own && !!ws.hosts?.[p.shared.host]?.off
+/** A computer of the account whose server was joined by link as well: that connection is the one used, and shows. */
+export const reachedTwice = (h: Host): boolean => !!h.cloud && !!h.pin && !!ws.hosts?.[h.pin] && !ws.hosts[h.pin].off
 /** A computer whose projects show: this one (`host` is '') or a server that is on. */
 export interface Device { host: string; projects: Project[] }
 /** The computers whose projects show, each with its projects: this one first, then the servers that are on, by name.
@@ -309,8 +312,7 @@ export function devices(): Device[] {
   const hosts = ws.hosts ?? {}
   const vis = ws.projects.filter(p => !hidden(p))
   const where = (p: Project) => (p.shared && !p.own ? p.shared.host : '')
-  const twice = (h: Host) => !!h.cloud && !!h.pin && !!hosts[h.pin] && !hosts[h.pin].off
-  const ids = new Set([...Object.values(hosts).filter(h => !h.off && !h.self && !twice(h)).map(h => h.id), ...vis.map(where).filter(Boolean)])
+  const ids = new Set([...Object.values(hosts).filter(h => !h.off && !h.self && !reachedTwice(h)).map(h => h.id), ...vis.map(where).filter(Boolean)])
   const name = (id: string) => hosts[id]?.name ?? ''
   const there = [...ids].sort((a, b) => name(a).localeCompare(name(b)) || a.localeCompare(b)).map(host => ({ host, projects: vis.filter(p => where(p) === host) }))
   const here = vis.filter(p => !where(p))

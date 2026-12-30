@@ -197,29 +197,19 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 /* A new version: where the system puts its notifications, clear of the prompt at the foot of a terminal. */
 .upop.update { top: 56px; right: 12px; width: 300px; transform-origin: top right; }
 .update .cl-title span { color: var(--text2); line-height: 16px; }
-.cl-list { display: flex; flex-direction: column; gap: 8px; }
 .cl-card { display: flex; flex-direction: column; border-radius: 10px; background: color-mix(in srgb, var(--hover) 72%, transparent); box-shadow: inset 0 0 0 .5px var(--sep-strong); overflow: hidden; }
-.cl-link-card { padding: 11px 12px; gap: 10px; }
-.cl-link-head { display: flex; align-items: center; gap: 10px; }
-.cl-link-tile { flex: none; width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent); }
-.cl-link-tile svg.i { width: 16px; height: 16px; }
-.cl-link-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.cl-link-text b { font-size: 12.5px; font-weight: 600; line-height: 16px; color: var(--text); }
-.cl-link-text small { font-size: 11.5px; line-height: 15px; color: var(--text2); }
-.cl-link-card .cl-acts .btn { height: 27px; font-size: 12px; font-weight: 560; }
 .cl-comp { display: flex; align-items: center; gap: 9px; padding: 9px 10px 9px 11.5px; line-height: 18px; }
-.cl-comp > svg.i { flex: none; width: 15px; height: 15px; color: var(--text3); }
-.cl-comp.on > svg.i { color: var(--ok); }
-.cl-comp.leads:hover { background: var(--hover); }
-.cl-comp .i-chev { width: 11px !important; height: 11px !important; color: var(--text3) !important; }
-.cl-comp > .name { flex: 1; min-width: 0; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-comp > svg.i { flex: none; width: 15px; height: 15px; }
+.cl-comp.on { --st: var(--ok); }
+.cl-comp.wait { --st: var(--warn); }
+.cl-comp.off { --st: var(--text3); }
+.cl-comp > svg.i, .cl-state { color: var(--st, var(--text)); }
 .cl-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 3px; }
 .cl-name .name { flex: 0 1 auto; min-width: 0; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cl-this .cl-name .name { font-weight: 600; }
-.cl-state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text3); }
-.cl-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--text3); opacity: .55; }
-.cl-state.on { color: var(--ok); }
-.cl-state.on i { background: var(--ok); opacity: 1; }
+.cl-state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; }
+.cl-state i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.cl-comp.off .cl-state i { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
 .cl-edit { flex: none; width: 20px; height: 20px; margin: -1px 0; opacity: 0; color: var(--text3); transition: opacity .12s; }
 .cl-edit svg.i { width: 12px; height: 12px; }
 .cl-comp .cl-edit { opacity: .45; }
@@ -228,7 +218,12 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 @media (hover: none) { .cl-edit { opacity: .6; } }
 .cl-rename { flex: 1; min-width: 0; height: 22px; margin: -2px -4px; padding: 0 5px; border: 0; border-radius: 5px; outline: 2px solid var(--accent); background: var(--bg-raised); color: var(--text); font: inherit; font-weight: 550; line-height: 22px; }
 .cl-band { display: flex; flex-direction: column; gap: 2px; padding: 5px 4px; border-top: 1px solid var(--sep); }
-.cl-none.warn { color: var(--warn); }
+.cl-none.warn, .cl-plan .warn { color: var(--warn); }
+.cl-plan { display: flex; justify-content: space-between; gap: 12px; }
+.cl-plan span { color: var(--text2); }
+.cl-plan b { font-weight: 550; }
+/* What a computer's card asks for first: to sign in, to be linked, to be paid for. */
+.cl-band.cl-first { padding: 11px 12px 12px; gap: 10px; }
 .cl-pop .upop-head .btn { height: 23px; font-size: 12px; margin: -3px 0; }
 .cl-shares { display: flex; flex-direction: column; gap: 1px; }
 .cl-this.off .cl-shares, .cl-this.off .cl-guests .face, .cl-this.off .cl-guests .name, .cl-this.off .cl-comp .name { opacity: .5; }
@@ -266,9 +261,6 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-pop.one { padding: 0; gap: 0; }
 .cl-pop.one.down { transform-origin: top left; }
 .cl-pop.one > .cl-card { background: none; box-shadow: none; overflow: visible; }
-.cl-back { flex: none; display: flex; align-items: center; gap: 5px; padding: 9px 11px 0; font-size: 11.5px; color: var(--text2); text-align: left; }
-.cl-back:hover { color: var(--text); }
-.cl-back svg.i { width: 11px; height: 11px; transform: rotate(180deg); }
 .cl-pop.one .cl-comp { padding-right: 8px; }
 .cl-more { flex: none; width: 22px; height: 22px; margin: -2px 0; }
 /* Usage limits above the footer, grouped under each agent's mark: a quiet line and a thin bar per limit. */
@@ -496,32 +488,34 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
    folder in the accent color. Its sessions stand under the folder. */
 .proj { height: 26px; margin-top: 14px; gap: 2px; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
 .sess-list > .proj:first-child { margin-top: 2px; }
-/* A computer over its projects, once there is more than one to show: an outlined bar, fainter than a selected
-   session, so that what is on another computer stands apart from what is here. Its icon and its light are green
-   while it is connected. */
+/* A computer over its projects: an outlined bar, fainter than a selected session, so that what is on another computer
+   stands apart from what is here. Its icon and its light say how it stands (the user's choice of colors): green while
+   it is shared or answers, the text's color while this one isn't shared, grey and hollow while it is out of reach. */
 .row.dev { height: 28px; margin-top: 14px; gap: 6px; background: color-mix(in srgb, var(--hover) 40%, transparent); box-shadow: inset 0 0 0 1px var(--sep-strong); font-size: 12px; font-weight: 600; }
 .sess-list > .dev:first-child { margin-top: 2px; }
 .row.dev:hover { background: var(--hover); }
 .row.dev.held { background: var(--press); }
-.row.dev > svg.i { flex: none; width: 14px; height: 14px; color: var(--text3); }
-.row.dev.on > svg.i { color: var(--ok); }
+.row.dev > svg.i { flex: none; width: 14px; height: 14px; color: var(--st, var(--text)); }
+.row.dev.on { --st: var(--ok); }
+.row.dev.wait { --st: var(--warn); }
+.row.dev.off { --st: var(--text3); }
 .row.dev .name { flex: 0 1 auto; color: var(--text2); }
-.row.dev.off .name, .row.dev.off > svg.i { opacity: .55; }
+.row.dev.off .name { opacity: .55; }
 .row.dev .badge { flex: none; font-weight: 500; }
 .row.dev > .glyph { width: 14px; margin: 0 -3px; justify-content: center; }
-/* Its + shows under the pointer, before the light, and stays on a computer with nothing open on it. */
-.row.dev .acts { display: flex; margin: 0 -2px 0 auto; opacity: 0; }
-.row.dev.bare:not(:hover) .acts { opacity: .6; }
-.row.dev.bare:not(:hover):not(.held) .dev-more { display: none; }
-.row.dev:hover .acts, .row.dev.held .acts, .row.dev .acts:focus-within { opacity: 1; }
-@media (hover: none) { .row.dev .acts { opacity: .6; } }
+/* Its + shows under the pointer, and stays on a computer with nothing open on it. The i beside it always shows. */
+.row.dev .acts { display: flex; margin: 0 -2px 0 auto; opacity: 1; }
+.row.dev .dev-add { opacity: 0; }
+.row.dev.bare .dev-add, .row.dev .dev-info { opacity: .6; }
+.row.dev:hover .dev-add, .row.dev .dev-add:focus-visible, .row.dev .dev-info:hover, .row.dev .dev-info:focus-visible, .row.dev.held .dev-info { opacity: 1; }
+@media (hover: none) { .row.dev .dev-add { opacity: .6; } }
 .row.dev .acts .ibtn svg { width: 14px; height: 14px; }
 .row.dev .acts + .dev-light { margin-left: 0; }
 .row.dev .chev { width: 10px; height: 10px; color: var(--text3); }
 .row.dev.open .chev { transform: rotate(90deg); }
-.dev-light { flex: none; width: 7px; height: 7px; margin: 0 2px 0 auto; border-radius: 50%; background: var(--text3); opacity: .45; }
-.dev-light.on { background: var(--ok); opacity: 1; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 20%, transparent); }
-.dev-light.wait { background: var(--warn); opacity: .9; }
+.dev-light { flex: none; width: 7px; height: 7px; margin: 0 2px 0 auto; border-radius: 50%; background: var(--st, var(--text)); }
+.row.dev.on .dev-light { box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 20%, transparent); }
+.row.dev.off .dev-light { background: none; box-shadow: inset 0 0 0 1.5px var(--text3); }
 .dev + .proj { margin-top: 6px; }
 .dev-none { padding: 6px 8px 0 42px; font-size: 11.5px; color: var(--text3); }
 /* How many files in the project's checkout are uncommitted: a dot and the count, which opens Changes. */

@@ -44,7 +44,7 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-head { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 22px 12px 4px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: 0; color: var(--text3); }
 .m-comp { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; margin: -6px; padding: 0 6px; border-radius: 9px; text-align: left; }
 .m-comp > span:not(.m-led) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.m-comp > svg.i { flex: none; width: 10px; height: 10px; margin-left: -3px; }
+.m-comp > svg.i { flex: none; width: 14px; height: 14px; margin-left: -2px; opacity: .8; }
 .m-comp:active { background: var(--sel); }
 .m-head small { font-weight: 400; font-size: 13px; font-variant-numeric: tabular-nums; }
 .m-head .m-link { margin-left: auto; }
