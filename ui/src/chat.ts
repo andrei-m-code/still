@@ -1,7 +1,7 @@
 // An agent's conversation as text that fits the window and scrolls as any page does, on a phone and in a pane
 // (reader.ts). A terminal has one width for everyone who looks, so this is read from the conversation itself.
 
-import { mobile, rpc } from './bridge'
+import { type Held, mobile, rpc } from './bridge'
 import { face } from './faces'
 import { onSaid, sharedOn, through } from './connect'
 import { promptEmpty } from './actions'
@@ -11,6 +11,7 @@ import { h, icon, kindIcon, place, setKids } from './ui'
 import { type ChatEntry } from './views'
 import { startsIn } from './below'
 import { copy, markdown, task } from './markdown'
+import { type Given, handsBack } from './unsend'
 import { calm } from './motion'
 import { locale } from './lang'
 import { tr } from './words'
@@ -83,8 +84,12 @@ interface Waiting {
   state: 'held' | 'going' | 'given'
   up: boolean
   pictures?: HTMLElement[]
+  /** Where its pictures are, to give them again. */
+  files?: Held[]
   why: (Node | string)[]
   el?: HTMLElement
+  /** Takes it back, once the agent has it. */
+  cancel?: HTMLElement
 }
 
 export interface Chat {
@@ -93,7 +98,7 @@ export interface Chat {
   start(): void
   stop(): void
   /** What was just sent from here, shown until the conversation has it. */
-  sent(text: string, pictures?: HTMLElement[]): Sent
+  sent(text: string, pictures?: HTMLElement[], files?: Held[]): Sent
   /** Puts what stands under the conversation: working, waiting for you, ended. */
   foot(...nodes: Node[]): void
   /** What the agent is at while a call of its runs, such as "Running npm test". */
@@ -116,6 +121,8 @@ export interface Around {
   /** The messages that wait for their turn, and whether the agent has any of them. Without it they stand in the
    *  conversation. */
   queue?(rows: HTMLElement[], given: boolean): void
+  /** Takes a message of one's own back from the agent, out of all that it has and hasn't read, and says whether it did. */
+  cancel?(one: Given, all: Given[]): Promise<boolean>
   /** The step it is at stands right above the line that says it works, which then names only the subagents. */
   brief?: boolean
   /** Opens a subagent's own conversation, where that can be read. */
@@ -195,6 +202,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   const queue: Waiting[] = []
   let asked: { text: string; el: HTMLElement }[] = [] // what was said since the agent last did anything
   let named = false // whether what was read came from the server, which knows who said it
+  const back: { id?: number; text: string }[] = [] // what was taken back, which a server may still tell of
   let restAt = 0 // since when the agent is at rest, with nothing on its prompt
 
   const earlier = h('button', { class: 'm-earlier', hidden: true, onclick: () => { keep = el.scrollHeight - el.scrollTop; tail = Math.min(tail * 4, MOST); clear(); void read() } }, tr('Show earlier messages'))
@@ -473,12 +481,26 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     for (const w of [...queue]) if (w.id && !all.some(x => x.id === w.id)) queue.splice(queue.indexOf(w), 1)
     for (const x of all) {
       if (queue.some(w => w.id === x.id)) continue
+      const taken = back.find(b => b.id === x.id || (!b.id && x.by === me && plain(b.text) === plain(x.t)))
+      if (taken) { if (!taken.id) { taken.id = x.id; forget(x.id) } continue }
       const mine = x.by === me ? queue.find(w => !w.id && w.own && w.state !== 'held' && plain(w.text) === plain(x.t)) : undefined
       if (mine) mine.id = x.id
       else put({ text: x.t, by: x.by, own: x.by === me, id: x.id, state: 'given', up: !!around.queue && isWorking(sid), why: [] })
     }
     const at = (w: Waiting) => w.id ?? 1e15
     queue.sort((a, b) => at(a) - at(b))
+    draw()
+  }
+
+  /** The others need not see any longer what was taken back. A server from before it knows no better until the agent rests. */
+  const forget = (id: number): void => { const s = sess(sid), host = s && through(s); if (host) void rpc('session.unsaid', { host, session: sid, id }).catch(() => {}) }
+
+  async function takeBack(w: Waiting): Promise<void> {
+    if (w.state !== 'given' || !await around.cancel!(w, queue.filter(x => x.state === 'given'))) return
+    back.push(w)
+    if (w.id) forget(w.id)
+    const i = queue.indexOf(w)
+    if (i >= 0) queue.splice(i, 1)
     draw()
   }
 
@@ -499,10 +521,13 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     const s = sess(sid), host = sharedOn(s)
     let before = list.lastElementChild
     for (const w of queue) {
+      if (w.cancel) w.cancel.hidden = w.state !== 'given'
       if (w.el) { if (!w.up) before = w.el; continue } // it stands, with its buttons on it
-      const why = w.why.length ? h('small', null, ...w.why) : null
+      // One that was held has a button of its own for it.
+      w.cancel = w.own && around.cancel && handsBack(s) && w.state !== 'held' ? h('button', { class: 'q-cancel', hidden: w.state !== 'given', onclick: () => void takeBack(w) }, tr('Cancel')) : undefined
+      const why = w.why.length || (w.cancel && !w.up) ? h('small', null, ...w.why, w.up ? null : w.cancel) : null
       if (w.up) w.el = h('div', { class: 'q-row' + (w.state === 'held' ? ' held' : ''), title: w.text, onclick: (e: Event) => { if (getSelection()?.isCollapsed && !(e.target as Element).closest('button')) (e.currentTarget as Element).classList.toggle('open') } },
-        host ? face(host, w.by, person(host, w.by)) : null, w.pictures?.length ? h('span', { class: 'q-pics' }, ...w.pictures) : null, h('span', { class: 'q-text' }, w.text || tr('{n} {n#picture|pictures}', { n: w.pictures?.length ?? 0 })), why)
+        host ? face(host, w.by, person(host, w.by)) : null, w.pictures?.length ? h('span', { class: 'q-pics' }, ...w.pictures) : null, h('span', { class: 'q-text' }, w.text || tr('{n} {n#picture|pictures}', { n: w.pictures?.length ?? 0 })), why, w.cancel)
       else {
         w.el = prompt({ r: 'u', t: w.text, by: w.by }, w, before)
         w.el.classList.add('queued')
@@ -542,8 +567,8 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       onSaid.set(sid, look)
     },
     stop: () => { on = false; clearTimeout(timer); if (onSaid.get(sid) === look) onSaid.delete(sid) },
-    sent: (text, pictures) => {
-      const host = sharedOn(sess(sid)), w: Waiting = { text, by: ws.hosts?.[host ?? '']?.person, own: true, state: 'going', up: !!around.queue && (isWorking(sid) || queue.some(x => x.up)), pictures, why: [] }
+    sent: (text, pictures, files) => {
+      const host = sharedOn(sess(sid)), w: Waiting = { text, by: ws.hosts?.[host ?? '']?.person, own: true, state: 'going', up: !!around.queue && (isWorking(sid) || queue.some(x => x.up)), pictures, files, why: [] }
       let said = ''
       const gone = () => { const i = queue.indexOf(w); if (i >= 0) { queue.splice(i, 1); draw() } }
       put(w)

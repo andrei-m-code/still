@@ -17,6 +17,7 @@ import { type Command, Offer } from './slash'
 import { type Session, afterRender, agentName, canRun, isLive, isWorking, lastRun, person, rt, save, sess, syncSpin } from './store'
 import { type TermView, termFor, terms } from './term'
 import { h, icon, kindIcon, place, setKids, toast } from './ui'
+import { type Given, give, unsend } from './unsend'
 import { Mic, canListen } from './voice'
 import { tr } from './words'
 
@@ -80,8 +81,8 @@ export class Reader {
   private find?: Find
   private out: Out[] = []
   private sending = false
-  /** Over the box: what waits for its turn, everybody's, and the way to have it read now. */
-  private readonly now = h('button', { onclick: () => { this.halt(); this.focus() } }, tr('Read Now'))
+  /** Over the box: what waits for its turn, everybody's, and the way to have it read at once. */
+  private readonly now = h('button', { onclick: () => { this.halt(); this.focus() } }, tr('Send Now'))
   private readonly queue = h('div', { class: 'reader-queue' })
   private readonly rows = h('div', { class: 'q-rows' })
   private waits = false
@@ -119,7 +120,7 @@ export class Reader {
     const s = sess(sid), agent = this.agent = told(s)
     const away = (on: boolean, news: boolean) => { this.latest.classList.toggle('on', on); this.latest.classList.toggle('news', news && agent) }
     this.talk = agent
-      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, brief: true, queue: (rows, given) => this.next(rows, given), helper: (id, name) => void this.helper(id, name) })
+      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, brief: true, queue: (rows, given) => this.next(rows, given), cancel: (one, all) => this.cancel(one, all), helper: (id, name) => void this.helper(id, name) })
       : lines(t, { away }, () => this.turn(true))
     const show = (glyph: string, name: string, title: string, terminal: boolean) => h('button', { title, 'aria-label': name, onclick: () => this.turn(terminal) }, icon(glyph))
     this.flip = h('div', { class: 'seg reader-flip' },
@@ -509,7 +510,7 @@ export class Reader {
     this.sentAt = Date.now()
     this.said.push(text)
     write(this.sid, false)
-    this.out.push({ text, pictures, bubble: this.talk.sent(text, pictures.map(picture)), now: words })
+    this.out.push({ text, pictures, bubble: this.talk.sent(text, pictures.map(picture), pictures), now: words })
     this.showFiles()
     void this.pump()
   }
@@ -518,7 +519,7 @@ export class Reader {
   private async pump(): Promise<void> {
     const m = this.out[0], s = sess(this.sid), run = s && lastRun(s), t = this.t
     if (!m || !run || this.sending || Date.now() < (m.after ?? 0)) return
-    const back = h('button', { onclick: () => this.takeBack(m) }, tr('Take Back'))
+    const back = h('button', { onclick: () => this.takeBack(m) }, tr('Cancel'))
     if (!isLive(this.sid)) return m.bubble.say(tr('Not running'), back)
     if (s.host && !isOnline(s.host) || !t.live || t.replaying) return m.bubble.say(tr('Waits for the connection'), back)
     if (!m.now && this.agent) {
@@ -555,15 +556,7 @@ export class Reader {
       if (!sent) { // as a paste of one's own, then Return once that has landed
         const other = typist(this.sid)
         if (other) return held(other)
-        // An agent takes a path that is pasted alone for the picture itself, and says so on its prompt line.
-        for (const [i, f] of m.pictures.entries()) {
-          t.term.paste(typed(f.path))
-          for (let n = 0; n < 40 && ((promptText(t) ?? '').match(/\[Image/g)?.length ?? 0) <= i; n++) await new Promise(done => setTimeout(done, 60))
-          t.term.input(' ', true)
-        }
-        if (m.text) t.term.paste(m.text)
-        await new Promise(done => setTimeout(done, 150))
-        t.term.input('\r', true)
+        await give(t, { text: m.text, files: m.pictures })
         // The server that shares this session has not seen it go by: it is told whose it was.
         const on = s.host ? undefined : through(s)
         if (on && m.text) void rpc('session.said', { host: on, session: this.sid, run: run.id, text: m.text }).catch(() => {}) // one from before it
@@ -584,9 +577,27 @@ export class Reader {
     if (this.sending && this.out[0] === m) return
     this.out = this.out.filter(x => x !== m)
     m.bubble.drop()
+    this.unsent(m.text, m.pictures)
+  }
+
+  /** The same for one that the agent has and hasn't read. */
+  private async cancel(one: Given, all: Given[]): Promise<boolean> {
+    if (this.sending) return false
+    this.sending = true
+    try {
+      if (!await unsend(this.sid, one, all, keys => this.type(keys))) return false
+    } finally {
+      this.sending = false
+    }
+    this.unsent(one.text, one.files ?? [])
+    return true
+  }
+
+  /** What wasn't sent after all is in the box again. */
+  private unsent(text: string, pictures: Held[]): void {
     this.mic.hush()
-    this.box.value = [m.text, this.box.value].filter(Boolean).join('\n')
-    this.held.unshift(...m.pictures)
+    this.box.value = [text, this.box.value].filter(Boolean).join('\n')
+    this.held.unshift(...pictures)
     this.showFiles()
     this.box.focus()
   }

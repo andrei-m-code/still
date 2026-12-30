@@ -12,6 +12,7 @@ import { alert, h, icon, kindIcon, popup, prompt, setKids, toast } from '../../.
 import { docScreen } from './files'
 import { type Screen, bar, barButton, face, glyph, pop, push, redraw, say, screen, serverUp, top } from './nav'
 import { TALK } from '../../../ui/src/bridge'
+import { unsend } from '../../../ui/src/unsend'
 import { talkButton } from './talk'
 import { tr } from './words'
 
@@ -129,8 +130,16 @@ export function sessionScreen(sid: string): Screen {
   // Claude's and Antigravity's conversations read as text that fits the phone. The terminal is a tap away, for what only it shows:
   // a menu, a permission, a command's screen. Codex, and a server too old to tell a conversation, have it alone.
   let reading = told(sess(sid)) && !ws.settings.phoneTerminal, older = false
+  let taking = false // a message back from the agent, for which the prompt is needed
   const talk = chat(sid, why => { if (/doesn.t know/.test(why)) { older = true; read(false) } }, {
     helper: (id, name) => { const k = sess(sid)?.kind; push(docScreen({ t: 'f', root: '/', path: id, name, chat: k === 'codex' || k === 'agy' ? k : true, of: sid })) },
+    cancel: async (one, all) => {
+      if (!ready() || taking) return false
+      taking = true
+      const done = await unsend(sid, one, all, type).finally(() => { taking = false })
+      if (done) { compose.value = [one.text, compose.value].filter(Boolean).join('\n'); grow() }
+      return done
+    },
   })
   const read = (on: boolean) => {
     reading = on && !older
@@ -182,7 +191,7 @@ export function sessionScreen(sid: string): Screen {
 
   const grow = () => { compose.style.height = 'auto'; compose.style.height = Math.min(compose.scrollHeight, 130) + 'px'; send.classList.toggle('idle', !compose.value) }
   const submit = () => {
-    if (!ready()) return
+    if (!ready() || taking) return
     const text = compose.value, s = sess(sid)
     // Under the conversation nobody sees the terminal. Return at a dialog takes the choice its cursor is on, and
     // words press whatever keys they happen to hold: so only words for a choice that asks for them go to one.
@@ -198,8 +207,8 @@ export function sessionScreen(sid: string): Screen {
     grow()
     if (!text) { type('\r'); return }
     view()!.term.paste(text)
-    setTimeout(() => type('\r'), 150) // Return on its own, after the paste has landed
-    if (reading && text.length > 2) talk.sent(text) // shorter is an answer to a menu, not a message
+    const sent = reading && text.length > 2 ? talk.sent(text) : undefined // shorter is an answer to a menu, not a message
+    setTimeout(() => { if (type('\r')) sent?.given() }, 150) // Return on its own, after the paste has landed
   }
   compose.addEventListener('input', grow)
 
