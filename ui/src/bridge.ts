@@ -21,7 +21,8 @@ export const boot: Boot = w.__STILL_BOOT__ ?? { ws: '', home: '/', worker: '', r
 export const windows = boot.os === 'windows'
 /** Windows or Linux, the builds of desktop/: Ctrl is the modifier there, and nothing of the Mac's is. */
 export const pc = windows || boot.os === 'linux'
-/** Whether this is the phone app (mobile/), on iOS or Android: Still Connect alone, on a touch screen. */
+/** Whether this is the phone's page (mobile/), in the app on iOS or Android or in a phone's browser: Still Connect
+ *  alone, on a touch screen. */
 export const mobile = boot.os === 'ios' || boot.os === 'android'
 /** Whether sessions have a chat (talk.ts). Off for now: nothing leads to it, and nothing of it is read. */
 export const TALK: boolean = false
@@ -74,10 +75,12 @@ export interface NativeEvents {
   clicked(x: number, y: number): void
   /** All that has been said since `voice.start`, or null once the microphone has gone away. */
   voice(text: string | null): void
+  /** Whether a browser's page could start over now with nothing half written lost (web/src/fresh.ts). */
+  canReload(): boolean
 }
 const noop = () => {}
 export const native: NativeEvents = {
-  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, flush: noop, fullscreen: noop, drop: noop, over: noop, clicked: noop, voice: noop,
+  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, flush: noop, fullscreen: noop, drop: noop, over: noop, clicked: noop, voice: noop, canReload: () => false,
 }
 w.__still = native
 

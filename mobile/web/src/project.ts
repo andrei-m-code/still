@@ -2,19 +2,20 @@
 
 import { REMOVE_MS, cancelRemove, envInfo, newSession, removingSince, settle } from '../../../ui/src/actions'
 import { rpc } from '../../../ui/src/bridge'
-import { isOnline, present, whereabouts } from '../../../ui/src/connect'
+import { invite as byEmail, isOnline, present, whereabouts } from '../../../ui/src/connect'
 import { type Kind, type Project, type Session, invalidate, isAdmin, isAgent, isLive, lastRun, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
 import { h, icon, kindIcon, popup, setKids, toast } from '../../../ui/src/ui'
 import { type Pane, filesPane } from './files'
 import { changesPane } from './git'
 import { followGlances } from './glance'
-import { type Screen, bar, barButton, face, hostName, pop, push, redraw, screen, sessionRow, setRows } from './nav'
+import { type Screen, bar, barButton, face, hostName, pop, push, redraw, screen, sessionRow, setRows, unasked } from './nav'
 import { openSession, sessionMenu } from './session'
 import { sheet } from './shim'
 import { tr } from './words'
 
 /** A link that lets one more person into the server, handed to the share sheet. */
 async function invite(host: string): Promise<void> {
+  if (ws.hosts?.[host]?.cloud) return byEmail(host) // a computer of the account: Still Cloud lets people in to it
   try {
     const { link } = await rpc<{ link: string }>('invite.create', { host })
     await rpc('share', { text: link })
@@ -75,7 +76,7 @@ export async function addSession(pid: string): Promise<void> {
 /** A project's sessions as the desktop's sidebar lists them: what runs, waits or was never started, and the
  *  ended ones folded into History. */
 const agents = (p: Project): Session[] => p.sessions.map(sess).filter((s): s is Session => !!s && !s.archived && isAgent(s.kind))
-const current = (s: Session) => { const r = rt(s.id); return isLive(s.id) || r.state === 'unreachable' || !lastRun(s) || !!s.pinned || !!r.unseen || (!!r.attn && !r.attn.acked) || !!removingSince(s.id) }
+const current = (s: Session) => { const r = rt(s.id); return isLive(s.id) || r.state === 'unreachable' || unasked(s) || !lastRun(s) || !!s.pinned || !!r.unseen || (!!r.attn && !r.attn.acked) || !!removingSince(s.id) }
 
 /** Those a list of the project has rows for. */
 export const listed = (p: Project): Session[] => agents(p).filter(s => !!p.historyOpen || current(s))
@@ -169,6 +170,7 @@ export function projectScreen(pid: string): Screen {
 
   return {
     el,
+    at: 'p:' + pid,
     draw,
     shown: () => {
       const p = proj(pid)

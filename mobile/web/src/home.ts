@@ -2,8 +2,8 @@
 // sessions), signing in to Still Cloud, joining a server by link, and settings.
 
 import { settle } from '../../../ui/src/actions'
-import { boot, rpc } from '../../../ui/src/bridge'
-import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, invite, removeComputer, isOnline, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
+import { boot, rpc, send } from '../../../ui/src/bridge'
+import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, invite, removeComputer, isOnline, isSynced, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
 import { LANGS, type Lang, speak } from '../../../ui/src/lang'
 import { type Host, type Project, attention, invalidate, isAgent, proj, save, sess, ws } from '../../../ui/src/store'
 import { terms } from '../../../ui/src/term'
@@ -13,9 +13,43 @@ import { followGlances } from './glance'
 import { type Screen, bar, barButton, face, glyph, home, push, redraw, screen, sessionRow, setRows, state } from './nav'
 import { addSession, listed, projectScreen, sessionRows } from './project'
 import { openSession, sessionMenu } from './session'
+import { alert, toast } from '../../../ui/src/ui'
 import { tr } from './words'
 
 const WARNING = 'M8 2.5 14.25 13H1.75L8 2.5ZM8 6.5v3M8 11.4v.1'
+
+/** You, as the way to your account and the settings: in a browser there is an account behind every page. */
+function meButton(): HTMLElement {
+  const host = Object.values(ws.hosts ?? {}).find(x => x.people?.[x.person])
+  return h('button', { class: 'm-act m-me', 'aria-label': tr('Account and settings'), onclick: () => push(settingsScreen()) },
+    cloudNow().account ? picture() : host ? face(host.id, host.person, 'big', true) : icon('gear'))
+}
+/** Your picture at Still Cloud, or your initials as it draws them. */
+const picture = (): HTMLElement => h('img', { class: 'm-pic', src: `/account/picture?v=${encodeURIComponent(cloudNow().account?.picture ?? '')}`, alt: '' })
+
+/** How Still gets onto the Home Screen of this phone: '' where it is already, or can't. */
+let installs: 'ask' | 'share' | '' = ''
+async function lookInstall(): Promise<void> {
+  const was = installs
+  installs = boot.web ? await rpc<typeof installs>('web.install').catch(() => '' as const) : ''
+  if (installs !== was) redraw()
+}
+async function installHere(): Promise<void> {
+  if (installs === 'ask') await rpc('web.install', { go: true }).catch(() => {})
+  else await alert(tr('Add Still to your Home Screen'), tr('1. Tap Share. It may be in the menu beside the address.\n2. Choose Add to Home Screen.\n\nStill then opens like an app, and keeps itself up to date.'))
+  await lookInstall()
+}
+
+/** Said once, under the sessions, until it is put away. */
+const installCard = (): HTMLElement => h('div', { class: 'm-card m-hint', 'data-id': 'install' },
+  h('img', { src: 'touch-icon.png', alt: '', width: '40', height: '40' }),
+  h('button', { class: 'm-text', onclick: () => void installHere() }, h('b', null, tr('Keep Still on your Home Screen')), h('small', null, tr('It opens like an app, full screen.'))),
+  h('button', { class: 'm-act', 'aria-label': tr('Dismiss'), onclick: () => { ws.settings.noInstall = true; save(); redraw() } }, icon('close')))
+
+/** Somebody lets you in to a computer of theirs. */
+const invited = (): HTMLElement[] => !boot.web ? [] : cloudNow().invites.map(x => h('div', { class: 'm-card m-hint', 'data-id': 'invite:' + x.id },
+  h('span', { class: 'm-text' }, h('b', null, tr('{owner} invites you to “{name}”', { owner: x.owner, name: x.name })), h('small', null, tr('Open its coding sessions in Still. It’s free for you.'))),
+  h('button', { class: 'btn', onclick: () => void rpc('cloud.accept', { id: x.id }).catch(e => toast(String((e as Error).message), true)) }, tr('Accept'))))
 
 export function homeScreen(): Screen {
   const head = h('div')
@@ -77,9 +111,10 @@ export function homeScreen(): Screen {
     const title = h('h3', { class: 'm-head' }, h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : through && !through.wait ? '' : ' wait') }), host.name || tr('Server'),
       h('small', null, word))
     if (host.off) return [title, h('button', { class: 'm-row', 'data-id': 'off:' + host.id, onclick: () => setServer(host.id, true) }, h('span', { class: 'm-text' }, h('small', null, tr('Switched off. Tap to connect again.'))))]
-    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? tr('No projects yet. A super admin adds them, from a computer.') : through ? through.text : tr('Still keeps trying.'))]
-    // The one server that answers needs no heading of its own over its projects.
-    return [...(only && up ? [] : [title]), ...projects.map(project)]
+    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? isSynced(host.id) ? tr('No projects yet. A super admin adds them, from a computer.') : tr('Connecting…') : through ? through.text : tr('Still keeps trying.'))]
+    // The only one needs no heading over its projects, out of reach either: the line under the name says so, and a
+    // heading that came and went with the connection would push the list from under a finger.
+    return [...(only ? [] : [title]), ...projects.map(project)]
   }
 
   const draw = () => {
@@ -89,7 +124,7 @@ export function homeScreen(): Screen {
     const calls = attention().filter(x => isAgent(sess(x.sid)!.kind))
     const account = cloudNow().account
     // The welcome says the name itself.
-    setKids(head, hosts.length || account ? [bar('Still', hosts.length ? summary(hosts, calls.length) : account!.email, [barButton('people', tr('Join a server'), () => push(joinScreen())), barButton('gear', tr('Settings'), () => push(settingsScreen()))], false)] : [])
+    setKids(head, hosts.length || account ? [bar('Still', hosts.length ? summary(hosts, calls.length) : account!.email, boot.web ? [meButton()] : [barButton('people', tr('Join a server'), () => push(joinScreen())), barButton('gear', tr('Settings'), () => push(settingsScreen()))], false)] : [])
     if (!hosts.length) {
       setKids(usage, [])
       setKids(list, [h('div', { class: 'm-welcome' + (account ? ' in' : '') },
@@ -110,7 +145,8 @@ export function homeScreen(): Screen {
     const limits = usageFoot()
     setKids(usage, limits ? [limits] : [])
     const people = company()
-    setRows(list, [...(people ? [people] : []), ...(calls.length ? [needs(calls)] : []), ...hosts.flatMap(host => server(host, hosts.length === 1))])
+    setRows(list, [...invited(), ...(people ? [people] : []), ...(calls.length ? [needs(calls)] : []), ...hosts.flatMap(host => server(host, hosts.length === 1)),
+      ...(installs && !ws.settings.noInstall && hosts.some(host => isSynced(host.id)) ? [installCard()] : [])])
   }
 
   /** What isn't streamed is asked about: a run that ended says so to nobody who doesn't listen. */
@@ -124,6 +160,7 @@ export function homeScreen(): Screen {
     el, draw,
     shown: () => {
       check()
+      void lookInstall()
       clearInterval(timer); timer = window.setInterval(check, 15_000)
       unfollow(); unfollow = followGlances(() => ws.projects.flatMap(p => p.shared ? listed(p) : []), redraw)
     },
@@ -192,7 +229,9 @@ export function cloudScreen(): Screen {
 export function settingsScreen(): Screen {
   const list = h('div', { class: 'm-scroll' })
   const head = h('div'), el = screen(head, list)
-  const language = (id: Lang | undefined) => { ws.settings.language = id; save(); speak(id); draw() }
+  const language = (id: Lang | undefined) => { ws.settings.language = id; save(); if (boot.web) send('language', { language: id }); speak(id); draw() }
+  // In a browser the computers come with the account: there is no other sign-in, and none is switched off here.
+  const web = !!boot.web
   el.classList.add('m-grouped')
   const step = (label: string, name: string, by: number) => h('button', { class: 'm-step', 'aria-label': label, onclick: () => {
     ws.settings.fontSize = Math.max(8, Math.min(20, ws.settings.fontSize + by))
@@ -203,10 +242,18 @@ export function settingsScreen(): Screen {
   const draw = () => {
     const hosts = Object.values(ws.hosts ?? {}).sort((a, b) => a.name.localeCompare(b.name))
     const now = cloudNow(), a = now.account
-    setKids(head, [bar(tr('Settings'), '')])
+    setKids(head, [bar(web ? tr('Account and settings') : tr('Settings'), '')])
+    const own = web && !a ? hosts[0] : undefined // a server's own page: the login is there
     setKids(list, [
-      h('h3', { class: 'm-head' }, 'Still Cloud'),
-      a ? h('div', { class: 'm-card m-set', 'data-id': 'cloud:' + a.id },
+      ...(web ? [] : [h('h3', { class: 'm-head' }, 'Still Cloud')]),
+      own ? h('div', { class: 'm-card m-set', 'data-id': 'own' },
+        h('div', { class: 'm-row plain m-you' }, face(own.id, own.person, 'big', true), h('span', { class: 'm-text' }, h('b', null, own.people?.[own.person]?.name || own.name), h('small', null, own.name))),
+        h('button', { class: 'm-row danger', onclick: () => void rpc('web.signout').catch(() => {}) }, h('span', { class: 'm-text' }, h('b', null, tr('Sign Out')))))
+      : a && web ? h('div', { class: 'm-card m-set', 'data-id': 'cloud:' + a.id },
+        h('div', { class: 'm-row plain m-you' }, picture(), h('span', { class: 'm-text' }, h('b', null, a.name || a.email), h('small', null, [a.name ? a.email : '', cloudPlan(a)].filter(Boolean).join(' · ')))),
+        h('button', { class: 'm-row', onclick: () => void rpc('open.url', { url: `${now.url}/account` }) }, h('span', { class: 'm-text' }, h('b', null, a.standing === 'comp' ? tr('Account') : tr('Account and Billing')), h('small', null, a.standing === 'comp' ? tr('Your computers, and who may open them.') : tr('Your plan, your computers, and who may open them.'))), icon('chev')),
+        h('button', { class: 'm-row danger', onclick: () => void cloudSignOut() }, h('span', { class: 'm-text' }, h('b', null, tr('Sign Out…')))))
+      : a ? h('div', { class: 'm-card m-set', 'data-id': 'cloud:' + a.id },
         h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, a.email), h('small', null, [a.name, cloudPlan(a)].filter(Boolean).join(' · ')))),
         h('button', { class: 'm-row', onclick: () => void rpc('open.url', { url: `${now.url}/account` }) }, h('span', { class: 'm-text' }, h('b', null, tr('Account'))), icon('chev')),
         h('button', { class: 'm-row danger', onclick: () => void cloudSignOut() }, h('span', { class: 'm-text' }, h('b', null, tr('Sign Out…')))))
@@ -219,10 +266,10 @@ export function settingsScreen(): Screen {
         const sw = h('button', { class: 'm-switch' + (host.off ? '' : ' on'), role: 'switch', 'aria-checked': String(!host.off), 'aria-label': tr('Use {name}', { name: host.name }), onclick: () => setServer(host.id, !!host.off) })
         const what = host.cloud ? cloudState(host).text : [host.addrs[0], me ? tr('as {name}', { name: me }) : ''].filter(Boolean).join(' · ')
         return h('div', { class: 'm-card m-set', 'data-id': host.id },
-          h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, host.name || tr('Server')), h('small', null, what)), sw),
+          h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, host.name || tr('Server')), h('small', null, what)), web ? null : sw),
           computer && !computer.guest ? h('button', { class: 'm-row', onclick: () => void invite(host.id) }, h('span', { class: 'm-text' }, h('b', null, tr('Invite Someone…')))) : null,
           computer && !computer.guest ? h('button', { class: 'm-row danger', onclick: () => void removeComputer(computer) }, h('span', { class: 'm-text' }, h('b', null, tr('Remove from Account…')))) : null,
-          host.cloud ? null : h('button', { class: 'm-row danger', onclick: () => void forgetServer(host.id) }, h('span', { class: 'm-text' }, h('b', null, tr('Forget This Server…')))))
+          host.cloud || web ? null : h('button', { class: 'm-row danger', onclick: () => void forgetServer(host.id) }, h('span', { class: 'm-text' }, h('b', null, tr('Forget This Server…')))))
       }),
       h('h3', { class: 'm-head' }, tr('Language')),
       h('div', { class: 'm-card m-set', 'data-id': 'language' }, h('button', { class: 'm-row', onclick: () => void popup([
@@ -233,8 +280,13 @@ export function settingsScreen(): Screen {
       h('div', { class: 'm-card m-set', 'data-id': 'text' }, h('div', { class: 'm-row plain' },
         h('span', { class: 'm-text' }, h('b', null, tr('Text size'))),
         step(tr('Smaller text'), 'minus', -1), h('span', { class: 'm-num' }, String(ws.settings.fontSize)), step(tr('Larger text'), 'plus', 1))),
-      h('p', { class: 'm-note' }, tr('Still {version}', { version: boot.version })),
+      ...(web ? [
+        h('h3', { class: 'm-head' }, tr('This page')),
+        h('div', { class: 'm-card m-set', 'data-id': 'page:' + installs },
+          installs ? h('button', { class: 'm-row', onclick: () => void installHere() }, h('span', { class: 'm-text' }, h('b', null, tr('Add Still to your Home Screen')), h('small', null, tr('It opens like an app, full screen.'))), icon('chev')) : null,
+          h('button', { class: 'm-row', onclick: () => void rpc('web.view', { to: 'desktop' }) }, h('span', { class: 'm-text' }, h('b', null, tr('Desktop Layout')), h('small', null, tr('Panes, shells and processes. Made for a mouse and a keyboard.'))), icon('chev'))),
+      ] : [h('p', { class: 'm-note' }, tr('Still {version}', { version: boot.version }))]),
     ])
   }
-  return { el, draw }
+  return { el, draw, at: 'o', shown: () => void lookInstall() }
 }

@@ -27,7 +27,11 @@ function androidHost(app: { boot(): string; post(message: string): void }) {
   }
 }
 
-const app = w.StillAndroid ? androidHost(w.StillAndroid) : w.webkit.messageHandlers
+/** In a browser the page that signed in (web/src/browser.ts) stands where the app does. */
+const page = w.__STILL_NATIVE__
+const app = w.StillAndroid ? androidHost(w.StillAndroid)
+  : page ? { rpc: { postMessage: (msg: Msg) => page.rpc(msg.m, msg.a) }, still: { postMessage: (msg: Msg) => page.send(msg.m, msg.a) } }
+  : w.webkit.messageHandlers
 
 // ------------------------------------------------------------ sheets
 
@@ -46,6 +50,10 @@ function button(label: string, cls: string, run: () => void): HTMLButtonElement 
 
 /** What closes each open sheet as backed out of, the one on top last. */
 const open: (() => void)[] = []
+/** How many sheets are open, and who hears when that changes. */
+export const sheets = (): number => open.length
+let changed = (): void => {}
+export const onSheet = (f: () => void): void => { changed = f }
 
 /** Backs out of the sheet on top, for Android's back button. */
 export function closeSheet(): boolean {
@@ -62,6 +70,7 @@ export function sheet<T>(cancelled: T, fill: (done: (v: T) => void) => Node[]): 
       if (i < 0) return // answered already
       open.splice(i, 1)
       scrim.remove()
+      changed()
       resolve(v)
     }
     const cancel = () => done(cancelled)
@@ -73,6 +82,7 @@ export function sheet<T>(cancelled: T, fill: (done: (v: T) => void) => Node[]): 
     open.push(cancel)
     card.append(...fill(done))
     document.body.append(scrim)
+    changed()
   })
 }
 
@@ -127,11 +137,11 @@ const drawn: Record<string, (a: any) => Promise<unknown>> = { alert, prompt, men
 w.__STILL_HOST__ = {
   rpc: { postMessage: (msg: Msg) => (drawn[msg.m] ? drawn[msg.m](msg.a).then(r => JSON.stringify(r)) : app.rpc.postMessage(msg)) },
   // The rest of what a desktop tells its app (the badge, Keep Awake, drag regions) has no one to hear it here.
-  still: { postMessage: (msg: Msg) => { if (/^(w|wa|wb|resize|nudge|detach)$/.test(msg.m)) app.still.postMessage(msg) } },
+  still: { postMessage: (msg: Msg) => { if ((page ? /^(w|wa|wb|resize|nudge|detach|badge|language)$/ : /^(w|wa|wb|resize|nudge|detach)$/).test(msg.m)) app.still.postMessage(msg) } },
 }
 
 // The web view's own clipboard wants a tap that is still going on, which one that waited for a server no longer is.
-Object.defineProperty(navigator, 'clipboard', {
+if (!page) Object.defineProperty(navigator, 'clipboard', {
   configurable: true,
   value: {
     writeText: (text: string) => app.rpc.postMessage({ m: 'clip.write', a: { text } }).then(() => {}),

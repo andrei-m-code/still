@@ -83,6 +83,21 @@ const table = {
   'Choose an answer above': ['Elige una respuesta arriba', 'Choisissez une réponse ci-dessus', '请选择上方的回答', 'Выберите ответ выше'],
   'A file that is gone': ['Un archivo que ya no existe', 'Un fichier disparu', '已不存在的文件', 'Файла больше нет'],
   'Delete Message': ['Eliminar mensaje', 'Supprimer le message', '删除消息', 'Удалить сообщение'],
+  '{owner} invites you to “{name}”': ['{owner} te invita a “{name}”', '{owner} vous invite sur « {name} »', '{owner} 邀请你使用“{name}”', '{owner} приглашает вас на «{name}»'],
+  'Accept': ['Aceptar', 'Accepter', '接受', 'Принять'],
+  'Account and Billing': ['Cuenta y facturación', 'Compte et facturation', '账户和账单', 'Аккаунт и оплата'],
+  'Account and settings': ['Cuenta y ajustes', 'Compte et réglages', '账户和设置', 'Аккаунт и настройки'],
+  'Add Still to your Home Screen': ['Añade Still a la pantalla de inicio', 'Ajoutez Still à l’écran d’accueil', '将 Still 添加到主屏幕', 'Добавьте Still на экран «Домой»'],
+  '1. Tap Share. It may be in the menu beside the address.\n2. Choose Add to Home Screen.\n\nStill then opens like an app, and keeps itself up to date.': ['1. Toca Compartir. Puede estar en el menú junto a la dirección.\n2. Elige Añadir a pantalla de inicio.\n\nStill se abrirá como una app y se actualizará por sí solo.', '1. Touchez Partager. Il peut se trouver dans le menu à côté de l’adresse.\n2. Choisissez Sur l’écran d’accueil.\n\nStill s’ouvre alors comme une app et se met à jour tout seul.', '1. 点按“共享”，它可能在地址旁的菜单里。\n2. 选择“添加到主屏幕”。\n\n之后 Still 会像 App 一样打开，并自动保持最新。', '1. Нажмите «Поделиться»: возможно, это в меню рядом с адресом.\n2. Выберите «На экран „Домой“».\n\nПосле этого Still открывается как приложение и сам обновляется.'],
+  'Keep Still on your Home Screen': ['Ten Still en la pantalla de inicio', 'Gardez Still sur l’écran d’accueil', '把 Still 放在主屏幕上', 'Still на экране «Домой»'],
+  'It opens like an app, full screen.': ['Se abre como una app, a pantalla completa.', 'Il s’ouvre comme une app, en plein écran.', '像 App 一样全屏打开。', 'Открывается как приложение, на весь экран.'],
+  'Dismiss': ['Descartar', 'Ignorer', '忽略', 'Скрыть'],
+  'Open its coding sessions in Still. It’s free for you.': ['Abre en Still sus sesiones de programación. Para ti es gratis.', 'Ouvrez ses sessions de code dans Still. C’est gratuit pour vous.', '在 Still 中打开它的编程会话。对你免费。', 'Открывайте его рабочие сессии в Still. Для вас это бесплатно.'],
+  'Your computers, and who may open them.': ['Tus equipos y quién puede abrirlos.', 'Vos ordinateurs et qui peut les ouvrir.', '你的电脑，以及谁可以打开它们。', 'Ваши компьютеры и кто может их открывать.'],
+  'Your plan, your computers, and who may open them.': ['Tu plan, tus equipos y quién puede abrirlos.', 'Votre abonnement, vos ordinateurs et qui peut les ouvrir.', '你的套餐、你的电脑，以及谁可以打开它们。', 'Подписка, компьютеры и кто может их открывать.'],
+  'This page': ['Esta página', 'Cette page', '此页面', 'Эта страница'],
+  'Desktop Layout': ['Vista de escritorio', 'Présentation pour ordinateur', '桌面布局', 'Вид для компьютера'],
+  'Panes, shells and processes. Made for a mouse and a keyboard.': ['Paneles, terminales y procesos. Pensada para ratón y teclado.', 'Volets, shells et processus. Pensée pour la souris et le clavier.', '窗格、终端和进程。适合鼠标和键盘。', 'Панели, терминалы и процессы. Для мыши и клавиатуры.'],
 } satisfies Record<string, Row>
 
 export const tr = teach(table) as Say<Word | keyof typeof table>

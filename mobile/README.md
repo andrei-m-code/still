@@ -60,6 +60,7 @@ and in Homebrew's usual places. To use your own bundle identifier, change `app.s
 | | |
 |---|---|
 | `web/` | the UI of both apps. The session logic is the desktop's (`../ui/src`); the screens are its own |
+| `web/src/web.ts` | what a phone's browser needs around the same UI, on Still Cloud and a server's own page (see `../web`) |
 | `web/fonts/` | Inter and IBM Plex Mono, under the SIL Open Font License (beside them), so that text looks the same on both |
 | `android/` | a `WebView`, and in Java the connection to a server, the key in the Android Keystore |
 | `ios/` | a `WKWebView`. The connection to a server is the Mac's own `../native/Connect.swift` |

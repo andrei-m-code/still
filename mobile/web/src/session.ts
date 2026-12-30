@@ -26,9 +26,9 @@ const SHIFT = 'M8 2.75 2.75 8H5.5v4.75h5V8h2.75z'
 export let current: string | null = null
 let showing: Screen | null = null
 
-export function openSession(sid: string): void {
+export function openSession(sid: string, there = false): void {
   if (current === sid && top() === showing) return
-  push(sessionScreen(sid))
+  push(sessionScreen(sid), there)
 }
 
 export async function sessionMenu(sid: string): Promise<void> {
@@ -194,6 +194,18 @@ export function sessionScreen(sid: string): Screen {
   }
   compose.addEventListener('input', grow)
 
+  /** Over a keyboard there is room for some lines only: the last that say something, and the one with the cursor. */
+  const low = () => {
+    const t = view(), xt = t?.el.querySelector('.xt'), drawn = t?.el.querySelector('.xterm-screen')
+    if (!t?.mounted || !xt || !drawn) return
+    const { rows, buffer: { active } } = t.term, cell = drawn.getBoundingClientRect().height / rows
+    let last = rows - 1
+    while (last > active.cursorY && !active.getLine(active.viewportY + last)?.translateToString(true)) last--
+    last = Math.min(last, active.cursorY + Math.floor(xt.clientHeight / cell) - 1)
+    xt.scrollTop = -(rows - 1 - last) * cell // from the end: it is a column in reverse
+  }
+  new ResizeObserver(low).observe(box)
+
   /** Whether the keyboard types straight into the terminal. Otherwise a tap on it raises nothing. */
   let direct = false
   const keyboard = (on: boolean) => {
@@ -203,7 +215,10 @@ export function sessionScreen(sid: string): Screen {
     if (!area) return
     area.inputMode = on ? 'text' : 'none'
     area.blur()
-    if (on) area.focus()
+    if (!on) return
+    area.focus({ preventScroll: true })
+    // An iPhone still brings the field that has the keyboard into sight, and that one stands on the first line.
+    for (const ms of [0, 120, 400, 800]) setTimeout(() => { if (direct) low() }, ms)
   }
 
   // A key keeps the keyboard where it is: pressing it must not take the focus.
@@ -273,7 +288,7 @@ export function sessionScreen(sid: string): Screen {
   }
 
   const self: Screen = {
-    el, draw,
+    el, draw, at: 's:' + sid,
     shown: () => {
       const s = sess(sid)
       if (!s) return

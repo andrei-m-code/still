@@ -1,0 +1,18 @@
+{
+  "id": "/app/",
+  "name": "Still",
+  "short_name": "Still",
+  "description": "Your coding agents, on any device: the sessions, files and Git of the computers linked to your Still Cloud account.",
+  "start_url": "/app/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#17191b",
+  "theme_color": "#17191b",
+  "categories": ["developer", "productivity"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [{ "name": "Account", "url": "/account" }]
+}

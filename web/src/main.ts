@@ -2,7 +2,7 @@
 // (app.js) and stands where an app's native side does: requests that name the server go to it, and the few that
 // are about "this computer" are answered by the browser.
 
-import { boot, deviceName, type Env, frame, kept, languages, leave, local, outgoing, workspace } from './browser'
+import { boot, deviceName, dropWorkspace, type Env, frame, kept, languages, leave, local, outgoing, splash, workspace, wsKey } from './browser'
 import { deviceKey, forgetKey } from './device'
 import { closeGate, gate } from './gate'
 import { type Hello, Link, type Listener, turnedAway } from './link'
@@ -191,7 +191,7 @@ let env: Env
 async function signOut(): Promise<void> {
   try { await link.call('account.signout') } catch { /* gone already */ }
   kept.drop('still.device.' + pin)
-  kept.drop(workspaceKey())
+  dropWorkspace(workspaceKey())
   await forgetKey()
   started = false
   leave()
@@ -220,7 +220,7 @@ async function answer(m: string, a: any): Promise<unknown> {
     return link.call(m, args)
   }
   switch (m) {
-    case 'ws.save': kept.set(workspaceKey(), a.json); return true
+    case 'ws.save': kept.set(wsKey(workspaceKey()), a.json); return true
     case 'env': return env
     case 'run.detachAll': link.detachAll(); return true
   }
@@ -233,7 +233,6 @@ function send(m: string, a: any): void {
   const out = outgoing(m, a)
   if (out) link.send(a.id, ...out)
   else if (m === 'detach') link.detach(a.id)
-  else if (m === 'badge') document.title = a.n ? `(${a.n}) Still` : 'Still'
 }
 
 // ------------------------------------------------------------ the page itself
@@ -249,5 +248,6 @@ async function run(): Promise<void> {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
 }
 
+splash()
 speak(languages()[0])
 void start()

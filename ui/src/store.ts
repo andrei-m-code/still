@@ -104,6 +104,8 @@ export interface Settings {
   theme: string; fontSize: number; fontFamily: string; lineHeight: number
   /** On a phone: open an agent on its terminal rather than its conversation. */
   phoneTerminal?: boolean
+  /** On a phone's browser: that Still can go on the Home Screen has been put away. */
+  noInstall?: boolean
   optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
   showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
   claudeArgs: string; claudeTheme?: boolean; codexArgs: string; agyArgs: string

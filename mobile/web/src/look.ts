@@ -1,7 +1,7 @@
 // What the computer's own Still shows, so that the phone shows the same: the usage limits, and the colors and
 // line spacing of its terminals.
 
-import { rpc } from '../../../ui/src/bridge'
+import { boot, rpc } from '../../../ui/src/bridge'
 import { nearest } from '../../../ui/src/agy'
 import { type AgyUsage, type Usage, online, save, ws } from '../../../ui/src/store'
 import { refreshTermThemes, terms } from '../../../ui/src/term'
@@ -58,12 +58,16 @@ function wear(host: string, l: Look): void {
   save()
 }
 
+let dressed = (): void => {}
+export const onDress = (f: () => void): void => { dressed = f }
+
 /** Paints the page, its terminals and the system's bars as the settings say. */
 export function dress(): void {
   const look = paint(ws.settings.theme)
   refreshTermThemes()
   for (const t of terms.values()) t.applySettings()
-  void rpc('appearance', { theme: look }).catch(() => {})
+  if (boot.web) dressed() // by the color of the screen in front
+  else void rpc('appearance', { theme: look }).catch(() => {})
 }
 
 /** The usage limits, as the desktop's sidebar draws them. */

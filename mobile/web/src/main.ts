@@ -9,9 +9,10 @@ import { onTalk } from '../../../ui/src/talk'
 import { afterRender, isAgent, mine, on, setShown, ws } from '../../../ui/src/store'
 import { h } from '../../../ui/src/ui'
 import { homeScreen, joinScreen } from './home'
-import { dress, refreshLook } from './look'
+import { dress, onDress, refreshLook } from './look'
 import { type Screen, pop, push, redraw, top } from './nav'
 import { current, openSession } from './session'
+import { startWeb, tint } from './web'
 
 // A phone's own defaults, the first time.
 if (!boot.ws) Object.assign(ws.settings, { fontSize: 11, lineHeight: 1.3 })
@@ -48,24 +49,44 @@ native.join = link => {
 }
 native.open = sid => openSession(sid)
 
-// iOS has no back button: a drag in from the left edge does it.
+// iOS has no back button: a drag in from the left edge does it. A browser has one of its own (web.ts).
 let edge: { x: number; y: number } | null = null
-addEventListener('touchstart', e => { const t = e.touches[0]; edge = boot.os === 'ios' && e.touches.length === 1 && t.clientX < 18 ? { x: t.clientX, y: t.clientY } : null }, { capture: true, passive: true })
+addEventListener('touchstart', e => { const t = e.touches[0]; edge = boot.os === 'ios' && !boot.web && e.touches.length === 1 && t.clientX < 18 ? { x: t.clientX, y: t.clientY } : null }, { capture: true, passive: true })
 addEventListener('touchend', e => {
   const t = e.changedTouches[0]
   if (edge && t.clientX - edge.x > 70 && Math.abs(t.clientY - edge.y) < 60) back()
   edge = null
 }, { capture: true, passive: true })
 
+// A tap goes to what was pressed. A list drawn again while a finger is down (someone came, and everything moved) would
+// hand it to whatever lies there by the time it lifts.
+let pressed: HTMLElement | null = null
+const pressable = (e: Event) => (e.target as Element).closest?.<HTMLElement>('button, a, [role=button]') ?? null
+const named = (el: HTMLElement | null) => el?.dataset.id ?? el?.dataset.path
+addEventListener('pointerdown', e => { pressed = pressable(e) }, true)
+addEventListener('click', e => {
+  const was = pressed, now = pressable(e)
+  pressed = null
+  if (!e.isTrusted || !e.detail || !was || was === now) return // detail: a key's press has no finger in it
+  const id = named(was), anew = !was.isConnected
+  if (anew && (!id || id === named(now))) return // the same one, drawn anew in its place
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  const to = anew ? [...document.querySelectorAll<HTMLElement>('[data-id], [data-path]')].find(b => named(b) === id && b.tagName === was.tagName && b.classList[0] === was.classList[0]) : was
+  to?.click()
+}, true)
+
 // Say what failed, on a device with no console at hand.
 addEventListener('error', e => console.error(e.message, e.filename, e.lineno))
 
 document.body.append(h('div', { id: 'overlay' }))
 // The colors last worn, before anything shows; then what the computer wears now, as long as the app is in front.
+if (boot.web) onDress(tint)
 dress()
 setInterval(() => void refreshLook(), 30_000)
 document.addEventListener('visibilitychange', () => void refreshLook(true))
 push(homeScreen())
+if (boot.web) startWeb()
 void reconcile().then(() => connect.startConnect())
 
 if (boot.debug) (window as any).__s = { ws, connect, openSession, back }

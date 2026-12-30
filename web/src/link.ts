@@ -79,15 +79,16 @@ export class Link {
     this.listener.down(why, was)
   }
 
-  /** A browser doesn't show pings, so a connection that has said nothing for a while is asked something. */
-  check(): void {
+  /** A browser doesn't show pings, so a connection that has said nothing for a while is asked something. It has
+   *  `patience` to answer: less when somebody is back at a phone, which drops what it had open while it slept. */
+  check(patience = 8_000): void {
     if (this.dead || !this.up || Date.now() - this.heard < QUIET) return
     if (this.asked) return
     this.asked = true
     const before = this.heard
     // No server knows this request. That it says so, in a few bytes, is all there is to hear.
     void this.call('ping').catch(() => {})
-    window.setTimeout(() => { this.asked = false; if (this.heard === before) this.close('The connection to the server was lost.') }, 8_000)
+    window.setTimeout(() => { this.asked = false; if (this.heard === before) this.close('The connection to the server was lost.') }, patience)
   }
 
   private read(msg: Uint8Array): void {

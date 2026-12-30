@@ -3,7 +3,7 @@
 // draws with the terminal palette below and matches.
 
 import type { ITheme } from '@xterm/xterm'
-import { mobile, pc } from './bridge'
+import { boot, mobile, pc } from './bridge'
 
 export interface Theme {
   id: string; label: string; dark: boolean
@@ -57,7 +57,7 @@ let darkRules: CSSMediaRule[] | undefined
 /** Turns the page light or dark for a chosen look. The Mac's app does that for its whole window; elsewhere the
  *  page goes on following the system, so the choice is made in the page's own rules. */
 function pickScheme(look: string): void {
-  if (!pc && !mobile) return
+  if (!pc && !mobile && !boot.web) return
   const dark = look === 'dark' ? true : look === 'light' ? false : undefined
   darkRules ??= [...document.styleSheets].flatMap(s => [...s.cssRules])
     .filter((r): r is CSSMediaRule => r instanceof CSSMediaRule && r.media.mediaText === DARK)

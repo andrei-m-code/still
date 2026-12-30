@@ -1127,6 +1127,8 @@ function renderFoot(): void {
     h('div', { class: 'grow' }, mayAdd() ? h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), boot.web ? tr('Add Project…') : tr('Open Workspace…~short')) : null),
     ...(me ? [h('button', { class: 'me-btn', title: mine_ ? `${mine_.name} · ${tr('Account')}` : tr('Your account'), 'aria-label': tr('Account'), onclick: () => openSettings('account') },
       bubble(mine_?.name ?? '', me.person, mine_?.avatar, '', 'big'))] : []),
+    // On a phone or a tablet, by choice: the way back to the page that is made for one (web/src/browser.ts).
+    ...(boot.web && matchMedia('(pointer: coarse)').matches ? [ibtn('phone', tr('Phone Layout'), () => void rpc('web.view', { to: 'phone' }))] : []),
     ibtn('gear', tr('Settings'), () => openSettings()),
   ])
 }

@@ -6,10 +6,10 @@
 // to restart into it. A card takes no keys and no focus: whoever is typing into a terminal would answer a dialog
 // with their Return.
 
-import { boot, rpc } from './bridge'
+import { boot, native, rpc } from './bridge'
 import { button } from './form'
 import { visited } from './connect'
-import { atRest, save, ws } from './store'
+import { atRest, rt, save, ws } from './store'
 import { alert, h, setKids } from './ui'
 import { unsaved } from './views'
 import { tr } from './words'
@@ -27,8 +27,13 @@ let waiting = '', since = 0
 /** The version the last restart was for, when it is not what came up: it isn't tried again without being asked. */
 let failed = ''
 
+/** Whether something is open or typed that a page which starts over would lose. */
+const halfDone = (): boolean => unsaved() || !!document.querySelector('#overlay > *, .upop:not(.update), input.rename')
+  || [...document.querySelectorAll('textarea')].some(t => t.value && !t.classList.contains('xterm-helper-textarea'))
+
 export function startUpdates(): void {
-  if (boot.web) return
+  // A browser's page is replaced by whoever serves it (web/src/fresh.ts), which asks here whether it may.
+  if (boot.web) { native.canReload = () => !halfDone() && !Object.keys(ws.sessions).some(id => rt(id).draft); return }
   if (ws.tried) { if (ws.tried !== boot.version) failed = ws.tried; ws.tried = undefined; save() }
   const was = ws.ran
   if (was !== boot.version) { ws.ran = boot.version; save() }
@@ -45,10 +50,8 @@ const trying = (version?: string): void => { ws.tried = version; save() }
 async function slipIn(): Promise<void> {
   const shells: Record<string, number> = {}
   const anyway = Date.now() - since > DAY
-  const quietly = () => !!waiting && !installing && ws.settings.updates !== false && Date.now() - touched > IDLE && atRest(shells, anyway) && !unsaved() && !visited()
+  const quietly = () => !!waiting && !installing && ws.settings.updates !== false && Date.now() - touched > IDLE && atRest(shells, anyway) && !halfDone() && !visited()
     && (anyway || !document.body.classList.contains('fullscreen')) // it comes back out of full screen
-    && !document.querySelector('#overlay > *, .upop:not(.update), input.rename')
-    && ![...document.querySelectorAll('textarea')].some(t => t.value && !t.classList.contains('xterm-helper-textarea'))
   if (!quietly() || await rpc<boolean>('shells.busy', { pids: shells }).catch(() => true) || !quietly()) return
   installing = true
   trying(waiting)

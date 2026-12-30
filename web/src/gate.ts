@@ -15,9 +15,13 @@ export interface Form {
   /** Another way in, under the button. */
   other?: { label: string; go(): void }
   error?: string
+  /** What stands over the card, at the top of the page. */
+  top?: HTMLElement
+  /** More than words, between the note and the button. */
+  more?: (Node | string)[]
 }
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string> = {}, ...kids: (Node | string | null | undefined)[]): HTMLElementTagNameMap[K] => {
+export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string> = {}, ...kids: (Node | string | null | undefined)[]): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag)
   for (const [k, v] of Object.entries(props)) node.setAttribute(k, v)
   node.append(...kids.filter((k): k is Node | string => k != null))
@@ -37,6 +41,7 @@ export function gate(f: Form): void {
     el('img', { src: 'icon.png', alt: '', class: 'gate-logo' }),
     el('h1', {}, f.title),
     el('p', { class: 'gate-note' }, f.note),
+    ...f.more ?? [],
     ...inputs.map(({ x, input }) => el('label', {}, el('span', {}, x.label), input)),
     error, button)
   if (f.other) {
@@ -56,8 +61,9 @@ export function gate(f: Form): void {
       button.disabled = false
     }
   })
-  document.body.append(el('div', { class: 'gate' }, form))
-  ;(inputs.find(i => !i.input.value)?.input ?? inputs[0]?.input ?? button)?.focus()
+  document.body.append(el('div', { class: 'gate' }, f.top, form))
+  // On a touch screen a field with the focus is a keyboard over half the page.
+  if (!matchMedia('(pointer: coarse)').matches) (inputs.find(i => !i.input.value)?.input ?? inputs[0]?.input ?? button)?.focus()
 }
 
 export function closeGate(): void {

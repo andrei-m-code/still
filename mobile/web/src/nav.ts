@@ -11,6 +11,8 @@ import { tr } from './words'
 
 export interface Screen {
   el: HTMLElement
+  /** What brings it back when the page starts over in a browser (web.ts). None: it isn't brought back. */
+  at?: string
   /** Draws what shows. Asked again whenever something changes. */
   draw(): void
   /** Came to the front, or back to it. */
@@ -25,7 +27,18 @@ const stack: Screen[] = []
 export const top = (): Screen | undefined => stack[stack.length - 1]
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
-export function push(s: Screen): void {
+/** Hears of every screen that came or went. */
+let moved = (): void => {}
+export const onMove = (f: () => void): void => { moved = f }
+export const depth = (): number => stack.length
+/** Where you are, screen on screen, as far as each can be brought back. */
+export function trail(): string[] {
+  const over = stack.slice(1), end = over.findIndex(s => !s.at)
+  return (end < 0 ? over : over.slice(0, end)).map(s => s.at!)
+}
+
+/** Puts a screen on top. `there`: it was there already, and doesn't slide in. */
+export function push(s: Screen, there = false): void {
   const under = top()
   under?.covered?.()
   stack.push(s)
@@ -33,7 +46,7 @@ export function push(s: Screen): void {
   if (under) {
     const settled = () => { s.el.classList.remove('m-in'); if (top() !== under) under.el.hidden = true }
     // With Reduce Motion on nothing slides in, so nothing ends either: the screen underneath goes at once.
-    if (calm.matches) settled()
+    if (calm.matches || there) settled()
     else {
       s.el.classList.add('m-in')
       s.el.addEventListener('animationend', settled, { once: true })
@@ -41,6 +54,7 @@ export function push(s: Screen): void {
   }
   s.draw()
   s.shown?.()
+  moved()
 }
 
 /** Leaves the screen on top. The first one stays. */
@@ -54,6 +68,7 @@ export function pop(): boolean {
   under.el.hidden = false
   under.draw()
   under.shown?.()
+  moved()
   return true
 }
 
@@ -156,6 +171,9 @@ function ago(t: number): string {
 
 export type Mood = '' | 'working' | 'input' | 'failed' | 'done' | 'off'
 
+/** Its run hasn't ended as far as is known, and its computer hasn't been asked yet. */
+export const unasked = (s: Session): boolean => rt(s.id).state === 'none' && !!lastRun(s) && !lastRun(s)!.ended
+
 /** Where a session stands, and the line that says it: what its agent is doing, waits for, or said last. */
 export function state(s: Session): { mood: Mood; line: string } {
   const r = rt(s.id), rec = lastRun(s), g = glance(s.id), live = isLive(s.id)
@@ -164,7 +182,7 @@ export function state(s: Session): { mood: Mood; line: string } {
   const last = !g?.text && !call ? '' : call ? `${call.did} ${call.what}`.trim() : g!.who === 'u' ? tr('Asked: {text}', { text: g!.text ?? '' }) : g!.text ?? ''
   const called = r.attn && !r.attn.acked && mine(s) ? r.attn : null
   if (called?.kind === 'failed') return { mood: 'failed', line: called.short || called.msg || tr('Failed') }
-  if (!live && r.state !== 'unreachable') {
+  if (!live && r.state !== 'unreachable' && !unasked(s)) {
     if (!rec) return { mood: 'off', line: tr('Not started') }
     if (rec.error) return { mood: 'failed', line: tr('Failed to start') }
     return { mood: 'off', line: last || tr('Ended') }
@@ -177,7 +195,7 @@ export function state(s: Session): { mood: Mood; line: string } {
   if (isWorking(s.id) || (g?.state === 'working' && !(mine(s) && r.agent === 'ready'))) {
     return { mood: 'working', line: call ? `${call.now} ${call.what}`.trim() : g?.who === 'u' ? tr('Thinking…') : tr('Working…') }
   }
-  const line = last || (r.state === 'starting' ? tr('Connecting…') : r.state === 'unreachable' ? tr('Unknown') : tr('Ready'))
+  const line = last || (r.state === 'starting' || unasked(s) ? tr('Connecting…') : r.state === 'unreachable' ? tr('Unknown') : tr('Ready'))
   return { mood: r.unseen ? 'done' : '', line }
 }
 

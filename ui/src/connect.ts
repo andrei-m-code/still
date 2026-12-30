@@ -39,6 +39,8 @@ const hosts = (): Record<string, Host> => ws.hosts ?? {}
 // ------------------------------------------------------------ what doesn't outlive the connection
 
 const synced = new Set<string>()
+/** Whether a server has said what it holds since Still opened: until then an empty list means nothing. */
+export const isSynced = (host: string): boolean => synced.has(host)
 const here = new Map<string, There[]>()
 const conns = new Map<string, number>() // which of a server's connections is this one
 const typing = new Map<string, { person: string; until: number }>()
@@ -374,11 +376,13 @@ export async function invite(host: string): Promise<void> {
 /** Still Cloud's own address. */
 export const CLOUD = 'https://stilldesk.dev'
 
-export interface CloudAccount { id: string; name: string; email: string; standing: string; may: boolean; left: string; price?: string; /** A donation is asked for: it pays nothing. */ give?: boolean }
+export interface CloudAccount { id: string; name: string; email: string; standing: string; may: boolean; left: string; price?: string; /** A donation is asked for: it pays nothing. */ give?: boolean; /** A mark of their picture, which changes with it. */ picture?: string }
+/** Somebody lets you in to a computer of theirs, once you accept. */
+export interface CloudInvite { id: string; owner: string; name: string }
 /** Someone who was invited to a computer: `in` once they accepted, `late` when they didn't in time. */
 export interface Guest { id: string; email: string; name?: string; in?: boolean; late?: boolean; paused?: boolean }
 export interface CloudComputer { id: string; name: string; os?: string; online: boolean; summary: string; people?: Guest[]; /** Somebody else's, who invited you to it. */ guest?: boolean }
-interface Listing { url: string; account: CloudAccount; computers: CloudComputer[]; here?: Here; /** What Still Cloud calls the list as it stands: `hearNews`. */ at?: string }
+interface Listing { url: string; account: CloudAccount; computers: CloudComputer[]; invites?: CloudInvite[]; here?: Here; /** What Still Cloud calls the list as it stands: `hearNews`. */ at?: string }
 interface Here { computer: string; hand: string; on: boolean; shared: boolean }
 
 /** The account and its computers, as Still Cloud last said. */
@@ -537,8 +541,8 @@ export async function shareHere(p: Project): Promise<void> {
 }
 
 /** How it stands with Still Cloud, for whoever shows it. */
-export const cloudNow = (): { account?: CloudAccount; computers: CloudComputer[]; url: string; down: boolean; computer: (id: string) => CloudComputer | undefined; away: (id: string) => string | undefined } =>
-  ({ account: cloud?.account, computers: cloud?.computers ?? [], url: cloud?.url ?? '', down: cloudDown, computer: id => cloud?.computers.find(c => c.id === id), away: id => away.get(id) })
+export const cloudNow = (): { account?: CloudAccount; computers: CloudComputer[]; invites: CloudInvite[]; url: string; down: boolean; computer: (id: string) => CloudComputer | undefined; away: (id: string) => string | undefined } =>
+  ({ account: cloud?.account, computers: cloud?.computers ?? [], invites: cloud?.invites ?? [], url: cloud?.url ?? '', down: cloudDown, computer: id => cloud?.computers.find(c => c.id === id), away: id => away.get(id) })
 
 /** What stands between this app and a computer of the account, in the order one would check. `wait` says
  *  that the connection is being made. */
@@ -729,6 +733,7 @@ export const cloudCallOff = (): void => { void rpc('cloud.calloff').catch(() => 
  *  running on them. */
 export async function cloudSignOut(ask = true): Promise<void> {
   if (ask && await alert(tr('Sign out of Still Cloud?'), tr('Your computers and their projects go from this {computer}. Nothing stops running on them.'), [tr('Sign Out'), tr('Cancel')]) !== 0) return
+  if (boot.web) { await rpc('web.signout').catch(() => {}); return } // the page itself goes
   await rpc('cloud.signout').catch(() => {})
   cloud = undefined
   cloudDown = false // nobody is left for whom it is out of reach

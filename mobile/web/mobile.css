@@ -257,6 +257,7 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-doc { flex: 1; min-height: 0; position: relative; background: var(--bg); border-top: 1px solid var(--sep); }
 .m-doc .doc { font-size: 12px; line-height: 20px; padding-bottom: var(--bottom); }
 .m-doc .doc .banner .ibtn { width: 34px; height: 34px; }
+.doc .banner .grow { direction: ltr; } /* the bar over it has the path, so what is cut is the end of the words */
 .m-doc .doc .banner .ibtn[title="Split view"] { display: none; }
 .m-doc .ln > .n { min-width: 36px; padding: 0 10px 0 8px; }
 .m-doc .diff .n2 { min-width: 30px; padding: 0 6px 0 4px !important; }
@@ -332,3 +333,39 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-set + .m-set { margin-top: 12px; }
 .m-set .m-row { padding-left: 16px; padding-right: 16px; }
 .m-card.m-set > * + .m-row::before { left: 16px; }
+
+/* ---- in a browser (web.ts): your account in the corner, what is offered under the sessions, and the room the
+   browser leaves, which on an iPhone ends at the keyboard */
+.m-pic { flex: none; width: 48px; height: 48px; border-radius: 50%; }
+.m-me .m-pic { width: 30px; height: 30px; }
+.m-card .m-row.m-you { padding-top: 12px; padding-bottom: 12px; }
+.m-hint { display: flex; align-items: center; gap: 12px; margin-top: 22px; padding: 12px; }
+.m-hint:first-child { margin: 6px 0 16px; background: var(--accent-soft); }
+.m-hint img { flex: none; border-radius: 10px; }
+.m-hint .m-text { text-align: left; }
+.m-hint .m-text :is(b, small), .web .m-set .m-text small { white-space: normal; overflow-wrap: anywhere; }
+.m-hint .m-text b { font-size: 15px; line-height: 20px; }
+.m-hint .m-act { margin: 0 -6px; color: var(--text3); }
+.m-hint .btn { flex: none; height: 36px; padding: 0 14px; border-radius: 10px; font-size: 15px; font-weight: 600; background: var(--accent); color: var(--bg); }
+/* Down and up only: sideways it would take away the browser's swipe back. */
+.web, .web body { overscroll-behavior: auto none; }
+.web :is(.m-scroll, .m-chat) { overscroll-behavior: auto contain; }
+.web button img { pointer-events: none; } /* Safari would lift the picture off, to be dragged */
+/* Not fixed: Safari gives its bars the color of what is fixed at the edges, as it was when it last looked, and only
+ * with nothing there the page's own, which goes with the screen in front (web.ts). */
+.web .m-screen, .web .m-scrim { position: absolute; top: var(--lift, 0px); bottom: auto; height: var(--view, 100%); }
+/* Installed there are no bars, and iOS blurs what is under the clock and the title with it, but for something fixed
+ * there that has a color. It remembers the color of each such thing, so another one comes with another color (web.ts).
+ * It looks as a finger does (with no pointer events, the strip isn't there for it) and a few pixels below the clock. */
+.m-clock { display: none; }
+@media (display-mode: standalone) { .m-clock { display: block; position: fixed; z-index: 90; top: 0; left: 0; right: 0; height: calc(var(--top) + 8px); } }
+.web.typing { --bottom: 0px; }
+
+/* A tablet, or a phone on its side: one column to read, and terminals and files as wide as there is. */
+@media (min-width: 700px) {
+  .m-screen { --col: max(0px, 50% - 380px); }
+  .m-bar, .m-scroll, .m-foot { padding-left: calc(8px + var(--col)); padding-right: calc(8px + var(--col)); }
+  .m-grouped .m-scroll { padding-left: calc(14px + var(--col)); padding-right: calc(14px + var(--col)); }
+  .m-screen .m-chat { padding-left: calc(20px + var(--col)); padding-right: calc(20px + var(--col)); }
+  .m-with { padding-left: calc(20px + var(--col)); padding-right: calc(20px + var(--col)); }
+}
