@@ -27,10 +27,10 @@ jobs:
       - name: Git identity for the tests
         run: git config --global user.name CI && git config --global user.email ci@example.com
       - name: Build the worker
-        run: mkdir -p build && cc -O2 -Wall -Wextra -Wno-unused-parameter -o build/still-worker native/worker.c $([ "$(uname)" = Linux ] && echo -lutil)
+        run: mkdir -p build && cc -O2 -Wall -Wextra -Wno-unused-parameter -o build/still-session native/worker.c $([ "$(uname)" = Linux ] && echo -lutil)
       - name: Test
         working-directory: shared
         run: |
           test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
           go vet ./...
-          STILL_WORKER=$GITHUB_WORKSPACE/build/still-worker go test ./...
+          STILL_WORKER=$GITHUB_WORKSPACE/build/still-session go test ./...

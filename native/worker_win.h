@@ -263,7 +263,7 @@ static int start_program(int argc, char **argv, const char *cwd, char *err, size
 
 // The worker itself: `spawn` starts this with no console, and `report` is the pipe back to it.
 static int serve_main(int argc, char **argv) {
-  // still-worker serve <report> <dir> <id> <cwd> <cols> <rows> -- argv...
+  // still-session serve <report> <dir> <id> <cwd> <cols> <rows> -- argv...
   if (argc < 10) return 2;
   HANDLE report = (HANDLE)(uintptr_t)strtoull(argv[2], NULL, 10);
   SetHandleInformation(report, HANDLE_FLAG_INHERIT, 0);
@@ -331,8 +331,8 @@ static int serve_main(int argc, char **argv) {
 }
 
 static int spawn_main(int argc, char **argv) {
-  // still-worker spawn <dir> <id> <cwd> <cols> <rows> -- argv...
-  if (argc < 9 || strcmp(argv[7], "--")) { fprintf(stderr, "usage: still-worker spawn dir id cwd cols rows -- argv...\n"); return 2; }
+  // still-session spawn <dir> <id> <cwd> <cols> <rows> -- argv...
+  if (argc < 9 || strcmp(argv[7], "--")) { fprintf(stderr, "usage: still-session spawn dir id cwd cols rows -- argv...\n"); return 2; }
   for (const char *p = argv[3]; *p; p++)
     if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9'))) { fprintf(stderr, "bad id\n"); return 2; }
   if (strlen(argv[2]) + strlen(argv[3]) + 7 >= sizeof(((struct sockaddr_un *)0)->sun_path)) {

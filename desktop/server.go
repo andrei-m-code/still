@@ -1,5 +1,5 @@
 // This computer on Still Cloud. The account's other devices, and people it invites, reach what runs here through a
-// still-server that Still fetches from Still Cloud, links to the account and runs beside itself for as long as it is
+// still-cloud-connector that Still fetches from Still Cloud, links to the account and runs beside itself for as long as it is
 // open. It opens no port: it connects out to Still Cloud, and shows the projects that were chosen for it alone.
 // Everything of it is in `server` in the data folder. native/Server.swift is the same for the Mac. On Linux Still
 // can be started with the computer, with no window, and is then the one that runs it (boot.go).
@@ -59,7 +59,7 @@ func (s *server) program(name string) string {
 // computer is which of the account's computers this one was linked as, or "".
 func (s *server) computer() string { return linkedAs(s.dir) }
 
-// byHand is the same for a still-server that someone installed and linked with the one-line command: it shows this
+// byHand is the same for a still-cloud-connector that someone installed and linked with the one-line command: it shows this
 // app's sessions as well.
 func byHand() string {
 	home, err := os.UserHomeDir()
@@ -179,13 +179,13 @@ func (s *server) link(link, name, cloud string) error {
 	s.stop(false) // one that is linked to another account
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.program("still-server"), "link", link, "--data", s.dir, "--name", name)
+	cmd := exec.CommandContext(ctx, s.program("still-cloud-connector"), "link", link, "--data", s.dir, "--name", name)
 	cmd.Env = append(plainEnv(), "STILL_FROM_INSTALLER=1")
 	proc.NoWindow(cmd)
 	var said bytes.Buffer
 	cmd.Stderr = &said
 	if err := cmd.Run(); err != nil {
-		if why := strings.TrimSpace(strings.TrimPrefix(said.String(), "still-server: ")); why != "" {
+		if why := strings.TrimSpace(strings.TrimPrefix(said.String(), "still-cloud-connector: ")); why != "" {
 			return errors.New(why)
 		}
 		return errServerStart
@@ -200,7 +200,7 @@ func (s *server) start(cloud string) {
 	s.work.Lock()
 	defer s.work.Unlock()
 	if err := s.up(cloud); err != nil {
-		log.Print("still-server: ", err)
+		log.Print("still-cloud-connector: ", err)
 	}
 }
 
@@ -211,7 +211,7 @@ func (s *server) up(cloud string) error {
 	if err := s.fetch(cloud); err != nil {
 		return err
 	}
-	cmd := exec.Command(s.program("still-server"), "serve", "--data", s.dir, "--listen", "none", "--with-app", "--app", s.app)
+	cmd := exec.Command(s.program("still-cloud-connector"), "serve", "--data", s.dir, "--listen", "none", "--with-app", "--app", s.app)
 	cmd.Env, cmd.Dir = plainEnv(), s.dir
 	proc.NoWindow(cmd)
 	in, err := cmd.StdinPipe() // it stops when this closes
@@ -323,7 +323,7 @@ func (s *server) build() string {
 // fetch brings the newest build here, looked for once each time Still opens. Without Still Cloud's answer the one
 // that is here will do, and isn't kept waiting for it: at login the network comes a moment after the apps.
 func (s *server) fetch(cloud string) error {
-	names := []string{"still-worker", "still-server"}
+	names := []string{"still-session", "still-cloud-connector"}
 	_, err := os.Stat(s.program(names[1]))
 	have := err == nil
 	s.mu.Lock()
@@ -356,7 +356,7 @@ func (s *server) fetch(cloud string) error {
 		within = 4 * time.Second
 	}
 	list, err := get(cloud+"/download/SHA256SUMS", within)
-	row := regexp.MustCompile(`(?m)^([0-9a-f]{64})  (still-server-[0-9A-Za-z._+-]+-` + kind + `)\r?$`).FindSubmatch(list)
+	row := regexp.MustCompile(`(?m)^([0-9a-f]{64})  (still-cloud-connector-[0-9A-Za-z._+-]+-` + kind + `)\r?$`).FindSubmatch(list)
 	if err != nil || row == nil {
 		return without(errServerGet)
 	}
@@ -402,6 +402,7 @@ func (s *server) fetch(cloud string) error {
 			return err
 		}
 	}
+	os.Remove(s.program("still-server")) // TODO: the old names. Its still-worker stays for the sessions that run
 	if err := os.WriteFile(mark, []byte(sum), 0o600); err != nil {
 		return err
 	}

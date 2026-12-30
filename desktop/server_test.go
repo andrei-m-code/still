@@ -17,11 +17,11 @@ import (
 	"time"
 )
 
-// A stand-in for still-server: it links as a computer named after the link, and while it serves notes what its input
+// A stand-in for still-cloud-connector: it links as a computer named after the link, and while it serves notes what its input
 // says before that closes.
 const standIn = `#!/bin/sh
 case $1 in
-  link) case $2 in *bad) echo "still-server: That code has been used." >&2; exit 1 ;; esac
+  link) case $2 in *bad) echo "still-cloud-connector: That code has been used." >&2; exit 1 ;; esac
     echo "{\"computer\":\"${2##*/}\"}" > "$4/cloud.json" ;;
   serve) echo "$@" > "$3/args"; cat > "$3/said"; echo gone >> "$3/said" ;;
 esac
@@ -36,7 +36,7 @@ func TestLinkThisComputer(t *testing.T) {
 		var out bytes.Buffer
 		gz := gzip.NewWriter(&out)
 		tw := tar.NewWriter(gz)
-		files := map[string]string{"still-server": program, "still-worker": "#!/bin/sh\n"}
+		files := map[string]string{"still-cloud-connector": program, "still-session": "#!/bin/sh\n"}
 		for _, name := range more {
 			files[name] = "no"
 		}
@@ -53,12 +53,12 @@ func TestLinkThisComputer(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		kind = "darwin-universal"
 	}
-	name := "still-server-1.2-" + kind + ".tar.gz"
+	name := "still-cloud-connector-1.2-" + kind + ".tar.gz"
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/download/SHA256SUMS":
 			sum := sha256.Sum256(archive)
-			fmt.Fprintf(w, "%s  still-server-1.2-plan9-mips.tar.gz\n%s  %s\n", strings.Repeat("0", 64), hex.EncodeToString(sum[:]), name)
+			fmt.Fprintf(w, "%s  still-cloud-connector-1.2-plan9-mips.tar.gz\n%s  %s\n", strings.Repeat("0", 64), hex.EncodeToString(sum[:]), name)
 		case "/download/" + name:
 			fetched++
 			if broken {
@@ -91,7 +91,7 @@ func TestLinkThisComputer(t *testing.T) {
 	if err := s.link(web.URL+"/link/one", "PC", web.URL); err != errServerSum {
 		t.Fatalf("a download that isn't what was promised: %v", err)
 	}
-	if _, err := os.Stat(s.program("still-server")); err == nil || s.computer() != "" {
+	if _, err := os.Stat(s.program("still-cloud-connector")); err == nil || s.computer() != "" {
 		t.Fatal("it was kept, or run")
 	}
 	broken = false
@@ -145,7 +145,7 @@ func TestLinkThisComputer(t *testing.T) {
 	archive = pack(standIn + "# newer\n")
 	next := newServer(data)
 	next.start(web.URL)
-	if raw, _ := os.ReadFile(next.program("still-server")); !next.on() || !strings.HasSuffix(string(raw), "# newer\n") {
+	if raw, _ := os.ReadFile(next.program("still-cloud-connector")); !next.on() || !strings.HasSuffix(string(raw), "# newer\n") {
 		t.Error("the newer build wasn't taken")
 	}
 	next.leave(false)

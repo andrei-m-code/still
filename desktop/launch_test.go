@@ -20,7 +20,7 @@ func launchHost(t *testing.T, files map[string]string) *host {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	worker := filepath.Join(dir, "still-worker")
+	worker := filepath.Join(dir, "still-session")
 	if err := os.WriteFile(worker, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

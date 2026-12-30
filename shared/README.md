@@ -5,7 +5,7 @@ The server behind Still Cloud is built from them too, so both speak and behave t
 
 | Package | What |
 | --- | --- |
-| `runs` | Starts sessions in `still-worker` and attaches to them. |
+| `runs` | Starts sessions in `still-session` and attaches to them. |
 | `proc` | Runs a short program and collects what it prints. |
 | `files`, `git` | A project's files and its checkout, with the answers the page knows from the Mac app. |
 | `chat` | Reads a Claude conversation from its transcript. |

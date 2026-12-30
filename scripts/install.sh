@@ -82,7 +82,8 @@ $missing"
 
   # Moved into place under the same name: a running program can be replaced that way, not written over.
   mkdir -p "$dir" "$HOME/.local/bin" "$share/applications" "$share/icons/hicolor/256x256/apps"
-  for f in still still-worker still.png; do
+  for f in "$tmp"/new/*; do
+    f=${f##*/}
     cp "$tmp/new/$f" "$dir/.$f.new"
     mv -f "$dir/.$f.new" "$dir/$f"
   done

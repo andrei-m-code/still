@@ -130,7 +130,7 @@ Every shortcut is remappable in **Settings › Shortcuts** and has a Windows/Lin
 
 | Path | Role |
 | --- | --- |
-| `native/worker.c` | `still-worker` (one per run): double-forks, owns the PTY, serves a uid-checked Unix socket, journals output, and forwards agent hooks & status lines. |
+| `native/worker.c` | `still-session` (one per run): double-forks, owns the PTY, serves a uid-checked Unix socket, journals output, and forwards agent hooks & status lines. |
 | `native/*.swift` | macOS AppKit shell: native window, sidebar vibrancy, WKWebView bridge, menus, dialogs, Git, filesystem, and Keep Awake. |
 | `ui/src/*.ts` | Zero-framework TypeScript UI + xterm.js, bundled with esbuild. |
 | `desktop/`, `shared/` | Windows & Linux desktop app ([Wails](https://wails.io) + Go) sharing the same UI and core packages. See [desktop/README.md](desktop/README.md). |

@@ -195,7 +195,7 @@ func (h *host) prepare() (string, error) {
 		if err := unpack(data, dir); err != nil {
 			return errDamaged
 		}
-		for _, name := range []string{appFile(), "still-worker" + exeSuffix()} {
+		for _, name := range []string{appFile(), "still-session" + exeSuffix()} {
 			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 				return errDamaged
 			}

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Talks to still-worker processes: spawns runs, attaches over Unix sockets and pumps output to the page.
+/// Talks to still-session processes: spawns runs, attaches over Unix sockets and pumps output to the page.
 final class Runs {
   private final class Conn {
     let id: String

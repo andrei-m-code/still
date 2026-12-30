@@ -1,4 +1,4 @@
-// Attaching to still-worker processes and passing their frames to the page, as native/Runs.swift does.
+// Attaching to still-session processes and passing their frames to the page, as native/Runs.swift does.
 package main
 
 import (

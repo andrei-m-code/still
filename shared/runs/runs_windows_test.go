@@ -17,7 +17,7 @@ func windowsManager(t *testing.T) (*Manager, string) {
 	t.Helper()
 	p := os.Getenv("STILL_WORKER")
 	if p == "" {
-		t.Skip("set STILL_WORKER to a built still-worker.exe")
+		t.Skip("set STILL_WORKER to a built still-session.exe")
 	}
 	dir, err := os.MkdirTemp("", "st-")
 	if err != nil {

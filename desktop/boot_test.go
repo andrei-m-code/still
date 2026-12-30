@@ -74,8 +74,8 @@ func TestShareFromStartup(t *testing.T) {
 	data, nowhere := t.TempDir(), "http://127.0.0.1:1"
 	bin := filepath.Join(data, "server", "bin")
 	os.MkdirAll(bin, 0o700)
-	os.WriteFile(filepath.Join(bin, "still-server"), []byte(standIn), 0o755)
-	os.WriteFile(filepath.Join(bin, "still-worker"), []byte("#!/bin/sh\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "still-cloud-connector"), []byte(standIn), 0o755)
+	os.WriteFile(filepath.Join(bin, "still-session"), []byte("#!/bin/sh\n"), 0o755)
 	read := func(name string) string {
 		raw, _ := os.ReadFile(filepath.Join(data, "server", name))
 		return string(raw)
@@ -207,7 +207,7 @@ func TestShareFromStartup(t *testing.T) {
 	}
 }
 
-// still-server for a Still with no window: it notes each start with its build, serves until its input closes,
+// still-cloud-connector for a Still with no window: it notes each start with its build, serves until its input closes,
 // noting what that says, and leaves something running that it started, as a session's worker is.
 func serving(build string) string {
 	return "#!/bin/sh\n[ \"$1\" = serve ] || exit 0\necho \"" + build + " $@\" >> \"$3/starts\"\necho $$ >> \"$3/servers\"\n" +
@@ -244,7 +244,7 @@ func (n *nowhere) newVersion() string {
 }
 
 func newNowhere(t *testing.T) *nowhere {
-	n := &nowhere{t: t, release: version, server: tarred(map[string]string{"still-server": serving("one"), "still-worker": "#!/bin/sh\n"})}
+	n := &nowhere{t: t, release: version, server: tarred(map[string]string{"still-cloud-connector": serving("one"), "still-session": "#!/bin/sh\n"})}
 	short, err := os.MkdirTemp("/tmp", "still-") // a session's socket has room for a short path only
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +255,7 @@ func newNowhere(t *testing.T) *nowhere {
 	os.MkdirAll(n.app, 0o755)
 	os.MkdirAll(n.dir, 0o700)
 	n.install()
-	os.WriteFile(filepath.Join(n.app, "still-worker"), []byte("#!/bin/sh\n"), 0o755)
+	os.WriteFile(filepath.Join(n.app, "still-session"), []byte("#!/bin/sh\n"), 0o755)
 
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	public, _ := key.PublicKey.Bytes()
@@ -266,12 +266,12 @@ func newNowhere(t *testing.T) *nowhere {
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n.mu.Lock()
 		defer n.mu.Unlock()
-		app := tarred(map[string]string{"still": n.newVersion(), "still-worker": "#!/bin/sh\n"})
+		app := tarred(map[string]string{"still": n.newVersion(), "still-session": "#!/bin/sh\n"})
 		sums := fmt.Sprintf("%x  Still-%s-linux-%s.tar.gz\n", sha256.Sum256(app), n.release, runtime.GOARCH)
 		switch r.URL.Path {
 		case "/download/SHA256SUMS":
-			fmt.Fprintf(w, "%x  still-server-1.2-%s.tar.gz\n", sha256.Sum256(n.server), kind)
-		case "/download/still-server-1.2-" + kind + ".tar.gz":
+			fmt.Fprintf(w, "%x  still-cloud-connector-1.2-%s.tar.gz\n", sha256.Sum256(n.server), kind)
+		case "/download/still-cloud-connector-1.2-" + kind + ".tar.gz":
 			w.Write(n.server)
 		case "/releases/SHA256SUMS":
 			io.WriteString(w, sums)
@@ -401,7 +401,7 @@ func TestStillWithNoWindow(t *testing.T) {
 
 	// A newer build of the server takes its place, with nobody there. What the old one started runs on.
 	n.set(func() {
-		n.server = tarred(map[string]string{"still-server": serving("two"), "still-worker": "#!/bin/sh\n"})
+		n.server = tarred(map[string]string{"still-cloud-connector": serving("two"), "still-session": "#!/bin/sh\n"})
 	})
 	soon(t, 10*time.Second, "the newer server runs", func() bool {
 		return strings.HasPrefix(n.last("starts"), "two serve ") && len(n.lines("servers")) == starts() && len(n.lines("workers")) == starts()

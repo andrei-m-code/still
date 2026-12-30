@@ -117,7 +117,7 @@ func TestReleaseKey(t *testing.T) {
 
 // The whole way from a release to a folder of checked files, beside the program that runs: this test.
 func TestFetchUpdate(t *testing.T) {
-	worker := "still-worker" + exeSuffix()
+	worker := "still-session" + exeSuffix()
 	files := map[string]string{appFile(): "app", worker: "worker"}
 	name, data := "Still-99.0.0-windows-x64.zip", zipped(t, files)
 	if runtime.GOOS != "windows" {

@@ -6,7 +6,7 @@ export interface Boot {
   ws: string; home: string; worker: string; runs: string; shell: string; version: string; debug?: boolean
   /** Set by the app for Windows and Linux (desktop/): the system, its build number, and where images load from. */
   os?: string; build?: number; img?: string
-  /** Set by the page still-server serves (web/): there is no computer of one's own behind it, only the server.
+  /** Set by the page still-cloud-connector serves (web/): there is no computer of one's own behind it, only the server.
    *  `os` then says which system the visitor's keys are of. */
   web?: boolean
   /** The system's languages, the preferred one first, where the page can't tell by itself (lang.ts). */

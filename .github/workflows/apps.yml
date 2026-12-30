@@ -29,7 +29,7 @@ jobs:
       - run: sh scripts/package.sh
       - name: Test
         working-directory: desktop
-        run: STILL_WORKER=$GITHUB_WORKSPACE/build/linux/still-worker go test ./...
+        run: STILL_WORKER=$GITHUB_WORKSPACE/build/linux/still-session go test ./...
       - name: Install and start it
         run: |
           STILL_RELEASES=file://$PWD/build/release sh scripts/install.sh
@@ -65,7 +65,7 @@ jobs:
       - run: sh scripts/package.sh
       - name: Test
         working-directory: desktop
-        run: STILL_WORKER=$(cygpath -w "$GITHUB_WORKSPACE/build/windows/still-worker.exe") go test ./...
+        run: STILL_WORKER=$(cygpath -w "$GITHUB_WORKSPACE/build/windows/still-session.exe") go test ./...
       - name: Install and start it
         shell: powershell
         run: |

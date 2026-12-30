@@ -25,12 +25,14 @@ case "$(uname -s)" in
   Linux)
     node desktop/build.mjs
     case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; *) arch=amd64 ;; esac
-    cp build/linux/still build/linux/still-worker build/linux/still.png "$work/app/"
-    tar --owner=0 --group=0 -C "$work/app" -czf "$out/Still-$version-linux-$arch.tar.gz" still still-worker still.png
+    cp build/linux/still build/linux/still-session build/linux/still.png "$work/app/"
+    cp build/linux/still-session "$work/app/still-worker" # TODO: the old names. Up to 0.0.19 Still updates to nothing without it
+    tar --owner=0 --group=0 -C "$work/app" -czf "$out/Still-$version-linux-$arch.tar.gz" still still-session still-worker still.png
     ;;
   *)
     node desktop/build.mjs
-    cp build/windows/Still.exe build/windows/still-worker.exe "$work/app/"
+    cp build/windows/Still.exe build/windows/still-session.exe "$work/app/"
+    cp build/windows/still-session.exe "$work/app/still-worker.exe" # TODO: the old names
     zip=$out/Still-$version-windows-x64.zip
     rm -f "$zip"
     (cd "$work/app" && /c/Windows/System32/tar.exe -a -cf "$(cygpath -w "$zip")" *) # writes zip, Git's tar doesn't

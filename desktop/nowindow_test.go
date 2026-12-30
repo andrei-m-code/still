@@ -38,10 +38,10 @@ func newNoWindow(t *testing.T) *noWindow {
 	}
 	worker := os.Getenv("STILL_WORKER")
 	if worker == "" {
-		worker, _ = filepath.Abs("../build/still-worker")
+		worker, _ = filepath.Abs("../build/still-session")
 	}
 	if !runs.Executable(worker) {
-		t.Skip("still-worker is not built: build it, or set STILL_WORKER")
+		t.Skip("still-session is not built: build it, or set STILL_WORKER")
 	}
 	h := fixture(t, map[string]string{".claude/projects/x/c-kept.jsonl": "{}\n"})
 	dir, err := os.MkdirTemp(shortTemp(), "still-n-")
@@ -464,7 +464,7 @@ func TestNoWindowBringsSessionsBack(t *testing.T) {
 	n := newNowhere(t)
 	last, back := cutOff(t, n)
 	if last == nil {
-		t.Skip("still-worker is not built: build it, or set STILL_WORKER")
+		t.Skip("still-session is not built: build it, or set STILL_WORKER")
 	}
 
 	// A Still with a window is there: nothing is touched until it has gone.
@@ -502,7 +502,7 @@ func TestCutShortItBringsBackTheRest(t *testing.T) {
 	}
 	n := newNowhere(t)
 	if last, _ := cutOff(t, n); last == nil {
-		t.Skip("still-worker is not built: build it, or set STILL_WORKER")
+		t.Skip("still-session is not built: build it, or set STILL_WORKER")
 	}
 	sessions := map[string]any{}
 	for i := range 24 {
@@ -512,7 +512,7 @@ func TestCutShortItBringsBackTheRest(t *testing.T) {
 	saved := filepath.Join(n.data, "workspace.json")
 	raw, _ := json.Marshal(map[string]any{"v": 1, "sessions": sessions})
 	os.WriteFile(saved, raw, 0o600)
-	m, err := runs.New(filepath.Join(n.data, "runs"), filepath.Join(n.app, "still-worker"))
+	m, err := runs.New(filepath.Join(n.data, "runs"), filepath.Join(n.app, "still-session"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -549,20 +549,20 @@ func cutOff(t *testing.T, n *nowhere) (last func() map[string]any, back func() b
 	t.Helper()
 	worker := os.Getenv("STILL_WORKER")
 	if worker == "" {
-		worker, _ = filepath.Abs("../build/still-worker")
+		worker, _ = filepath.Abs("../build/still-session")
 	}
 	built, err := os.ReadFile(worker)
 	if err != nil {
 		return nil, nil
 	}
-	if err := os.WriteFile(filepath.Join(n.app, "still-worker"), built, 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(n.app, "still-session"), built, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	work := filepath.Join(n.data, "work")
 	os.MkdirAll(work, 0o700)
 	saved := filepath.Join(n.data, "workspace.json")
 	os.WriteFile(saved, []byte(`{"v":1,"sessions":{"proc00000001":{"kind":"process","name":"dev","cwd":"`+work+`","command":"sleep 300","runs":[{"id":"oldrun000001","started":1}]}}}`), 0o600)
-	m, err := runs.New(filepath.Join(n.data, "runs"), filepath.Join(n.app, "still-worker"))
+	m, err := runs.New(filepath.Join(n.data, "runs"), filepath.Join(n.app, "still-session"))
 	if err != nil {
 		t.Fatal(err)
 	}

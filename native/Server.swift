@@ -2,13 +2,13 @@ import CryptoKit
 import Foundation
 
 /// This Mac on Still Cloud. The account's other devices, and people it invites, reach what runs here through a
-/// still-server that Still fetches from Still Cloud, links to the account and runs beside itself for as long as it is
+/// still-cloud-connector that Still fetches from Still Cloud, links to the account and runs beside itself for as long as it is
 /// open. It opens no port: it connects out to Still Cloud, and shows the projects that were chosen for it alone.
 /// Everything of it is in `server` in the data folder. desktop/server.go is the same for Windows and Linux.
 final class Server {
   private let dir = Paths.support.appendingPathComponent("server")
   private var bin: URL { dir.appendingPathComponent("bin") }
-  private var program: String { bin.appendingPathComponent("still-server").path }
+  private var program: String { bin.appendingPathComponent("still-cloud-connector").path }
   /// Fetching, linking and starting, one after another.
   private let work = DispatchQueue(label: "still.server")
   private let lock = NSLock()
@@ -32,7 +32,7 @@ final class Server {
     return ["computer": computer, "hand": hand, "on": process?.isRunning == true, "shared": shared]
   }
   var computer: String { linked(dir) }
-  /// A still-server someone installed and linked with the one-line command shows this app's sessions as well.
+  /// A still-cloud-connector someone installed and linked with the one-line command shows this app's sessions as well.
   private var hand: String { Paths.custom == nil ? linked(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".still-server")) : "" }
 
   /// The sign-in Still Cloud last listed this Mac under: a mark of it, never its token. With it the server starts
@@ -75,7 +75,7 @@ final class Server {
         stop(ending: false)  // one that is linked to another account
         let r = run(program, ["link", link, "--data", dir.path, "--name", name], env: Server.env(["STILL_FROM_INSTALLER": "1"]), timeout: 40)
         if r.code != 0 {
-          let said = r.err.replacingOccurrences(of: "still-server: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+          let said = r.err.replacingOccurrences(of: "still-cloud-connector: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
           why = said.isEmpty ? Server.failed : said
         }
       }
@@ -88,7 +88,7 @@ final class Server {
   func start(from cloud: URL) {
     allow()
     if here["on"] as? Bool == true { return }
-    work.async { [self] in if let why = up(cloud) { NSLog("still-server: %@", why) } }
+    work.async { [self] in if let why = up(cloud) { NSLog("still-cloud-connector: %@", why) } }
   }
 
   /// Switches sharing off, or on again. What others started here runs on meanwhile, and ends when Still quits.
@@ -191,7 +191,7 @@ final class Server {
     let from = cloud.appendingPathComponent("download")
     let list = get(from.appendingPathComponent("SHA256SUMS"), have ? 4 : 20).map { String(decoding: $0, as: UTF8.self) } ?? ""
     let row = list.split(separator: "\n").map { $0.components(separatedBy: "  ") }.first {
-      $0.count == 2 && $0[0].count == 64 && $0[1].range(of: "^still-server-[0-9A-Za-z._+-]+-darwin-universal\\.tar\\.gz$", options: .regularExpression) != nil
+      $0.count == 2 && $0[0].count == 64 && $0[1].range(of: "^still-cloud-connector-[0-9A-Za-z._+-]+-darwin-universal\\.tar\\.gz$", options: .regularExpression) != nil
     }
     let couldnt = "The program that connects this computer to Still Cloud couldn’t be downloaded."
     guard let row else { return have ? nil : couldnt }
@@ -209,13 +209,14 @@ final class Server {
       try fm.createDirectory(at: tmp, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       let file = tmp.appendingPathComponent("a.tar.gz")
       try archive.write(to: file)
-      guard run("/usr/bin/tar", ["-xzf", file.path, "-C", tmp.path, "still-server", "still-worker"]).code == 0 else { return couldnt }
+      guard run("/usr/bin/tar", ["-xzf", file.path, "-C", tmp.path, "still-cloud-connector", "still-session"]).code == 0 else { return couldnt }
       // Under the same name in one step: a program that runs keeps the file it has.
-      for f in ["still-worker", "still-server"] {
+      for f in ["still-session", "still-cloud-connector"] {
         let new = tmp.appendingPathComponent(f).path
         chmod(new, 0o755)
         guard rename(new, bin.appendingPathComponent(f).path) == 0 else { return couldnt }
       }
+      try? fm.removeItem(at: bin.appendingPathComponent("still-server")) // TODO: the old names. Its still-worker stays for the sessions that run
       try row[0].write(to: mark, atomically: true, encoding: .utf8)
     } catch { return "\(couldnt) \(error.localizedDescription)" }
     fresh = true

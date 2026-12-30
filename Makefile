@@ -11,7 +11,7 @@ SIGN     ?= $(or $(shell security find-identity -v -p codesigning | awk '/Apple 
 
 all: $(APP)
 
-build/still-worker: native/worker.c
+build/still-session: native/worker.c
 	@mkdir -p build
 	clang -O2 -Wall -Wextra -Wno-unused-parameter -mmacosx-version-min=13.0 -o $@ $<
 
@@ -57,10 +57,11 @@ build/icon/AppIcon.icns: scripts/icon.swift
 	iconutil -c icns build/icon/AppIcon.iconset -o $@
 endif
 
-$(APP): build/Still build/still-worker build/ui/app.js $(ICON) native/Info.plist
+$(APP): build/Still build/still-session build/ui/app.js $(ICON) native/Info.plist
 	rm -rf $(APP)
 	mkdir -p $(CONTENTS)/MacOS $(CONTENTS)/Resources
-	cp build/Still build/still-worker $(CONTENTS)/MacOS/
+	cp build/Still build/still-session $(CONTENTS)/MacOS/
+	cp build/still-session $(CONTENTS)/MacOS/still-worker # TODO: the old names. Sessions that run call it by the one it had
 	cp native/Info.plist $(CONTENTS)/
 	cp -R build/ui $(CONTENTS)/Resources/ui
 	cp $(ICON) $(CONTENTS)/Resources/
@@ -104,23 +105,23 @@ release: $(APP)
 	rm -rf $(REL)
 	mkdir -p $(REL)/dmg
 	swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 -o $(REL)/Still-x86_64 $(SWIFT) -framework AppKit -framework WebKit -framework UserNotifications -framework IOKit
-	clang -O2 -Wall -Wextra -Wno-unused-parameter -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -o $(REL)/still-worker native/worker.c
+	clang -O2 -Wall -Wextra -Wno-unused-parameter -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -o $(REL)/still-session native/worker.c
 	cp -R $(APP) $(REL)/Still.app
 	lipo -create build/Still $(REL)/Still-x86_64 -output $(REL)/Still.app/Contents/MacOS/Still
-	cp $(REL)/still-worker $(REL)/Still.app/Contents/MacOS/still-worker
+	for f in still-session still-worker; do cp $(REL)/still-session $(REL)/Still.app/Contents/MacOS/$$f; done # TODO: the old names
 	codesign --force --deep --sign - $(REL)/Still.app
 	cd $(REL) && ditto -c -k --keepParent Still.app Still-$(VERSION).zip
 	cp -R $(REL)/Still.app $(REL)/dmg/ && ln -s /Applications $(REL)/dmg/Applications
 	hdiutil create -quiet -volname Still -srcfolder $(REL)/dmg -format UDZO -ov $(REL)/Still-$(VERSION).dmg
 	cd $(REL) && shasum -a 256 Still-$(VERSION).dmg Still-$(VERSION).zip > SHA256SUMS
-	rm -rf $(REL)/Still-x86_64 $(REL)/still-worker $(REL)/Still.app $(REL)/dmg
+	rm -rf $(REL)/Still-x86_64 $(REL)/still-session $(REL)/Still.app $(REL)/dmg
 	@cd $(REL) && ls -lh Still-$(VERSION).* | awk '{print "release " $$NF " (" $$5 ")"}'
 
 # The Go the Windows app is built from (shared/, desktop/). Needs Go. The tests start real sessions, so they
 # need the worker; the app's own run where it is built, on Windows (see desktop/README.md).
-go-test: build/still-worker
+go-test: build/still-session
 	@test -z "$$(gofmt -l shared desktop)" || (gofmt -l shared desktop && echo "run gofmt -w on these" && exit 1)
-	cd shared && go vet ./... && STILL_WORKER=$(CURDIR)/build/still-worker go test ./...
+	cd shared && go vet ./... && STILL_WORKER=$(CURDIR)/build/still-session go test ./...
 	cd desktop && mkdir -p dist && touch dist/.keep && GOOS=windows GOARCH=amd64 go vet ./...
 
 clean:

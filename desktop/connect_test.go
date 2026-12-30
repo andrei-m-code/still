@@ -1,5 +1,5 @@
 // Still Connect from end to end: a real server on loopback, real sessions on it, and the connector the app has.
-// The server is a program of its own (Still Cloud's still-server), so these run only where STILL_SERVER names one.
+// The server is a program of its own (Still Cloud's still-cloud-connector), so these run only where STILL_SERVER names one.
 package main
 
 import (
@@ -254,18 +254,18 @@ func testServer(t *testing.T) (addUser func(login, password string), link invite
 	t.Helper()
 	program := os.Getenv("STILL_SERVER")
 	if program == "" {
-		t.Skip("there is no server to talk to: STILL_SERVER names a still-server program")
+		t.Skip("there is no server to talk to: STILL_SERVER names a still-cloud-connector program")
 	}
 	worker := os.Getenv("STILL_WORKER")
 	if worker == "" {
-		name := "../build/still-worker"
+		name := "../build/still-session"
 		if runtime.GOOS == "windows" {
-			name = "../build/windows/still-worker.exe"
+			name = "../build/windows/still-session.exe"
 		}
 		worker, _ = filepath.Abs(name)
 	}
 	if st, err := os.Stat(worker); err != nil || st.IsDir() {
-		t.Skip("still-worker is not built: build it, or set STILL_WORKER")
+		t.Skip("still-session is not built: build it, or set STILL_WORKER")
 	}
 	temp := ""
 	if runtime.GOOS != "windows" {
@@ -311,7 +311,7 @@ func testServer(t *testing.T) (addUser func(login, password string), link invite
 		var out, complaint strings.Builder
 		c.Stdout, c.Stderr = &out, &complaint
 		if err := c.Run(); err != nil {
-			return "", fmt.Errorf("still-server %s: %v: %s", strings.Join(args, " "), err, complaint.String())
+			return "", fmt.Errorf("still-cloud-connector %s: %v: %s", strings.Join(args, " "), err, complaint.String())
 		}
 		return strings.TrimSpace(out.String()), nil
 	}

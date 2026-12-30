@@ -1,13 +1,13 @@
-// still-worker: owns one PTY run for its whole life, independent of the UI.
+// still-session: owns one PTY run for its whole life, independent of the UI.
 //
-//   still-worker spawn <dir> <id> <cwd> <cols> <rows> -- argv...
+//   still-session spawn <dir> <id> <cwd> <cols> <rows> -- argv...
 //       Daemonizes, starts argv in a new PTY, listens on <dir>/<id>.sock,
 //       journals output to <dir>/<id>.log and writes <dir>/<id>.exit on exit.
 //       Prints "ok <worker-pid> <child-pid>" once ready.
-//   still-worker hook
+//   still-session hook
 //       Claude Code hook: reads the hook JSON on stdin, forwards a compact
 //       event to $STILL_SOCK. Prints nothing, always exits 0.
-//   still-worker statusline [command | --env]
+//   still-session statusline [command | --env]
 //       An agent's status line (Claude Code's, Antigravity's): forwards the JSON
 //       on stdin (it carries the account's rate limits) to $STILL_SOCK as a
 //       StatusLine event, then runs the user's own status line command, if
@@ -862,8 +862,8 @@ static void report(int fd, const char *fmt, ...) {
 }
 
 static int spawn_main(int argc, char **argv) {
-  // still-worker spawn <dir> <id> <cwd> <cols> <rows> -- argv...
-  if (argc < 9 || strcmp(argv[7], "--")) { fprintf(stderr, "usage: still-worker spawn dir id cwd cols rows -- argv...\n"); return 2; }
+  // still-session spawn <dir> <id> <cwd> <cols> <rows> -- argv...
+  if (argc < 9 || strcmp(argv[7], "--")) { fprintf(stderr, "usage: still-session spawn dir id cwd cols rows -- argv...\n"); return 2; }
   snprintf(g_dir, sizeof g_dir, "%s", argv[2]);
   snprintf(g_id, sizeof g_id, "%s", argv[3]);
   const char *cwd = argv[4];
@@ -1004,6 +1004,6 @@ int main(int argc, char **argv) {
   if (argc >= 2 && !strcmp(argv[1], "spawn")) return spawn_main(argc, argv);
   if (argc >= 2 && !strcmp(argv[1], "hook")) return hook_main();
   if (argc >= 2 && !strcmp(argv[1], "statusline")) return statusline_main(argc >= 3 ? argv[2] : NULL);
-  fprintf(stderr, "still-worker: spawn | hook | statusline\n");
+  fprintf(stderr, "still-session: spawn | hook | statusline\n");
   return 2;
 }

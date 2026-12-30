@@ -46,17 +46,17 @@ function build(file, command, args, options = {}) {
 let made
 if (linux) {
   // Both are for the machine this runs on: the window needs its GTK and WebKit (see README.md).
-  const worker = join(out, 'still-worker')
+  const worker = join(out, 'still-session')
   build(worker, process.env.CC || 'cc', to => ['-O2', '-s', '-Wall', '-Wextra', '-Wno-unused-parameter', '-o', to, join(root, 'native', 'worker.c'), '-lutil'])
   const app = join(out, 'still')
   build(app, 'go', to => ['build', '-trimpath', '-tags', 'production', '-ldflags', '-s -w', '-o', to, '.'], { cwd: here, env: { ...process.env, CGO_ENABLED: '1' } })
   copyFileSync(join(root, 'docs', 'icon.png'), join(out, 'still.png'))
   made = [app, worker]
 } else {
-  const worker = join(out, 'still-worker.exe')
+  const worker = join(out, 'still-session.exe')
   build(worker, process.env.ZIG || 'zig', to => ['cc', '-target', 'x86_64-windows-gnu', '-O2', '-s', '-Wall', '-Wextra', '-Wno-unused-parameter',
     '-municode', '-o', to, join(root, 'native', 'worker.c'), '-lws2_32', '-ladvapi32'])
-  rmSync(join(out, 'still-worker.new.pdb'), { force: true })
+  rmSync(join(out, 'still-session.new.pdb'), { force: true })
 
   // The logo, as a Windows resource that Go links into the app.
   execFileSync(process.env.ZIG || 'zig', ['rc', '/:output-format', 'coff', '/:auto-includes', 'none',

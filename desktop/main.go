@@ -1,5 +1,5 @@
 // Still for Windows: the Mac app's web UI in a Wails window, with this program where the Swift code is there.
-// Sessions run in still-worker processes, which are ended when the window closes and brought back at the next launch.
+// Sessions run in still-session processes, which are ended when the window closes and brought back at the next launch.
 package main
 
 import (

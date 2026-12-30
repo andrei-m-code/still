@@ -68,7 +68,7 @@ compaction.
 **Allow** and **Deny** on a permission notification, without switching to Still.
 
 - Why: most interruptions are a one-word answer.
-- How: Claude's `PermissionRequest` hook can return a decision. `still-worker hook` would wait for the app's answer.
+- How: Claude's `PermissionRequest` hook can return a decision. `still-session hook` would wait for the app's answer.
 - Test first: whether the terminal still shows its own prompt while the hook waits. The docs don't say. If it
   doesn't, the hook must give up quickly, or only be used while Still is in the background.
 - Rules: show the whole command, never offer Allow when it was cut off, and fall back to the terminal's prompt

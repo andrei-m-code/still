@@ -406,7 +406,7 @@ const fails = new Map<string, number>()
  *  when Still Cloud says it is on. In a browser the page Still Cloud serves does that for itself (`web/src/cloud.ts`). */
 const followed = (h: Host | undefined): boolean => !!h?.cloud && !boot.web
 
-/** Which of the account's computers this one is, or nothing: linked by its button, or by hand with still-server. */
+/** Which of the account's computers this one is, or nothing: linked by its button, or by hand with still-cloud-connector. */
 export function cloudHere(): string {
   const { computer = '', hand = '' } = cloud?.here ?? {}
   return [computer, hand].find(id => id && cloud!.computers.some(c => c.id === id)) ?? ''

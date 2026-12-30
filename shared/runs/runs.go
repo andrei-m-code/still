@@ -1,4 +1,4 @@
-// Package runs talks to still-worker processes, as the Mac app does for its own sessions.
+// Package runs talks to still-session processes, as the Mac app does for its own sessions.
 //
 // A worker owns one terminal for its whole life. It listens on <dir>/<id>.sock, journals what the program
 // prints to <dir>/<id>.log, and leaves <dir>/<id>.exit when the program ends. It doesn't depend on whoever
@@ -43,7 +43,7 @@ func New(dir, worker string) (*Manager, error) {
 		return nil, fmt.Errorf("the folder for sessions has too long a path for a socket: %s", dir)
 	}
 	if !Executable(worker) {
-		return nil, fmt.Errorf("still-worker is not at %s", worker)
+		return nil, fmt.Errorf("still-session is not at %s", worker)
 	}
 	return &Manager{dir: dir, worker: worker}, nil
 }

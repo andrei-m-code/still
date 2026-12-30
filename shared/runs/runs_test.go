@@ -14,18 +14,18 @@ import (
 	"time"
 )
 
-// worker finds a built still-worker, or skips: these tests need the real thing.
+// worker finds a built still-session, or skips: these tests need the real thing.
 func worker(t *testing.T) string {
 	t.Helper()
 	if p := os.Getenv("STILL_WORKER"); p != "" {
 		return p
 	}
-	for _, p := range []string{"../../../build/still-worker", "../../build/still-worker"} {
+	for _, p := range []string{"../../../build/still-session", "../../build/still-session"} {
 		if abs, err := filepath.Abs(p); err == nil && Executable(abs) {
 			return abs
 		}
 	}
-	t.Skip("still-worker is not built: run make build/still-worker, or set STILL_WORKER")
+	t.Skip("still-session is not built: run make build/still-session, or set STILL_WORKER")
 	return ""
 }
 

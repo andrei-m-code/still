@@ -70,7 +70,7 @@ func newHost(out *outbox) (*host, error) {
 	if err != nil {
 		return nil, err
 	}
-	h.worker = filepath.Join(filepath.Dir(exe), "still-worker"+exeSuffix())
+	h.worker = filepath.Join(filepath.Dir(exe), "still-session"+exeSuffix())
 	runsDir := filepath.Join(h.data, "runs")
 	if h.runs, err = runs.New(runsDir, h.worker); err != nil {
 		return nil, err
