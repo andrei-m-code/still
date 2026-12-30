@@ -242,4 +242,5 @@ Still speaks English, Spanish, French, Simplified Chinese and Russian: the syste
 - Commit messages: short imperative subject, no prefixes.
 - All new work goes into `develop`, here and in `still-cloud` (the user's rule): start a branch or a worktree from it and merge back into it. When it is ready to be released, `develop` is merged into `main`, and nothing gets into `main` another way. `develop` is never deleted, here or on GitHub, also not after it was merged.
 - Work that is done and checked is committed and pushed to `develop` without asking (the user's wish). Merging it into `main` and publishing a version are asked for.
+- "Add to tasks" from the user means: write it into `TASKS.md` in the root of this repository, commit and push that to `develop`, without asking. This repository is public, so nothing private goes in there.
 - CSS class names are global. Check for clashes before adding generic names (`.row`, `.split` and `.tr` are taken).
