@@ -66,6 +66,9 @@ func byHand() string {
 	if err != nil || os.Getenv("STILL_DATA_DIR") != "" {
 		return ""
 	}
+	if id := linkedAs(filepath.Join(home, ".still-cloud-connector")); id != "" { // where it is to move
+		return id
+	}
 	return linkedAs(filepath.Join(home, ".still-server"))
 }
 

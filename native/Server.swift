@@ -33,7 +33,12 @@ final class Server {
   }
   var computer: String { linked(dir) }
   /// A still-cloud-connector someone installed and linked with the one-line command shows this app's sessions as well.
-  private var hand: String { Paths.custom == nil ? linked(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".still-server")) : "" }
+  private var hand: String {
+    if Paths.custom != nil { return "" }
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let id = linked(home.appendingPathComponent(".still-cloud-connector")) // where it is to move
+    return id.isEmpty ? linked(home.appendingPathComponent(".still-server")) : id
+  }
 
   /// The sign-in Still Cloud last listed this Mac under: a mark of it, never its token. With it the server starts
   /// as Still opens, before the page is there to ask Still Cloud again.

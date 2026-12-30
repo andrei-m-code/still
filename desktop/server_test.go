@@ -28,6 +28,23 @@ esac
 `
 
 // This computer is linked from the app: the program is fetched, checked, run, and goes when the app does.
+// A computer linked with the one-line command is known by either name of its data folder.
+func TestLinkedByHand(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("STILL_DATA_DIR", "")
+	for _, c := range []struct{ folder, id string }{{"", ""}, {".still-server", "before"}, {".still-cloud-connector", "moved"}} {
+		if c.folder != "" {
+			os.Mkdir(filepath.Join(home, c.folder), 0o700)
+			os.WriteFile(filepath.Join(home, c.folder, "cloud.json"), []byte(`{"computer":"`+c.id+`"}`), 0o600)
+		}
+		if got := byHand(); got != c.id {
+			t.Errorf("with %q: %q", c.folder, got)
+		}
+	}
+}
+
 func TestLinkThisComputer(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in is a shell script")
