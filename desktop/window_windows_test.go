@@ -77,7 +77,7 @@ func TestMenuBar(t *testing.T) {
 	if _, handled := h.menuMessage(1, wmCommand, firstCommand, 0); !handled {
 		t.Fatal("the first command went unhandled")
 	}
-	if got := (<-desk.out.items).js; got != `__still.menu("settings")` {
+	if got := (<-desk.out.items).js; got != `__still.menu("about")` {
 		t.Fatal(got)
 	}
 	for _, other := range []uintptr{firstCommand - 1, uintptr(firstCommand + len(actions))} {
