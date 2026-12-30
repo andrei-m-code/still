@@ -268,6 +268,27 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 /* A limit reset is there to use: a dot on the agent's mark. */
 .usage-who.spare { position: relative; }
 .usage-who.spare::after { content: ''; position: absolute; right: -3px; top: -1px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+/* Compact: the agents side by side. The words beside the figures show where there is room for them. */
+.usage.compact { flex-flow: row wrap; }
+.usage.compact .usage-group { flex: 1 1 62px; min-width: 0; align-items: center; gap: 6px; margin: 0; padding: 6px 0 6px 6px; container-type: inline-size; }
+.usage.compact .usage-who { position: relative; width: 28px; height: 28px; justify-content: center; }
+.usage.compact .usage-who svg.i { width: 12px; height: 12px; }
+.usage.compact .usage-who.spare::after { right: 0; top: 0; }
+.usage-ring { position: absolute; inset: 0; fill: none; stroke-width: 2.25; stroke-linecap: round; }
+.usage-ring .bed { stroke: var(--seg-bg); }
+.usage-ring .fill { stroke: var(--text3); transition: stroke-dasharray .3s var(--ease); }
+.usage-ring .fill:nth-last-child(2) { stroke: var(--text2); }
+.usage-ring .fill.warm { stroke: var(--warn); }
+.usage-ring .fill.hot { stroke: var(--danger); }
+.usage-ring .fill.nil { stroke: none; } /* a round end is a dot even at nothing */
+.usage-figs { flex: 1; min-width: 0; display: grid; grid-template-columns: auto; justify-content: start; column-gap: 6px; font-size: 11px; line-height: 13px; white-space: nowrap; }
+.usage-figs b { font-weight: 400; color: var(--text2); font-variant-numeric: tabular-nums; }
+.usage-figs b:first-child { font-weight: 500; color: var(--text); }
+.usage-figs b.warm { color: var(--warn); }
+.usage-figs b.hot { color: var(--danger); }
+.usage-figs span { display: none; color: var(--text3); overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 64px) { .usage.compact .usage-who { width: 24px; height: 24px; margin-right: -2px; } .usage.compact .usage-who svg.i { width: 11px; height: 11px; } }
+@container (min-width: 108px) { .usage-figs { grid-template-columns: auto minmax(0, 1fr); } .usage-figs span { display: block; } }
 .usage-line { display: flex; align-items: baseline; gap: 6px; font-size: 11px; line-height: 14px; color: var(--text3); }
 .usage-label { color: var(--text2); font-weight: 500; }
 .usage-reset { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

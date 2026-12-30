@@ -20,7 +20,7 @@ import { hereName, renameHere } from './connect'
 import { openTalk } from './talkpanel'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
-import { SESSION, WEEK, clampPct, heat, lower, passed, resetsText, usageBar, usageRow, weekTime } from './usage'
+import { SESSION, WEEK, clampPct, heat, lower, passed, resetsText, usageBar, usageRing, usageRow, weekTime } from './usage'
 import { asText } from './chat'
 import { activeView, focusedGroup, locate } from './layout'
 import { turnSession } from './reader'
@@ -47,12 +47,14 @@ export function buildSidebar(): void {
   sessionsEl = h('div', { class: 'sess-list', role: 'listbox', 'aria-label': tr('Sessions') })
   bodyEl = h('div', { class: 'sb-body' })
   usageEl = h('div', { class: 'usage', hidden: true })
-  // Right-click picks which limits show, without a trip to Settings.
+  // Right-click picks how the limits show and which, without a trip to Settings.
   usageEl.addEventListener('contextmenu', e => {
     e.preventDefault()
     closeUsage()
     const pick = (label: string, key: string): MenuItem => ({ label, checked: shown(key), run: () => { setShown(key, !shown(key)); save(); invalidate('usage') } })
     void popup([
+      { label: tr('Compact View'), checked: compactUsage(), run: () => { ws.settings.usageView = compactUsage() ? undefined : 'compact'; save(); invalidate('usage') } },
+      { sep: true },
       pick(tr('Claude Session'), 'usage.claude.session'), pick(tr('Claude Week'), 'usage.claude.week'),
       pick(tr('Codex Session'), 'usage.codex.session'), pick(tr('Codex Week'), 'usage.codex.week'),
       pick(tr('Antigravity Session'), 'usage.agy.session'), pick(tr('Antigravity Week'), 'usage.agy.week'),
@@ -78,6 +80,7 @@ export function buildSidebar(): void {
 // ------------------------------------------------------------ usage limits
 
 let usageEl: HTMLElement
+const compactUsage = () => ws.settings.usageView === 'compact'
 on('usage', () => renderUsage())
 setInterval(() => { if (!document.hidden) renderUsage() }, 60_000)
 
@@ -85,22 +88,26 @@ setInterval(() => { if (!document.hidden) renderUsage() }, 60_000)
  *  reported them, Codex's and Antigravity's once a session of theirs here has. */
 function renderUsage(): void {
   if (!usageEl || boot.web) return // a browser has no agents of its own to have limits
-  const now = Date.now()
+  const now = Date.now(), compact = compactUsage()
   // Codex's limits stay once it has been used here, with or without a session of it now. Settings hides them.
   const codex = ws.codexUsage
   const group = (name: string, glyph: string, key: Who, u: typeof ws.usage, of?: Constant) => {
-    const rows = ([[tr('Session'), 'session', SESSION], [tr('Week'), 'week', WEEK]] as const).flatMap(([label, k, len]) => {
+    const limits = ([[tr('Session'), 'session', SESSION], [tr('Week'), 'week', WEEK]] as const).flatMap(([label, k, len]) => {
       const w = shown(`usage.${key}.${k}`) ? u?.[k] : undefined
-      return w ? [usageRow(label, w, now, len)] : []
+      return w ? [{ label, w, len }] : []
     })
-    // Extra usage shows once some is spent, in place of a limit that has nothing more to say.
-    if (rows.length && u?.extra?.used) rows.push(extraRow(u.extra))
+    if (!limits.length) return []
     const held = resetsOf(key, now), spare = held.reduce((n, r) => n + r.left, 0), first = Math.min(...held.map(r => r.until ?? Infinity))
-    const dot = held.some(r => worth(key, r, now))
-    return rows.length ? [h('div', { class: 'usage-group' + (usageWho === key && usagePop ? ' open' : ''), 'data-who': key, onclick: () => void toggleUsage(key),
-      title: [tr('Show {name} usage details', { name }), of ? tr('{of}: the nearest of its limits', { of: tr(of) }) : '',
+    const dot = held.some(r => worth(key, r, now)), extra = u?.extra?.used ? u.extra : undefined
+    // Compact, what the rows would say is in the tooltip.
+    const said = compact ? [...limits.map(({ label, w }) => [label, !w.resets || w.resets > now ? `${clampPct(w.pct)}%` : '', w.resets ? resetsText(w.resets, now) : ''].filter(Boolean).join(' · ')), extra ? `${tr('Extra')} · ${extraText(extra)}` : ''] : []
+    const { ring, figures } = compact ? usageRing(limits, now) : { ring: null, figures: null }
+    return [h('div', { class: 'usage-group' + (usageWho === key && usagePop ? ' open' : ''), 'data-who': key, onclick: () => void toggleUsage(key),
+      title: [...said, tr('Show {name} usage details', { name }), of ? tr('{of}: the nearest of its limits', { of: tr(of) }) : '',
         !spare ? '' : isFinite(first) ? tr('{n} limit {n#reset|resets} available, {left} left on the first', { n: spare, left: timeLeft(first - now) }) : tr('{n} limit {n#reset|resets} available', { n: spare })].filter(Boolean).join('\n') },
-      h('span', { class: 'usage-who' + (dot ? ' spare' : ''), 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows))] : []
+      h('span', { class: 'usage-who' + (dot ? ' spare' : ''), 'aria-label': name }, ring, icon(glyph)),
+      // Extra usage shows once some is spent, in place of a limit that has nothing more to say.
+      figures ?? h('div', { class: 'usage-rows' }, limits.map(l => usageRow(l.label, l.w, now, l.len)), extra ? extraRow(extra) : null))]
   }
   const agy = nearest(ws.agyUsage, now)
   const groups = [...group('Claude', 'agent', 'claude', ws.usage), ...group('Codex', 'codex', 'codex', codex), ...group('Antigravity', 'agy', 'agy', agy, agy?.of)]
@@ -108,7 +115,9 @@ function renderUsage(): void {
   // The groups that are there stay and take the new figures: a bar grows to its new width from where it stood, and
   // one drawn anew would stand at its end already. A group's click only names whose it is, which stays the same.
   const old = [...usageEl.children] as HTMLElement[]
-  if (old.length === groups.length && old.every((o, i) => o.dataset.who === groups[i].dataset.who)) old.forEach((o, i) => morph(o, groups[i]))
+  const same = usageEl.classList.contains('compact') === compact
+  usageEl.classList.toggle('compact', compact)
+  if (same && old.length === groups.length && old.every((o, i) => o.dataset.who === groups[i].dataset.who)) old.forEach((o, i) => morph(o, groups[i]))
   else usageEl.replaceChildren(...groups)
   if (usagePop && !groups.some(g => g.dataset.who === usageWho)) closeUsage()
 }
@@ -180,8 +189,8 @@ async function toggleUsage(who: Who): Promise<void> {
   const d: UsageDetail | null = who === 'claude' ? await refreshUsage() : null
   const g = groupEl(who)
   if (usagePop || usageWho !== who || !g) return
-  const r = g.getBoundingClientRect()
-  usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': tr('Usage limits'), style: { left: `${r.left + 8}px`, bottom: `${innerHeight - r.top + 8}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } },
+  const r = g.getBoundingClientRect(), left = usageEl.getBoundingClientRect().left + 14
+  usagePop = h('div', { class: 'upop', role: 'dialog', 'aria-label': tr('Usage limits'), style: { left: `${left}px`, bottom: `${innerHeight - r.top + 8}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } },
     ...detail(who, d))
   document.body.append(usagePop)
   g.classList.add('open')

@@ -28,11 +28,36 @@ export function usageBar(pct: number, resets: number, len: number, now: number):
     resets > now ? h('b', { style: { left: `${at}%` } }) : null)
 }
 
+/** What a limit stands at. `over`: it has reset since its agent last reported it, so nobody knows yet. */
+function standing(w: UsageWindow, now: number): { over: boolean; pct: number } {
+  const over = !!w.resets && w.resets <= now
+  return { over, pct: over ? 0 : clampPct(w.pct) }
+}
+
 export function usageRow(label: string, w: UsageWindow, now: number, len: number): HTMLElement {
-  const over = !!w.resets && w.resets <= now // it has reset since Claude last reported it
-  const pct = over ? 0 : clampPct(w.pct)
+  const { over, pct } = standing(w, now)
   const reset = w.resets ? lower(resetsText(w.resets, now)) : ''
   return h('div', { class: 'usage-row' + heat(pct) },
     h('div', { class: 'usage-line' }, h('span', { class: 'usage-label' }, label), h('span', { class: 'usage-reset' }, reset), h('span', { class: 'usage-pct' }, over ? '—' : `${pct}%`)),
     w.resets ? usageBar(pct, w.resets, len, now) : h('div', { class: 'usage-bar' }, h('i', { style: { width: `${pct}%` } })))
+}
+
+// The compact view: a ring around the agent's mark, whose upper half is the first limit and the lower half the
+// second, each filled from the left, and beside it their percentages, one over the other in the same order.
+const HALVES = ['M1.7 11.8a12.5 12.5 0 0 1 24.6 0', 'M1.7 16.2a12.5 12.5 0 0 0 24.6 0'], WHOLE = 'M14 1.5a12.5 12.5 0 0 1 0 25 12.5 12.5 0 0 1 0-25'
+const line = (d: string, cls: string, fill?: number): SVGElement => {
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  p.setAttribute('d', d)
+  p.setAttribute('class', cls)
+  if (fill != null) { p.setAttribute('pathLength', '100'); p.setAttribute('stroke-dasharray', `${fill} 200`) }
+  return p
+}
+
+export function usageRing(limits: { label: string; w: UsageWindow }[], now: number): { ring: Element; figures: HTMLElement } {
+  const ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  ring.setAttribute('viewBox', '0 0 28 28')
+  ring.setAttribute('class', 'usage-ring')
+  const all = limits.map(l => ({ ...l, ...standing(l.w, now) })), path = (i: number) => (all.length > 1 ? HALVES[i] : WHOLE)
+  ring.append(...all.map((_, i) => line(path(i), 'bed')), ...all.map((l, i) => line(path(i), 'fill' + heat(l.pct) + (l.pct ? '' : ' nil'), l.pct)))
+  return { ring, figures: h('div', { class: 'usage-figs' }, all.flatMap(l => [h('b', { class: heat(l.pct).trim() }, l.over ? '—' : `${l.pct}%`), h('span', null, l.label)])) }
 }

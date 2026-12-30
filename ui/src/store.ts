@@ -124,6 +124,8 @@ export interface Settings {
   glued?: boolean
   /** How the Sessions list shows workspaces. Unset, a list under headings; `cards`, each in a card of its own. */
   projects?: 'cards'
+  /** How the sidebar shows usage limits. Unset, each as a row with its bar; `compact`, an agent's as a ring and percentages. */
+  usageView?: 'compact'
   /** Off: the click that brings Still forward on a Mac doesn't also move the keyboard to the terminal it fell on. */
   clickFocus?: boolean
   /** Keep Awake: the Mac isn't let to sleep by itself, while an agent works or (`always`) for as long as Still is open.
