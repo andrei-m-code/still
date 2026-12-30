@@ -4,8 +4,8 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -30,6 +30,7 @@ var (
 	argWord   = regexp.MustCompile(`"([^"]*)"|'([^']*)'|(\S+)`)
 	efforts   = []string{"none", "low", "medium", "high", "xhigh", "max"}
 	effortEnd = regexp.MustCompile(`^(.+)-(none|low|medium|high|xhigh|max)$`)
+	pickerEnd = regexp.MustCompile(`\s*\([^()]*\)$`) // the effort in "Gemini Neon (High)"
 )
 
 // splitArgs takes Extra arguments apart as the page does: words, and what stands in quotes as one.
@@ -128,9 +129,8 @@ func (h *host) agyArgs(ws, set, s map[string]any, extra []string) []string {
 	m := chosen(set, s, "Model")
 	base, baked := splitModel(m)
 	on := base
-	if m == "" {
-		own, _ := h.agyDefaults().(map[string]any)
-		on, _ = splitModel(text(own["model"]))
+	if m == "" { // the effort has to fit the model it will take by itself
+		on, _ = splitModel(h.agyOwn(ws))
 	}
 	var known []any
 	for _, m := range objects(object(ws["agyModels"])["list"]) {
@@ -157,6 +157,29 @@ func (h *host) agyArgs(ws, set, s map[string]any, extra []string) []string {
 		out = append(out, "--effort", e)
 	}
 	return out
+}
+
+// agyOwn is the model Antigravity takes when it is given none (`agyOwn` in the page). It saves its choice as its
+// picker shows it, "Gemini Neon (High)", which the page's list of its models gives an id; with none saved, it is
+// what the page last saw it run on.
+func (h *host) agyOwn(ws map[string]any) string {
+	saved := text(object(h.agyDefaults())["model"])
+	name := pickerEnd.ReplaceAllString(saved, "")
+	if name == "" {
+		return text(object(ws["agyOwn"])["model"])
+	}
+	list := objects(object(ws["agyModels"])["list"])
+	for _, m := range list { // all of it is a model's name, or its id
+		if text(m["name"]) == saved || text(m["id"]) == saved {
+			return text(m["id"])
+		}
+	}
+	for _, m := range list {
+		if text(m["name"]) == name {
+			return text(m["id"])
+		}
+	}
+	return saved
 }
 
 // statusLine is the status line a person gave an agent themselves, which Still's runs under its own.
@@ -213,21 +236,24 @@ func claudeHooks(worker string) map[string]any {
 	return out
 }
 
-// claudeLook is Claude's own theme, light or dark as the session's terminal is. No window says which that is, so
-// it is as the session's last run had it, else as the page last saw the system.
-func (h *host) claudeLook(ws, set, s map[string]any) (theme string, dark *bool) {
-	own, _ := h.claudeTheme().(string)
-	if !flag(set["claudeTheme"], true) {
-		if own != "" {
-			is := strings.HasPrefix(own, "dark")
-			dark = &is
-		}
-		return "", dark
-	}
-	is := flag(ws["dark"], true)
-	for _, r := range objects(s["runs"]) {
-		if d, ok := r["dark"].(bool); ok {
-			is = d
+// claudeLook is Claude's own theme made light or dark as the session's terminal is, keeping the variant its person
+// picked (`claudeTheme` in the page). No window says how a color theme looks or what the system shows now: a color
+// theme is as the page last started the session in it, and "as the system" as the page last saw the system.
+func claudeLook(ws, set, s map[string]any, own string) string {
+	id := cmp.Or(text(s["theme"]), text(set["theme"]))
+	dark, colors := flag(ws["dark"], true), false
+	switch id {
+	case "light":
+		dark = false
+	case "dark":
+		dark = true
+	case "", "system":
+	default:
+		colors = true
+		for _, r := range objects(s["runs"]) {
+			if was, ok := r["dark"].(bool); ok {
+				dark = was
+			}
 		}
 	}
 	variant := ""
@@ -236,34 +262,19 @@ func (h *host) claudeLook(ws, set, s map[string]any) (theme string, dark *bool) 
 			variant = end
 		}
 	}
-	id := text(s["theme"])
-	if id == "" {
-		id = text(set["theme"])
-	}
-	if id != "" && id != "system" && variant == "" { // a color theme: Claude's ANSI theme draws with its palette
+	if colors && variant == "" { // Claude's ANSI theme draws with the terminal's palette, so it matches
 		variant = "-ansi"
 	}
-	theme = map[bool]string{true: "dark", false: "light"}[is] + variant
-	return theme, &is
-}
-
-func orName(path, name string) string {
-	if path == "" {
-		return name
-	}
-	return path
+	return map[bool]string{true: "dark", false: "light"}[dark] + variant
 }
 
 // agentAt is where an agent's program is, as a session would find it, else its name. A test puts its own there.
-var agentAt = func(h *host, name string) string { return orName(h.env.Which(name), name) }
+var agentAt = func(h *host, name string) string { return cmp.Or(h.env.Which(name), name) }
 
 // launchOf is how a session starts: new, resumed into its conversation (with something to say, perhaps) or attached
 // to Claude's background session. A new Claude conversation has its id by now.
 func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 	set := object(ws["settings"])
-	if set == nil {
-		set = map[string]any{}
-	}
 	kind, id, cwd, worker := text(s["kind"]), text(s["claudeId"]), native(text(s["cwd"])), h.runs.Worker()
 	l := launching{vars: map[string]string{}}
 	resumed := mode == "resume" && id != ""
@@ -271,7 +282,7 @@ func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 	case "shell":
 		l.argv = []string{h.shell, "-l"}
 	case "process":
-		l.argv = []string{h.shell, "-c", orName(text(s["command"]), "true")}
+		l.argv = []string{h.shell, "-c", cmp.Or(text(s["command"]), "true")}
 	case "codex":
 		l.argv = []string{agentAt(h, "codex")}
 		if resumed {
@@ -306,9 +317,14 @@ func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 			break
 		}
 		cfg := map[string]any{}
-		theme, dark := h.claudeLook(ws, set, s)
-		if l.dark = dark; theme != "" {
+		theme, _ := h.claudeTheme().(string) // its person's own, which stays where Still isn't to change it
+		if flag(set["claudeTheme"], true) {
+			theme = claudeLook(ws, set, s, theme)
 			cfg["theme"] = theme
+		}
+		if theme != "" {
+			dark := strings.HasPrefix(theme, "dark")
+			l.dark = &dark
 		}
 		if flag(set["claudeHooks"], true) {
 			cfg["hooks"] = claudeHooks(worker)
@@ -341,7 +357,7 @@ func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 		l.argv = slices.Concat([]string{claude, how, id}, name, settings, extra)
 		l.titled = len(name) > 0
 	}
-	if say != "" && resumed && mode != "bg" { // the agent takes it as its next prompt
+	if say != "" && resumed { // the agent takes it as its next prompt
 		l.argv = append(l.argv, map[bool]string{true: "--prompt-interactive", false: "--"}[kind == "agy"], say)
 	}
 	return l
@@ -354,13 +370,7 @@ func (h *host) hasConversation(s map[string]any) bool {
 	case "codex":
 		return h.codexSession(id) != nil
 	case "agy":
-		raw, _ := json.Marshal(map[string]string{"id": id})
-		return h.agySession(raw) != nil
+		return h.agySession(id) != nil
 	}
 	return h.transcript(id) != nil
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }

@@ -62,7 +62,7 @@ func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, er
 		a := arg[struct{ Kind, Cwd string }](raw)
 		return slash.Asker{Dir: native(a.Cwd), Home: h.home, Env: h.env.For(false, nil), Version: version, Which: h.program}.List(a.Kind), true, nil
 	case "agy.session":
-		return h.agySession(raw), true, nil
+		return h.agySession(arg[struct{ ID string }](raw).ID), true, nil
 	case "shells.busy":
 		return shellsBusy(arg[struct {
 			PIDs map[string]int `json:"pids"`

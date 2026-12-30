@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -71,8 +70,7 @@ func (h *host) agyDefaults() any {
 var agyID = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
 
 // agySession is a conversation it has, by its id.
-func (h *host) agySession(raw json.RawMessage) any {
-	id := arg[struct{ ID string }](raw).ID
+func (h *host) agySession(id string) any {
 	if !agyID.MatchString(id) {
 		return nil
 	}

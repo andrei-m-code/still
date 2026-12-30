@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -133,13 +134,14 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 		"archived0001":{"kind":"shell","name":"old","cwd":"WORK","archived":5,"runs":[{"id":"oldrun000005","started":1}]},
 		"elsewhere001":{"kind":"shell","name":"theirs","cwd":"WORK","host":"h1","runs":[{"id":"oldrun000006","started":1}]},
 		"nofolder0001":{"kind":"shell","name":"lost","cwd":"WORK/gone","runs":[{"id":"oldrun000007","started":1}]},
+		"nofolder0002":{"kind":"claude","name":"lost too","cwd":"WORK/gone","claudeId":"c-gone","runs":[{"id":"oldrun000009","started":1}]},
 		"claudework01":{"kind":"claude","name":"Fix","cwd":"WORK","claudeId":"c-kept","runs":[{"id":"oldrun000008","started":1,"busy":"working","titled":true}]}
 	}}`)
 	if err := n.inWorkspace((*absent).bringBack); err != nil {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]string{"shellcutoff1": "live", "proccutoff01": "live", "claudework01": "live",
-		"procdone0001": "none", "stopped00001": "none", "archived0001": "none", "elsewhere001": "none", "nofolder0001": "none"} {
+		"procdone0001": "none", "stopped00001": "none", "archived0001": "none", "elsewhere001": "none", "nofolder0001": "none", "nofolder0002": "none"} {
 		if got := n.status(id); got != want {
 			t.Errorf("%s is %s, not %s", id, got, want)
 		}
@@ -155,8 +157,12 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 	if s := n.session("elsewhere001"); len(objects(s["runs"])) != 1 || lastRun(s)["ended"] != nil {
 		t.Errorf("a server's session was touched: %v", s)
 	}
-	if s := n.session("nofolder0001"); len(objects(s["runs"])) != 1 {
-		t.Errorf("one whose folder is gone was started: %v", s)
+	// With its folder gone a shell fails to start, which its row then says, as with a window. An agent isn't tried.
+	if s := n.session("nofolder0001"); len(objects(s["runs"])) != 2 || text(lastRun(s)["error"]) == "" || lastRun(s)["ended"] == nil {
+		t.Errorf("the shell whose folder is gone is saved as %v", s)
+	}
+	if s := n.session("nofolder0002"); len(objects(s["runs"])) != 1 || lastRun(s)["lost"] != true {
+		t.Errorf("the agent whose folder is gone is saved as %v", s)
 	}
 	// The agent goes back into its conversation, and is told to go on with what it was doing.
 	if got, want := n.args("claude"), []string{"--resume", "c-kept", "--name", "Fix", "--", "Continue where you left off."}; !slices.Equal(got, want) {
@@ -290,17 +296,17 @@ func TestAsksAnsweredWithNoWindow(t *testing.T) {
 		t.Errorf("its model and effort are saved as %v", s)
 	}
 
-	// Removed, it is gone from the lists and the panes, with what it printed.
+	// Removed, it is gone from the lists, with what it printed. Its tabs stay: the page says there that it was
+	// removed, and lays its canvases out itself.
 	journal := filepath.Join(n.data, "runs", text(lastRun(n.session("shell0000001"))["id"])+".log")
 	os.WriteFile(journal, []byte("x"), 0o600)
+	canvases := parsed(t, n.raw())["canvases"]
 	if err := n.ask(asking{Session: "shell0000001", Do: "remove"}); err != nil {
 		t.Fatal(err)
 	}
 	ws := parsed(t, n.raw())
-	tree := object(object(object(ws["canvases"])["c1"])["tree"])
-	first, second := object(array(tree["kids"])[0]), object(array(tree["kids"])[1])
 	if object(ws["sessions"])["shell0000001"] != nil || len(array(object(array(ws["projects"])[0])["sessions"])) != 2 || len(array(ws["hiddenRecent"])) != 0 ||
-		len(array(first["tabs"])) != 2 || first["active"] != 1.0 || len(array(second["tabs"])) != 0 || second["active"] != 0.0 {
+		!reflect.DeepEqual(ws["canvases"], canvases) {
 		t.Errorf("after removing it the workspace is %s", n.raw())
 	}
 	if _, err := os.Stat(journal); err == nil {

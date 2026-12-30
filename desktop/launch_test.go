@@ -65,7 +65,7 @@ func TestLaunchWords(t *testing.T) {
 	}
 	h := launchHost(t, map[string]string{
 		".claude/settings.json":                 `{"theme":"dark-daltonized","statusLine":{"type":"command","command":"my 'own' line","padding":2}}`,
-		".gemini/antigravity-cli/settings.json": `{"model":"gemini-3-pro-high","statusLine":{"type":"command","command":"agy-line","enabled":true,"refresh":5}}`,
+		".gemini/antigravity-cli/settings.json": `{"model":"Gemini 3 Pro (High)","statusLine":{"type":"command","command":"agy-line","enabled":true,"refresh":5}}`,
 	})
 	worker := "'" + h.runs.Worker() + "'"
 	ws := parsed(t, `{"v":1,"dark":false,"settings":{"theme":"system","claudeHooks":true,"claudeTheme":true,"claudeArgs":"--verbose \"two words\"",
@@ -93,6 +93,16 @@ func TestLaunchWords(t *testing.T) {
 	}
 	if !l.titled || l.dark == nil || *l.dark {
 		t.Errorf("titled %v, dark %v", l.titled, l.dark)
+	}
+	// Still's own light or dark says which of Claude's themes it is, whatever the system shows, and only a color
+	// theme takes Claude's ANSI one.
+	for theme, want := range map[string]string{"light": "light", "dark": "dark", "system": "light", "midnight": "light-ansi"} {
+		if got := claudeLook(ws, map[string]any{"theme": theme}, map[string]any{}, "dark"); got != want {
+			t.Errorf("with Still's theme %s, Claude's is %s, not %s", theme, got, want)
+		}
+	}
+	if got := claudeLook(ws, map[string]any{"theme": "dark"}, map[string]any{}, "light-daltonized"); got != "dark-daltonized" {
+		t.Errorf("its person's variant became %s", got)
 	}
 
 	// Resumed with something to say, in the colors its last run had, and with a model of its own.
@@ -144,7 +154,14 @@ func TestLaunchWords(t *testing.T) {
 	if line["command"] != worker+" statusline --env" || line["refresh"] != 5.0 || line["enabled"] != nil || l.vars["STILL_STATUSLINE"] != "agy-line" || l.vars["AGY_CLI_OSC7501"] != "on" {
 		t.Errorf("its status line is %v, with %v", line, l.vars)
 	}
-	// With no model named, the effort fits the one it takes by itself.
+	// With no model named, the effort fits the one it takes by itself: the one its picker names, else the one the
+	// page last saw it run on.
+	if own := h.agyOwn(ws); own != "gemini-3-pro" {
+		t.Errorf("Antigravity's own model is %q", own)
+	}
+	if own := launchHost(t, nil).agyOwn(map[string]any{"agyOwn": map[string]any{"model": "gemini-4-neon"}}); own != "gemini-4-neon" {
+		t.Errorf("with none saved, Antigravity's own model is %q", own)
+	}
 	l = h.launchOf(ws, parsed(t, `{"kind":"agy","name":"x","cwd":"/nowhere","effort":"max"}`), "new", "")
 	if after(l.argv, "--model") != "" || after(l.argv, "--effort") != "high" {
 		t.Errorf("with its own model Antigravity starts as %q", l.argv)

@@ -51,7 +51,7 @@ var (
 type absent struct {
 	h   *host
 	ws  map[string]any
-	was *order // where the page had everything (order.go)
+	raw []byte // as the page wrote it
 }
 
 // inWorkspace does something with the workspace as it is saved now, unless a Still with a window has it.
@@ -75,16 +75,14 @@ func (h *host) inWorkspace(do func(k *absent) error) error {
 	if err := dec.Decode(&ws); err != nil || fmt.Sprint(ws["v"]) != "1" {
 		return errUnread // and it is never written over
 	}
-	was, err := orderOf(raw)
-	if err != nil {
-		return errUnread
-	}
-	return do(&absent{h: h, ws: ws, was: was})
+	return do(&absent{h: h, ws: ws, raw: raw})
 }
 
+// save writes the workspace with everything where the page had it (order.go).
 func (k *absent) save() error {
+	was, _ := orderOf(k.raw)
 	var out bytes.Buffer
-	if err := k.was.write(&out, k.ws); err != nil {
+	if err := was.write(&out, k.ws); err != nil {
 		return err
 	}
 	return k.h.save(out.String())
@@ -115,13 +113,16 @@ func isAgent(kind string) bool { return kind == "claude" || kind == "codex" || k
 // nowMillis is the time as the page counts it.
 func nowMillis() int64 { return time.Now().UnixMilli() }
 
-// randomID is a run's id, as the page makes them.
+// randomID is a run's id, as the page makes them (`uid`): it begins with a letter.
 func randomID() string {
 	const letters = "abcdefghijklmnopqrstuvwxyz0123456789"
 	b := make([]byte, 12)
 	rand.Read(b)
 	for i := range b {
 		b[i] = letters[int(b[i])%len(letters)]
+	}
+	if b[0] < 'a' {
+		b[0] = 'r'
 	}
 	return string(b)
 }
@@ -272,7 +273,7 @@ func (k *absent) bringBack() error {
 		if rec == nil || ended(rec) {
 			continue
 		}
-		if k.live(s) {
+		if !k.settle(s) {
 			// It ran on while no window was there, which nothing followed: whether it is in a turn isn't known.
 			if rec["busy"] != nil {
 				delete(rec, "busy")
@@ -280,10 +281,10 @@ func (k *absent) bringBack() error {
 			}
 			continue
 		}
+		changed = true
 		if !flag(rec["userStop"], false) && s["archived"] == nil {
 			was[id] = rec
 		}
-		changed = k.settle(s) || changed
 	}
 	if changed {
 		if err := k.save(); err != nil {
@@ -296,7 +297,8 @@ func (k *absent) bringBack() error {
 			continue
 		}
 		// A command that had finished by itself is not run again.
-		if code, ok := number(rec["code"]); text(s["kind"]) == "process" && ok && code == 0 && !truthy(rec["sig"]) {
+		code, exited := number(rec["code"])
+		if sig, _ := number(rec["sig"]); text(s["kind"]) == "process" && exited && code == 0 && sig == 0 {
 			continue
 		}
 		if err := k.back(id, s, rec); err != nil {
@@ -306,19 +308,14 @@ func (k *absent) bringBack() error {
 	return nil
 }
 
-func truthy(v any) bool {
-	n, _ := number(v)
-	return n != 0
-}
-
 func (k *absent) back(id string, s, rec map[string]any) error {
 	kind, conv := text(s["kind"]), text(s["claudeId"])
 	say := map[string]string{"asking": "Still was closed while you were waiting for my answer. Ask me again.", "working": "Continue where you left off."}[text(rec["busy"])]
 	switch {
-	case !exists(native(text(s["cwd"]))):
-		return errors.New("its workspace is gone")
-	case !isAgent(kind):
+	case !isAgent(kind): // with its folder gone it fails to start, which its row then says
 		return k.start(id, "new", "")
+	case !k.h.files.Stat(native(text(s["cwd"]))).Exists:
+		return errors.New("its workspace is gone")
 	case text(s["bg"]) != "" && text(rec["mode"]) == "bg":
 		return k.start(id, "bg", "")
 	case conv == "":
@@ -369,32 +366,23 @@ func (k *absent) asked(a asking) error {
 	if k.live(s) {
 		return nil
 	}
-	if !exists(native(text(s["cwd"]))) {
+	if !k.h.files.Stat(native(text(s["cwd"]))).Exists {
 		return errors.New("Its workspace no longer exists on that computer.")
 	}
-	var err error
 	switch {
 	case !isAgent(kind):
-		err = k.start(a.Session, "new", "")
+		return k.start(a.Session, "new", "")
 	case a.Do == "new" && was != nil:
 		k.another(s)
-		err = k.start(a.Session, "new", "")
+		return k.start(a.Session, "new", "")
 	case text(s["bg"]) != "":
-		err = k.start(a.Session, "bg", "")
+		return k.start(a.Session, "bg", "")
 	case a.Do != "resume" || text(s["claudeId"]) == "":
-		err = k.start(a.Session, "new", "")
+		return k.start(a.Session, "new", "")
 	case k.h.hasConversation(s):
-		err = k.start(a.Session, "resume", "")
-	default:
-		return errors.New("It has no saved conversation to resume. Start a new one.")
+		return k.start(a.Session, "resume", "")
 	}
-	if err != nil {
-		return err
-	}
-	if rec := lastRun(s); rec == nil || text(rec["error"]) != "" {
-		return errors.New("It didn’t start.")
-	}
-	return nil
+	return errors.New("It has no saved conversation to resume. Start a new one.")
 }
 
 // set gives a session another name, command, model or effort. A running agent would have to be told, or started
@@ -432,8 +420,8 @@ func (k *absent) set(s map[string]any, a asking) error {
 	return k.save()
 }
 
-// forget removes a session that isn't running, with what it printed. Its tabs go too; a pane they leave empty
-// stays, for the page to lay out.
+// forget removes a session that isn't running, with what it printed. A tab of it stays where it was and says in
+// the page that the session was removed: laying a canvas out again is the page's.
 func (k *absent) forget(id string, s map[string]any) error {
 	delete(object(k.ws["sessions"]), id)
 	without := func(list any) []any {
@@ -447,9 +435,6 @@ func (k *absent) forget(id string, s map[string]any) error {
 	if k.ws["hiddenRecent"] != nil {
 		k.ws["hiddenRecent"] = without(k.ws["hiddenRecent"])
 	}
-	for _, c := range object(k.ws["canvases"]) {
-		closeTabs(object(c)["tree"], id)
-	}
 	if err := k.save(); err != nil {
 		return err
 	}
@@ -457,33 +442,6 @@ func (k *absent) forget(id string, s map[string]any) error {
 		k.h.runs.Delete(text(rec["id"]))
 	}
 	return nil
-}
-
-// closeTabs takes a session's tabs out of a canvas's panes.
-func closeTabs(node any, sid string) {
-	n := object(node)
-	for _, kid := range array(n["kids"]) {
-		closeTabs(kid, sid)
-	}
-	tabs, ok := n["tabs"].([]any)
-	if !ok {
-		return
-	}
-	active, _ := number(n["active"])
-	kept := []any{}
-	for i, t := range tabs {
-		if v := object(t); text(v["t"]) == "s" && text(v["sid"]) == sid {
-			if float64(i) < active {
-				active--
-			}
-			continue
-		}
-		kept = append(kept, t)
-	}
-	if len(kept) == len(tabs) {
-		return
-	}
-	n["tabs"], n["active"] = kept, int(max(0, min(active, float64(len(kept)-1))))
 }
 
 // tendSessions is a Still with no window keeping this computer's sessions, until it is told to stop.
