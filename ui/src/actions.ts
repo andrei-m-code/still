@@ -987,12 +987,14 @@ export async function resume(sid: string, quiet = false, found = false): Promise
   resuming.add(sid)
   try { await resumeOnce(sid, quiet, found) } finally {
     resuming.delete(sid)
-    if (!isLive(sid)) renderEnd(sid) // nothing started: its card is back
+    if (!isLive(sid)) { renderEnd(sid); invalidate('sidebar') } // nothing started: its card is back
   }
 }
 
 /** Sessions a click is about to bring back, with the timer that will. */
 const waking = new Map<string, number>()
+/** Whether a session is on its way back, before its run has begun. */
+export const isWaking = (sid: string): boolean => waking.has(sid) || resuming.has(sid)
 
 /** Selecting a session that isn't running brings it back, with nothing to press first: an agent's background session if
  *  it has one, else its conversation, and a shell anew under its old output. A process keeps its card: its command

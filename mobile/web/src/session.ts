@@ -1,7 +1,7 @@
 // One session, full screen: its terminal, the keys a phone's keyboard hasn't, and a box to write in.
 
 import {
-  acknowledge, archive, ensureHistory, follow, hideView, muteItem, openView, removeSession, rename, renderEnd, resume, stop, stopAndRemove,
+  acknowledge, archive, ensureHistory, follow, hideView, muteItem, openView, isWaking, removeSession, rename, renderEnd, resume, stop, stopAndRemove, wake,
 } from '../../../ui/src/actions'
 import { chat, told } from '../../../ui/src/chat'
 import { deviceOf, present, typist } from '../../../ui/src/connect'
@@ -28,6 +28,7 @@ let showing: Screen | null = null
 
 export function openSession(sid: string, there = false): void {
   if (current === sid && top() === showing) return
+  if (!there && serverUp(sess(sid)?.host)) wake(sid) // opening one brings it back, as selecting it does on a computer
   push(sessionScreen(sid), there)
 }
 
@@ -150,6 +151,7 @@ export function sessionScreen(sid: string): Screen {
       return [h('div', { class: 'm-ask' }, h('b', null, r.attn?.msg || tr('Waiting for your answer')), h('button', { class: 'm-choice', onclick: () => read(false) }, tr('Answer in Terminal')))]
     }
     if (!isLive(sid)) {
+      if (isWaking(sid)) return [line(tr('Starting…'))]
       return [line(s.appsOwn && !canRun(s) ? tr('Not running. Start it on your computer.') : tr('Not running')),
         ...(canRun(s) ? [h('button', { class: 'm-choice', onclick: () => void resume(sid) }, tr('Resume'))] : [])]
     }
