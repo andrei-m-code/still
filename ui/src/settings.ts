@@ -293,7 +293,9 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row(tr('Gaps'), tr('Spaced keeps room around each tile. Glued has them meet on the dots.'),
           choice<boolean>([[true, tr('Glued')], [false, tr('Spaced')]], () => !!st.glued, v => { st.glued = v; invalidate('canvas') })),
         row(tr('Snapping'), tr('How far apart the dots are that tiles snap to.'),
-          choice<Settings['snap']>([['fine', tr('Fine')], [undefined, tr('Medium~snap')], ['coarse', tr('Coarse')]], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),
+          choice<Settings['snap']>([['fine', tr('Fine')], [undefined, tr('Medium~snap')], ['coarse', tr('Coarse')]], () => st.snap, v => { st.snap = v; invalidate('canvas') })),
+        row(tr('Close button'), tr('The side of a tile, and of a session in the Sessions list, that has the X. While the session works, Stop is there instead.'),
+          choice<Settings['closeSide']>([['left', tr('Left~side')], [undefined, tr('Right~side')]], () => st.closeSide, v => { if (v) st.closeSide = v; else delete st.closeSide; invalidate('headers', 'canvas', 'sidebar') }))),
       card(tr('Files'),
         boot.web ? null : row(tr('External editor'), windows
           ? tr('A program’s name or the full path of its .exe, for Open in Editor. Empty picks Visual Studio Code, Cursor or Sublime Text, else Notepad.')

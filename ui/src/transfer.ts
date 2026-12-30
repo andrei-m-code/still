@@ -132,6 +132,7 @@ function readSettings(f: Rec): Partial<Settings> {
   if (f.agentView === 'terminal') out.agentView = 'terminal'
   if (f.shellView === 'text') out.shellView = 'text'
   if (f.snap === 'fine' || f.snap === 'coarse') out.snap = f.snap
+  if (f.closeSide === 'left') out.closeSide = 'left'
   if (f.projects === 'cards') out.projects = 'cards'
   if (f.usageView === 'compact') out.usageView = 'compact'
   if (f.awakeWhen === 'always') out.awakeWhen = 'always'

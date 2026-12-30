@@ -1,8 +1,8 @@
 // The tiled canvas: split tree, tab groups, dividers, drag and drop.
 
 import {
-  acknowledge, cancelRemove, ensureHistory, focusActive, hideView, newSession, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
-  effortName, effortNow, modelNow, muteItem, sessionLaunch, sessionTheme, spin, start, stop, unwake, wake, windowSessions,
+  acknowledge, cancelRemove, ensureHistory, focusActive, hideView, newSession, openFolder, openView, REMOVE_MS, removingSince, renderEnd, resume,
+  effortName, effortNow, modelNow, muteItem, sessionLaunch, sessionTheme, spin, stop, stopAndRemove, unwake, wake, windowSessions,
 } from './actions'
 import { mayAdd } from './account'
 import { readerFaces } from './explorer'
@@ -12,11 +12,11 @@ import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate
 import { keyLabel } from './keymap'
 import {
   type Canvas, type Group, type Kind, type Node, type Session, type Side, type Split, type View,
-  afterRender, basename, canRun, cv, invalidate, isAgent, isLive, lastRun, on, proj, rootById, rt, save, sess, tildify, ws, local,
+  afterRender, basename, canRun, cv, invalidate, isAgent, isLive, isWorking, on, proj, rootById, rt, save, sess, tildify, ws, local,
 } from './store'
 import { showSession } from './reader'
 import { terms } from './term'
-import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup, setKids } from './ui'
+import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup, setKids, xbtn } from './ui'
 import { absPath, copyPath, docFor, dropDoc, mayClose } from './views'
 import { sessionMenu } from './sidebar'
 import { boot, rpc } from './bridge'
@@ -301,31 +301,45 @@ function routeWheel(e: WheelEvent): void {
 }
 document.addEventListener('wheel', routeWheel, { capture: true, passive: false })
 
-/** A window's title bar: the spark (turning while Claude works), the name, its status, and Stop, or
- *  Resume and Remove. */
+/** A session's one button, the same on its row in the Sessions list and on its window: Stop while it works (an agent at
+ *  work, a process that runs), else the X that removes it, and while that counts down, the ring that calls it off. */
+export function sessionButton(s: Session): HTMLElement | null {
+  const since = removingSince(s.id)
+  if (since !== undefined) return removeRing(s.id, since)
+  if (isLive(s.id) && (s.kind === 'process' || isWorking(s.id))) return ibtn('stop', tr('Stop'), () => stop(s.id))
+  return canRun(s) ? xbtn(tr('Remove'), () => void stopAndRemove(s.id)) : null
+}
+
+/** What a window's title bar shows, with its close button on the side that Settings says. */
+function barKids(close: HTMLElement | null, kids: (HTMLElement | string | null | undefined | false)[], more: HTMLElement[] = []): HTMLElement[] {
+  const left = ws.settings.closeSide === 'left'
+  const acts = (cls: string, in_: (HTMLElement | null)[]) => {
+    const has = in_.filter((x): x is HTMLElement => !!x)
+    if (!has.length) return null
+    const el = h('span', { class: cls }, ...has)
+    // The buttons aren't part of the bar's drag and double-click.
+    el.addEventListener('pointerdown', e => e.stopPropagation())
+    el.addEventListener('dblclick', e => e.stopPropagation())
+    return el
+  }
+  return [left ? acts('win-acts left', [close]) : null, ...kids, acts('win-acts', left ? more : [...more, close])].filter((x): x is HTMLElement => !!x)
+}
+
+/** A window's title bar: the spark (turning while Claude works), the name, its status, and its button. */
 function fillBar(bar: HTMLElement, s: Session): void {
   const sp = spin(s.id)
   bar.className = 'win-bar' + (sp.cls ? ' ' + sp.cls : '')
   if (sp.until) bar.dataset.until = String(sp.until)
   else delete bar.dataset.until
   if (!slim()) bar.title = tr('Drag to move · double-click to open in the panes')
-  const since = removingSince(s.id)
-  bar.parentElement?.classList.toggle('removing', since !== undefined)
-  const acts = h('span', { class: 'win-acts' })
-  if (since !== undefined) acts.append(removeRing(s.id, since))
-  else if (isLive(s.id)) acts.append(ibtn('stop', tr('Stop'), () => stop(s.id)))
-  else if (canRun(s)) acts.append(isAgent(s.kind) && lastRun(s) ? ibtn('play', tr('Resume conversation'), () => resume(s.id))
-    : ibtn('play', tr(s.kind === 'shell' ? 'New shell' : 'Start'), () => start(s.id)), ibtn('trash', tr('Remove'), () => removeSession(s.id)))
-  // The buttons aren't part of the bar's drag and double-click.
-  acts.addEventListener('pointerdown', e => e.stopPropagation())
-  acts.addEventListener('dblclick', e => e.stopPropagation())
+  bar.parentElement?.classList.toggle('removing', removingSince(s.id) !== undefined)
   bar.parentElement?.classList.toggle('needs', needsYou(s.id)) // the window glows while it waits for you,
   bar.parentElement?.classList.toggle('done', !needsYou(s.id) && doneUnseen(s.id)) // and after it finished, until you look
   const model = isAgent(s.kind) ? modelNow(s) : '', effort = isAgent(s.kind) ? effortNow(s) : ''
-  setKids(bar, [h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name', title: whose(s) || null }, s.name),
+  setKids(bar, barKids(sessionButton(s), [h('span', { class: 'glyph' }, icon(kindIcon(s.kind))), h('span', { class: 'name', title: whose(s) || null }, s.name),
     ...lookers(s.id),
     model && h('span', { class: 'win-model', title: tr('Model') }, model), effort && h('span', { class: 'win-effort', title: tr('Effort') }, effortName(effort)),
-    statusMark(s.id), acts].filter((x): x is HTMLElement => !!x))
+    statusMark(s.id)]))
 }
 
 /** Whoever else is reading this file, or looking at these changes. */
@@ -343,7 +357,7 @@ function docButtons(v: Exclude<View, { t: 's' }>): HTMLElement[] {
 function fillDocBar(bar: HTMLElement, c: Canvas, v: Exclude<View, { t: 's' }>): void {
   const l = viewLabel(v), key = vkey(v)
   if (!slim()) bar.title = tr('Drag to move · double-click to open in the panes')
-  const acts = h('span', { class: 'win-acts' }, ...docButtons(v), ibtn('close', tr('Close'), async () => {
+  const close = xbtn(tr('Close'), async () => {
     if (!await mayClose(key)) return
     c.gridViews = c.gridViews?.filter(x => vkey(x) !== key)
     if (c.gridCustom) delete c.gridCustom.by[key]
@@ -351,17 +365,15 @@ function fillDocBar(bar: HTMLElement, c: Canvas, v: Exclude<View, { t: 's' }>): 
     if (!locate(c, key)) dropDoc(key)
     save()
     invalidate('canvas', 'sidebar', 'explorer')
-  }))
-  acts.addEventListener('pointerdown', e => e.stopPropagation())
-  acts.addEventListener('dblclick', e => e.stopPropagation())
-  setKids(bar, [h('span', { class: 'glyph' }, icon(l.glyph)), h('span', { class: 'name' + (v.pre ? ' pre' : ''), title: l.title }, l.label), ...docReaders(v), acts])
+  })
+  setKids(bar, barKids(close, [h('span', { class: 'glyph' }, icon(l.glyph)), h('span', { class: 'name' + (v.pre ? ' pre' : ''), title: l.title }, l.label), ...docReaders(v)], docButtons(v)))
 }
 /** Whether a window with this id is still on the board: a session, or a file opened there. */
 const onBoard = (c: Canvas, id: string) => !!sess(id) || !!c.gridViews?.some(v => vkey(v) === id)
 
 /** The countdown before a session is removed: a ring that fills, picking up where it was after a
  *  redraw. Clicking it cancels. */
-export function removeRing(sid: string, since: number): HTMLElement {
+function removeRing(sid: string, since: number): HTMLElement {
   const ring = h('button', { class: 'ibtn ring', title: tr('Cancel'), 'aria-label': tr('Cancel removing'), onclick: (e: Event) => { e.stopPropagation(); cancelRemove(sid) } })
   ring.innerHTML = '<svg viewBox="0 0 16 16" class="i"><circle class="track" cx="8" cy="8" r="6.5"/>'
     + `<circle class="bar" cx="8" cy="8" r="6.5" transform="rotate(-90 8 8)" style="animation-duration:${REMOVE_MS}ms;animation-delay:-${Date.now() - since}ms"/>`

@@ -10,7 +10,7 @@ import { boot, rpc } from './bridge'
 import { accountHost, mayAdd } from './account'
 import { addProjectHere } from './admin'
 import { bubble, ownFace, placed, sessionFaces, stack, whose } from './faces'
-import { type DragSide, dragFrom, removeRing } from './canvas'
+import { type DragSide, dragFrom, sessionButton } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
 import { narrowActivity } from './activity'
@@ -545,7 +545,7 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   items.push({ sep: true }, ...(chat ? [chat] : []), muteItem(s))
   if (s.archived) items.push({ label: tr('Unarchive'), icon: 'archivebox', run: () => unarchive(s.id) })
   else items.push({ label: tr('Archive'), icon: 'archivebox', run: () => archive(s.id) })
-  if (can) items.push({ label: tr('Remove'), icon: 'trash', run: () => stopAndRemove(s.id) })
+  if (can) items.push({ label: tr('Remove'), icon: 'xmark.circle', run: () => stopAndRemove(s.id) })
   return items
 }
 
@@ -655,23 +655,23 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   // stays still: the ring at the right says that it works.
   const kind = shown('session.icons') ? icon(kindIcon(s.kind), 'kind') : null
   const named = kind ? [kind, name] : [name]
-  const since = removingSince(s.id)
-  if (since !== undefined) {
+  // One button. Nothing here starts a session: a click brings it back (`wake`). On the left it takes the place of
+  // what the session is, so that nothing moves under the pointer.
+  const left = ws.settings.closeSide === 'left', act = sessionButton(s)
+  const acts = act ? h('span', { class: 'acts' }, act) : ''
+  if (left && act) { row.classList.add('x-left'); named.unshift(acts as HTMLElement) }
+  if (removingSince(s.id) !== undefined) {
     // The ring fills over the countdown, picking up where it was if the list re-renders.
     row.classList.add('removing')
     row.title = tr('Removing · click the ring to cancel')
-    row.append(...named, h('span', { class: 'acts' }, removeRing(s.id, since)))
+    row.append(...named, left ? '' : acts)
     return row
   }
-  // One button: Stop while it works, else Remove. Nothing here starts it: a click brings it back (`wake`).
-  const act = live && (s.kind === 'process' || isWorking(s.id)) ? ibtn('stop', tr('Stop'), () => stop(s.id))
-    : canRun(s) ? ibtn('trash', tr('Remove'), () => void stopAndRemove(s.id)) : null
-  const acts = act ? h('span', { class: 'acts' }, act) : ''
   const st = statusText(s)
   const tasks = nest ? [] : runningTasks(s)
   const open = s.tasksOpen === true
   // The name, then at the right what it is doing, which is where it asks for you too.
-  row.append(...named, st ? h('span', { class: acts ? 'meta hide-on-hover' : 'meta' }, st) : '', acts)
+  row.append(...named, st ? h('span', { class: acts && !left ? 'meta hide-on-hover' : 'meta' }, st) : '', left ? '' : acts)
   // Whose it is and whoever has it in front right now, as one stack.
   const who = sessionFaces(s)
   if (who) name.after(who)

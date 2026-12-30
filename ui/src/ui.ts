@@ -196,6 +196,14 @@ export function ibtn(name: string, title: string, onclick: (e: MouseEvent) => vo
   return h('button', { class: 'ibtn ' + cls, title, 'aria-label': title, onclick: (e: MouseEvent) => { e.stopPropagation(); onclick(e) } }, icon(name))
 }
 
+/** The circled X that closes a tile and removes a session, drawn as the ring that counts a removal down, which takes
+ *  its place. Under the pointer it fills with the red of a Mac window's close button. */
+export function xbtn(title: string, onclick: (e: MouseEvent) => void): HTMLButtonElement {
+  const b = ibtn('close', title, onclick, 'shut')
+  b.innerHTML = '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M6.1 6.1l3.8 3.8M9.9 6.1l-3.8 3.8"/></svg>'
+  return b
+}
+
 // ------------------------------------------------------------ native menus and alerts
 
 export interface MenuItem {

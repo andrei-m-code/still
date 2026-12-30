@@ -407,6 +407,17 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .row:hover .acts { display: flex; }
 .row:hover .meta.hide-on-hover { display: none; }
 .row .acts .ibtn { width: 22px; height: 22px; }
+/* The X that closes a tile and removes a session: a quiet circle, red under the pointer as a Mac window's. */
+.shut circle { transition: fill .09s; }
+.ibtn.shut:hover, .ibtn.shut:active { background: none; }
+.shut:hover svg circle { fill: #ff5f57; stroke: #ff5f57; }
+.shut:hover svg path { stroke: #5c0a05; }
+.shut:active svg circle { fill: #d9463f; stroke: #d9463f; }
+.row .acts .shut svg, .row .acts .ring svg { width: 15px; height: 15px; }
+/* On the left (Close button in Settings) it stands where the row says what the session is, and nothing moves. */
+.row.x-left > .acts { margin: 0 -4px; }
+.row.x-left:is(:hover, .removing) > svg.kind { display: none; }
+.row.x-left:not(:has(> svg.kind)) > .acts { margin: 0 -6px 0 -22px; }
 /* A project's buttons stay in place, all grey. */
 .row.proj .acts { display: flex; }
 .ibtn:disabled { opacity: .35; background: none; color: var(--text2); }
@@ -613,6 +624,7 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .sess-list.cards .kids > .row.sess.hist:first-child::before { display: none; }
 .sess-list.cards .kids > .row.sess.hist > .glyph { order: 9; width: 14px; margin-left: auto; }
 .sess-list.cards .kids > .row.sess.nest { height: 26px; font-size: 12px; }
+.sess-list.cards .kids > .row.sess.x-left:not(:has(> svg.kind)) { padding-left: 24px; } /* room for the X, in front of the name */
 /* A computer is a quiet heading over its cards: its light, its name and how many sessions, then the + and the arrow. */
 .sess-list.cards > .row.dev { height: 24px; margin-top: 14px; padding: 0 7px 0 9px; background: none; box-shadow: none; }
 .sess-list.cards > .row.dev:first-child { margin-top: 2px; }
@@ -1276,6 +1288,7 @@ button.talk-ref:hover { background: var(--press); }
 .win-acts { display: flex; align-items: center; gap: 1px; margin-right: -7px; color: var(--text3); }
 .win-acts .ibtn { width: 22px; height: 22px; }
 .win-acts .ibtn svg.i { width: 14px; height: 14px; }
+.win-acts.left { margin: 0 -3px 0 -7px; }
 .win.removing > :not(.win-bar) { opacity: .45; transition: opacity .2s; }
 .win-body { flex: 1; min-height: 0; position: relative; }
 

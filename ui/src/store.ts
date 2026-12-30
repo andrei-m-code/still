@@ -126,6 +126,8 @@ export interface Settings {
   snap?: 'fine' | 'coarse'
   /** Windows meet on the dots, with no room around them, unless this is off. */
   glued?: boolean
+  /** Which side a tile and a session's row have their close button on. Unset is the right. */
+  closeSide?: 'left'
   /** How the Sessions list shows workspaces. Unset, a list under headings; `cards`, each in a card of its own. */
   projects?: 'cards'
   /** How the sidebar shows usage limits. Unset, each as a row with its bar; `compact`, an agent's as a ring and percentages. */
