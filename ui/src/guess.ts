@@ -37,3 +37,19 @@ export function guess(text: string, named: boolean, found: boolean): Reading {
   if (WEAK.has(words[0]) && words.length > 2) return 'ask'
   return words.length >= 5 && !found ? 'ask' : 'search'
 }
+
+// How the session in front is addressed: "to session: …", "to current: …", and so in the other languages.
+const CURRENT = '(?:to\\s+(?:(?:the|this|my)\\s+)?(?:(?:current|selected|active)(?:\\s+(?:session|agent|one))?|session|agent|this(?:\\s+(?:session|agent|one))?)' +
+  '|a\\s+(?:la\\s+|esta\\s+)?(?:sesi[oó]n(?:\\s+actual)?|actual)|[àa]\\s+(?:la\\s+|cette\\s+|l[’\'])?(?:session(?:\\s+(?:actuelle|en\\s+cours))?|actuelle)' +
+  '|(?:в\\s+)?(?:(?:текущей|этой|текущую|эту)(?:\\s+сесси[июю])?|сесси[июю])|(?:给|对|跟|发给)?(?:当前|这个|此)?的?会话)'
+const TYPED = new RegExp(`^${CURRENT}\\s*[:：]\\s*(.*)$`, 'isu'), SAID = new RegExp(`^${CURRENT}(?:[\\s:：,，.;—-]+|(?<=会话))(.*)$`, 'isu')
+const NAMED = /^(?:to|a|à|в|для|给|对)\s*(?<=[\s给对])(.+?)\s*[:：]\s*(.*)$/isu
+
+/** Whether words are addressed to a session: to the one in front (`name` is empty), or to one called by its name. Said
+ *  aloud, the one in front needs no colon, which nobody says. */
+export function addressed(text: string, spoken = false): { name: string; words: string } | undefined {
+  const t = text.trim(), here = (spoken ? SAID : TYPED).exec(t)
+  if (here) return { name: '', words: here[1] }
+  const to = NAMED.exec(t)
+  return to ? { name: to[1], words: to[2] } : undefined
+}

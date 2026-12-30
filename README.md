@@ -69,7 +69,7 @@
 Press <kbd>⌘K</kbd> and type a name to find it, or say what you want: *how much of my week is left?*, *switch every
 agent in api to Opus*, *put the two reviews side by side*, *commit this with a good message*. Still tells a search from
 a request as you type, does it through your own Claude Code or Codex, and asks first before anything that can't be taken
-back. Hold the microphone to say it instead, or press <kbd>⌘↩</kbd> to send your words straight to the session in front.
+back. Hold the microphone to say it instead, or write *to session: run the tests* to send your words straight to the session in front.
 
 <p align="center">
   <img src="docs/screenshots/themes.webp" alt="One Still window cut into eight slanted strips, each in another color theme" width="100%">

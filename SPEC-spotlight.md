@@ -50,8 +50,8 @@ is a name. Esc brings back what stood there. A card that waits takes a spoken or
 can listen: on macOS 26 or newer, and in a browser that has speech recognition.
 
 **To the session in front.** A row *Say to “…”* under *Ask* (⌘↩, Ctrl+↩ on Windows and Linux) sends the words to the agent
-in front as they are, with no model in between; one that is stopped is resumed first. *Tell this session to…* means the
-same one. Words that can't get there come back into the field, with why.
+in front as they are, with no model in between; one that is stopped is resumed first. Addressed, they go there on Return: *to session: …*, *to current: …*, or by name, *to Indexer: …*, in each of Still's
+languages, and aloud without the colon. *Tell this session to…* is a question to Spotlight, and means the same one. Words that can't get there come back into the field, with why.
 
 ## Search or question
 

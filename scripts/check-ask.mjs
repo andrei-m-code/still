@@ -5,7 +5,7 @@ import { build } from 'esbuild'
 
 const root = join(import.meta.dirname, '..')
 const { outputFiles: [out] } = await build({ entryPoints: [join(root, 'ui/src/guess.ts')], bundle: true, write: false, format: 'esm', logLevel: 'error' })
-const { guess } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
+const { addressed, guess } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
 
 const search = `
 api
@@ -78,6 +78,34 @@ for (const [want, list] of [['search', search], ['ask', ask]]) for (const line o
   const mark = '=~'.includes(line[0]) ? line[0] : '', text = mark ? line.slice(1) : line, got = guess(text, mark === '=', !!mark)
   n++
   if (got !== want) { wrong++; console.error(`“${text}” is read as ${got}, not ${want}`) }
+}
+// Who words are addressed to: what is typed, or said (`+`), then the name (`.` for the session in front, `-` for nobody)
+// and what is left to say.
+const to = `
+to session: do this and that|.|do this and that
+to current: do this and that|.|do this and that
+To the current session: run the tests|.|run the tests
+to this:|.|
+to Indexer: run the tests|Indexer|run the tests
+to fix login: url is http://a.b|fix login|url is http://a.b
+to current do this|-|
+to session layout|-|
++To session, do this and that|.|do this and that
++To current. Do this and that|.|Do this and that
++To this session run the tests|.|run the tests
++To currently running agents say hi|-|
++Total: five|-|
+a la sesión actual: ejecuta las pruebas|.|ejecuta las pruebas
+à la session en cours : lance les tests|.|lance les tests
+текущей сессии: запусти тесты|.|запусти тесты
++В текущую сессию запусти тесты|.|запусти тесты
+当前会话：运行测试|.|运行测试
++给当前会话运行测试|.|运行测试
+src/main.ts: 12|-|`
+for (const line of to.split('\n').filter(Boolean)) {
+  const said = line[0] === '+', [text, name, words] = line.slice(said ? 1 : 0).split('|'), a = addressed(text, said)
+  n++
+  if ((a ? a.name || '.' : '-') !== name || (a?.words ?? '') !== words) { wrong++; console.error(`“${text}” is addressed as ${JSON.stringify(a)}`) }
 }
 if (wrong) process.exit(1)
 console.log(`${n} ways to type into Spotlight`)
