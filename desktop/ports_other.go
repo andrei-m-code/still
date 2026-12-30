@@ -8,27 +8,6 @@ import (
 	"strings"
 )
 
-// processKids says which processes each one started, as Linux's /proc has it.
-func processKids() map[int][]int {
-	kids := map[int][]int{}
-	entries, _ := os.ReadDir("/proc")
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		raw, _ := os.ReadFile("/proc/" + e.Name() + "/stat")
-		// The name, in brackets, may hold anything: the fields are read from behind it.
-		f := strings.Fields(string(raw)[strings.LastIndexByte(string(raw), ')')+1:])
-		if len(f) > 1 {
-			if parent, err := strconv.Atoi(f[1]); err == nil {
-				kids[parent] = append(kids[parent], pid)
-			}
-		}
-	}
-	return kids
-}
-
 // listeners gives the ports a process listens on: its sockets, looked up in the table of listening ones.
 func listeners() func(pid int) []int {
 	sockets := map[string]int{} // "socket:[inode]" to its port

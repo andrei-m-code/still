@@ -2,6 +2,7 @@
 
 import { activate, reconcile, refreshRootInfo } from './actions'
 import * as actions from './actions'
+import './below'
 import { boot as bootInfo, type Held, native, rpc, send, pc } from './bridge'
 import { boardControls, renderCanvas, watchCanvas } from './canvas'
 import { activeView, findGroup } from './layout'

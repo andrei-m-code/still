@@ -27,7 +27,7 @@ import { activeView, focusedGroup, locate } from './layout'
 import { turnSession } from './reader'
 import { GROUPS, nearest } from './agy'
 import {
-  type Agent, type BgTask, type Device, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, agentName, cv, devices, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
+  type Agent, type BgTask, type Device, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, agentName, cv, devices, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, runningTasks, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
   isAdmin,
 } from './store'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, morph, popup, prompt, setKids, timeAgo, toast } from './ui'
@@ -698,31 +698,32 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
 }
 
 // Background shells and subagents under their Claude session, while they run. Finished ones leave the list.
-const runningTasks = (s: Session): BgTask[] => (s.tasks ?? []).filter(t => t.state === 'running')
-
 function taskRows(s: Session): HTMLElement | null {
   const running = runningTasks(s)
   if (!running.length || s.tasksOpen !== true) return null
-  return h('div', { class: 'tasks' }, running.map(t => taskRow(s, t)))
+  // What another agent started stands under it. One that Claude runs in a background shell is that shell's.
+  const upOf = (t: BgTask) => running.find(x => x.id === t.up) ?? (t.by && !t.up ? running.find(x => x.kind === 'shell' && !x.id.startsWith('p') && new RegExp(`\\b${t.by}\\b`).test(x.detail ?? '')) : undefined)
+  const under = (up: BgTask | undefined, deep: number): HTMLElement[] => running.filter(t => upOf(t) === up).flatMap(t => [taskRow(s, t, deep), ...under(t, deep + 1)])
+  return h('div', { class: 'tasks' }, under(undefined, 0))
 }
 
-function taskRow(s: Session, t: BgTask): HTMLElement {
+function taskRow(s: Session, t: BgTask, deep = 0): HTMLElement {
   const chat = t.kind === 'agent' // it has the ring; a shell is listed only while it runs, and needs no word for it
   const when = new Date(t.started).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
   const title = [
     t.label, t.detail && t.detail !== t.label ? t.detail : '',
-    `${chat ? tr('Subagent') : tr('Background shell')} · ${tr('started {when}', { when })}`,
+    `${t.by ? agentName(t.by) : chat ? tr('Subagent') : tr('Background shell')} · ${tr('started {when}', { when })}`,
   ].filter(Boolean).join('\n')
   const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat: chat || undefined }) }
-  const row = h('div', { class: 'row task', title },
-    icon('elbow'), h('span', { class: 'name' }, t.label), chat ? h('span', { class: 'meta' }, h('span', { class: 'spinner', title: tr('Working') })) : null)
+  const row = h('div', { class: 'row task', title, style: deep ? `--deep: ${Math.min(deep, 5)}` : undefined },
+    icon('elbow'), t.by ? icon(kindIcon(t.by), 'kind') : null, h('span', { class: 'name' }, t.label || (t.by ? agentName(t.by) : '')), chat ? h('span', { class: 'meta' }, h('span', { class: 'spinner', title: tr('Working') })) : null)
   row.addEventListener('click', () => { if (t.out) showOutput(); else openFromList(s.id) })
   row.addEventListener('contextmenu', e => {
     e.preventDefault()
     const items: MenuItem[] = []
     if (t.out) items.push({ label: chat ? tr('Show Conversation') : tr('Show Output'), run: showOutput })
     if (t.out && !s.host) items.push({ label: tr('Reveal in {fileManager}'), run: () => void rpc('reveal', { path: t.out }) })
-    if (t.kind === 'shell' && t.detail) items.push({ label: tr('Copy Command'), run: () => void rpc('clip.write', { text: t.detail }) })
+    if ((t.kind === 'shell' || t.by) && t.detail) items.push({ label: tr('Copy Command'), run: () => void rpc('clip.write', { text: t.detail }) })
     if (items.length) void popup(items, e.clientX, e.clientY)
   })
   return row

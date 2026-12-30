@@ -595,6 +595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       let pids = a["pids"] as? [String: Int] ?? [:]
       let skip = Set(a["skipRoot"] as? [String] ?? [])
       bg { Ports.scan(pids, skipRoot: skip) }
+    case "procs.below": let pids = a["pids"] as? [String: Int] ?? [:]; bg { pids.isEmpty ? [:] as [String: Any] : Procs.below(pids) }
     case "shells.busy": let pids = a["pids"] as? [String: Int] ?? [:]; bg { Ports.busy(Array(pids.values)) }
     case "claude.agents":
       Env.shared.whenReady {

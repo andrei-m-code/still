@@ -465,29 +465,87 @@ enum Git {
 
 // MARK: - Listening ports per process tree
 
-enum Ports {
-  /// Which processes each one started.
-  private static func kids() -> [Int: [Int]] {
-    let ps = run("/bin/ps", ["-axo", "pid=,ppid="], timeout: 5)
-    var kids: [Int: [Int]] = [:]
-    for line in ps.text.split(separator: "\n") {
-      let f = line.split(separator: " ", omittingEmptySubsequences: true)
-      if f.count == 2, let p = Int(f[0]), let pp = Int(f[1]) { kids[pp, default: []].append(p) }
+/// The processes of this Mac: which one started which, and what they were started with. `shared/proc` is the same in Go.
+enum Procs {
+  struct Entry { let pid, up, group, tty: Int }
+
+  private static func sysctl(_ mib: [Int32]) -> [UInt8] {
+    var mib = mib
+    for _ in 0..<5 { // it can grow between the asking and the reading
+      var size = 0
+      guard Darwin.sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return [] }
+      size += size / 8
+      var buf = [UInt8](repeating: 0, count: size)
+      if Darwin.sysctl(&mib, u_int(mib.count), &buf, &size, nil, 0) == 0 { return Array(buf.prefix(size)) }
+      if errno != ENOMEM { return [] }
     }
+    return []
+  }
+
+  static func all() -> [Int: Entry] {
+    var out: [Int: Entry] = [:]
+    sysctl([CTL_KERN, KERN_PROC, KERN_PROC_ALL]).withUnsafeBytes { raw in
+      for i in 0..<raw.count / MemoryLayout<kinfo_proc>.stride {
+        let k = raw.loadUnaligned(fromByteOffset: i * MemoryLayout<kinfo_proc>.stride, as: kinfo_proc.self), pid = Int(k.kp_proc.p_pid)
+        out[pid] = Entry(pid: pid, up: Int(k.kp_eproc.e_ppid), group: Int(k.kp_eproc.e_pgid), tty: Int(k.kp_eproc.e_tdev))
+      }
+    }
+    return out
+  }
+
+  static func kids(_ all: [Int: Entry]) -> [Int: [Int]] {
+    var kids: [Int: [Int]] = [:]
+    for e in all.values where e.pid != e.up { kids[e.up, default: []].append(e.pid) }
     return kids
   }
 
+  /// What it was started with, of which a long word and a long list are cut.
+  private static func argv(_ pid: Int) -> [String] {
+    let raw = sysctl([CTL_KERN, KERN_PROCARGS2, Int32(pid)]) // how many, the program's path, zeros, then each
+    guard raw.count > 4 else { return [] }
+    let n = raw.withUnsafeBytes { Int($0.loadUnaligned(as: Int32.self)) }
+    var at = 4
+    while at < raw.count, raw[at] != 0 { at += 1 }
+    while at < raw.count, raw[at] == 0 { at += 1 }
+    var out: [String] = []
+    while out.count < min(n, 24), at < raw.count {
+      let end = raw[at...].firstIndex(of: 0) ?? raw.count, word = String(decoding: raw[at..<end], as: UTF8.self)
+      out.append(word.count > 240 ? word.prefix(240) + "…" : word)
+      at = end + 1
+    }
+    return out
+  }
+
+  /// Each session's program and all that runs below it, itself first and each after the one that started it. `own`
+  /// says that it has a terminal to itself, not that of the one that started it.
+  static func below(_ pids: [String: Int]) -> [String: Any] {
+    let all = all(), kids = kids(all)
+    return pids.mapValues { root in
+      guard root > 1, all[root] != nil else { return [] as [Any] }
+      var next = [root], seen = Set<Int>(), out: [Any] = []
+      while !next.isEmpty, out.count < 200 {
+        let pid = next.removeFirst()
+        guard seen.insert(pid).inserted, let e = all[pid] else { continue }
+        out.append(["pid": pid, "up": e.up, "own": e.tty > 0 && e.group == pid && e.tty != all[e.up]?.tty, "argv": argv(pid)] as [String: Any])
+        next += (kids[pid] ?? []).sorted()
+      }
+      return out
+    }
+  }
+}
+
+enum Ports {
   /// Whether any of these shells is running something.
   static func busy(_ shells: [Int]) -> Bool {
     if shells.isEmpty { return false }
-    let kids = kids()
+    let kids = Procs.kids(Procs.all())
     return kids.isEmpty || shells.contains { kids[$0] != nil } // with no answer, it may be
   }
 
   /// Listening TCP ports per process tree. Ids in `skipRoot` ignore the root's own sockets (Claude's internal port).
   static func scan(_ pids: [String: Int], skipRoot: Set<String> = []) -> [String: [Int]] {
     guard !pids.isEmpty else { return [:] }
-    let kids = kids()
+    let kids = Procs.kids(Procs.all())
     let lsof = run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], timeout: 8)
     var byPid: [Int: Set<Int>] = [:]
     var cur = 0

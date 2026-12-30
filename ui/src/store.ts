@@ -74,6 +74,8 @@ export interface Session {
 export interface BgTask {
   id: string; kind: 'shell' | 'agent'; label: string; detail?: string; out?: string; note?: string
   state: 'running' | 'done' | 'stopped'; started: number; ended?: number
+  /** The other agent it is (below.ts), and the task it runs under, if not the session itself. */
+  by?: Agent; up?: string
 }
 export type View =
   | { t: 's'; sid: string }
@@ -380,6 +382,8 @@ export interface Rt {
   draft?: boolean
   /** Antigravity's last word on where it is (OSC 7501), and since when. Unset until it has said something. */
   said?: { state: string; at: number }
+  /** How many commands Antigravity says it left running, and what was found running below the agent (below.ts). */
+  commands?: number; below?: BgTask[]
 }
 const rts = new Map<string, Rt>()
 export function rt(sid: string): Rt {
@@ -455,19 +459,22 @@ export function attention(): { sid: string; a: Attn }[] {
   return out.sort((x, y) => rank(x.a) - rank(y.a) || x.a.since - y.a.since)
 }
 
+/** What a session has running behind it: the tasks it tells of, and what was found below it. */
+export const runningTasks = (s: Session): BgTask[] => [...(s.tasks ?? []).filter(t => t.state === 'running'), ...(rt(s.id).below ?? [])]
+
 /** A live agent session is busy: on its own turn, or (Claude, Antigravity) with a subagent it started still
  *  running in the background. It isn't while it asks you something, whatever else of it runs on: a question
  *  waits for you, and the Mac is not kept awake for it. */
 export function isWorking(sid: string): boolean {
   const s = sess(sid), r = rt(sid)
   if (!isAgent(s?.kind) || !isLive(sid) || r.state === 'starting' || r.agent === 'needs' || (r.attn && !r.attn.acked)) return false
-  return r.agent === 'working' || !!s?.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
+  return r.agent === 'working' || runningTasks(s!).some(t => t.kind === 'agent')
 }
 
 /** A live agent is done and waits, with nothing of its own running behind it: ending it cuts nothing off. */
 export function isIdle(sid: string): boolean {
-  const r = rt(sid)
-  return r.agent !== 'unknown' && r.agent !== 'needs' && !isWorking(sid) && !(r.attn && !r.attn.acked) && !sess(sid)?.tasks?.some(t => t.state === 'running')
+  const r = rt(sid), s = sess(sid)
+  return r.agent !== 'unknown' && r.agent !== 'needs' && !isWorking(sid) && !(r.attn && !r.attn.acked) && !(s && runningTasks(s).length)
 }
 
 /** The server this app runs beside itself, for whoever this computer is shared with (Link This Mac). What they

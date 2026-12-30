@@ -1,0 +1,35 @@
+// Checks what is made of the processes below an agent (`readBelow`): which are agents, under whom they stand, and which
+// are the commands Antigravity left running. A process here is its id, the one it is under, and its words; `*` before
+// them says that it has a terminal to itself.
+import { join } from 'node:path'
+import { build } from 'esbuild'
+
+const root = join(import.meta.dirname, '..')
+const alone = { name: 'alone', setup: b => { b.onResolve({ filter: /^\.\/(store|bridge)$/ }, a => ({ path: a.path, namespace: 'none' })); b.onLoad({ filter: /./, namespace: 'none' }, () => ({ contents: 'module.exports = { mobile: true }' })) } }
+const { outputFiles: [out] } = await build({ entryPoints: [join(root, 'ui/src/below.ts')], bundle: true, write: false, format: 'esm', logLevel: 'error', plugins: [alone] })
+const { readBelow } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
+
+const mcp = [2, 1, 'node', './mcp-servers/mail/index.js']
+const cases = [
+  ['Antigravity starts Codex, which starts Claude', 'agy', 0, [[1, 0, '/x/agy', '--settings', '{}'], [3, 1, '*/bin/zsh', '-c', 'codex exec "fix the tests"'], [4, 3, 'codex', 'exec', 'fix the tests'],
+    [5, 4, '/bin/zsh', '-lc', 'claude -p "read the docs"'], [6, 5, '/u/.local/bin/claude', '-p', 'read the docs', '--output-format', 'json']],
+  ['4<0 codex: fix the tests', '6<4 claude: read the docs']],
+  ['its commands, not its servers nor what it waits for', 'agy', 2, [[1, 0, 'agy'], mcp, [3, 1, '*sleep', '77'], [4, 1, '*/bin/zsh', '-c', 'npm run dev'], [5, 4, 'node', 'vite'], [6, 1, '*/bin/zsh', '-c', 'make']],
+    ['3<0 $ sleep 77', '4<0 $ npm run dev']],
+  ['none left running', 'agy', 0, [[1, 0, 'agy'], mcp, [6, 1, '*/bin/zsh', '-c', 'make']], []],
+  ['a command that is an agent is that agent', 'agy', 1, [[1, 0, 'agy'], [3, 1, '*/bin/zsh', '-c', 'codex exec go'], [4, 3, 'codex', 'exec', 'go']], ['4<0 codex: ']],
+  ['where terminals say nothing (Windows)', 'agy', 1, [[1, 0, 'C:\\x\\agy.exe'], mcp, [3, 1, 'conhost.exe', '0x4'], [4, 1, 'powershell.exe', '-Command', 'npm run dev']], ['4<0 $ npm run dev']],
+  ['one installed as a script that starts the real one', 'claude', 0, [[1, 0, 'claude', '--name', 'Main'], [3, 1, '/bin/zsh', '-c', 'x'], [4, 3, 'node', '/usr/bin/codex.js', 'exec', 'do it all'], [5, 4, '/v/codex', 'exec', 'do it all']], ['4<0 codex: do it all']],
+  ['the session itself behind a script', 'codex', 0, [[1, 0, 'cmd.exe', '/c', 'codex'], [2, 1, 'node', 'codex.js', 'resume'], [3, 2, 'codex.exe', 'resume'], [4, 3, 'claude', '-p', 'say hi']], ['4<0 claude: say hi']],
+  ['one of its own kind', 'claude', 0, [[1, 0, 'claude', '--name', 'Main'], [3, 1, 'claude', '-p', 'count the files']], ['3<0 claude: count the files']],
+  ['agents that only serve', 'claude', 0, [[1, 0, 'claude'], [2, 1, 'codex', 'mcp-server'], [3, 1, 'claude', '--claude-in-chrome-mcp'], [4, 1, 'codex', 'app-server'], [5, 1, 'codex', '--version'], [6, 1, 'vim', 'codex']], []],
+  ['a flag that is no such thing', 'claude', 0, [[1, 0, 'claude'], [2, 1, 'agy', '--sandbox', '-p', 'look around'], [3, 1, 'claude', '--mcp-config', 'x.json', '-p', 'look too']], ['2<0 agy: look around', '3<0 claude: look too']],
+  ['gone', 'claude', 0, [], []],
+]
+let bad = 0
+for (const [name, kind, commands, list, want] of cases) {
+  const got = readBelow(kind, list.map(([pid, up, first, ...rest]) => ({ pid, up, own: first[0] === '*', argv: [first.replace(/^\*/, ''), ...rest] })), commands).map(f => `${f.pid}<${f.up} ${f.by ? f.by + ':' : '$'} ${f.label}`)
+  if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.error(`${name}\n  read ${JSON.stringify(got)}\n  not  ${JSON.stringify(want)}`) }
+}
+if (bad) process.exit(1)
+console.log(`${cases.length} process trees`)

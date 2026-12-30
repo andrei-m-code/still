@@ -5,7 +5,7 @@ import { b64, boot, native, rpc, windows } from './bridge'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
   type AgentState, type AgyLimits, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
-  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isIdle, isLive, isWorking, lastRun, proj, rootById, rt, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
+  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isIdle, isLive, isWorking, lastRun, proj, rootById, rt, runningTasks, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
 import { addProjectHere } from './admin'
@@ -292,7 +292,7 @@ export async function setLaunch(sid: string, want: { model?: string; effort?: st
   const news = (['model', 'effort'] as const).filter(k => want[k] !== undefined && want[k] !== (s?.[k] ?? ''))
   if (!s || !isAgent(s.kind) || !news.length) return
   const live = isLive(sid) && lastRun(s)?.mode !== 'bg'
-  const tasks = live ? (s.tasks ?? []).filter(k => k.state === 'running').length : 0
+  const tasks = live ? runningTasks(s).length : 0
   if (tasks && !sure && await alert(news[0] === 'model' ? tr('Restart “{name}” to switch its model?', { name: s.name }) : tr('Restart “{name}” to switch its effort?', { name: s.name }), tr('The conversation resumes, but {n} background {n#task stops|tasks stop}.', { n: tasks }), [tr('Restart'), tr('Cancel')]) !== 0) return
   if (s.appsOwn) { await wish(s, 'set', Object.fromEntries(news.map(k => [k, want[k]]))).catch(refused); return }
   for (const k of news) {
@@ -1503,6 +1503,7 @@ function agyLine(s: Session, d: any): void {
     if (!s.host && !modelOf(s) && !effortOf(s) && !splitArgs(ws.settings.agyArgs).some(a => /^--?(model|effort)/.test(a))
       && (ws.agyOwn?.model !== model || ws.agyOwn?.effort !== r.effort)) { ws.agyOwn = { model, effort: r.effort }; save() }
   }
+  r.commands = typeof d.task_count === 'number' ? d.task_count : undefined
   const tasks = agyTasks(s, Array.isArray(d.subagents) ? d.subagents : [])
   // Its own report comes first, where there is one: a line that ran a moment late says what was. Without one (a long
   // session's start is gone from the replay) the line is all there is.
@@ -1872,6 +1873,7 @@ function finishRun(sid: string, runId: string, st: { code?: number; sig?: number
   r.idle = undefined
   const again = r.pendingModel === 'restart'
   r.pendingModel = undefined
+  r.below = r.commands = undefined
   for (const k of s.tasks ?? []) if (k.state === 'running') { k.state = 'done'; k.ended = st.ended }
   r.stopAt = undefined
   const t = terms.get(sid)
@@ -2119,7 +2121,7 @@ function pulse(): void {
     // when nothing else explains it. A subagent in the background moves the screen too, and is counted as
     // work already; a question nobody has looked at stays, since what else of the session runs on may be all
     // that moves.
-    if (!working && (p.was === 'working' || (r.attn && !r.attn.acked) || s.tasks?.some(x => x.kind === 'agent' && x.state === 'running'))) p.from = now
+    if (!working && (p.was === 'working' || (r.attn && !r.attn.acked) || runningTasks(s).some(x => x.kind === 'agent'))) p.from = now
     const moving = now - t.selfAt < PAUSE && t.selfAt - Math.max(t.selfFrom, p.from) >= MOVING
     if (!working && moving) {
       if (r.attn && r.attn.kind !== 'failed') r.attn = undefined

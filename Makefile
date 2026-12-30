@@ -76,6 +76,7 @@ check: node_modules/.ok
 	npx tsc --noEmit -p web
 	node scripts/check-words.mjs
 	node scripts/check-menus.mjs
+	node scripts/check-below.mjs
 
 # Talks to a copy started with STILL_DEBUG=1: `build/still-dbg eval <js>` and `build/still-dbg snap <png>`.
 build/still-dbg: scripts/dbg.swift

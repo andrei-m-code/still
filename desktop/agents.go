@@ -67,6 +67,10 @@ func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, er
 		return shellsBusy(arg[struct {
 			PIDs map[string]int `json:"pids"`
 		}](raw).PIDs), true, nil
+	case "procs.below":
+		return procsBelow(arg[struct {
+			PIDs map[string]int `json:"pids"`
+		}](raw).PIDs), true, nil
 	case "ports":
 		a := arg[struct {
 			PIDs     map[string]int `json:"pids"`

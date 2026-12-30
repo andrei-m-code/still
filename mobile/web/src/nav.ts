@@ -1,6 +1,6 @@
 // Screens, one on another, and the pieces they are made of.
 
-import { type Session, isLive, isWorking, lastRun, mine, online, person, proj, rt, ws } from '../../../ui/src/store'
+import { type Session, isLive, isWorking, lastRun, mine, online, person, proj, rt, runningTasks, ws } from '../../../ui/src/store'
 import { deviceOf, isAway, present } from '../../../ui/src/connect'
 import { bubble } from '../../../ui/src/faces'
 import { h, icon, kindIcon, timeAgo } from '../../../ui/src/ui'
@@ -152,7 +152,7 @@ export function face(host: string, id: string, cls = '', initials = false): HTML
 }
 
 /** Whether its agent is on a turn, as far as the phone knows. */
-const busy = (s: Session): boolean => rt(s.id).agent === 'working' || !!s.tasks?.some(t => t.kind === 'agent' && t.state === 'running')
+const busy = (s: Session): boolean => rt(s.id).agent === 'working' || runningTasks(s).some(t => t.kind === 'agent')
 
 /** Where a session stands, in a word or two, for its title bar. Its row says more (`state`). */
 export function say(s: Session): string {
