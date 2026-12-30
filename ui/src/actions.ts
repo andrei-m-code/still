@@ -1182,10 +1182,6 @@ const removing = new Map<string, { at: number; timer: number }>()
 /** When a pending removal started, if one is pending. */
 export function removingSince(sid: string): number | undefined { return removing.get(sid)?.at }
 
-export function removeSession(sid: string): void {
-  if (sess(sid) && !isLive(sid)) countDown(sid)
-}
-
 function countDown(sid: string): void {
   if (removing.has(sid)) return
   const timer = window.setTimeout(() => void finishRemove(sid), REMOVE_MS)

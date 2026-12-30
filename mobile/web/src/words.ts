@@ -67,7 +67,6 @@ const table = {
   'Stop “{name}”?': ['¿Detener “{name}”?', 'Arrêter « {name} » ?', '停止“{name}”？', 'Остановить «{name}»?'],
   'The program running on the server is hung up on.': ['Se cierra el programa que se ejecuta en el servidor.', 'Le programme en cours sur le serveur est interrompu.', '服务器上运行的程序会收到挂断信号。', 'Программа, запущенная на сервере, будет завершена.'],
   'Keeps its history, and takes it out of the list': ['Conserva su historial y la quita de la lista', 'Garde son historique, et la retire de la liste', '保留历史记录，并从列表中移走', 'История сохранится, а сессия исчезнет из списка'],
-  'Stop and Remove…': ['Detener y quitar…', 'Arrêter et retirer…', '停止并移除…', 'Остановить и убрать…'],
   'Copied what is on screen': ['Se copió lo que hay en pantalla', 'Texte à l’écran copié', '已拷贝屏幕上的内容', 'Текст с экрана скопирован'],
   'Write to the session': ['Escribir a la sesión', 'Écrire à la session', '向会话输入内容', 'Написать в сессию'],
   'The server can’t be reached.': ['No se puede acceder al servidor.', 'Le serveur est injoignable.', '无法连接服务器。', 'Сервер недоступен.'],
