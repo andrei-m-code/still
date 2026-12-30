@@ -60,7 +60,8 @@ export function managing(host: string): MenuItem[] {
 
 // ------------------------------------------------------------ Settings › Connect
 
-/** What others can open of this computer. All of it is kept in the Still Cloud panel, a button away. */
+/** What others can open of this computer. All of it is kept in its card, or before it is linked in the Still Cloud
+ *  panel, a button away. */
 function here(): HTMLElement {
   const { account: a, computers, down } = cloudNow(), id = cloudHere()
   const shared = ws.projects.filter(p => p.own && p.shared?.host === id).length, people = computers.find(c => c.id === id)?.people?.length
@@ -69,7 +70,7 @@ function here(): HTMLElement {
     : !id ? tr('Not linked yet, so nobody can open it from elsewhere.')
     : !cloudShared() ? tr('Sharing is off. Nobody can open it from elsewhere.')
     : [shared ? tr('{n} {n#workspace|workspaces} shared', { n: shared }) : tr('No workspace is shared yet'), people ? tr('{n} {n#person|people} invited', { n: people }) : ''].filter(Boolean).join(' · ')
-  return card(tr('This {computer}'), row('Still Cloud', says, button(a && id || down ? tr('Manage…') : tr('Set Up…'), panel), 'cloud'))
+  return card(tr('This {computer}'), row('Still Cloud', says, button(a && id || down ? tr('Manage…') : tr('Set Up…'), () => (a?.may && id ? manage(id) : panel())), 'cloud'))
 }
 
 /** How it stands with a computer, in a line after its light. */

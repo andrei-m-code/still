@@ -210,10 +210,8 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-comp { display: flex; align-items: center; gap: 9px; padding: 9px 10px 9px 11.5px; line-height: 18px; }
 .cl-comp > svg.i { flex: none; width: 15px; height: 15px; color: var(--text3); }
 .cl-comp.on > svg.i { color: var(--ok); }
-.cl-comp.folds:hover { background: var(--hover); }
-.cl-comp.editing:hover { background: none; }
-.cl-comp .i-chev { width: 11px !important; height: 11px !important; color: var(--text3) !important; transition: transform .16s var(--ease); }
-.cl-comp.open .i-chev { transform: rotate(90deg); }
+.cl-comp.leads:hover { background: var(--hover); }
+.cl-comp .i-chev { width: 11px !important; height: 11px !important; color: var(--text3) !important; }
 .cl-comp > .name { flex: 1; min-width: 0; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cl-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 3px; }
 .cl-name .name { flex: 0 1 auto; min-width: 0; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -224,7 +222,7 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-state.on i { background: var(--ok); opacity: 1; }
 .cl-edit { flex: none; width: 20px; height: 20px; margin: -1px 0; opacity: 0; color: var(--text3); transition: opacity .12s; }
 .cl-edit svg.i { width: 12px; height: 12px; }
-.cl-comp.open .cl-edit, .cl-this .cl-edit { opacity: .45; }
+.cl-comp .cl-edit { opacity: .45; }
 .cl-comp:hover .cl-edit, .cl-comp:focus-within .cl-edit { opacity: .75; }
 .cl-edit:hover { opacity: 1 !important; color: var(--text); }
 @media (hover: none) { .cl-edit { opacity: .6; } }
@@ -232,7 +230,7 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-band { display: flex; flex-direction: column; gap: 2px; padding: 5px 4px; border-top: 1px solid var(--sep); }
 .cl-none.warn { color: var(--warn); }
 .cl-pop .upop-head .btn { height: 23px; font-size: 12px; margin: -3px 0; }
-.cl-shares { display: flex; flex-direction: column; gap: 1px; max-height: 168px; overflow-y: auto; }
+.cl-shares { display: flex; flex-direction: column; gap: 1px; }
 .cl-this.off .cl-shares, .cl-this.off .cl-guests .face, .cl-this.off .cl-guests .name, .cl-this.off .cl-comp .name { opacity: .5; }
 .cl-hint { padding: 3px 6px; font-size: 11.5px; color: var(--text3); }
 .cl-slot { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
@@ -264,11 +262,13 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-danger { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 6px; border-radius: 6px; font-size: 11.5px; color: var(--text3); text-align: left; }
 .cl-danger svg.i { width: 13px; height: 13px; margin: 0 2.5px; }
 .cl-danger:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
-/* One computer, at its row in the list: the panel is its card. */
-.cl-pop.one { padding: 0; }
+/* One computer: the panel is its card. */
+.cl-pop.one { padding: 0; gap: 0; }
 .cl-pop.one.down { transform-origin: top left; }
 .cl-pop.one > .cl-card { background: none; box-shadow: none; overflow: visible; }
-.cl-pop.one .cl-shares { max-height: none; }
+.cl-back { flex: none; display: flex; align-items: center; gap: 5px; padding: 9px 11px 0; font-size: 11.5px; color: var(--text2); text-align: left; }
+.cl-back:hover { color: var(--text); }
+.cl-back svg.i { width: 11px; height: 11px; transform: rotate(180deg); }
 .cl-pop.one .cl-comp { padding-right: 8px; }
 .cl-more { flex: none; width: 22px; height: 22px; margin: -2px 0; }
 /* Usage limits above the footer, grouped under each agent's mark: a quiet line and a thin bar per limit. */

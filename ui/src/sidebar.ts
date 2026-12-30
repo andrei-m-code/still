@@ -864,7 +864,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
     save()
     fold()
   })
-  // One of your own is looked after right there, in a card that says and does what the account's panel does.
+  // One of your own is looked after right there, in a card.
   row.addEventListener('contextmenu', e => { e.preventDefault(); if (!showComputer(d.host, row)) void popup(deviceMenu(d.host), e.clientX, e.clientY) })
   return row
 }
