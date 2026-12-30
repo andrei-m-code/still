@@ -1488,7 +1488,8 @@ button.talk-ref:hover { background: var(--press); }
 
 /* Before anything has been said. */
 .reader-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 6%; text-align: center; color: var(--text2); }
-.reader-empty[hidden] { display: none; }
+/* A question may come first (whether to trust the folder): its card would lie under the greeting in a low pane. */
+.reader-empty[hidden], .m-chat:has(> .m-now > .m-ask) > .reader-empty { display: none; }
 .reader-empty svg.i { width: 38px; height: 38px; }
 .reader-empty b { margin-top: 14px; font-size: 17px; font-weight: 600; letter-spacing: -.014em; color: var(--text); }
 .reader-empty p { max-width: 300px; margin: 5px 0 0; font-size: 13px; line-height: 19px; text-wrap: balance; }
