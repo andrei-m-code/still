@@ -92,7 +92,7 @@ func (n *noWindow) raw() string {
 // session is one as it is saved now.
 func (n *noWindow) session(id string) map[string]any {
 	n.t.Helper()
-	return obj(obj(parsed(n.t, n.raw())["sessions"])[id])
+	return object(object(parsed(n.t, n.raw())["sessions"])[id])
 }
 
 // status is how a session's last run stands with its worker.
@@ -119,7 +119,7 @@ func (n *noWindow) ask(a asking) error {
 	return n.inWorkspace(func(k *absent) error { return k.asked(a) })
 }
 
-func (n *noWindow) runsOf(id string) int { return len(runsOf(n.session(id))) }
+func (n *noWindow) runsOf(id string) int { return len(objects(n.session(id)["runs"])) }
 
 // What was running when the computer went down comes back with nobody there, and nothing else does.
 func TestSessionsComeBackWithNoWindow(t *testing.T) {
@@ -145,17 +145,17 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 		}
 	}
 	// The run that was cut off is on record as lost, and the new one after it.
-	if s := n.session("proccutoff01"); len(runsOf(s)) != 2 || runsOf(s)[0]["lost"] != true || runsOf(s)[0]["ended"] == nil || s["tasks"] != nil || text(lastRun(s)["mode"]) != "new" {
+	if s := n.session("proccutoff01"); len(objects(s["runs"])) != 2 || objects(s["runs"])[0]["lost"] != true || objects(s["runs"])[0]["ended"] == nil || s["tasks"] != nil || text(lastRun(s)["mode"]) != "new" {
 		t.Errorf("the process that was cut off is saved as %v", s)
 	}
 	// One that was stopped, or put away, is only known to be over. A server's session is the server's.
-	if s := n.session("stopped00001"); len(runsOf(s)) != 1 || lastRun(s)["ended"] == nil {
+	if s := n.session("stopped00001"); len(objects(s["runs"])) != 1 || lastRun(s)["ended"] == nil {
 		t.Errorf("the one its person stopped is saved as %v", s)
 	}
-	if s := n.session("elsewhere001"); len(runsOf(s)) != 1 || lastRun(s)["ended"] != nil {
+	if s := n.session("elsewhere001"); len(objects(s["runs"])) != 1 || lastRun(s)["ended"] != nil {
 		t.Errorf("a server's session was touched: %v", s)
 	}
-	if s := n.session("nofolder0001"); len(runsOf(s)) != 1 {
+	if s := n.session("nofolder0001"); len(objects(s["runs"])) != 1 {
 		t.Errorf("one whose folder is gone was started: %v", s)
 	}
 	// The agent goes back into its conversation, and is told to go on with what it was doing.
@@ -272,7 +272,7 @@ func TestAsksAnsweredWithNoWindow(t *testing.T) {
 	if got := n.args("codex"); got[0] != "-c" || slices.Contains(got, "resume") {
 		t.Errorf("Codex began anew with %q", got)
 	}
-	if s := n.session("codex0000001"); s["claudeId"] != nil || !slices.Equal(anyList(s["claudeIds"]), []any{"t-1"}) || lastRun(s)["titled"] != true {
+	if s := n.session("codex0000001"); s["claudeId"] != nil || !slices.Equal(array(s["claudeIds"]), []any{"t-1"}) || lastRun(s)["titled"] != true {
 		t.Errorf("its session is saved as %v", s)
 	}
 
@@ -297,10 +297,10 @@ func TestAsksAnsweredWithNoWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := parsed(t, n.raw())
-	tree := obj(obj(obj(ws["canvases"])["c1"])["tree"])
-	first, second := obj(anyList(tree["kids"])[0]), obj(anyList(tree["kids"])[1])
-	if obj(ws["sessions"])["shell0000001"] != nil || len(anyList(obj(anyList(ws["projects"])[0])["sessions"])) != 2 || len(anyList(ws["hiddenRecent"])) != 0 ||
-		len(anyList(first["tabs"])) != 2 || first["active"] != 1.0 || len(anyList(second["tabs"])) != 0 || second["active"] != 0.0 {
+	tree := object(object(object(ws["canvases"])["c1"])["tree"])
+	first, second := object(array(tree["kids"])[0]), object(array(tree["kids"])[1])
+	if object(ws["sessions"])["shell0000001"] != nil || len(array(object(array(ws["projects"])[0])["sessions"])) != 2 || len(array(ws["hiddenRecent"])) != 0 ||
+		len(array(first["tabs"])) != 2 || first["active"] != 1.0 || len(array(second["tabs"])) != 0 || second["active"] != 0.0 {
 		t.Errorf("after removing it the workspace is %s", n.raw())
 	}
 	if _, err := os.Stat(journal); err == nil {
@@ -506,7 +506,7 @@ func cutOff(t *testing.T, n *nowhere) (last func() map[string]any, back func() b
 		if json.Unmarshal(raw, &ws) != nil {
 			return nil
 		}
-		return lastRun(obj(obj(ws["sessions"])["proc00000001"]))
+		return lastRun(object(object(ws["sessions"])["proc00000001"]))
 	}
 	return last, func() bool {
 		rec := last()

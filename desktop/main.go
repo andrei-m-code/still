@@ -93,7 +93,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	if len(os.Args) > 1 && os.Args[1] == bootFlag { // started with the computer, where nobody may be logged in
+	if runtime.GOOS == "linux" && len(os.Args) > 1 && os.Args[1] == bootFlag { // started with the computer, where nobody may be logged in
 		h.background()
 		return
 	}

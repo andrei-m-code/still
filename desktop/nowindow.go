@@ -51,118 +51,7 @@ var (
 type absent struct {
 	h   *host
 	ws  map[string]any
-	was *order // how the page wrote it
-}
-
-// order is the order of a JSON document's keys, which a map loses. The page lists some of what it saves in the
-// order it is saved in (canvases, archived sessions), so what is written back keeps it.
-type order struct {
-	keys  []string
-	kids  map[string]*order
-	items []*order
-}
-
-func orderOf(dec *json.Decoder) (*order, error) {
-	tok, err := dec.Token()
-	if err != nil {
-		return nil, err
-	}
-	o := &order{}
-	switch tok {
-	case json.Delim('{'):
-		o.kids = map[string]*order{}
-		for dec.More() {
-			k, err := dec.Token()
-			if err != nil {
-				return nil, err
-			}
-			key, _ := k.(string)
-			kid, err := orderOf(dec)
-			if err != nil {
-				return nil, err
-			}
-			if _, twice := o.kids[key]; !twice {
-				o.keys = append(o.keys, key)
-			}
-			o.kids[key] = kid
-		}
-	case json.Delim('['):
-		for dec.More() {
-			kid, err := orderOf(dec)
-			if err != nil {
-				return nil, err
-			}
-			o.items = append(o.items, kid)
-		}
-	default:
-		return nil, nil
-	}
-	_, err = dec.Token() // what closes it
-	return o, err
-}
-
-// write is v as JSON, its keys in the order they had: new ones come after, by name.
-func write(out *bytes.Buffer, v any, was *order) error {
-	switch x := v.(type) {
-	case map[string]any:
-		keys, seen := make([]string, 0, len(x)), make(map[string]bool, len(x))
-		if was != nil {
-			for _, k := range was.keys {
-				if _, ok := x[k]; ok {
-					keys, seen[k] = append(keys, k), true
-				}
-			}
-		}
-		had := len(keys)
-		for k := range x {
-			if !seen[k] {
-				keys = append(keys, k)
-			}
-		}
-		sort.Strings(keys[had:])
-		out.WriteByte('{')
-		for i, k := range keys {
-			if i > 0 {
-				out.WriteByte(',')
-			}
-			if err := write(out, k, nil); err != nil {
-				return err
-			}
-			out.WriteByte(':')
-			var kid *order
-			if was != nil {
-				kid = was.kids[k]
-			}
-			if err := write(out, x[k], kid); err != nil {
-				return err
-			}
-		}
-		out.WriteByte('}')
-	case []any:
-		out.WriteByte('[')
-		for i, item := range x {
-			if i > 0 {
-				out.WriteByte(',')
-			}
-			var kid *order
-			if was != nil && i < len(was.items) {
-				kid = was.items[i]
-			}
-			if err := write(out, item, kid); err != nil {
-				return err
-			}
-		}
-		out.WriteByte(']')
-	default:
-		var one bytes.Buffer
-		enc := json.NewEncoder(&one)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(x); err != nil {
-			return err
-		}
-		out.Write(bytes.TrimSuffix(one.Bytes(), []byte("\n")))
-	}
-	return nil
+	was *order // where the page had everything (order.go)
 }
 
 // inWorkspace does something with the workspace as it is saved now, unless a Still with a window has it.
@@ -186,7 +75,7 @@ func (h *host) inWorkspace(do func(k *absent) error) error {
 	if err := dec.Decode(&ws); err != nil || fmt.Sprint(ws["v"]) != "1" {
 		return errUnread // and it is never written over
 	}
-	was, err := orderOf(json.NewDecoder(bytes.NewReader(raw)))
+	was, err := orderOf(raw)
 	if err != nil {
 		return errUnread
 	}
@@ -195,7 +84,7 @@ func (h *host) inWorkspace(do func(k *absent) error) error {
 
 func (k *absent) save() error {
 	var out bytes.Buffer
-	if err := write(&out, k.ws, k.was); err != nil {
+	if err := k.was.write(&out, k.ws); err != nil {
 		return err
 	}
 	return k.h.save(out.String())
@@ -204,8 +93,8 @@ func (k *absent) save() error {
 // own are this computer's sessions by id: one with a host is on a server, and that server's.
 func (k *absent) own() map[string]map[string]any {
 	out := map[string]map[string]any{}
-	for id, v := range obj(k.ws["sessions"]) {
-		if s := obj(v); s != nil && text(s["host"]) == "" {
+	for id, v := range object(k.ws["sessions"]) {
+		if s := object(v); s != nil && text(s["host"]) == "" {
 			out[id] = s
 		}
 	}
@@ -213,7 +102,7 @@ func (k *absent) own() map[string]map[string]any {
 }
 
 func lastRun(s map[string]any) map[string]any {
-	if runs := runsOf(s); len(runs) > 0 {
+	if runs := objects(s["runs"]); len(runs) > 0 {
 		return runs[len(runs)-1]
 	}
 	return nil
@@ -223,22 +112,8 @@ func ended(rec map[string]any) bool { return rec != nil && rec["ended"] != nil }
 
 func isAgent(kind string) bool { return kind == "claude" || kind == "codex" || kind == "agy" }
 
-func num(v any) (float64, bool) {
-	switch n := v.(type) {
-	case json.Number:
-		f, err := n.Float64()
-		return f, err == nil
-	case float64:
-		return n, true
-	case int:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	}
-	return 0, false
-}
-
-func now() int64 { return time.Now().UnixMilli() }
+// nowMillis is the time as the page counts it.
+func nowMillis() int64 { return time.Now().UnixMilli() }
 
 // randomID is a run's id, as the page makes them.
 func randomID() string {
@@ -276,28 +151,17 @@ func (k *absent) settle(s map[string]any) bool {
 	case "exited":
 		rec["ended"], rec["code"], rec["sig"] = int64(st.Ended), st.Code, st.Sig
 		if st.Ended <= 0 {
-			rec["ended"] = now()
+			rec["ended"] = nowMillis()
 		}
 	default: // its worker is gone and left no word
-		rec["ended"], rec["lost"] = now(), true
+		rec["ended"], rec["lost"] = nowMillis(), true
 	}
-	for _, t := range tasksOf(s) { // what it ran in the background went with it
+	for _, t := range objects(s["tasks"]) { // what it ran in the background went with it
 		if text(t["state"]) == "running" {
 			t["state"], t["ended"] = "done", rec["ended"]
 		}
 	}
 	return true
-}
-
-func tasksOf(s map[string]any) []map[string]any {
-	list, _ := s["tasks"].([]any)
-	out := make([]map[string]any, 0, len(list))
-	for _, t := range list {
-		if m := obj(t); m != nil {
-			out = append(out, m)
-		}
-	}
-	return out
 }
 
 // tend notes which runs have ended by themselves, so that nothing takes them for cut off later.
@@ -314,13 +178,13 @@ func (k *absent) tend() error {
 
 // prune lets go of a session's older runs that are over, journals and all.
 func (k *absent) prune(s map[string]any) {
-	runs, _ := s["runs"].([]any)
+	runs := array(s["runs"])
 	if len(runs) <= runsKept {
 		return
 	}
 	kept := []any{}
 	for i, r := range runs {
-		if rec := obj(r); i < len(runs)-runsKept && ended(rec) {
+		if rec := object(r); i < len(runs)-runsKept && ended(rec) {
 			k.h.runs.Delete(text(rec["id"]))
 			continue
 		}
@@ -352,15 +216,14 @@ func (k *absent) start(sid, mode, say string) error {
 	}
 	l := k.h.launchOf(k.ws, s, mode, say)
 	cols, rows := k.size(s)
-	rec := map[string]any{"id": randomID(), "started": now(), "mode": mode}
+	rec := map[string]any{"id": randomID(), "started": nowMillis(), "mode": mode}
 	if l.titled {
 		rec["titled"] = true
 	}
 	if l.dark != nil {
 		rec["dark"] = *l.dark
 	}
-	runs, _ := s["runs"].([]any)
-	s["runs"] = append(runs, rec)
+	s["runs"] = append(array(s["runs"]), rec)
 	k.prune(s)
 	delete(s, "tasks")
 	if err := k.save(); err != nil {
@@ -372,7 +235,7 @@ func (k *absent) start(sid, mode, say string) error {
 	}
 	res, err := k.h.spawn(spawnArgs{ID: text(rec["id"]), Cwd: text(s["cwd"]), Argv: l.argv, Cols: cols, Rows: rows, Extra: extra})
 	if err != nil {
-		rec["ended"], rec["error"] = now(), err.Error()
+		rec["ended"], rec["error"] = nowMillis(), err.Error()
 		k.save()
 		return err
 	}
@@ -383,8 +246,7 @@ func (k *absent) start(sid, mode, say string) error {
 // another begins a new conversation for an agent's session: the old one stays among those it had.
 func (k *absent) another(s map[string]any) {
 	if id := text(s["claudeId"]); id != "" {
-		had, _ := s["claudeIds"].([]any)
-		s["claudeIds"] = append(had, id)
+		s["claudeIds"] = append(array(s["claudeIds"]), id)
 	}
 	delete(s, "claudeId")
 	delete(s, "bg")
@@ -434,7 +296,7 @@ func (k *absent) bringBack() error {
 			continue
 		}
 		// A command that had finished by itself is not run again.
-		if code, ok := num(rec["code"]); text(s["kind"]) == "process" && ok && code == 0 && !truthy(rec["sig"]) {
+		if code, ok := number(rec["code"]); text(s["kind"]) == "process" && ok && code == 0 && !truthy(rec["sig"]) {
 			continue
 		}
 		if err := k.back(id, s, rec); err != nil {
@@ -445,7 +307,7 @@ func (k *absent) bringBack() error {
 }
 
 func truthy(v any) bool {
-	n, _ := num(v)
+	n, _ := number(v)
 	return n != 0
 }
 
@@ -573,27 +435,25 @@ func (k *absent) set(s map[string]any, a asking) error {
 // forget removes a session that isn't running, with what it printed. Its tabs go too; a pane they leave empty
 // stays, for the page to lay out.
 func (k *absent) forget(id string, s map[string]any) error {
-	delete(obj(k.ws["sessions"]), id)
+	delete(object(k.ws["sessions"]), id)
 	without := func(list any) []any {
-		all, _ := list.([]any)
-		return slices.DeleteFunc(slices.Clone(all), func(x any) bool { return x == any(id) })
+		return slices.DeleteFunc(slices.Clone(array(list)), func(x any) bool { return x == any(id) })
 	}
-	projects, _ := k.ws["projects"].([]any)
-	for _, p := range projects {
-		if p := obj(p); p != nil && p["sessions"] != nil {
+	for _, p := range objects(k.ws["projects"]) {
+		if p["sessions"] != nil {
 			p["sessions"] = without(p["sessions"])
 		}
 	}
 	if k.ws["hiddenRecent"] != nil {
 		k.ws["hiddenRecent"] = without(k.ws["hiddenRecent"])
 	}
-	for _, c := range obj(k.ws["canvases"]) {
-		closeTabs(obj(c)["tree"], id)
+	for _, c := range object(k.ws["canvases"]) {
+		closeTabs(object(c)["tree"], id)
 	}
 	if err := k.save(); err != nil {
 		return err
 	}
-	for _, rec := range runsOf(s) {
+	for _, rec := range objects(s["runs"]) {
 		k.h.runs.Delete(text(rec["id"]))
 	}
 	return nil
@@ -601,18 +461,18 @@ func (k *absent) forget(id string, s map[string]any) error {
 
 // closeTabs takes a session's tabs out of a canvas's panes.
 func closeTabs(node any, sid string) {
-	n := obj(node)
-	for _, kid := range anyList(n["kids"]) {
+	n := object(node)
+	for _, kid := range array(n["kids"]) {
 		closeTabs(kid, sid)
 	}
 	tabs, ok := n["tabs"].([]any)
 	if !ok {
 		return
 	}
-	active, _ := num(n["active"])
+	active, _ := number(n["active"])
 	kept := []any{}
 	for i, t := range tabs {
-		if v := obj(t); text(v["t"]) == "s" && text(v["sid"]) == sid {
+		if v := object(t); text(v["t"]) == "s" && text(v["sid"]) == sid {
 			if float64(i) < active {
 				active--
 			}
@@ -625,8 +485,6 @@ func closeTabs(node any, sid string) {
 	}
 	n["tabs"], n["active"] = kept, int(max(0, min(active, float64(len(kept)-1))))
 }
-
-func anyList(v any) []any { l, _ := v.([]any); return l }
 
 // tendSessions is a Still with no window keeping this computer's sessions, until it is told to stop.
 func (h *host) tendSessions(stop <-chan struct{}) {

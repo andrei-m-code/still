@@ -57,8 +57,7 @@ func argNamed(args []string, re string) bool {
 
 // usageShown says whether an agent's limits show in the sidebar, which is what its status line is read for.
 func usageShown(set map[string]any, who string) bool {
-	hidden, _ := set["hide"].([]any)
-	off := func(key string) bool { return slices.Contains(hidden, any(key)) }
+	off := func(key string) bool { return slices.Contains(array(set["hide"]), any(key)) }
 	return !off("usage."+who+".session") || !off("usage."+who+".week")
 }
 
@@ -134,11 +133,9 @@ func (h *host) agyArgs(ws, set, s map[string]any, extra []string) []string {
 		on, _ = splitModel(text(own["model"]))
 	}
 	var known []any
-	if list, _ := obj(ws["agyModels"])["list"].([]any); on != "" {
-		for _, x := range list {
-			if text(obj(x)["id"]) == on {
-				known, _ = obj(x)["efforts"].([]any)
-			}
+	for _, m := range objects(object(ws["agyModels"])["list"]) {
+		if on != "" && text(m["id"]) == on {
+			known = array(m["efforts"])
 		}
 	}
 	e := ""
@@ -162,8 +159,6 @@ func (h *host) agyArgs(ws, set, s map[string]any, extra []string) []string {
 	return out
 }
 
-func obj(v any) map[string]any { m, _ := v.(map[string]any); return m }
-
 // statusLine is the status line a person gave an agent themselves, which Still's runs under its own.
 type statusLine struct {
 	command string
@@ -174,7 +169,7 @@ type statusLine struct {
 // ownStatusLine is the one Claude would use in a folder: local project, then project, then user settings.
 func (h *host) ownStatusLine(cwd string) *statusLine {
 	for _, f := range []string{filepath.Join(cwd, ".claude", "settings.local.json"), filepath.Join(cwd, ".claude", "settings.json"), filepath.Join(h.home, ".claude", "settings.json")} {
-		sl := obj(readJSON(f)["statusLine"])
+		sl := object(readJSON(f)["statusLine"])
 		if cmd := text(sl["command"]); text(sl["type"]) == "command" && strings.TrimSpace(cmd) != "" {
 			out := &statusLine{command: cmd}
 			if _, ok := number(sl["padding"]); ok {
@@ -188,7 +183,7 @@ func (h *host) ownStatusLine(cwd string) *statusLine {
 
 // agyStatusLine is the one a person gave Antigravity, if it is on.
 func (h *host) agyStatusLine() *statusLine {
-	sl := obj(readJSON(filepath.Join(h.agyHome(), "settings.json"))["statusLine"])
+	sl := object(readJSON(filepath.Join(h.agyHome(), "settings.json"))["statusLine"])
 	cmd := text(sl["command"])
 	if strings.TrimSpace(cmd) == "" || !flag(sl["enabled"], true) {
 		return nil
@@ -230,7 +225,7 @@ func (h *host) claudeLook(ws, set, s map[string]any) (theme string, dark *bool) 
 		return "", dark
 	}
 	is := flag(ws["dark"], true)
-	for _, r := range runsOf(s) {
+	for _, r := range objects(s["runs"]) {
 		if d, ok := r["dark"].(bool); ok {
 			is = d
 		}
@@ -252,17 +247,6 @@ func (h *host) claudeLook(ws, set, s map[string]any) (theme string, dark *bool) 
 	return theme, &is
 }
 
-func runsOf(s map[string]any) []map[string]any {
-	list, _ := s["runs"].([]any)
-	out := make([]map[string]any, 0, len(list))
-	for _, r := range list {
-		if m := obj(r); m != nil {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
 func orName(path, name string) string {
 	if path == "" {
 		return name
@@ -276,7 +260,7 @@ var agentAt = func(h *host, name string) string { return orName(h.env.Which(name
 // launchOf is how a session starts: new, resumed into its conversation (with something to say, perhaps) or attached
 // to Claude's background session. A new Claude conversation has its id by now.
 func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
-	set := obj(ws["settings"])
+	set := object(ws["settings"])
 	if set == nil {
 		set = map[string]any{}
 	}

@@ -119,10 +119,37 @@ func parse(raw []byte) (o map[string]any) {
 	return o
 }
 
-func object(v any) map[string]any  { o, _ := v.(map[string]any); return o }
-func array(v any) []any            { a, _ := v.([]any); return a }
-func text(v any) string            { s, _ := v.(string); return s }
-func number(v any) (float64, bool) { n, ok := v.(float64); return n, ok }
+func object(v any) map[string]any { o, _ := v.(map[string]any); return o }
+func array(v any) []any           { a, _ := v.([]any); return a }
+
+// objects are the objects of a list.
+func objects(v any) (out []map[string]any) {
+	for _, x := range array(v) {
+		if o := object(x); o != nil {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func text(v any) string { s, _ := v.(string); return s }
+
+// number is a number however it was read, or set here since: a workspace that is written back keeps its own as they
+// were written.
+func number(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	}
+	return 0, false
+}
 
 // flag is a yes or no, or def where it isn't said.
 func flag(v any, def bool) bool {
