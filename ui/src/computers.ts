@@ -3,7 +3,7 @@
 import { chooseHost } from './account'
 import { narrowActivity } from './activity'
 import { boot, pc } from './bridge'
-import { showCloud, web } from './cloudpanel'
+import { manage, showCloud, web } from './cloudpanel'
 import { cloudHere, cloudNow, cloudShared, cloudState, forgetServer, invite, isOnline, present, removeComputer, renameComputer, setServer, signIn, watch } from './connect'
 import { button, card, field, formSheet, note, picker, row } from './form'
 import { openSettings } from './settings'
@@ -14,14 +14,14 @@ import { tr } from './words'
 // ------------------------------------------------------------ what there is to manage
 
 /** Takes you to the Still Cloud panel, out of whatever stands over it. */
-const panel = (computer?: string) => () => { document.getElementById('overlay')!.replaceChildren(); showCloud(computer) }
+const panel = () => { document.getElementById('overlay')!.replaceChildren(); showCloud() }
 
-/** Where the people of a computer are looked after. One of your account's has them in the Still Cloud panel, and a
+/** Where the people of a computer are looked after. One of your account's has them in its card (cloudpanel.ts), and a
  *  server has a page for them where the app has one. The Mac has none, and names them. */
 export function peopleOf(host: string): MenuItem[] {
   const x = ws.hosts?.[host], c = cloudNow().computer(host)
   if (!x) return []
-  if (x.cloud) return c && !c.guest ? [{ label: tr('People…'), run: panel(host) }] : []
+  if (x.cloud) return c && !c.guest ? [{ label: tr('People…'), run: () => manage(host) }] : []
   if (boot.web || pc) return isAdmin(host) ? [{ label: tr('People…'), run: () => { chooseHost(host); openSettings('users') } }] : []
   const there = new Set(ws.projects.filter(p => p.shared?.host === host).flatMap(p => present(p)))
   const people = Object.entries(x.people ?? {}).sort((a, b) => a[1].name.localeCompare(b[1].name))
@@ -38,7 +38,7 @@ export const invites = (host: string): boolean => {
   return !!c && !c.guest || isAdmin(host) && (!!boot.web || !!ws.hosts?.[host]?.cloud)
 }
 
-/** What there is to manage of another computer: the same from its row in the Sessions list and in Settings. */
+/** What there is to do with another computer: in Settings, and on its row in the Sessions list where it has no card. */
 export function managing(host: string): MenuItem[] {
   const x = ws.hosts?.[host], c = cloudNow().computer(host), up = isOnline(host), admin = isAdmin(host), yours = !!c && !c.guest
   if (!x) return []
@@ -69,7 +69,7 @@ function here(): HTMLElement {
     : !id ? tr('Not linked yet, so nobody can open it from elsewhere.')
     : !cloudShared() ? tr('Sharing is off. Nobody can open it from elsewhere.')
     : [shared ? tr('{n} {n#workspace|workspaces} shared', { n: shared }) : tr('No workspace is shared yet'), people ? tr('{n} {n#person|people} invited', { n: people }) : ''].filter(Boolean).join(' · ')
-  return card(tr('This {computer}'), row('Still Cloud', says, button(a && id || down ? tr('Manage…') : tr('Set Up…'), panel()), 'cloud'))
+  return card(tr('This {computer}'), row('Still Cloud', says, button(a && id || down ? tr('Manage…') : tr('Set Up…'), panel), 'cloud'))
 }
 
 /** How it stands with a computer, in a line after its light. */
@@ -104,7 +104,7 @@ function computer(x: Host): HTMLElement {
 /** The ways to another computer: your account and, on Windows and Linux, a login on a server. */
 const ways = (): (MenuItem & { label: string; note: string; run: () => void })[] => [
   cloudNow().account ? { label: tr('Link Another Computer…'), note: tr('Links another of yours to your Still Cloud account'), run: web('/account#computers') }
-    : { label: tr('Sign In to Still Cloud…'), note: tr('Shows your computers, and those you’re invited to'), run: panel() },
+    : { label: tr('Sign In to Still Cloud…'), note: tr('Shows your computers, and those you’re invited to'), run: panel },
   ...(pc && !boot.web ? [{ label: tr('Sign In with a Login…'), note: tr('With a server’s address and your password there'), run: loginSheet }] : []),
 ]
 

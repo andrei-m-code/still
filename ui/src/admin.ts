@@ -2,7 +2,7 @@
 
 import { failed, accountHost, accountHosts } from './account'
 import { activate } from './actions'
-import { boot, rpc } from './bridge'
+import { boot, mobile, rpc } from './bridge'
 import { invite, isOnline, stopSharing, watch } from './connect'
 import { bubble } from './faces'
 import { button, card, field, note, row } from './form'
@@ -130,7 +130,7 @@ export function addProject(host: string): Promise<string | undefined> {
       list.scrollTop = 0
     }
     const close = (id?: string) => { scrim.remove(); sheet.remove(); prev?.focus?.(); resolve(id) }
-    const add = button(tr('Add This Workspace'), async () => {
+    const add = button(tr('Open This Workspace'), async () => {
       if (!cur) return
       add.disabled = true
       try {
@@ -140,14 +140,15 @@ export function addProject(host: string): Promise<string | undefined> {
     }, true)
     at.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); void go(at.value.trim()) } })
     const scrim = h('div', { class: 'scrim', onclick: () => close() })
-    const sheet = h('div', { class: 'sheet folder-pick', role: 'dialog', 'aria-label': tr('Add a project') },
-      h('header', null, h('span', { class: 'grow' }, tr('Add a project')), ibtn('close', tr('Cancel'), () => close())),
+    const title = tr('Open a workspace on {name}', { name: ws.hosts?.[host]?.name || tr('Server') })
+    const sheet = h('div', { class: 'sheet folder-pick', role: 'dialog', 'aria-label': title },
+      h('header', null, h('span', { class: 'grow' }, title), ibtn('close', tr('Cancel'), () => close())),
       h('div', { class: 'folder-at' }, at),
       list,
       h('div', { class: 'folder-foot' }, name, button(tr('Cancel'), () => close()), add))
     sheet.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } })
     overlay.append(scrim, sheet)
-    void go('').then(() => at.focus())
+    void go('').then(() => { if (!mobile) at.focus() }) // a phone's keyboard would cover the folders
   })
 }
 
@@ -157,7 +158,7 @@ export async function addProjectHere(on?: string): Promise<Project | undefined> 
   const able = accountHosts().filter(x => isOnline(x.id) && isAdmin(x.id))
   let host = on ?? (able.length === 1 ? able[0].id : accountHost())
   if (!on && able.length > 1 && able.length <= 4) {
-    const i = await alert(tr('Add a project on which computer?'), tr('A project is a workspace there.'), [...able.map(x => x.name), tr('Cancel')])
+    const i = await alert(tr('Open a workspace on which computer?'), '', [...able.map(x => x.name), tr('Cancel')])
     if (i < 0 || i >= able.length) return
     host = able[i].id
   }

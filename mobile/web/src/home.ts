@@ -8,7 +8,7 @@ import { LANGS, type Lang, speak } from '../../../ui/src/lang'
 import { type Host, type Project, attention, invalidate, isAgent, proj, save, sess, ws } from '../../../ui/src/store'
 import { terms } from '../../../ui/src/term'
 import { h, icon, popup, setKids } from '../../../ui/src/ui'
-import { computerRow, computerScreen, ownComputer } from './computer'
+import { computerRow, computerScreen, mayOpen, openWorkspace, ownComputer } from './computer'
 import { refreshLook, usageFoot } from './look'
 import { followGlances } from './glance'
 import { type Screen, bar, barButton, face, glyph, home, push, redraw, screen, sessionRow, setRows, state } from './nav'
@@ -66,7 +66,8 @@ export function homeScreen(): Screen {
   const summary = (hosts: Host[], calls: number): string => {
     const on = hosts.filter(h => !h.off)
     const busy = ws.projects.flatMap(p => p.shared ? listed(p) : []).filter(s => state(s).mood === 'working').length
-    const where = hosts.length === 1 ? hosts[0].name || tr('Server') : hosts.every(h => h.cloud) ? tr('{n} {n#computer|computers}', { n: hosts.length }) : tr('{n} {n#server|servers}', { n: hosts.length })
+    // The only one of an account is named by its heading below.
+    const where = hosts.length === 1 && !hosts[0].cloud ? hosts[0].name || tr('Server') : hosts.every(h => h.cloud) ? tr('{n} {n#computer|computers}', { n: hosts.length }) : tr('{n} {n#server|servers}', { n: hosts.length })
     // A computer of the account that is off isn't being connected to: Still Cloud says when it is back.
     const out = on.filter(h => !isOnline(h.id))
     if (out.some(h => !h.cloud || cloudState(h).wait)) return tr('{where} · Connecting…', { where })
@@ -109,13 +110,18 @@ export function homeScreen(): Screen {
     const through = host.cloud && !up ? cloudState(host) : null
     // Over projects the heading says in a word why they are out of reach; with none, the line under it says it whole.
     const word = host.off ? tr('Off') : up ? '' : through ? (projects.length ? (through.wait ? tr('Connecting…') : tr('Offline')) : '') : tr('Connecting…')
-    const title = h('h3', { class: 'm-head' }, h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : through && !through.wait ? '' : ' wait') }), host.name || tr('Server'),
-      h('small', null, word))
+    // One of your own opens from its heading: who may come in, and what they see.
+    const led = h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : through && !through.wait ? '' : ' wait') }), name = host.name || tr('Server')
+    const title = ownComputer(host.id) ? h('h3', { class: 'm-head' }, h('button', { class: 'm-comp', 'data-id': 'comp:' + host.id, onclick: () => push(computerScreen(host.id)) }, led, h('span', null, name), word ? h('small', null, word) : null, icon('chev')))
+      : h('h3', { class: 'm-head' }, led, name, h('small', null, word))
     if (host.off) return [title, h('button', { class: 'm-row', 'data-id': 'off:' + host.id, onclick: () => setServer(host.id, true) }, h('span', { class: 'm-text' }, h('small', null, tr('Switched off. Tap to connect again.'))))]
+    if (!projects.length && isSynced(host.id) && mayOpen(host.id)) return [title, h('div', { class: 'm-card' }, h('button', { class: 'm-row tight', 'data-id': 'open:' + host.id, onclick: () => void openWorkspace(host.id) },
+      h('span', { class: 'glyph' }, icon('plus')), h('span', { class: 'm-text' }, h('b', null, tr('Open Workspace…')))))]
     if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? isSynced(host.id) ? tr('No projects yet. The owner adds them, from a computer.') : tr('Connecting…') : through ? through.text : tr('Still keeps trying.'))]
-    // The only one needs no heading over its projects, out of reach either: the line under the name says so, and a
-    // heading that came and went with the connection would push the list from under a finger.
-    return [...(only ? [] : [title]), ...projects.map(project)]
+    // The only server needs no heading over its projects, out of reach either: the line under the name says so, and a
+    // heading that came and went with the connection would push the list from under a finger. A computer of the
+    // account has one always, which is the way to what there is to look after of it.
+    return [...(only && !host.cloud ? [] : [title]), ...projects.map(project)]
   }
 
   const draw = () => {

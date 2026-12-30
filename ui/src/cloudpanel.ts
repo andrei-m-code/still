@@ -1,14 +1,19 @@
 // Still Cloud in the sidebar: a small panel under Open Workspace and the one it opens. Signed out, that one says what
 // Still Cloud is, what it costs and what for, and signs in. Signed in, it has the account, its plan and its computers.
 // In a browser on Still Cloud (web/src/cloud.ts) somebody always is, and none of the computers is this one.
+// What there is of a computer (what is shared from it, and with whom) opens at its row in the Sessions list as well.
 
+import { openFolder } from './actions'
+import { narrowActivity } from './activity'
+import { addProjectHere } from './admin'
 import { boot, rpc } from './bridge'
-import { CLOUD, type CloudAccount, type CloudComputer, type Guest, cloudBrowser, cloudCallOff, cloudHere, cloudMine, cloudNow, cloudPlan, cloudShared, cloudSignIn, cloudSignOut, hereName, invite, isOnline, linkHere, pauseGuest, pauseProject, removeComputer, removeGuest, renameComputer, shareHere, shareThis, stopSharing, unlinkHere } from './connect'
+import { CLOUD, type CloudAccount, type CloudComputer, type Guest, cloudBrowser, cloudCallOff, cloudHere, cloudMine, cloudNow, cloudPlan, cloudShared, cloudSignIn, cloudSignOut, hereName, invite, isOnline, linkHere, pauseGuest, pauseProject, removeComputer, removeGuest, renameComputer, setServer, shareHere, shareThis, stopSharing, unlinkHere } from './connect'
 import { bubble } from './faces'
 import { button, field } from './form'
 import { hear } from './lang'
-import { type Project, invalidate, save, setShown, shown, ws } from './store'
-import { alert, h, ibtn, icon, menuAt, popup, setKids, toast } from './ui'
+import { openSettings } from './settings'
+import { type Project, invalidate, isAdmin, save, setShown, shown, ws } from './store'
+import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, setKids, toast } from './ui'
 import { tr } from './words'
 
 /** What Still Cloud offers someone who has no account yet, as it says itself: how long it is free ('7 days') and what
@@ -28,6 +33,8 @@ let line: HTMLElement
 let pop: HTMLElement | null = null
 /** Whether the panel in front is an account's, or the one that signs in. */
 let popFor = ''
+/** The computer in front, at its row in the Sessions list, while it isn't the account's panel that is open. */
+let about = ''
 let tries = 0
 /** How someone is signing in: in the browser, which Still waits for, or here with a password. */
 let signing: 'browser' | 'password' | '' = ''
@@ -61,16 +68,17 @@ export function renderCloud(): void {
   if (!line) return
   const { account: a, down } = cloudNow(), lost = !a && down // signed in, but Still opened without a connection
   line.hidden = boot.web ? !a : !shown('cloud') // a server's own page has no account at Still Cloud
-  if (line.hidden) { closeCloud(); return }
+  if (about) { if (!yours(about)) closeCloud(); else if (!editing?.isConnected) fill(false) }
+  if (line.hidden) { if (!about) closeCloud(); return }
   // A press anywhere on it opens the one panel over it, How It Works too: an i in a circle says that there is more
   // to read. Sign In goes to the browser at once, and the panel says that Still waits.
-  setKids(line, [...asks(), h('div', { class: 'cl-row' + (pop ? ' open' : ''), onclick: () => (pop ? closeCloud() : showCloud()) },
+  setKids(line, [...asks(), h('div', { class: 'cl-row' + (pop && !about ? ' open' : ''), onclick: () => (pop ? closeCloud() : showCloud()) },
     h('button', { class: 'cl-main', 'aria-haspopup': 'dialog' },
       a ? you(a) : icon('cloud'),
       h('span', { class: 'cl-text' }, h('b', null, a ? a.name || a.email : 'Still Cloud'),
         h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? `Still Cloud · ${cloudHere() && !cloudShared() ? tr('Sharing is off') : cloudPlan(a)}` : lost ? tr('Offline') : tr('Work anywhere, with anyone')))),
     a || lost ? null : h('div', { class: 'cl-ways' }, h('button', { class: 'cl-way', 'aria-haspopup': 'dialog' }, icon('info'), tr('How It Works')), h('button', { class: 'cl-way in', onclick: (e: Event) => { e.stopPropagation(); showCloud(); browser() } }, tr('Sign In'))))])
-  if (!pop) return
+  if (!pop || about) return
   const now = a?.id ?? (lost ? 'lost' : '')
   if (popFor !== now) { endEdit?.(false); signing = ''; telling = false; popFor = now; fill(true) }
   else if (a && !editing?.isConnected) fill(false)
@@ -78,7 +86,9 @@ export function renderCloud(): void {
 
 /** What the page draws over the panel, asked for from it: a sheet, or where the page draws them (shim.js) a menu or a dialog. */
 const OVER = '#overlay > *, .pf-layer'
-const outside = (e: MouseEvent) => { if (!pop?.contains(e.target as Node) && !line.contains(e.target as Node) && !(e.target as Element).closest?.(OVER)) closeCloud() }
+/** What opened it, which closes it too: the line, or the button on the computer's row. */
+const opener = (t: Element): boolean => about ? !!t.closest(`.row.dev[data-dev="${rowOf(about)}"] .dev-more`) : line.contains(t)
+const outside = (e: MouseEvent) => { const t = e.target as Element; if (!pop?.contains(t) && !opener(t) && !t.closest?.(OVER)) closeCloud() }
 const escape = (e: KeyboardEvent) => {
   if (e.key !== 'Escape' || document.querySelector(OVER)) return
   e.preventDefault(); e.stopPropagation()
@@ -91,6 +101,7 @@ function closeCloud(): void {
   endEdit?.(true)
   pop.remove()
   pop = null
+  if (about) { about = ''; invalidate('sidebar') } // its row lets go
   renaming = ''
   editing = null
   endEdit = null
@@ -102,6 +113,7 @@ function closeCloud(): void {
 /** Opens the panel over the line, with one of the account's other computers unfolded if it is named. It stays while
  *  another app is in front: a password may have to come from there. */
 export function showCloud(computer?: string): void {
+  if (about) closeCloud()
   if (computer) unfolded = computer
   else if (boot.web && !pop) { // the only one is what the panel is opened for
     const own = cloudNow().computers.filter(c => !c.guest)
@@ -115,15 +127,59 @@ export function showCloud(computer?: string): void {
   popFor = cloudNow().account?.id ?? (cloudNow().down ? 'lost' : '') // as `renderCloud` names it, which draws it anew when that changes
   const r = line.getBoundingClientRect()
   pop = h('div', { class: 'upop cl-pop', role: 'dialog', 'aria-label': 'Still Cloud', style: { left: '8px', bottom: `${innerHeight - r.top + 6}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } })
-  fill(true)
   if (!cloudNow().account) void learnTerms()
-  document.body.append(pop)
   line.querySelector('.cl-row')?.classList.add('open')
+  rise()
+}
+
+function rise(): void {
+  fill(true)
+  document.body.append(pop!)
   document.addEventListener('mousedown', outside, true)
   document.addEventListener('keydown', escape, true)
 }
 
+/** A computer of your own account, by its id, and so one whose people and workspaces are yours to look after. */
+const yours = (id: string): CloudComputer | undefined => { const { account: a, computer } = cloudNow(), c = a && id ? computer(id) : undefined; return c?.guest ? undefined : c }
+/** The name a computer's row goes by in the Sessions list, where this one has none. */
+const rowOf = (id: string): string => id === cloudHere() ? '' : id
+
+/** Whether a computer's card is in front, by the name its row goes by. */
+export const cardOpen = (host: string): boolean => !!about && rowOf(about) === host
+
+/** Opens what there is to look after of a computer, at its row in the Sessions list (the user's wish: it is looked for
+ *  where the computer is): the same as in the account's panel. Says whether there is anything: of somebody else's, and
+ *  of one that isn't of the account, there isn't. */
+export function showComputer(host: string, row: Element): boolean {
+  const id = host || cloudHere()
+  if (!yours(id)) return false
+  if (cardOpen(host)) { closeCloud(); return true }
+  closeCloud()
+  about = id
+  // Under the row, or over it where there is more room.
+  const r = row.getBoundingClientRect(), under = innerHeight - r.bottom - 14, over = r.top - 14, down = under >= 340 || under >= over
+  pop = h('div', { class: 'upop cl-pop one' + (down ? ' down' : ''), role: 'dialog', 'aria-label': yours(id)!.name, style: {
+    left: `${Math.max(8, Math.min(r.left, innerWidth - 312))}px`, maxHeight: `${Math.round(Math.max(200, down ? under : over))}px`, ...(down ? { top: `${r.bottom + 5}px` } : { bottom: `${innerHeight - r.top + 5}px` }) } })
+  rise()
+  invalidate('sidebar')
+  return true
+}
+
+/** The same from anywhere else: at the computer's row where the list shows it, else in the account's panel. */
+export function manage(id: string): void {
+  document.getElementById('overlay')!.replaceChildren()
+  const row = document.querySelector<HTMLElement>(`.sess-list .row.dev[data-dev="${rowOf(id)}"]`)
+  if (!row?.offsetParent) { showCloud(id); return }
+  row.scrollIntoView({ block: 'nearest' })
+  if (!cardOpen(rowOf(id))) showComputer(rowOf(id), row)
+}
+
 function fill(fresh: boolean): void {
+  if (about) {
+    const c = yours(about)
+    if (pop && c) setKids(pop, [c.id === cloudHere() ? thisOne(c, cloudNow().down, true) : otherOne(c, cloudNow().down, true)])
+    return
+  }
   const a = cloudNow().account
   const kids = a ? account(a) : fresh ? offer() : null
   if (!pop || !kids) return
@@ -284,11 +340,33 @@ function compName(c: CloudComputer, dbl = false): HTMLElement {
     ibtn('pencil', tr('Rename'), () => startRename(c), 'cl-edit'))
 }
 
+/** Takes a computer out of the lists here, until it is switched on again in Settings › Connect. */
+export const hides = (host: string, name: string): MenuItem => ({ label: tr('Hide Its Workspaces'), icon: 'eye.slash', run: () => {
+  closeCloud()
+  setServer(host, false)
+  toast(tr('“{name}” is hidden here. Settings › Connect shows it again.', { name }))
+} })
+
+/** What of a computer is seldom wanted. */
+const seldom = (c: CloudComputer): MenuItem[] => [
+  ...(isOnline(c.id) ? [{ label: tr('Activity…'), icon: 'clock.arrow.circlepath', run: () => { closeCloud(); narrowActivity(c.id); openSettings('activity') } }] : []),
+  ...(c.id === cloudHere() ? [] : [hides(c.id, c.name)]),
+]
+
 const compMenu = (c: CloudComputer) => (e: MouseEvent) => {
   if (c.guest || renaming === c.id) return
   e.preventDefault()
-  void popup([{ label: tr('Rename'), icon: 'pencil', run: () => startRename(c) }, { sep: true }, { label: tr('Remove from Account…'), icon: 'trash', run: () => void removeComputer(c) }], e.clientX, e.clientY)
+  void popup([{ label: tr('Rename'), icon: 'pencil', run: () => startRename(c) }, ...seldom(c), { sep: true }, { label: tr('Remove from Account…'), icon: 'trash', run: () => void removeComputer(c) }], e.clientX, e.clientY)
 }
+
+/** The last button in the head of a computer's own card. */
+const moreOf = (c: CloudComputer): HTMLElement => ibtn('more', tr('More'), e => void menuAt(e.currentTarget as Element, seldom(c)), 'cl-more')
+
+/** The last line of a part, which adds to it. */
+const adds = (label: string, run: () => void): HTMLElement => h('button', { class: 'cl-add', onclick: run }, h('span', { class: 'cl-add-ic' }, icon('plus')), label)
+
+/** The last line of a card, which takes the computer out of it all. */
+const ends = (label: string, run: () => void): HTMLElement => h('div', { class: 'cl-band cl-card-foot' }, h('button', { class: 'cl-danger', onclick: run }, icon('trash'), label))
 
 const compIcon = (c: CloudComputer) => icon(!c.os || c.os === 'darwin' || c.os === 'windows' ? 'computer' : 'server')
 
@@ -301,28 +379,28 @@ let unfolded = ''
 
 /** Another computer: whether it is on, and for one of your own, on a press, what you share from it and with whom. That is
  *  yours to change from any device you are signed in on. Who may come in is kept at Still Cloud, so it holds while the
- *  computer is off too. */
-function otherOne(c: CloudComputer, down: boolean): HTMLElement {
-  const up = c.online && !down, open = unfolded === c.id && !c.guest, edit = renaming === c.id
+ *  computer is off too. `whole`: it is all there is in front, at the computer's row, with nothing to fold. */
+function otherOne(c: CloudComputer, down: boolean, whole = false): HTMLElement {
+  const up = c.online && !down, open = whole || unfolded === c.id && !c.guest, edit = renaming === c.id
   const stateText = down ? '' : c.online ? tr('Online') : /^Offline/.test(c.summary) ? tr('Offline') : hear(c.summary)
   const state = stateText ? h('span', { class: 'cl-state' + (up ? ' on' : '') }, h('i'), stateText) : null
-  const row = h('div', { class: 'cl-comp' + (up ? ' on' : '') + (c.guest ? '' : ' folds') + (open ? ' open' : '') + (edit ? ' editing' : ''), 'data-comp': c.id, title: edit ? null : hear(c.summary), oncontextmenu: compMenu(c) },
-    compIcon(c), compName(c), edit ? null : state, c.guest ? null : icon('chev'))
-  if (!c.guest) row.addEventListener('click', () => { if (renaming === c.id) return; unfolded = open ? '' : c.id; fill(false) })
+  const row = h('div', { class: 'cl-comp' + (up ? ' on' : '') + (c.guest || whole ? '' : ' folds') + (open ? ' open' : '') + (edit ? ' editing' : ''), 'data-comp': c.id, title: edit ? null : hear(c.summary), oncontextmenu: compMenu(c) },
+    compIcon(c), compName(c, whole), edit ? null : state, c.guest ? null : whole ? moreOf(c) : icon('chev'))
+  if (!c.guest && !whole) row.addEventListener('click', () => { if (renaming === c.id) return; unfolded = open ? '' : c.id; fill(false) })
   if (!open) return h('div', { class: 'cl-card' }, row)
-  const projects = ws.projects.filter(p => p.shared?.host === c.id && !p.own)
+  const projects = ws.projects.filter(p => p.shared?.host === c.id && !p.own), may = isOnline(c.id) && isAdmin(c.id)
   return h('div', { class: 'cl-card open' },
     row,
-    projects.length ? h('div', { class: 'cl-band' },
-      h('div', { class: 'cl-shares' }, ...projects.map(p => h('div', { class: 'cl-share' + (p.paused ? ' out' : ''), 'data-is': p.id },
-        h('span', { class: 'cl-slot' }, icon('folder', 'cl-folder')), h('span', { class: 'name' }, p.name), hold(p, isOnline(c.id)))))) : null,
+    projects.length || may ? h('div', { class: 'cl-band' },
+      projects.length ? h('div', { class: 'cl-shares' }, ...projects.map(p => h('div', { class: 'cl-share' + (p.paused ? ' out' : ''), 'data-is': p.id },
+        h('span', { class: 'cl-slot' }, icon('folder', 'cl-folder')), h('span', { class: 'name' }, p.name), hold(p, isOnline(c.id))))) : null,
+      may ? adds(tr('Open Workspace…'), () => void addProjectHere(c.id)) : null) : null,
     h('div', { class: 'cl-band cl-guests' }, ...guests(c)),
-    h('div', { class: 'cl-band cl-card-foot' },
-      h('button', { class: 'cl-danger', onclick: () => void removeComputer(c) }, icon('trash'), tr('Remove from Account…'))))
+    ends(tr('Remove from Account…'), () => void removeComputer(c)))
 }
 
 /** This computer: the switch that shares it, its shared workspaces, and who is invited. */
-function thisOne(c: CloudComputer, down: boolean): HTMLElement {
+function thisOne(c: CloudComputer, down: boolean, whole = false): HTMLElement {
   const on = cloudShared(), up = c.online && !down, edit = renaming === c.id, projects = ws.projects.filter(p => !p.shared || p.own)
   const flip = h('button', { class: 'toggle' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': tr('Share this {computer}'), title: on ? tr('Stop sharing. Nobody can open it until you turn it on again.') : tr('Share this {computer}'), onclick: () => void shareThis(!on) })
   const tick = (p: Project) => {
@@ -339,13 +417,14 @@ function thisOne(c: CloudComputer, down: boolean): HTMLElement {
     return h('label', { class: 'cl-share' + (p.paused ? ' out' : ''), 'data-is': `${p.id} ${!!p.own} ${up}` },
       h('span', { class: 'cl-slot' }, box), h('span', { class: 'name' }, p.name), p.own && c.people?.length ? hold(p, up) : null)
   }
-  const hint = on && up && !projects.some(p => p.own) ? h('span', { class: 'cl-hint' }, projects.length ? tr('Tick a project to share it.') : tr('Open a workspace to share it.')) : null
+  const hint = on && up && !projects.some(p => p.own) ? h('span', { class: 'cl-hint' }, projects.length ? tr('Tick a workspace to share it.') : tr('Open a workspace to share it.')) : null
   return h('div', { class: 'cl-card cl-this' + (on ? '' : ' off') },
     h('div', { class: 'cl-comp' + (up ? ' on' : '') + (edit ? ' editing' : ''), 'data-comp': c.id, oncontextmenu: compMenu(c) }, compIcon(c), compName(c, true),
-      !edit && on && !up ? h('span', { class: 'cl-state' }, h('i'), down ? tr('Offline') : tr('Connecting…')) : null, cloudMine() ? flip : null),
-    projects.length || hint ? h('div', { class: 'cl-band' },
-      projects.length ? h('div', { class: 'cl-shares' }, ...projects.map(tick)) : null, hint) : null,
-    h('div', { class: 'cl-band cl-guests' }, ...guests(c)))
+      !edit && on && !up ? h('span', { class: 'cl-state' }, h('i'), down ? tr('Offline') : tr('Connecting…')) : null, cloudMine() ? flip : null, whole && seldom(c).length ? moreOf(c) : null),
+    h('div', { class: 'cl-band' },
+      projects.length ? h('div', { class: 'cl-shares' }, ...projects.map(tick)) : null, hint, adds(tr('Open Workspace…'), () => void openFolder())),
+    h('div', { class: 'cl-band cl-guests' }, ...guests(c)),
+    whole && cloudMine() ? ends(tr('Unlink This {computer}…'), () => void unlinkHere()) : null)
 }
 
 /** Whoever was invited to this computer: each can be kept out for a while, or removed. */
@@ -358,7 +437,7 @@ function guests(c: CloudComputer): HTMLElement[] {
         g.in ? ibtn(g.paused ? 'play' : 'pause', g.paused ? tr('Let {name} back in', { name }) : tr('Pause {name}', { name }), () => void pauseGuest(g)) : null,
         ibtn('close', tr('Remove {name}…', { name }), () => void removeGuest(g))))
   }
-  return [...(c.people ?? []).map(one), h('button', { class: 'cl-add', onclick: () => void invite(c.id) }, h('span', { class: 'cl-add-ic' }, icon('plus')), tr('Invite Someone…'))]
+  return [...(c.people ?? []).map(one), adds(tr('Invite Someone…'), () => void invite(c.id))]
 }
 
 function account(a: CloudAccount): HTMLElement[] {

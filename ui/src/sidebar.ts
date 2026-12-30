@@ -14,7 +14,7 @@ import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, cloudState, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
 import { narrowActivity } from './activity'
-import { cloudLine, renderCloud } from './cloudpanel'
+import { cardOpen, cloudLine, hides, renderCloud, showCloud, showComputer } from './cloudpanel'
 import { invites, managing, peopleOf } from './computers'
 import { hereName, renameHere } from './connect'
 import { talkItem, talkMark } from './talkpanel'
@@ -855,14 +855,14 @@ function deviceRow(d: Device, n: number): HTMLElement {
   const on = d.host ? isOnline(d.host) : true, wait = !!d.host && connecting(d.host)
   const open = !ws.sidebar.folded?.includes(d.host)
   const says = d.host ? deviceSays(d.host) : mine ? deviceSays(mine) : ''
-  const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on ? ' on' : '') + (on === false && d.host ? ' off' : '') + (d.projects.length ? '' : ' bare'), 'data-dev': d.host, title: says },
+  const row = h('div', { class: 'row dev' + (open ? ' open' : '') + (on ? ' on' : '') + (on === false && d.host ? ' off' : '') + (d.projects.length ? '' : ' bare') + (cardOpen(d.host) ? ' held' : ''), 'data-dev': d.host, title: says },
     h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')),
     icon(!d.host || host?.os === 'darwin' || host?.os === 'windows' ? 'computer' : 'server'),
     h('span', { class: 'name' }, d.host ? host?.name || tr('On a server') : hereName() || tr('This {computer}')),
     n ? h('span', { class: 'badge' }, n) : null,
     // Its + opens a workspace there: a folder of this computer, or one the owner picks on a server that answers.
-    (d.host ? isAdmin(d.host) && isOnline(d.host) : !boot.web)
-      ? h('span', { class: 'acts' }, ibtn('plus', tr('Open Workspace'), () => void (d.host ? addProjectHere(d.host) : openFolder()))) : null,
+    h('span', { class: 'acts' }, (d.host ? isAdmin(d.host) && isOnline(d.host) : !boot.web) ? ibtn('plus', tr('Open Workspace'), () => void (d.host ? addProjectHere(d.host) : openFolder())) : null,
+      ibtn('more', tr('More'), e => { if (!showComputer(d.host, row)) void menuAt(e.currentTarget as Element, deviceMenu(d.host)) }, 'dev-more')),
     h('span', { class: 'dev-light' + (on ? ' on' : wait ? ' wait' : ''), title: on ? tr('Online') : wait ? tr('Connecting…') : tr('Offline') }))
   row.addEventListener('click', () => {
     const was = ws.sidebar.folded ?? []
@@ -870,17 +870,21 @@ function deviceRow(d: Device, n: number): HTMLElement {
     save()
     fold()
   })
-  row.addEventListener('contextmenu', e => { e.preventDefault(); const m = deviceMenu(d.host); if (m.length) void popup(m, e.clientX, e.clientY) })
+  // One of your own is looked after right there, in a card that says and does what the account's panel does.
+  row.addEventListener('contextmenu', e => { e.preventDefault(); if (!showComputer(d.host, row)) void popup(deviceMenu(d.host), e.clientX, e.clientY) })
   return row
 }
 
+/** Of a computer without a card: this one before it is linked, somebody else's, or one that isn't of the account. */
 function deviceMenu(host: string): MenuItem[] {
-  if (!host) return boot.web ? [] : [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void openFolder() }, { label: tr('Rename…'), icon: 'pencil', run: () => void renameHere() }]
+  if (!host) return [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void openFolder() }, { label: tr('Rename…'), icon: 'pencil', run: () => void renameHere() }, { sep: true }, { label: tr('Share This {computer}…'), icon: 'cloud', run: () => showCloud() }]
   const admin = isAdmin(host), says = deviceSays(host)
   return [
     ...(says ? [{ header: true, label: says }] : []),
     ...(admin && isOnline(host) ? [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void addProjectHere(host) }, { sep: true }] : []),
     ...managing(host),
+    { sep: true },
+    hides(host, ws.hosts?.[host]?.name || tr('Server')),
   ]
 }
 
