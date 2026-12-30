@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/andrei-m-code/still/shared/git"
+	"github.com/andrei-m-code/still/shared/runs"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -66,7 +67,7 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 			return web(s)
 		}
 		return map[string]any{"shell": web(h.shell), "claude": orNil(h.env.Which("claude")), "codex": orNil(h.env.Which("codex")), "agy": orNil(h.env.Which("agy")),
-			"git": orNil(h.gitExe), "claudeTheme": h.claudeTheme()}, nil
+			"git": orNil(h.gitExe), "claudeTheme": h.claudeTheme(), "codexOpen": runs.CodexOpen(h.codexHome())}, nil
 
 	case "run.spawn":
 		return h.spawn(arg[spawnArgs](raw))

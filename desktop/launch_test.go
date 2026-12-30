@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,12 +137,24 @@ func TestLaunchWords(t *testing.T) {
 
 	// Codex goes back into its thread, and says where it is through its title.
 	l = h.launchOf(ws, parsed(t, `{"kind":"codex","name":"x","cwd":"/nowhere","claudeId":"t-1"}`), "resume", "Go on.")
-	want := append(append([]string{"resume", "t-1"}, codexCfg...), "--model", "gpt-5", "-c", `model_reasoning_effort="low"`, "--", "Go on.")
+	want := append(append([]string{"resume", "t-1"}, codexCfg...), "-c", `approval_policy="on-request"`, "-c", `approvals_reviewer="user"`, "--model", "gpt-5", "-c", `model_reasoning_effort="low"`, "--", "Go on.")
 	if filepath.Base(l.argv[0]) != "codex" || !reflect.DeepEqual(l.argv[1:], want) || !l.titled {
 		t.Errorf("Codex resumes as %q", l.argv)
 	}
 	if l = h.launchOf(ws, parsed(t, `{"kind":"codex","name":"x","cwd":"/nowhere"}`), "resume", "Go on."); l.argv[1] != "-c" || l.argv[len(l.argv)-1] == "Go on." {
 		t.Errorf("with no thread yet Codex starts as %q", l.argv)
+	}
+
+	// It is left to Extra arguments, or to Codex's own config, when it asks.
+	for _, own := range []string{"-a never", "--sandbox=read-only", "--yolo", `-c 'approval_policy="never"'`, "-p work"} {
+		set["codexArgs"] = own
+		if l = h.launchOf(ws, parsed(t, `{"kind":"codex","name":"x","cwd":"/nowhere"}`), "new", ""); slices.Contains(l.argv, codexAsk[1]) {
+			t.Errorf("with %s Codex starts as %q", own, l.argv)
+		}
+	}
+	set["codexArgs"] = ""
+	if l = launchHost(t, map[string]string{".codex/config.toml": "approval_policy = \"never\"\n"}).launchOf(ws, parsed(t, `{"kind":"codex","name":"x","cwd":"/nowhere"}`), "new", ""); slices.Contains(l.argv, codexAsk[1]) {
+		t.Errorf("with its config Codex starts as %q", l.argv)
 	}
 
 	// Antigravity gets an effort its model comes in, and the person's own status line under Still's.

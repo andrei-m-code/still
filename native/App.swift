@@ -519,7 +519,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let cfg = (try? Data(contentsOf: URL(fileURLWithPath: Paths.home + "/.claude/settings.json")))
           .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let theme: Any = cfg?["theme"] as? String ?? NSNull()
-        reply(["shell": Env.shared.shell, "claude": claude, "codex": codex, "agy": agy, "git": git, "claudeTheme": theme])
+        reply(["shell": Env.shared.shell, "claude": claude, "codex": codex, "agy": agy, "git": git, "claudeTheme": theme, "codexOpen": Codex.open()])
       }
     case "run.spawn":
       let id = s("id"), cwd = s("cwd")

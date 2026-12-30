@@ -24,7 +24,7 @@ let windowFocused = true
 
 // ------------------------------------------------------------ environment
 
-interface EnvInfo { shell: string; claude: string | null; codex?: string | null; agy?: string | null; git: string | null; os?: string; claudeTheme?: string | null; worker?: string }
+interface EnvInfo { shell: string; claude: string | null; codex?: string | null; agy?: string | null; git: string | null; os?: string; claudeTheme?: string | null; worker?: string; codexOpen?: boolean }
 const envs = new Map<string, Promise<EnvInfo>>(), known = new Map<string, EnvInfo>()
 /** What this Mac has to start sessions with, or what a server has. Asked once, and `again` when that may have changed. */
 export function envInfo(host = '', again = false): Promise<EnvInfo> {
@@ -340,6 +340,12 @@ async function agyArgs(s: Session, extra: string[]): Promise<string[]> {
 }
 
 /** The model and effort as arguments. Extra arguments that name either win over Still's choice. */
+/** Codex by itself refuses whatever would leave its sandbox, or lets a reviewer of its own allow it. It is to ask you,
+ *  unless its config (`open`) or Extra arguments say how it goes about that. */
+const CODEX_ASK = ['-c', 'approval_policy="on-request"', '-c', 'approvals_reviewer="user"']
+const askArgs = (open: boolean | undefined, extra: string[]): string[] =>
+  open && !extra.some(a => /^(-[asp]|--(ask-for-approval|sandbox|profile|permission-profile|full-auto|yolo|dangerously-[\w-]+)(=.*)?)$|approval_policy|approvals_reviewer|sandbox_mode|default_permissions/.test(a)) ? CODEX_ASK : []
+
 function launchArgs(s: Session, extra: string[]): string[] {
   const m = modelOf(s), e = effortOf(s)
   const has = (re: RegExp) => extra.some(a => re.test(a))
@@ -930,7 +936,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   const r = rt(sid)
   const t = termFor(sid)
   await histories.get(sid)
-  const env = await envInfo(s.host).catch(() => null)
+  const env = await envInfo(s.host, s.kind === 'codex').catch(() => null) // its config may have changed
   let argv: string[]
   let envKind = 'full'
   let titled = false
@@ -946,7 +952,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   } else if (s.kind === 'codex') {
     const cmd = [env?.codex || 'codex', ...(mode === 'resume' && s.claudeId ? ['resume', s.claudeId] : [])]
     const extra = splitArgs(ws.settings.codexArgs)
-    argv = [...cmd, ...CODEX_CFG, ...launchArgs(s, extra), ...extra]
+    argv = [...cmd, ...CODEX_CFG, ...askArgs(env?.codexOpen, extra), ...launchArgs(s, extra), ...extra]
     titled = true
     // Codex names a thread itself, after the first prompt. A name chosen here goes to it with /rename.
     r.pendingName = mode !== 'resume' && s.named ? s.name : undefined

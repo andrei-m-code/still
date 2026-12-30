@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/andrei-m-code/still/shared/runs"
 )
 
 // launching is what a session's program is started as.
@@ -27,6 +29,8 @@ var codexCfg = []string{
 }
 
 var (
+	// Codex is to ask before it leaves its sandbox (`askArgs` in the page).
+	codexAsk  = []string{"-c", `approval_policy="on-request"`, "-c", `approvals_reviewer="user"`}
 	argWord   = regexp.MustCompile(`"([^"]*)"|'([^']*)'|(\S+)`)
 	efforts   = []string{"none", "low", "medium", "high", "xhigh", "max"}
 	effortEnd = regexp.MustCompile(`^(.+)-(none|low|medium|high|xhigh|max)$`)
@@ -289,7 +293,11 @@ func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 			l.argv = append(l.argv, "resume", id)
 		}
 		extra := splitArgs(text(set["codexArgs"]))
-		l.argv = slices.Concat(l.argv, codexCfg, launchArgs(set, s, extra), extra)
+		ask := codexAsk
+		if !runs.CodexOpen(h.codexHome()) || argNamed(extra, `^(-[asp]|--(ask-for-approval|sandbox|profile|permission-profile|full-auto|yolo|dangerously-[\w-]+)(=.*)?)$|approval_policy|approvals_reviewer|sandbox_mode|default_permissions`) {
+			ask = nil
+		}
+		l.argv = slices.Concat(l.argv, codexCfg, ask, launchArgs(set, s, extra), extra)
 		l.titled = true
 	case "agy":
 		own := h.agyStatusLine()

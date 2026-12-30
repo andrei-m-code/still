@@ -793,6 +793,13 @@ enum Codex {
     }
   }
 
+  /// Whether its config leaves open when it asks before it leaves its sandbox (`CodexOpen` in shared/runs).
+  static func open() -> Bool {
+    let path = "\(home)/config.toml"
+    guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return !FileManager.default.fileExists(atPath: path) }
+    return text.range(of: #"(?m)^[ \t]*\[?[ \t]*"?(approval_policy|approvals_reviewer|sandbox_mode|default_permissions|profile)"?[ \t]*[.=\]]"#, options: .regularExpression) == nil
+  }
+
   /// The model and effort Codex uses when it's given none: the top of its config.toml.
   static func defaults() -> Any {
     var out: [String: String] = [:]

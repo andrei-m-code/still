@@ -351,7 +351,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
       launch('codex', 'Codex', { model: () => st.codexModel ?? '', effort: () => st.codexEffort ?? '', args: () => st.codexArgs },
         { model: v => (st.codexModel = v), effort: v => (st.codexEffort = v), args: v => (st.codexArgs = v) },
         tr('How hard Codex thinks. The levels depend on the model.'), '--search'),
-      note(tr('These apply to sessions started afterwards. Still follows Codex through its terminal title and notifications, set for each session; your Codex configuration isn’t changed.'))),
+      note(tr('These apply to sessions started afterwards. Still follows Codex through its terminal title and notifications, set for each session, and has it ask you before it leaves its sandbox, unless you’ve set that yourself; your Codex configuration isn’t changed.'))),
     agy: () => h('div', null,
       launch('agy', 'Antigravity', { model: () => st.agyModel ?? '', effort: () => st.agyEffort ?? '', args: () => st.agyArgs },
         { model: v => (st.agyModel = v), effort: v => (st.agyEffort = v), args: v => (st.agyArgs = v) },
