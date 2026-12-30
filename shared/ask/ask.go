@@ -199,8 +199,8 @@ func Models(home string) []Model {
 
 // Model is one of them, with the efforts it takes and the one it takes unasked.
 type Model struct {
+	Effort  string   `json:"effort"`
+	Efforts []string `json:"efforts"`
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
-	Efforts []string `json:"efforts"`
-	Effort  string   `json:"effort"`
 }
