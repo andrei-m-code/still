@@ -1,7 +1,8 @@
 name: go
 
 # The Go the Windows app is built from, and the worker every session runs in. Still Cloud's server is built from
-# both and runs on Linux, so they are built and tested there and on macOS on every change to either.
+# both and runs on Linux, so they are built and tested there on every change to either. On macOS they are tested on the
+# Mac a push comes from (make go-test).
 on:
   push:
     branches: [main]
@@ -10,12 +11,15 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces the run of an older one, and a test that hangs is stopped.
+concurrency:
+  group: go-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
