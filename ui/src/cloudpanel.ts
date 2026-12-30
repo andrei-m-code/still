@@ -13,7 +13,7 @@ import { tr } from './words'
 
 /** What Still Cloud offers someone who has no account yet, as it says itself: how long it is free ('7 days') and what
  *  a computer costs then ('$2 a month'). Neither is written here, so a change there needs no new version of Still. */
-let terms: { trial?: string; price?: string } = {}
+let terms: { trial?: string; price?: string; free?: boolean } = {}
 async function learnTerms(): Promise<void> {
   const t = await rpc<typeof terms>('cloud.offer', { url: cloudNow().url || CLOUD }).catch(() => undefined)
   if (!t || JSON.stringify(t) === JSON.stringify(terms)) return
@@ -123,12 +123,12 @@ function offer(): HTMLElement[] {
   if (cloudNow().down) return [h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud')), h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.')), foot()]
   if (signing === 'browser') return waiting()
   if (signing) return [h('div', { class: 'cl-title' }, h('b', null, tr('Sign in to Still Cloud')), h('span', null, tr('The computers linked to your account show here, with their projects and sessions.'))), form()]
-  const start = button(tr('Start Free Trial'), web('/signup'), true)
+  const start = button(terms.free ? tr('Create Account') : tr('Start Free Trial'), web('/signup'), true)
   const have = button(tr('Sign In'), browser)
   return [
     h('div', { class: 'upop-head' }, h('span', null, tr('Your sessions, anywhere, with anyone')), ibtn('close', tr('Close'), closeCloud)),
     ...howItWorks(),
-    h('div', { class: 'cl-cost' }, h('b', null, terms.trial ? tr('Free for {trial}, no card needed', { trial: hear(terms.trial) }) : tr('Free trial, no card needed')),
+    h('div', { class: 'cl-cost' }, h('b', null, terms.free ? tr('Free for now, no card needed') : terms.trial ? tr('Free for {trial}, no card needed', { trial: hear(terms.trial) }) : tr('Free trial, no card needed')),
       terms.price ? h('small', null, tr('Then {price} for each computer you link.', { price: hear(terms.price) })) : null),
     h('div', { class: 'cl-acts foot' }, start, have),
   ]
@@ -358,7 +358,9 @@ function account(a: CloudAccount): HTMLElement[] {
     { label: tr('How It Works'), checked: telling, run: () => { telling = !telling; fill(true) } },
   ])
   return [
-    h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud'), paid ? null : button(tr('Subscribe…'), web('/account#plan'), stopped(a)), ibtn('more', tr('More'), more)),
+    // Whoever uses it and pays nothing is asked whether they'd give something (the user's wish), when Still Cloud says so.
+    h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud'),
+      a.give ? button(tr('Donate…'), web('/donate')) : paid ? null : button(tr('Subscribe…'), web('/account#plan'), stopped(a)), ibtn('more', tr('More'), more)),
     ...(stopped(a) ? [h('span', { class: 'cl-none warn' }, tr('Subscribe to reach your computers again. Their sessions keep running.'))]
       : here ? [thisOne(here, down)] : [linkThis(a)]),
     ...(others.length ? [h('div', { class: 'cl-list' }, ...others.map(c => otherOne(c, down)))] : []),

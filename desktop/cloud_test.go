@@ -30,6 +30,7 @@ type fakeCloud struct {
 	mu        sync.Mutex
 	tokens    map[string]bool
 	offline   bool   // the computer is off
+	free      bool   // it costs nothing now
 	mark      string // what it calls the list of computers, "" as before it had a name for it
 	old       bool   // its server knows nothing of Still Cloud
 	signouts  int
@@ -58,7 +59,14 @@ func (f *fakeCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	account := map[string]any{"id": "a1", "name": "Ann", "email": "ann@example.com", "standing": "trial", "may": true, "left": 3}
 	switch r.Method + " " + r.URL.Path {
 	case "GET /app/offer":
-		say(http.StatusOK, map[string]string{"trial": "7 days", "price": "$2 a month"})
+		f.mu.Lock()
+		free := f.free
+		f.mu.Unlock()
+		if free {
+			say(http.StatusOK, map[string]any{"free": true, "trial": "", "price": ""})
+			return
+		}
+		say(http.StatusOK, map[string]string{"trial": "7 days", "price": "$2 a month"}) // as one from before it said free
 	case "POST /app/signin":
 		var in struct{ Email, Password, Device string }
 		json.NewDecoder(r.Body).Decode(&in)
@@ -241,8 +249,14 @@ func TestStillCloud(t *testing.T) {
 	refused(c, fakeComputer, "connect.open", map[string]any{"cloud": true}, "Sign in to Still Cloud first")
 
 	// What it offers is said to anyone.
-	if got := must(c, "", "cloud.offer", map[string]any{"url": web.URL}); got["trial"] != "7 days" || got["price"] != "$2 a month" {
+	if got := must(c, "", "cloud.offer", map[string]any{"url": web.URL}); got["trial"] != "7 days" || got["price"] != "$2 a month" || got["free"] != false {
 		t.Fatalf("the offer is %v", got)
+	}
+	fake.mu.Lock()
+	fake.free = true
+	fake.mu.Unlock()
+	if got := must(c, "", "cloud.offer", map[string]any{"url": web.URL}); got["free"] != true || got["trial"] != "" || got["price"] != "" {
+		t.Fatalf("the offer while it is free is %v", got)
 	}
 	refused(c, "", "cloud.offer", map[string]any{"url": "http://example.com"}, "starts with https://")
 

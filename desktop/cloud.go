@@ -140,9 +140,11 @@ func (c *connector) cloudOffer(raw json.RawMessage) (any, error) {
 		return nil, errCloudAway
 	}
 	var trial, price string
+	var free bool
 	_ = json.Unmarshal(out["trial"], &trial)
 	_ = json.Unmarshal(out["price"], &price)
-	return map[string]any{"trial": trial, "price": price}, nil
+	_ = json.Unmarshal(out["free"], &free)
+	return map[string]any{"trial": trial, "price": price, "free": free}, nil
 }
 
 // enter takes what proves who someone is to Still Cloud, and keeps the token it gives.

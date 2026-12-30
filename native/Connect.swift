@@ -170,7 +170,7 @@ final class Connect {
     guard let u = Connect.cloudURL(url) else { fail("Still Cloud’s address starts with https://"); return }
     ask((u, nil), "app/offer") { res in
       guard let (code, o) = res, code == 200 else { fail("Still Cloud can’t be reached."); return }
-      reply(["trial": o["trial"] as? String ?? "", "price": o["price"] as? String ?? ""])
+      reply(["trial": o["trial"] as? String ?? "", "price": o["price"] as? String ?? "", "free": o["free"] as? Bool ?? false])
     }
   }
 

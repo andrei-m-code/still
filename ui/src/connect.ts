@@ -374,7 +374,7 @@ export async function invite(host: string): Promise<void> {
 /** Still Cloud's own address. */
 export const CLOUD = 'https://stilldesk.dev'
 
-export interface CloudAccount { id: string; name: string; email: string; standing: string; may: boolean; left: string; price?: string }
+export interface CloudAccount { id: string; name: string; email: string; standing: string; may: boolean; left: string; price?: string; /** A donation is asked for: it pays nothing. */ give?: boolean }
 /** Someone who was invited to a computer: `in` once they accepted, `late` when they didn't in time. */
 export interface Guest { id: string; email: string; name?: string; in?: boolean; late?: boolean; paused?: boolean }
 export interface CloudComputer { id: string; name: string; os?: string; online: boolean; summary: string; people?: Guest[]; /** Somebody else's, who invited you to it. */ guest?: boolean }
