@@ -376,7 +376,7 @@ export async function invite(host: string): Promise<void> {
 /** Still Cloud's own address. */
 export const CLOUD = 'https://stilldesk.dev'
 
-export interface CloudAccount { id: string; name: string; email: string; standing: string; may: boolean; left: string; price?: string; /** A donation is asked for: it pays nothing. */ give?: boolean; /** A mark of their picture, which changes with it. */ picture?: string }
+export interface CloudAccount { id: string; name: string; email: string; standing: string; may: boolean; left: string; price?: string; /** It pays nothing, and may be asked for support. */ give?: boolean; /** A mark of their picture, which changes with it. */ picture?: string }
 /** Somebody lets you in to a computer of theirs, once you accept. */
 export interface CloudInvite { id: string; owner: string; name: string }
 /** Someone who was invited to a computer: `in` once they accepted, `late` when they didn't in time. */
@@ -588,8 +588,8 @@ export function whyAway(host: string): string {
   return c && !c.online && hear(c.summary) || tr('Waiting for the server…')
 }
 
-const STANDING: Record<string, Constant> = { active: 'Subscribed', past_due: 'Payment failed', comp: 'Free', ended: 'Trial ended', canceled: 'Canceled', suspended: 'Suspended' }
-/** An account's plan, in a word or two. */
+const STANDING: Record<string, Constant> = { active: 'Subscribed', past_due: 'Payment failed', ended: 'Trial ended', canceled: 'Canceled', suspended: 'Suspended' }
+/** An account's plan, in a word or two. One that pays nothing has none (the user's choice), and nothing is said of it. */
 export const cloudPlan = (a: CloudAccount): string => a.standing === 'trial' ? tr('Trial · {left}', { left: hear(a.left) }) : STANDING[a.standing] ? tr(STANDING[a.standing]) : ''
 
 /** Lets a computer's connection go, and leaves the computer among the servers. */

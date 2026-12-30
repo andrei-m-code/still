@@ -38,13 +38,26 @@ async function fetched(): Promise<boolean> {
   return new Promise(done => next.addEventListener('statechange', () => { if (next.state !== 'installing') done(next.state !== 'redundant') }))
 }
 
+let coming: Promise<void> | undefined
 /** Hears which build the service has. Resolves once a newer one is here, or can't be had for now. */
-export async function heard(theirs: string | undefined): Promise<void> {
-  if (!theirs || theirs === BUILD || theirs === wanted || Date.now() < after) return
+export function heard(theirs: string | undefined): Promise<void> {
+  if (!theirs || theirs === BUILD || Date.now() < after) return Promise.resolve()
+  if (theirs === wanted) return coming ?? Promise.resolve()
   wanted = theirs
   here = false
-  if (await fetched()) here = wanted === theirs
-  else { wanted = ''; after = Date.now() + 60_000 }
+  return coming = fetched().then(ok => {
+    if (wanted !== theirs) return
+    if (ok) here = true
+    else { wanted = ''; after = Date.now() + 60_000 }
+  })
+}
+
+/** Somebody asks whether there is a newer build: fetched at once, however lately that failed. */
+export async function asked(theirs: string | undefined): Promise<boolean> {
+  after = 0
+  await heard(theirs)
+  if (theirs && theirs !== BUILD && !here) throw new Error('Still Cloud can’t be reached.')
+  return here
 }
 
 const TRIED = 'still.build'

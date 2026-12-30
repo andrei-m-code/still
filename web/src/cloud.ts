@@ -4,7 +4,7 @@
 
 import { badge, boot, deviceName, dropWorkspace, type Env, frame, kept, languages, leave, local, outgoing, splash, workspace, wsKey } from './browser'
 import { deviceKey, forgetKey } from './device'
-import { heard, keep, opened } from './fresh'
+import { asked, heard, keep, opened, startOver } from './fresh'
 import { closeGate, el, gate } from './gate'
 import { Link, type Listener } from './link'
 import { speak } from '../../ui/src/lang'
@@ -153,6 +153,13 @@ async function answer(m: string, a: any): Promise<unknown> {
       if (!res.ok) throw new Error('Still Cloud can’t be reached.')
       return res.json()
     }
+    // A build has no version to name: it is newer than this page's, and here, or there is none.
+    case 'update.check': {
+      const now = await listing()
+      if (!now) throw new Error('Still Cloud can’t be reached.')
+      return await asked(now.build) ? { version: '' } : null
+    }
+    case 'update.install': if (!await startOver()) leave(); return true
     case 'cloud.contacts': return cloudRequest(a.email ? 'contacts/remove' : 'contacts', a.email ? { email: a.email } : undefined)
     case 'cloud.unlink': {
       const result = await cloudRequest(`computers/${encodeURIComponent(a.id)}/remove`, {})
@@ -307,7 +314,7 @@ async function start(): Promise<void> {
   const there = new Set(saved.projects.map((x: any) => x.id))
   for (const of of [saved.canvases ?? {}, saved.sessions ?? {}]) for (const [id, x] of Object.entries<any>(of)) if (x.project && !there.has(x.project)) delete of[id]
   started = true
-  await boot(saved, env, up?.version ?? '', answer, send)
+  await boot(saved, env, answer, send)
   keep()
 
   // Back at the page: whatever couldn't be reached is tried now. A phone that slept has lost what it had open, often

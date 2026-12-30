@@ -17,7 +17,6 @@ import { type View, cv, invalidate, local, save, sess, ws } from './store'
 import { terms } from './term'
 import { exportProjects, importProjects } from './transfer'
 import { prompt } from './ui'
-import { checkUpdates } from './update'
 import { rpc } from './bridge'
 import { tr } from './words'
 
@@ -50,7 +49,7 @@ export function runCommand(id: string): void {
     case 'exportProjects': exportProjects(); break
     case 'importProjects': void importProjects(); break
     case 'about': openAbout(); break
-    case 'checkUpdates': void checkUpdates(); break
+    case 'checkUpdates': openAbout(true); break
     case 'toggleAwake': setAwake(!ws.settings.awake); break
     case 'modeSessions': setMode('sessions'); break
     case 'modeFiles': setMode('files'); break

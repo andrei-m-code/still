@@ -242,7 +242,7 @@ async function run(): Promise<void> {
   const saved = workspace(workspaceKey())
   saved.hosts = { [pin]: { ...saved.hosts?.[pin], ...describe(), off: undefined } }
   started = true
-  await boot(saved, env, link.hello.version, answer, send)
+  await boot(saved, env, answer, send)
   addEventListener('focus', wake)
   addEventListener('online', wake)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })

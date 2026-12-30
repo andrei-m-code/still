@@ -1,6 +1,6 @@
 // Still Cloud in the sidebar: a small panel under Open Workspace and the one it opens. Signed out, that one says what
-// Still Cloud is, what it costs and what for, and signs in. Signed in, it has the account and its plan, and nothing
-// about computers. In a browser on Still Cloud (web/src/cloud.ts) somebody always is signed in.
+// Still Cloud is, what it costs and what for, and signs in. Signed in, it has who that is, the way to the account, a word
+// of thanks with a way to support Still, and which version this is, and nothing about computers. In a browser on Still Cloud (web/src/cloud.ts) somebody always is signed in.
 // What there is of a computer is in a card at its row in the Sessions list, and nowhere else (the user's wish: what is
 // managed is managed where it is): linking and unlinking it, what is shared from it, and with whom.
 
@@ -10,7 +10,7 @@ import { addProjectHere } from './admin'
 import { boot, rpc } from './bridge'
 import { managing, says } from './computers'
 import { CLOUD, type CloudAccount, type CloudComputer, type Guest, cloudBrowser, cloudCallOff, cloudHere, cloudMine, cloudNow, cloudPlan, cloudShared, cloudSignIn, cloudSignOut, deviceSays, deviceState, hereName, invite, isOnline, linkHere, pauseGuest, pauseProject, removeComputer, removeGuest, renameComputer, renameHere, setServer, shareHere, shareThis, stopSharing, unlinkHere } from './connect'
-import { bubble } from './faces'
+import { bubble, face } from './faces'
 import { showSidebar, sidebarShows } from './fit'
 import { button, field } from './form'
 import { hear } from './lang'
@@ -18,6 +18,7 @@ import { openSettings } from './settings'
 import { setMode } from './sidebar'
 import { type Project, afterRender, invalidate, reachedTwice, isAdmin, save, setShown, shown, ws } from './store'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, setKids, toast } from './ui'
+import { versionLine, versionShown } from './update'
 import { tr } from './words'
 
 /** What Still Cloud offers someone who has no account yet, as it says itself: how long it is free ('7 days') and what
@@ -44,6 +45,8 @@ let tries = 0
 let signing: 'browser' | 'password' | '' = ''
 /** An account's panel has how Still Cloud works under it. Signed out, that is always there. */
 let telling = false
+/** This browser can put Still among the computer's apps. */
+let installs = false
 
 /** The line itself, which the sidebar puts under its foot. */
 export function cloudLine(): HTMLElement {
@@ -59,9 +62,12 @@ export function cloudLine(): HTMLElement {
 /** An account that can't reach its computers until something is paid. */
 const stopped = (a: CloudAccount): boolean => !a.may
 
-/** The account's face: its initials, or in a browser the picture it has at Still Cloud. */
-const you = (a: CloudAccount): HTMLElement => boot.web ? h('img', { class: 'face big pic', src: `/account/picture?v=${encodeURIComponent(a.picture ?? '')}`, alt: '' })
-  : bubble(a.name || a.email, a.id, undefined, '', 'big')
+/** The account's face: the picture it has at Still Cloud, or in an app the one that its computers show of you. */
+const you = (a: CloudAccount, cls = 'big'): HTMLElement => {
+  if (boot.web) return h('img', { class: `face ${cls} pic`, src: `/account/picture?v=${encodeURIComponent(a.picture ?? '')}`, alt: '' })
+  const at = Object.values(ws.hosts ?? {}).filter(x => x.cloud && x.people?.[x.person]), x = at.find(x => x.people![x.person].avatar) ?? at[0]
+  return x ? face(x.id, x.person, '', cls) : bubble(a.name || a.email, a.id, undefined, '', cls)
+}
 
 /** Somebody lets you in to a computer of theirs. The apps leave this to the account page. */
 const asks = (): HTMLElement[] => !boot.web ? [] : cloudNow().invites.map(x => h('div', { class: 'cl-ask', 'data-is': x.id },
@@ -82,7 +88,7 @@ export function renderCloud(): void {
     h('button', { class: 'cl-main', 'aria-haspopup': 'dialog' },
       a ? you(a) : icon('cloud'),
       h('span', { class: 'cl-text' }, h('b', null, a ? a.name || a.email : 'Still Cloud'),
-        h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? `Still Cloud · ${cloudPlan(a)}` : lost ? tr('Offline') : tr('Work anywhere, with anyone')))),
+        h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? ['Still Cloud', cloudPlan(a)].filter(Boolean).join(' · ') : lost ? tr('Offline') : tr('Work anywhere, with anyone')))),
     a || lost ? null : h('div', { class: 'cl-ways' }, h('button', { class: 'cl-way', 'aria-haspopup': 'dialog' }, icon('info'), tr('How It Works')), h('button', { class: 'cl-way in', onclick: (e: Event) => { e.stopPropagation(); showCloud(); browser() } }, tr('Sign In'))))])
   if (!pop || about !== null) return
   // Whoever has just signed in here links this computer next, which is done at its row.
@@ -138,6 +144,10 @@ function rise(): void {
   if (!cloudNow().account) void learnTerms()
   fill(true)
   document.body.append(pop!)
+  if (about === null && cloudNow().account) {
+    versionShown()
+    if (boot.web) void rpc<string>('web.install').catch(() => '').then(how => { if (installs !== (how === 'ask')) { installs = how === 'ask'; if (about === null) fill(false) } })
+  }
   document.addEventListener('mousedown', outside, true)
   document.addEventListener('keydown', escape, true)
 }
@@ -481,30 +491,27 @@ function guests(c: CloudComputer): HTMLElement[] {
 }
 
 function account(a: CloudAccount): HTMLElement[] {
-  const paid = paying(a)
-  const more = async (e: MouseEvent) => {
-    const at = e.currentTarget as Element, installs = !!boot.web && await rpc<string>('web.install').catch(() => '') === 'ask'
-    void menuAt(at, [
-      { label: tr('Account…'), run: web('/account') },
-      paid && a.standing !== 'comp' && { label: tr('Billing…'), run: web('/account/billing') },
-      { sep: true },
-      installs && { label: tr('Install Still…'), run: () => void rpc('web.install', { go: true }).catch(() => {}) },
-      { label: tr('How It Works'), checked: telling, run: () => { telling = !telling; fill(true) } },
-    ])
-  }
+  const plan = cloudPlan(a) // nothing while it costs nothing: then there are no plans (the user's choice)
   return [
-    // Whoever uses it and pays nothing is asked whether they'd give something (the user's wish), when Still Cloud says so.
-    h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud'),
-      a.give ? button(tr('Donate…'), web('/donate')) : paid ? null : button(tr('Subscribe…'), web('/account#plan'), stopped(a)), ibtn('more', tr('More'), more)),
-    h('div', { class: 'cl-plan' }, h('span', null, tr('Plan~cloud')), h('b', { class: stopped(a) ? 'warn' : '' }, cloudPlan(a))),
+    h('div', { class: 'cl-me' }, you(a, 'huge'), h('b', null, a.name || a.email), a.name ? h('small', { title: a.email }, a.email) : null),
+    plan ? h('div', { class: 'cl-plan' }, h('span', null, tr('Plan~cloud')), h('b', { class: stopped(a) ? 'warn' : '' }, plan),
+      paying(a) ? button(tr('Billing…'), web('/account/billing')) : button(tr('Subscribe…'), web('/account#plan'), stopped(a))) : null,
+    h('button', { class: 'btn cl-open', onclick: web('/account') }, tr('Account'), icon('open')),
+    // Whoever uses it and pays nothing may give something (the user's wish), when Still Cloud says so.
+    a.give ? h('div', { class: 'cl-thanks' }, h('span', null, tr('I hope you enjoy it, Still.. ;)')), h('button', { class: 'btn', onclick: web('/support') }, icon('heart'), tr('Support'))) : null,
     ...(cloudNow().down ? [h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))] : []),
     ...(telling ? howItWorks() : []),
-    foot(a.email),
-  ]
+    versionLine(),
+    foot(true),
+  ].filter(x => x !== null)
 }
 
-/** Who is signed in, and the way out: at the foot of the panel, in sight (the user's wish: as the last item of the
- *  menu nobody found it), and there as well while Still Cloud can't be reached and nothing else of the account shows. */
-function foot(who = ''): HTMLElement {
-  return h('div', { class: 'cl-out' }, h('small', { title: who }, who), h('button', { class: 'cl-link', onclick: () => void cloudSignOut() }, tr('Sign Out')))
+/** The way out, at the foot of the panel, in sight (the user's wish: as the last item of a menu nobody found it), and
+ *  there as well while Still Cloud can't be reached and nothing else of the account shows. */
+function foot(known = false): HTMLElement {
+  const link = (label: string, run: () => void) => h('button', { class: 'cl-link', onclick: run }, label)
+  return h('div', { class: 'cl-out' },
+    known ? link(tr('How It Works'), () => { telling = !telling; fill(true) }) : null,
+    known && installs ? link(tr('Install Still…'), () => void rpc('web.install', { go: true }).catch(() => {})) : null,
+    link(tr('Sign Out'), () => void cloudSignOut()))
 }

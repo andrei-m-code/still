@@ -171,11 +171,25 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-links { display: flex; justify-content: space-between; gap: 8px; }
 .cl-link { color: var(--text2); font-size: 12px; white-space: nowrap; }
 /* The account's email and Sign Out, under a hairline at the foot of the panel. */
-.cl-out { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-top: 1px solid var(--sep); padding-top: 10px; margin-top: 2px; }
-.cl-out small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text3); }
+.cl-out { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; border-top: 1px solid var(--sep); padding-top: 10px; }
+.cl-out > :only-child { margin-left: auto; }
+/* An account: who that is, the way to it, a word of thanks, and which Still this is. */
+.cl-me { display: flex; flex-direction: column; align-items: center; padding: 4px 0 2px; text-align: center; }
+.cl-me .face { margin-bottom: 9px; box-shadow: 0 0 0 1px var(--sep), 0 4px 12px rgba(0, 0, 0, .1); }
+.cl-me b { max-width: 100%; font-size: 15px; font-weight: 650; letter-spacing: -.01em; line-height: 20px; overflow-wrap: anywhere; }
+.cl-me small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-open { height: 30px; justify-content: center; }
+.cl-open svg.i { width: 11px; height: 11px; color: var(--text3); }
+.cl-thanks { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 11px; border-radius: 10px; background: var(--accent-soft); font-size: 12.5px; line-height: 17px; }
+.cl-thanks span { flex: 1; min-width: 0; text-wrap: balance; }
+.cl-thanks .btn { flex: none; padding: 0 9px; gap: 5px; background: var(--bg-raised); box-shadow: 0 0 0 .5px var(--sep-strong), 0 1px 2px rgba(0, 0, 0, .06); }
+.cl-thanks .btn:hover { background: var(--bg-raised); color: var(--accent); }
+.cl-thanks .btn svg.i, .m-thanks .btn svg.i { width: 12px; height: 12px; fill: currentColor; color: var(--danger); }
+.cl-pop > .ver { border-top: 1px solid var(--sep); padding-top: 9px; }
 .cl-link:hover { color: var(--text); text-decoration: underline; }
 .cl-link.info { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); }
 /* How Still Cloud works: the way from the computer to whoever opens its sessions. */
+.cl-pop:not(.one) { width: 324px; max-width: calc(100vw - 16px); }
 .cl-pop.wide { width: 440px; }
 .cl-cost { display: flex; flex-direction: column; gap: 1px; text-align: center; }
 .cl-cost b { font-weight: 600; line-height: 17px; }
@@ -219,12 +233,12 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .cl-rename { flex: 1; min-width: 0; height: 22px; margin: -2px -4px; padding: 0 5px; border: 0; border-radius: 5px; outline: 2px solid var(--accent); background: var(--bg-raised); color: var(--text); font: inherit; font-weight: 550; line-height: 22px; }
 .cl-band { display: flex; flex-direction: column; gap: 2px; padding: 5px 4px; border-top: 1px solid var(--sep); }
 .cl-none.warn, .cl-plan .warn { color: var(--warn); }
-.cl-plan { display: flex; justify-content: space-between; gap: 12px; }
-.cl-plan span { color: var(--text2); }
+.cl-plan { display: flex; align-items: center; gap: 8px; }
+.cl-plan span { flex: 1; color: var(--text2); }
 .cl-plan b { font-weight: 550; }
 /* What a computer's card asks for first: to sign in, to be linked, to be paid for. */
 .cl-band.cl-first { padding: 11px 12px 12px; gap: 10px; }
-.cl-pop .upop-head .btn { height: 23px; font-size: 12px; margin: -3px 0; }
+.cl-plan .btn { height: 23px; font-size: 12px; margin-left: 4px; }
 .cl-shares { display: flex; flex-direction: column; gap: 1px; }
 .cl-this.off .cl-shares, .cl-this.off .cl-guests .face, .cl-this.off .cl-guests .name, .cl-this.off .cl-comp .name { opacity: .5; }
 .cl-hint { padding: 3px 6px; font-size: 11.5px; color: var(--text3); }
@@ -407,12 +421,13 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .row:hover .acts { display: flex; }
 .row:hover .meta.hide-on-hover { display: none; }
 .row .acts .ibtn { width: 22px; height: 22px; }
-/* The X that closes a tile and removes a session: a quiet circle, red under the pointer as a Mac window's. */
-.shut circle { transition: fill .09s; }
+/* The X that closes a tile and removes a session: a soft disc, in the theme's own ink under the pointer. */
 .ibtn.shut:hover, .ibtn.shut:active { background: none; }
-.shut:hover svg circle { fill: #ff5f57; stroke: #ff5f57; }
-.shut:hover svg path { stroke: #5c0a05; }
-.shut:active svg circle { fill: #d9463f; stroke: #d9463f; }
+.shut svg circle { fill: color-mix(in srgb, var(--text) 9%, transparent); stroke: none; transition: fill .12s; }
+.shut svg path { stroke: var(--text2); stroke-linecap: round; transition: stroke .12s; }
+.shut:hover svg circle { fill: var(--text2); }
+.shut:hover svg path { stroke: var(--bg-raised); }
+.shut:active svg circle { fill: var(--text); }
 .row .acts .shut svg, .row .acts .ring svg { width: 15px; height: 15px; }
 /* On the left (Close button in Settings) it stands where the row says what the session is, and nothing moves. */
 .row.x-left > .acts { margin: 0 -4px; }
@@ -1153,19 +1168,33 @@ button.talk-ref:hover { background: var(--press); }
 .invite-pick { flex: 1; min-width: 0; padding: 7px 8px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .invite-contact .ibtn { flex: none; margin-right: 3px; }
 .invite-sheet footer { display: flex; flex: none; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--sep); }
-.sheet.about { width: 360px; top: 15vh; align-items: center; text-align: center; padding: 36px 24px 20px; }
+.sheet.about { width: 340px; top: 14vh; padding: 38px 20px 16px; background: radial-gradient(130% 62% at 50% 0, color-mix(in srgb, var(--accent) 11%, var(--bg-raised)), var(--bg-raised)); }
 .sheet.about:focus { outline: none; }
 .about > .ibtn { position: absolute; top: 10px; right: 10px; }
-.about img { width: 88px; height: 88px; margin-bottom: 10px; -webkit-user-drag: none; }
-.about h2 { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 30px; margin: 0; }
-.about-version { margin-top: 2px; font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; cursor: text; }
-.about p { margin: 14px 0 20px; font-size: 13px; line-height: 19px; color: var(--text2); text-wrap: balance; }
-.about-site { height: 32px; padding: 0 13px 0 16px; border-radius: 8px; font-weight: 590; gap: 8px; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
-.about-site svg.i { width: 12px; height: 12px; opacity: .8; }
-.about-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin: 18px 0 20px; }
-.about-link { color: var(--text2); font-size: 12px; white-space: nowrap; }
-.about-link:hover { color: var(--text); text-decoration: underline; }
-.about small { font-size: 11px; line-height: 15px; color: var(--text3); text-wrap: balance; }
+.about-top { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.about-top img { width: 96px; height: 96px; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, .16)); -webkit-user-drag: none; }
+.about-top h2 { margin: 14px 0 0; font-size: 28px; font-weight: 650; letter-spacing: -.03em; line-height: 32px; }
+.about-top p { margin: 5px 0 0; font-size: 13px; line-height: 19px; color: var(--text2); text-wrap: balance; }
+.about-links { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.about-link { min-width: 0; padding: 11px 4px 9px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 500; line-height: 15px; color: var(--text2); background: var(--hover); }
+.about-link span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.about-link svg.i { width: 16px; height: 16px; color: var(--accent); }
+.about-link:hover { background: var(--press); color: var(--text); }
+.about-foot { margin-top: 16px; font-size: 11px; line-height: 15px; text-align: center; color: var(--text3); text-wrap: balance; }
+/* Which version this is, how it stands and a look for a newer one: in About Still and in the account's panel. */
+.ver { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.ver-text { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
+.ver-text b { font-size: 12.5px; font-weight: 550; line-height: 17px; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; cursor: text; }
+.ver-text small { display: flex; align-items: center; gap: 4px; font-size: 11.5px; line-height: 15px; color: var(--text3); }
+.ver-text small svg.i { width: 11px; height: 11px; stroke-width: 2; color: var(--ok); }
+.ver-text small.new { color: var(--accent); }
+.ver-text small.warn { color: var(--warn); }
+.ver .ibtn { flex: none; width: 26px; height: 26px; margin-right: -4px; }
+.ver .ibtn svg.i { width: 14px; height: 14px; }
+.ver .ibtn.busy { opacity: 1; }
+.ver .ibtn.busy svg { animation: upop-spin .8s linear infinite; }
+.ver .btn { flex: none; }
+:is(.about, .m-about) .ver { margin-top: 24px; padding: 9px 12px; border-radius: 10px; background: var(--hover); }
 .sheet.transfer .btn:disabled { opacity: .45; }
 .sheet.transfer .set input[type=checkbox] { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
 .transfer-cmd label { display: flex; align-items: center; gap: 8px; }

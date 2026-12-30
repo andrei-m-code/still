@@ -4,6 +4,9 @@
 
 import { canInstall, install } from './install'
 
+/** The Still this page is of (web/build.mjs). A computer it shows may run another. */
+declare const VERSION: string
+
 const w = window as any
 
 export interface Env { name: string; os: string; home: string; shell: string }
@@ -183,11 +186,11 @@ export function splash(): void {
 const unveil = (): void => document.getElementById('splash')?.remove()
 
 /** Loads the desktop's own page over this one, or the phone's, which stands where an app's native side does. */
-export async function boot(saved: any, env: Env, version: string, rpc: (m: string, a: any) => Promise<unknown>, send: (m: string, a: any) => void): Promise<void> {
+export async function boot(saved: any, env: Env, rpc: (m: string, a: any) => Promise<unknown>, send: (m: string, a: any) => void): Promise<void> {
   const ua = navigator.userAgent
   w.__STILL_BOOT__ = {
     // The cookie decides: the language may have been changed since on Still Cloud's pages.
-    ws: JSON.stringify({ ...saved, settings: { ...saved.settings, language: chosen() } }), home: env.home, worker: '', runs: '', shell: env.shell, version,
+    ws: JSON.stringify({ ...saved, settings: { ...saved.settings, language: chosen() } }), home: env.home, worker: '', runs: '', shell: env.shell, version: VERSION,
     langs: languages(),
     os: phone ? (apple ? 'ios' : 'android') : /Windows/.test(ua) ? 'windows' : /Linux|CrOS|X11/.test(ua) && !/Android/.test(ua) ? 'linux' : '', web: true,
     debug: kept.get('still.debug') === '1', // for driving the page in a test

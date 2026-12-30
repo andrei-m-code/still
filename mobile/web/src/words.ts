@@ -46,7 +46,6 @@ const table = {
   'Text size': ['Tamaño del texto', 'Taille du texte', '文字大小', 'Размер текста'],
   'Smaller text': ['Texto más pequeño', 'Texte plus petit', '缩小文字', 'Текст мельче'],
   'Larger text': ['Texto más grande', 'Texte plus grand', '放大文字', 'Текст крупнее'],
-  'Still {version}': ['Still {version}', 'Still {version}', 'Still {version}', 'Still {version}'],
   'You, on your other phone': ['Tú, en tu otro teléfono', 'Vous, sur votre autre téléphone', '你，在另一部手机上', 'Вы, с другого телефона'],
   'You, on your computer': ['Tú, en tu equipo', 'Vous, sur votre ordinateur', '你，在电脑上', 'Вы, с компьютера'],
   'Ended {ago}': ['Terminada {ago}', 'Terminée {ago}', '{ago}结束', 'Завершено {ago}'],

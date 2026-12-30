@@ -21,6 +21,7 @@ mkdirSync(dist, { recursive: true })
 
 if (!existsSync(join(root, 'node_modules', 'esbuild'))) execSync('npm ci --no-audit --no-fund', { cwd: root, stdio: 'inherit' })
 const esbuild = createRequire(join(root, 'package.json'))('esbuild')
+const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 
 // Built aside first: a build that fails leaves the last one in place.
 const next = mkdtempSync(join(root, 'build', 'web-'))
@@ -30,7 +31,7 @@ try {
     esbuild.buildSync({
       entryPoints: [join(root, entry)], bundle: true, minify: true, format: 'iife', target: ['chrome111', 'firefox115', 'safari16.4'],
       charset: 'utf8', legalComments: 'none', logLevel: 'warning', outfile: join(next, out),
-      define: { BUILD: '"@BUILD@"', FILES: '__FILES__' },
+      define: { BUILD: '"@BUILD@"', FILES: '__FILES__', VERSION: JSON.stringify(version) },
     })
   }
   for (const f of ['web/index.html', 'web/cloud.html', 'web/web.css', 'web/cloud.css', 'ui/style.css', 'node_modules/@xterm/xterm/css/xterm.css', 'desktop/web/shim.js', 'desktop/web/platform.css', 'docs/icon.png',

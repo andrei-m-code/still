@@ -126,6 +126,9 @@ const paths: Record<string, string> = {
   warn: 'M8 2.25 14.25 13.25H1.75zM8 6.5v3.25M8 11.4h.01',
   lock: 'M4 7.25h8v6H4zM5.75 7.25v-2a2.25 2.25 0 0 1 4.5 0v2',
   gift: 'M2.25 5.75h11.5v2.5H2.25zM3.25 8.25v5.25h9.5V8.25M8 5.75v7.75M8 5.75C6.3 5.75 5 4.9 5 3.85c0-.8.6-1.35 1.35-1.35C7.5 2.5 8 4 8 5.75Zm0 0c1.7 0 3-.85 3-1.9 0-.8-.6-1.35-1.35-1.35C8.5 2.5 8 4 8 5.75Z',
+  code: 'M5.25 4.5 1.75 8l3.5 3.5M10.75 4.5l3.5 3.5-3.5 3.5M9.25 3l-2.5 10',
+  heart: 'M8 13.4 3 8.5a3.1 3.1 0 0 1 0-4.4 3.1 3.1 0 0 1 4.4 0l.6.6.6-.6a3.1 3.1 0 0 1 4.4 0 3.1 3.1 0 0 1 0 4.4Z',
+  globe: 'M14.25 8a6.25 6.25 0 1 1-12.5 0 6.25 6.25 0 0 1 12.5 0ZM1.75 8h12.5M8 1.75c1.8 1.7 2.7 3.8 2.7 6.25S9.8 12.55 8 14.25C6.2 12.55 5.3 10.45 5.3 8S6.2 3.45 8 1.75Z',
 }
 
 // Claude's own mark, in its own color, wherever Claude appears.
@@ -197,10 +200,10 @@ export function ibtn(name: string, title: string, onclick: (e: MouseEvent) => vo
 }
 
 /** The circled X that closes a tile and removes a session, drawn as the ring that counts a removal down, which takes
- *  its place. Under the pointer it fills with the red of a Mac window's close button. */
+ *  its place. A soft disc, which fills with the theme's own ink under the pointer. */
 export function xbtn(title: string, onclick: (e: MouseEvent) => void): HTMLButtonElement {
   const b = ibtn('close', title, onclick, 'shut')
-  b.innerHTML = '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M6.1 6.1l3.8 3.8M9.9 6.1l-3.8 3.8"/></svg>'
+  b.innerHTML = '<svg viewBox="0 0 16 16" class="i" aria-hidden="true"><circle cx="8" cy="8" r="7"/><path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6"/></svg>'
   return b
 }
 

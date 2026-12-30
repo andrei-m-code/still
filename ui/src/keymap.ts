@@ -66,7 +66,7 @@ const EVERY: Named[] = [
 const ALL = EVERY.filter(c => TALK || c.id !== 'toggleTalk')
 
 /** What there is nothing to do for in a browser, which has no computer of its own behind it. */
-const NOT_IN_A_BROWSER = ['toggleAwake', 'exportProjects', 'importProjects', 'openInEditor', 'checkUpdates']
+const NOT_IN_A_BROWSER = ['toggleAwake', 'exportProjects', 'importProjects', 'openInEditor']
 const all: Named[] = !boot.web ? ALL
   : ALL.filter(c => !NOT_IN_A_BROWSER.includes(c.id))
 /** Named in the language of the moment, whenever they are read. */

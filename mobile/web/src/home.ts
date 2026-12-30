@@ -1,6 +1,7 @@
 // The first screen, which is the desktop's sidebar at a phone's size (what needs you, then each project over its
 // sessions), signing in to Still Cloud, joining a server by link, and settings.
 
+import { aboutStill } from '../../../ui/src/about'
 import { settle } from '../../../ui/src/actions'
 import { boot, rpc, send } from '../../../ui/src/bridge'
 import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, isOnline, isSynced, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
@@ -8,6 +9,7 @@ import { LANGS, type Lang, speak } from '../../../ui/src/lang'
 import { type Host, type Project, attention, invalidate, isAgent, proj, save, sess, ws } from '../../../ui/src/store'
 import { terms } from '../../../ui/src/term'
 import { h, icon, popup, setKids } from '../../../ui/src/ui'
+import { versionShown } from '../../../ui/src/update'
 import { computerScreen, mayOpen, openWorkspace } from './computer'
 import { refreshLook, usageFoot } from './look'
 import { followGlances } from './glance'
@@ -245,7 +247,7 @@ export function settingsScreen(): Screen {
   } }, icon(name))
   const draw = () => {
     const hosts = Object.values(ws.hosts ?? {}).sort((a, b) => a.name.localeCompare(b.name))
-    const now = cloudNow(), a = now.account
+    const now = cloudNow(), a = now.account, me = hosts.find(x => x.cloud && x.people?.[x.person])
     setKids(head, [bar(web ? tr('Account and settings') : tr('Settings'), '')])
     const own = web && !a ? hosts[0] : undefined // a server's own page: the login is there
     setKids(list, [
@@ -253,16 +255,14 @@ export function settingsScreen(): Screen {
       own ? h('div', { class: 'm-card m-set', 'data-id': 'own' },
         h('div', { class: 'm-row plain m-you' }, face(own.id, own.person, 'big', true), h('span', { class: 'm-text' }, h('b', null, own.people?.[own.person]?.name || own.name), h('small', null, own.name))),
         h('button', { class: 'm-row danger', onclick: () => void rpc('web.signout').catch(() => {}) }, h('span', { class: 'm-text' }, h('b', null, tr('Sign Out')))))
-      : a && web ? h('div', { class: 'm-card m-set', 'data-id': 'cloud:' + a.id },
-        h('div', { class: 'm-row plain m-you' }, picture(), h('span', { class: 'm-text' }, h('b', null, a.name || a.email), h('small', null, [a.name ? a.email : '', cloudPlan(a)].filter(Boolean).join(' · ')))),
-        h('button', { class: 'm-row', onclick: () => void rpc('open.url', { url: `${now.url}/account` }) }, h('span', { class: 'm-text' }, h('b', null, a.standing === 'comp' ? tr('Account') : tr('Account and Billing'))), icon('chev')),
-        h('button', { class: 'm-row danger', onclick: () => void cloudSignOut() }, h('span', { class: 'm-text' }, h('b', null, tr('Sign Out…')))))
       : a ? h('div', { class: 'm-card m-set', 'data-id': 'cloud:' + a.id },
-        h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, a.email), h('small', null, [a.name, cloudPlan(a)].filter(Boolean).join(' · ')))),
-        h('button', { class: 'm-row', onclick: () => void rpc('open.url', { url: `${now.url}/account` }) }, h('span', { class: 'm-text' }, h('b', null, tr('Account'))), icon('chev')),
+        h('div', { class: 'm-row plain m-you' }, web ? picture() : me ? face(me.id, me.person, 'big', true) : null, h('span', { class: 'm-text' }, h('b', null, a.name || a.email), h('small', null, [a.name ? a.email : '', cloudPlan(a)].filter(Boolean).join(' · ')))),
+        h('button', { class: 'm-row', onclick: () => void rpc('open.url', { url: `${now.url}/account` }) }, h('span', { class: 'm-text' }, h('b', null, cloudPlan(a) ? tr('Account and Billing') : tr('Account'))), icon('chev')),
         h('button', { class: 'm-row danger', onclick: () => void cloudSignOut() }, h('span', { class: 'm-text' }, h('b', null, tr('Sign Out…')))))
       : h('div', { class: 'm-card m-set', 'data-id': 'cloud' },
         h('button', { class: 'm-row', onclick: () => push(cloudScreen()) }, h('span', { class: 'm-text' }, h('b', null, tr('Sign In')), h('small', null, tr('Your computers, wherever you are.'))), icon('chev'))),
+      // Not in the apps: the stores have rules of their own on payments.
+      web && a?.give ? h('div', { class: 'm-card m-thanks', 'data-id': 'thanks' }, h('span', null, tr('I hope you enjoy it, Still.. ;)')), h('button', { class: 'btn', onclick: () => void rpc('open.url', { url: `${now.url}/support` }) }, icon('heart'), tr('Support'))) : null,
       h('h3', { class: 'm-head' }, tr('Language')),
       h('div', { class: 'm-card m-set', 'data-id': 'language' }, h('button', { class: 'm-row', onclick: () => void popup([
         { label: tr('Auto'), checked: !ws.settings.language, run: () => language(undefined) },
@@ -277,8 +277,16 @@ export function settingsScreen(): Screen {
         h('div', { class: 'm-card m-set', 'data-id': 'page:' + installs },
           installs ? h('button', { class: 'm-row', onclick: () => void installHere() }, h('span', { class: 'm-text' }, h('b', null, tr('Add Still to your Home Screen')), h('small', null, tr('It opens like an app, full screen.'))), icon('chev')) : null,
           h('button', { class: 'm-row', onclick: () => void rpc('web.view', { to: 'desktop' }) }, h('span', { class: 'm-text' }, h('b', null, tr('Desktop Layout')), h('small', null, tr('Panes, shells and processes. Made for a mouse and a keyboard.'))), icon('chev'))),
-      ] : [h('p', { class: 'm-note' }, tr('Still {version}', { version: boot.version }))]),
-    ])
+      ] : []),
+      h('div', { class: 'm-card m-set m-last', 'data-id': 'about' }, h('button', { class: 'm-row', onclick: () => push(aboutScreen()) }, h('span', { class: 'm-text' }, h('b', null, tr('About Still'))), h('span', { class: 'meta' }, boot.version), icon('chev'))),
+    ].filter(x => x !== null))
   }
   return { el, draw, at: 'o', shown: () => void lookInstall() }
+}
+
+/** What the desktop shows in a sheet of its own (ui/src/about.ts). */
+export function aboutScreen(): Screen {
+  const el = screen(bar(tr('About Still'), ''), h('div', { class: 'm-scroll m-about' }, ...aboutStill()))
+  el.classList.add('m-grouped')
+  return { el, draw: () => {}, at: 'a', shown: () => versionShown() }
 }

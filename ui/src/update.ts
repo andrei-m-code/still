@@ -2,15 +2,17 @@
 // Still closes for one by itself, and opens again, once that costs nothing: nothing runs in it, nothing is half
 // written and nobody has touched it for a while. After a day of waiting for that it does so whatever runs, as long as
 // nothing typed is lost and nobody is there. A version that waits asks nothing: once it has come up, a card at the top
-// right says that Still was updated. Only a version that can't go in by itself, or one that was asked for, has a card
-// to restart into it. A card takes no keys and no focus: whoever is typing into a terminal would answer a dialog
-// with their Return.
+// right says that Still was updated. Only a version that can't go in by itself has a card to restart into it. A card
+// takes no keys and no focus: whoever is typing into a terminal would answer a dialog with their Return.
+// Whoever wants to know looks at the line with the version (`versionLine`), in About Still and in the account's panel:
+// it says how that stands, looks again when asked, and restarts into what it found.
 
-import { boot, native, rpc } from './bridge'
+import { boot, mobile, native, rpc } from './bridge'
+import { cloudNow, visited } from './connect'
 import { button } from './form'
-import { visited } from './connect'
+import { hear } from './lang'
 import { atRest, rt, save, ws } from './store'
-import { alert, h, setKids } from './ui'
+import { alert, h, ibtn, icon, setKids } from './ui'
 import { unsaved } from './views'
 import { tr } from './words'
 
@@ -28,6 +30,10 @@ let installing = false
 let waiting = '', since = 0
 /** The version the last restart was for, when it is not what came up: it isn't tried again without being asked. */
 let failed = ''
+/** What the last look came to, for `versionLine`: when it was, what it found (`ready`: here, and checked), and why it
+ *  came to nothing. A browser's newer build has no version of its own. */
+let last = 0, found: { version: string; ready: boolean } | null = null, trouble = ''
+let looking: '' | 'asking' | 'fetching' = ''
 
 /** Whether something is open or typed that a page which starts over would lose. */
 const halfDone = (): boolean => unsaved() || !!document.querySelector('#overlay > *, .upop:not(.update), input.rename')
@@ -40,7 +46,7 @@ export function startUpdates(): void {
   const was = ws.ran
   if (was !== boot.version) { ws.ran = boot.version; save() }
   if (was && boot.version.localeCompare(was, undefined, { numeric: true }) > 0) updated()
-  const look = () => { if (ws.settings.updates !== false && !installing && Date.now() - looked > EVERY) void find().catch(() => {}) }
+  const look = () => { if (ws.settings.updates !== false && !installing && Date.now() - looked > EVERY) void find() }
   setTimeout(look, 5000) // sessions come back first
   setInterval(() => { look(); void slipIn() }, 60e3)
   for (const e of ['keydown', 'pointerdown', 'pointermove', 'wheel']) window.addEventListener(e, () => { touched = Date.now() }, { capture: true, passive: true })
@@ -62,26 +68,60 @@ async function slipIn(): Promise<void> {
   installing = false
 }
 
-/** Fetches a newer version and says so, unless its card was put away and nobody `asked`. Says whether there is one. */
-async function find(asked = false): Promise<boolean> {
+/** Looks for a newer version and fetches it. One that can't go in by itself is said, unless its card was put away or
+ *  somebody `asked`, who is told where they did. */
+async function find(asked = false): Promise<void> {
+  if (looking || installing) return
   looked = Date.now()
-  const r = await rpc<{ version: string } | null>('update.check')
-  if (!r) return false
-  // One that can't be fetched or put in place is offered all the same: pressing the button then says why.
-  const ready = ws.settings.updates !== false && await rpc('update.fetch').then(() => true, () => false)
-  if (ready) since ||= Date.now()
-  waiting = ready && r.version !== failed ? r.version : ''
-  // One that waits goes in at the next restart, whoever restarts, and is said then: there is nothing to ask.
-  if (!installing && (asked || !waiting && r.version !== quiet)) show(r.version, ready)
-  return true
+  looking = 'asking'
+  trouble = ''
+  paint()
+  try {
+    // An answer that is there at once looks like none was looked for.
+    const [r] = await Promise.all([rpc<{ version: string } | null>('update.check'), asked && new Promise(done => setTimeout(done, 700))])
+    last = Date.now()
+    found = null
+    if (!r) return
+    if (boot.web) { found = { version: '', ready: true }; return } // it is here already
+    looking = 'fetching'
+    paint()
+    // One that can't be fetched or put in place is offered all the same: pressing the button then says why.
+    const ready = ws.settings.updates !== false && await rpc('update.fetch').then(() => true, () => false)
+    if (ready) since ||= Date.now()
+    waiting = ready && r.version !== failed ? r.version : ''
+    found = { version: r.version, ready }
+    // One that waits goes in at the next restart, whoever restarts, and is said then: there is nothing to ask.
+    if (!asked && !waiting && r.version !== quiet) show(r.version, ready)
+  } catch (e) { trouble = (e as Error).message } finally { looking = ''; paint() }
 }
 
-/** Check for Updates, from the menu or the palette: it answers whatever it finds. */
-export async function checkUpdates(): Promise<void> {
-  if (installing) return
-  try {
-    if (!await find(true)) void alert(tr('Still is up to date'), tr('You have {version}, the newest version.', { version: boot.version }))
-  } catch (e) { void alert(tr('Couldn’t check for updates'), (e as Error).message) }
+/** Whether a newer Still can be looked for from here: not where a store has it, nor on a server's own page, which is
+ *  as new as the server. */
+const canLook = (): boolean => boot.web ? !!cloudNow().account : !mobile
+
+/** Which Still this is and whether there is a newer one, with a button that looks again. `versionShown` says that it
+ *  has come up. */
+export const versionLine = (): HTMLElement => { const el = h('div', { class: 'ver' }); setKids(el, versionKids()); return el }
+const paint = (): void => { for (const el of document.querySelectorAll<HTMLElement>('.ver')) setKids(el, versionKids()) }
+
+/** Looks by itself for whoever opens a view that says it, unless that was just done or is switched off. */
+export function versionShown(ask = false): void {
+  if (canLook() && (ask || ws.settings.updates !== false && Date.now() - last > 5 * 60e3)) void find(true)
+}
+
+function versionKids(): HTMLElement[] {
+  const stuck = !!found && found.version !== '' && found.version === failed
+  const says = !canLook() ? '' : installing ? tr('Restarting…') : looking === 'fetching' ? tr('Downloading the new version…') : looking ? tr('Checking for updates…')
+    : trouble ? tr('Couldn’t check for updates') : !found ? last ? tr('Up to date') : ''
+      : !found.version ? tr('A new version is ready') : found.ready && !stuck ? tr('Still {version} is ready', { version: found.version }) : tr('Still {version} is available', { version: found.version })
+  const f = found, busy = !!looking || installing
+  const again = ibtn('refresh', tr('Check for Updates'), () => void find(true), busy ? 'busy' : '')
+  again.disabled = busy
+  return [
+    h('span', { class: 'ver-text' }, h('b', null, tr('Version {version}', { version: boot.version })),
+      says ? h('small', { class: trouble && !busy ? 'warn' : f && !busy ? 'new' : '', title: trouble ? hear(trouble) : null, role: 'status' }, !busy && !trouble && !f && last ? icon('check') : null, says) : null),
+    ...(!canLook() ? [] : f && !busy ? [button(stuck ? tr('Open Download Page') : boot.web ? tr('Reload') : f.ready ? tr('Restart Now') : tr('Update and Restart'), stuck ? openNewest : () => void install(f.version, f.ready), true)] : [again]),
+  ]
 }
 
 /** The card, made when there is none. */
@@ -129,12 +169,16 @@ export const whatsNew = (): void => { void rpc('open.url', { url: NEWEST.replace
 /** Answered once the new version is here: then Still quits. It may still ask about a working agent, and stay. */
 async function install(version: string, ready: boolean): Promise<void> {
   installing = true
-  trying(version)
-  show(version, ready)
+  if (!boot.web) trying(version)
+  const carded = !!card
+  if (carded) show(version, ready)
+  paint()
   let why = ''
   try { await rpc('update.install') } catch (e) { why = (e as Error).message }
-  setTimeout(trying, why ? 0 : 15000) // still here by then: whoever was asked said no
+  if (!boot.web) setTimeout(trying, why ? 0 : 15000) // still here by then: whoever was asked said no
   installing = false
-  show(version, ready || !why)
+  if (carded) show(version, ready || !why)
+  else if (found && !why) found.ready = true
+  paint()
   if (why && await alert(tr('Still couldn’t update'), why, [tr('Open Download Page'), tr('Cancel')]) === 0) openNewest()
 }
