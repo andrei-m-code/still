@@ -25,16 +25,22 @@
 
   // A file or link dragged onto the window would otherwise be opened in a window of its own, over the app. Files
   // are taken. Only WebView2 knows their paths: it hands them to the program with a message of this form, and they
-  // come back through handlePlatformFileDrop. A menu or dialog takes no drop.
+  // come back through handlePlatformFileDrop. In a browser the page gets the files themselves. A menu or dialog
+  // takes no drop.
+  const web = window.__STILL_BOOT__?.web
   for (const type of ['dragenter', 'dragover', 'drop']) {
     window.addEventListener(type, e => {
       const types = e.dataTransfer?.types
       if (!types?.includes('Files') && !types?.includes('text/uri-list')) return
       e.preventDefault()
-      const takes = types.includes('Files') && !layers.length && webview?.postMessageWithAdditionalObjects
+      const takes = types.includes('Files') && !layers.length && (web || webview?.postMessageWithAdditionalObjects)
       e.dataTransfer.dropEffect = takes ? 'copy' : 'none'
       if (takes) window.__still?.over(type === 'drop' ? -1 : e.clientX, type === 'drop' ? -1 : e.clientY)
-      if (takes && type === 'drop' && e.dataTransfer.files.length) {
+      if (!takes || type !== 'drop' || !e.dataTransfer.files.length) return
+      if (web) { // a folder comes as a file that can't be read
+        const dirs = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(x => x?.isDirectory).map(x => x.name)
+        window.__still.drop([...e.dataTransfer.files].map(f => (dirs.includes(f.name) ? { path: '/' + f.name, dir: true } : f)), e.clientX, e.clientY)
+      } else {
         webview.postMessageWithAdditionalObjects(`file:drop:${Math.round(e.clientX)}:${Math.round(e.clientY)}`, [...e.dataTransfer.files])
       }
     }, true)

@@ -3,7 +3,7 @@
 import { failed, accountHost, accountHosts } from './account'
 import { activate } from './actions'
 import { boot, rpc } from './bridge'
-import { invite, isOnline, watch } from './connect'
+import { invite, isOnline, stopSharing, watch } from './connect'
 import { bubble } from './faces'
 import { button, card, field, note, row } from './form'
 import { type Project, basename, isAdmin, ws } from './store'
@@ -105,11 +105,6 @@ export function projectsPage(host: string): HTMLElement {
   return page
 }
 
-export async function stopSharing(host: string, id: string, name: string): Promise<void> {
-  if (await alert(tr('Stop sharing “{name}”?', { name }), tr('Everyone loses it, and what runs in it is stopped. Its workspace stays as it is.'), [tr('Stop Sharing'), tr('Cancel')], 0) !== 0) return
-  try { await rpc('project.remove', { host, id }) } catch (e) { failed(e) }
-}
-
 // ------------------------------------------------------------ adding a project
 
 interface Dirs { path: string; parent: string; dirs: string[] }
@@ -158,9 +153,9 @@ export function addProject(host: string): Promise<string | undefined> {
 
 /** Adds a project to the server in front, or to the one named, and goes to it: what Open Workspace is there. */
 export async function addProjectHere(on?: string): Promise<Project | undefined> {
-  let host = on ?? accountHost()
   // With several that answer, as an account's computers on Still Cloud, it is asked which one.
   const able = accountHosts().filter(x => isOnline(x.id) && isAdmin(x.id))
+  let host = on ?? (able.length === 1 ? able[0].id : accountHost())
   if (!on && able.length > 1 && able.length <= 4) {
     const i = await alert(tr('Add a project on which computer?'), tr('A project is a workspace there.'), [...able.map(x => x.name), tr('Cancel')])
     if (i < 0 || i >= able.length) return

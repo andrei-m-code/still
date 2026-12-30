@@ -244,7 +244,7 @@ speak(ws.settings.language) // before anything says anything
 
 export const shown = (key: string): boolean => !ws.settings.hide?.includes(key)
 /** Whether any of an agent's limits show in the sidebar. With none, Still doesn't read them. */
-export const usageOn = (who: Agent): boolean => !boot.web && (shown(`usage.${who}.session`) || shown(`usage.${who}.week`))
+export const usageOn = (who: Agent): boolean => shown(`usage.${who}.session`) || shown(`usage.${who}.week`)
 export function setShown(key: string, on: boolean): void {
   const rest = (ws.settings.hide ?? []).filter(k => k !== key)
   ws.settings.hide = on ? rest : [...rest, key]

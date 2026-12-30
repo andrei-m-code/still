@@ -158,7 +158,7 @@ export class Reader {
     // A press beside the words puts the keyboard in the box.
     const compose = h('div', { class: 'reader-box', onclick: (e: Event) => { if (!(e.target as Element).closest('button')) this.box.focus() } },
       this.offer.el, this.files, h('div', { class: 'reader-text' }, this.shape, this.box),
-      h('div', { class: 'reader-tools' }, agent && !boot.web ? h('button', { class: 'reader-plus', title: tr('Add Files'), 'aria-label': tr('Add Files'), onclick: () => void this.choose() }, icon('plus')) : null, this.notes, this.launcher, agent && canListen ? this.mic : null, this.go))
+      h('div', { class: 'reader-tools' }, agent ? h('button', { class: 'reader-plus', title: tr('Add Files'), 'aria-label': tr('Add Files'), onclick: () => void this.choose() }, icon('plus')) : null, this.notes, this.launcher, agent && canListen ? this.mic : null, this.go))
     compose.hidden = s?.kind === 'process' // it reads no commands: what it does read is the terminal's
     this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, this.queue, compose, this.company))
   }
@@ -254,11 +254,11 @@ export class Reader {
   }
 
   /** Takes files along with the next message. Says whether it does: a shell is given their paths. */
-  attach(files: Held[]): boolean {
+  attach(files: (Held | File)[]): boolean {
     if (!this.agent) return false
     const s = sess(this.sid)
     if (s?.host) void this.carry(files)
-    else this.held.push(...files.filter(f => !this.held.some(x => x.path === f.path)))
+    else this.held.push(...(files as Held[]).filter(f => !this.held.some(x => x.path === f.path)))
     this.showFiles()
     this.focus()
     return true
@@ -279,6 +279,11 @@ export class Reader {
   }
 
   private async choose(): Promise<void> {
+    if (boot.web) { // a browser's own dialog, whose files have no paths
+      const pick = h('input', { type: 'file', multiple: '' }) as HTMLInputElement
+      pick.addEventListener('change', () => { if (pick.files?.length) void this.carry([...pick.files]); this.focus() })
+      return pick.click()
+    }
     const files = await rpc<Held[] | null>('dialog.files', { message: tr('Choose files to send') })
     if (files?.length) this.attach(files)
     else this.focus()

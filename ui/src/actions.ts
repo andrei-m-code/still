@@ -444,6 +444,7 @@ function logUsage(at: number, resets: number, all?: number, model?: { name: stri
 /** Claude Code keeps the plan usage it last fetched in its own state file, so the limits show
  *  before any session started by Still has reported them. The others' are read along with them, unless `others` says not. */
 export async function refreshUsage(fetch = false, others = true): Promise<any> {
+  if (boot.web) { await borrowUsage(); return null }
   if (others) { void refreshCodexUsage(); void refreshAgyUsage() }
   if (!usageOn('claude')) return null
   // What Claude Code holds now is read before a fetch replaces it: its own views save the limit resets, a fetch doesn't.
@@ -457,6 +458,27 @@ export async function refreshUsage(fetch = false, others = true): Promise<any> {
   const m = c.limits?.find(l => l.group === 'weekly' && l.kind !== 'weekly_all' && l.name && typeof l.pct === 'number')
   if (m && c.week) logUsage(c.at, c.week.resets, undefined, { name: m.name, pct: m.pct })
   return c
+}
+
+/** In a browser the limits are those of your own computers' agents, as the Still on each last read them. Several
+ *  computers mostly have the same accounts, and the newest reading of each agent counts. */
+async function borrowUsage(): Promise<void> {
+  if (!(['claude', 'codex', 'agy'] as const).some(usageOn)) return
+  const keys = ['usage', 'codexUsage', 'agyUsage', 'usageLog', 'codexUsageLog', 'agyUsageLog', 'agyOtherLog', 'resets'] as const
+  type Look = Partial<Pick<typeof ws, typeof keys[number]>>
+  const looks = (await Promise.all([...online].map(host => rpc<Look>('app.look', { host }).catch(() => null)))).filter((l): l is Look => !!l)
+  const newest = (at: (l: Look) => number | undefined) => looks.reduce<Look | undefined>((a, b) => ((at(b) ?? 0) > (a ? at(a) ?? 0 : 0) ? b : a), undefined)
+  const claude = newest(l => l.usage?.at), codex = newest(l => l.codexUsage?.at), agy = newest(l => l.agyUsage?.at)
+  const next: Look = {
+    usage: claude?.usage, usageLog: claude?.usageLog, codexUsage: codex?.codexUsage, codexUsageLog: codex?.codexUsageLog,
+    agyUsage: agy?.agyUsage, agyUsageLog: agy?.agyUsageLog, agyOtherLog: agy?.agyOtherLog,
+    resets: { claude: claude?.resets?.claude, codex: codex?.resets?.codex },
+  }
+  // With every computer out of reach, what was last read stays. Its rows say when each limit resets.
+  if (!looks.length || keys.every(k => JSON.stringify(next[k]) === JSON.stringify(ws[k]))) return
+  Object.assign(ws, next)
+  save()
+  invalidate('usage')
 }
 
 /** Keeps an agent's limit resets as just seen. An older reading never replaces a newer one. */
@@ -475,6 +497,7 @@ function setResets(who: 'claude' | 'codex', at: number, list: LimitReset[]): voi
  *  `ask` has Codex itself answer, for its usage details: the limits as they stand, and its limit resets. */
 let codexAsked = 0
 export async function refreshCodexUsage(ask = false): Promise<void> {
+  if (boot.web) return borrowUsage()
   if (!usageOn('codex') || !(ws.codexUsage || Object.values(ws.sessions).some(s => s.kind === 'codex'))) return
   // Unasked, Codex is asked every six hours, so a limit reset shows in the sidebar without its details opened.
   ask ||= Date.now() - Math.max(codexAsked, ws.resets?.codex?.at ?? 0) > 6 * 3600_000
@@ -531,6 +554,7 @@ function noteAgyUsage(sid: string, quota: unknown): void {
  *  unasked only once an hour, and sessions report them meanwhile. `ask` is for its usage details. */
 let agyAsked = 0
 export async function refreshAgyUsage(ask = false): Promise<void> {
+  if (boot.web) return borrowUsage()
   if (!usageOn('agy') || !(ws.agyUsage || Object.values(ws.sessions).some(s => s.kind === 'agy' && !s.host))) return
   if (!ask && Date.now() - Math.max(agyAsked, ws.agyUsage?.at ?? 0) < 3600_000) return
   agyAsked = Date.now()

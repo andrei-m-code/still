@@ -1,14 +1,14 @@
 // Still Cloud in the sidebar: a small panel under Open Workspace and the one it opens. Signed out, that one says what
 // Still Cloud is, what it costs and what for, and signs in. Signed in, it has the account, its plan and its computers.
+// In a browser on Still Cloud (web/src/cloud.ts) somebody always is, and none of the computers is this one.
 
 import { boot, rpc } from './bridge'
-import { stopSharing } from './admin'
-import { CLOUD, type CloudAccount, type CloudComputer, type Guest, cloudBrowser, cloudCallOff, cloudHere, cloudMine, cloudNow, cloudPlan, cloudShared, cloudSignIn, cloudSignOut, hereName, invite, isOnline, linkHere, pauseGuest, pauseProject, removeComputer, removeGuest, renameComputer, shareHere, shareThis, unlinkHere } from './connect'
+import { CLOUD, type CloudAccount, type CloudComputer, type Guest, cloudBrowser, cloudCallOff, cloudHere, cloudMine, cloudNow, cloudPlan, cloudShared, cloudSignIn, cloudSignOut, hereName, invite, isOnline, linkHere, pauseGuest, pauseProject, removeComputer, removeGuest, renameComputer, shareHere, shareThis, stopSharing, unlinkHere } from './connect'
 import { bubble } from './faces'
 import { button, field } from './form'
 import { hear } from './lang'
 import { type Project, invalidate, save, setShown, shown, ws } from './store'
-import { alert, h, ibtn, icon, menuAt, popup, setKids } from './ui'
+import { alert, h, ibtn, icon, menuAt, popup, setKids, toast } from './ui'
 import { tr } from './words'
 
 /** What Still Cloud offers someone who has no account yet, as it says itself: how long it is free ('7 days') and what
@@ -37,7 +37,7 @@ let telling = false
 /** The line itself, which the sidebar puts under its foot. */
 export function cloudLine(): HTMLElement {
   line = h('div', { class: 'sb-cloud' })
-  line.addEventListener('contextmenu', e => {
+  if (!boot.web) line.addEventListener('contextmenu', e => { // a browser has no other way to the account
     e.preventDefault()
     void popup([{ label: tr('Hide Still Cloud'), run: () => { closeCloud(); setShown('cloud', false); save(); invalidate('sidebar') } }], e.clientX, e.clientY)
   })
@@ -48,16 +48,25 @@ export function cloudLine(): HTMLElement {
 /** An account that can't reach its computers until something is paid. */
 const stopped = (a: CloudAccount): boolean => !a.may
 
+/** The account's face: its initials, or in a browser the picture it has at Still Cloud. */
+const you = (a: CloudAccount): HTMLElement => boot.web ? h('img', { class: 'face big pic', src: `/account/picture?v=${encodeURIComponent(a.picture ?? '')}`, alt: '' })
+  : bubble(a.name || a.email, a.id, undefined, '', 'big')
+
+/** Somebody lets you in to a computer of theirs. The apps leave this to the account page. */
+const asks = (): HTMLElement[] => !boot.web ? [] : cloudNow().invites.map(x => h('div', { class: 'cl-ask', 'data-is': x.id },
+  h('span', null, tr('{owner} invites you to “{name}”', { owner: x.owner, name: x.name })),
+  button(tr('Accept'), () => void rpc('cloud.accept', { id: x.id }).catch(e => toast(String((e as Error).message), true)), true)))
+
 export function renderCloud(): void {
   if (!line) return
-  line.hidden = !shown('cloud')
-  if (line.hidden) { closeCloud(); return }
   const { account: a, down } = cloudNow(), lost = !a && down // signed in, but Still opened without a connection
+  line.hidden = boot.web ? !a : !shown('cloud') // a server's own page has no account at Still Cloud
+  if (line.hidden) { closeCloud(); return }
   // A press anywhere on it opens the one panel over it, How It Works too: an i in a circle says that there is more
   // to read. Sign In goes to the browser at once, and the panel says that Still waits.
-  setKids(line, [h('div', { class: 'cl-row' + (pop ? ' open' : ''), onclick: () => (pop ? closeCloud() : showCloud()) },
+  setKids(line, [...asks(), h('div', { class: 'cl-row' + (pop ? ' open' : ''), onclick: () => (pop ? closeCloud() : showCloud()) },
     h('button', { class: 'cl-main', 'aria-haspopup': 'dialog' },
-      a ? bubble(a.name || a.email, a.id, undefined, '', 'big') : icon('cloud'),
+      a ? you(a) : icon('cloud'),
       h('span', { class: 'cl-text' }, h('b', null, a ? a.name || a.email : 'Still Cloud'),
         h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? `Still Cloud · ${cloudHere() && !cloudShared() ? tr('Sharing is off') : cloudPlan(a)}` : lost ? tr('Offline') : tr('Work anywhere, with anyone')))),
     a || lost ? null : h('div', { class: 'cl-ways' }, h('button', { class: 'cl-way', 'aria-haspopup': 'dialog' }, icon('info'), tr('How It Works')), h('button', { class: 'cl-way in', onclick: (e: Event) => { e.stopPropagation(); showCloud(); browser() } }, tr('Sign In'))))])
@@ -67,9 +76,11 @@ export function renderCloud(): void {
   else if (a && !editing?.isConnected) fill(false)
 }
 
-const outside = (e: MouseEvent) => { if (!pop?.contains(e.target as Node) && !line.contains(e.target as Node)) closeCloud() }
+/** What the page draws over the panel, asked for from it: a sheet, or where the page draws them (shim.js) a menu or a dialog. */
+const OVER = '#overlay > *, .pf-layer'
+const outside = (e: MouseEvent) => { if (!pop?.contains(e.target as Node) && !line.contains(e.target as Node) && !(e.target as Element).closest?.(OVER)) closeCloud() }
 const escape = (e: KeyboardEvent) => {
-  if (e.key !== 'Escape') return
+  if (e.key !== 'Escape' || document.querySelector(OVER)) return
   e.preventDefault(); e.stopPropagation()
   if (endEdit) { endEdit(false); return }
   closeCloud()
@@ -92,8 +103,12 @@ function closeCloud(): void {
  *  another app is in front: a password may have to come from there. */
 export function showCloud(computer?: string): void {
   if (computer) unfolded = computer
+  else if (boot.web && !pop) { // the only one is what the panel is opened for
+    const own = cloudNow().computers.filter(c => !c.guest)
+    if (own.length === 1) unfolded = own[0].id
+  }
   if (pop) { if (computer) fill(false); return }
-  if (!shown('cloud')) { setShown('cloud', true); save(); renderCloud() }
+  if (!boot.web && !shown('cloud')) { setShown('cloud', true); save(); renderCloud() }
   if (ws.sidebar.hidden) { ws.sidebar.hidden = false; document.body.classList.remove('sb-hidden'); save(); invalidate('toolbar', 'explorer') }
   if (signing !== 'browser') signing = '' // one that waits for the browser goes on while the panel is closed
   telling = false
@@ -349,21 +364,25 @@ function guests(c: CloudComputer): HTMLElement[] {
 function account(a: CloudAccount): HTMLElement[] {
   const { computers, down } = cloudNow()
   const paid = paying(a), here = computers.find(c => c.id === cloudHere()), others = computers.filter(c => c !== here)
-  const more = (e: MouseEvent) => void menuAt(e.currentTarget as Element, [
-    { label: tr('Account…'), run: web('/account') },
-    paid && a.standing !== 'comp' && { label: tr('Billing…'), run: web('/account/billing') },
-    { sep: true },
-    { label: tr('Link Another Computer…'), run: web('/account#computers') },
-    !!here && cloudMine() && { label: tr('Unlink This {computer}…'), run: () => void unlinkHere() },
-    { sep: true },
-    { label: tr('How It Works'), checked: telling, run: () => { telling = !telling; fill(true) } },
-  ])
+  const more = async (e: MouseEvent) => {
+    const at = e.currentTarget as Element, installs = !!boot.web && await rpc<string>('web.install').catch(() => '') === 'ask'
+    void menuAt(at, [
+      { label: tr('Account…'), run: web('/account') },
+      paid && a.standing !== 'comp' && { label: tr('Billing…'), run: web('/account/billing') },
+      { sep: true },
+      { label: tr('Link Another Computer…'), run: web('/account#computers') },
+      !!here && cloudMine() && { label: tr('Unlink This {computer}…'), run: () => void unlinkHere() },
+      { sep: true },
+      installs && { label: tr('Install Still…'), run: () => void rpc('web.install', { go: true }).catch(() => {}) },
+      { label: tr('How It Works'), checked: telling, run: () => { telling = !telling; fill(true) } },
+    ])
+  }
   return [
     // Whoever uses it and pays nothing is asked whether they'd give something (the user's wish), when Still Cloud says so.
     h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud'),
       a.give ? button(tr('Donate…'), web('/donate')) : paid ? null : button(tr('Subscribe…'), web('/account#plan'), stopped(a)), ibtn('more', tr('More'), more)),
     ...(stopped(a) ? [h('span', { class: 'cl-none warn' }, tr('Subscribe to reach your computers again. Their sessions keep running.'))]
-      : here ? [thisOne(here, down)] : [linkThis(a)]),
+      : here ? [thisOne(here, down)] : boot.web ? [] : [linkThis(a)]),
     ...(others.length ? [h('div', { class: 'cl-list' }, ...others.map(c => otherOne(c, down)))] : []),
     ...(down && !here ? [h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))] : []),
     ...(telling ? howItWorks() : []),

@@ -68,7 +68,8 @@ export interface NativeEvents {
   /** The app is about to close: what waits to be saved is saved now. */
   flush(): void
   fullscreen(on: boolean): void
-  drop(items: { path: string; dir: boolean }[], x: number, y: number): void
+  /** Files let go of over the page: by their paths, or in a browser as they are. */
+  drop(items: (Held | File)[], x: number, y: number): void
   /** Files are held over the page, there; out of it again below zero. */
   over(x: number, y: number): void
   /** Where the click fell that brought the window forward (macOS, which gives such a click to nobody). */

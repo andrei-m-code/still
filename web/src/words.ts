@@ -4,17 +4,6 @@ import { HEARD } from '../../ui/src/heard'
 import { type Lang, type Plain, type Row, lang, teach, teachHeard } from '../../ui/src/lang'
 
 const table = {
-  'Subscribed': ['Con suscripción', 'Abonnement actif', '已订阅', 'Подписка активна'],
-  'Payment failed': ['Pago fallido', 'Échec du paiement', '付款失败', 'Оплата не прошла'],
-  'Free': ['Gratis', 'Gratuit', '免费', 'Бесплатно'],
-  'Trial · {left}': ['Prueba · {left}', 'Essai · {left}', '试用 · {left}', 'Пробный период · {left}'],
-  'Online': ['En línea', 'En ligne', '在线', 'В сети'],
-  'Offline': ['Sin conexión', 'Hors ligne', '离线', 'Не в сети'],
-  'Can’t connect': ['No se puede conectar', 'Connexion impossible', '无法连接', 'Нет подключения'],
-  'Connecting…': ['Conectando…', 'Connexion…', '正在连接…', 'Подключение…'],
-  '{name} is on, but Still couldn’t connect to it: {why}': ['{name} está encendido, pero Still no pudo conectarse: {why}', '{name} est allumé, mais Still n’a pas pu s’y connecter : {why}', '{name} 已开机，但 Still 无法连接到它：{why}', 'Компьютер {name} включён, но Still не удалось к нему подключиться: {why}'],
-  '{name} is on. Connecting to it…': ['{name} está encendido. Conectando…', '{name} est allumé. Connexion en cours…', '{name} 已开机。正在连接…', 'Компьютер {name} включён. Подключение…'],
-  'Your Still Cloud account: computers, plan and billing': ['Tu cuenta de Still Cloud: equipos, plan y facturación', 'Votre compte Still Cloud : ordinateurs, abonnement et facturation', '你的 Still Cloud 账户：电脑、套餐和账单', 'Ваш аккаунт Still Cloud: компьютеры, подписка и оплата'],
   'Try Again': ['Reintentar', 'Réessayer', '重试', 'Повторить'],
   'Continue': ['Continuar', 'Continuer', '继续', 'Продолжить'],
   'This computer is linked to Still Cloud. Its projects and sessions open there, for the account it is linked to.': ['Este equipo está vinculado a Still Cloud. Sus proyectos y sesiones se abren allí, para la cuenta a la que está vinculado.', 'Cet ordinateur est associé à Still Cloud. Ses projets et ses sessions s’y ouvrent, pour le compte auquel il est associé.', '此电脑已关联到 Still Cloud。其项目和会话可在那里打开，供所关联的账户使用。', 'Этот компьютер привязан к Still Cloud. Его проекты и сессии открываются там, в аккаунте, к которому он привязан.'],
@@ -41,10 +30,7 @@ const table = {
   'A different server answers here now.': ['Ahora responde aquí otro servidor.', 'C’est un autre serveur qui répond ici maintenant.', '现在此处响应的是另一个服务器。', 'Теперь здесь отвечает другой сервер.'],
   '{owner} invites you to “{name}”': ['{owner} te invita a “{name}”', '{owner} vous invite sur « {name} »', '{owner} 邀请你使用“{name}”', '{owner} приглашает вас на «{name}»'],
   'Accept': ['Aceptar', 'Accepter', '接受', 'Принять'],
-  'Account and Billing': ['Cuenta y facturación', 'Compte et facturation', '账户和账单', 'Аккаунт и оплата'],
   'Account': ['Cuenta', 'Compte', '账户', 'Аккаунт'],
-  'Install Still…': ['Instalar Still…', 'Installer Still…', '安装 Still…', 'Установить Still…'],
-  'Sign Out': ['Cerrar sesión', 'Se déconnecter', '退出登录', 'Выйти'],
   'Subscribe': ['Suscribirse', 'S’abonner', '订阅', 'Оформить подписку'],
   'Still Cloud can’t be reached. Still keeps trying.': ['No se puede acceder a Still Cloud. Still lo sigue intentando.', 'Still Cloud est injoignable. Still continue d’essayer.', '无法连接 Still Cloud。Still 会继续尝试。', 'Still Cloud недоступен. Still продолжает попытки.'],
   'You’re invited': ['Tienes una invitación', 'Vous avez une invitation', '你收到了邀请', 'Вас приглашают'],

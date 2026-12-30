@@ -92,10 +92,12 @@ async function share(text: string): Promise<boolean> {
   return true
 }
 
-/** A page of this site opens in this window, or an installed Still would open a browser that isn't signed in. */
+/** A page of this site opens in this window where there is only the one, or an installed Still would open a browser that
+ *  isn't signed in. So does the account, which leads back here. */
 function open(url: string): void {
   if (!/^(https?|mailto):/i.test(url)) return
-  if (touch() && new URL(url, location.href).origin === location.origin) leave(url)
+  const to = new URL(url, location.href)
+  if (to.origin === location.origin && (touch() || /^\/account\b/.test(to.pathname))) leave(url)
   else window.open(url, '_blank', 'noopener,noreferrer')
 }
 

@@ -284,11 +284,11 @@ export class TermView {
   /** Puts words where one writes in this session, as a file dropped on it does with its path. */
   insert(text: string): void { if (this.front?.on) this.front.insert(text); else { this.term.paste(text); this.term.focus() } }
   /** Takes files that were dropped here: with the next message to an agent, else as their paths. */
-  take(files: Held[]): void {
+  take(files: (Held | File)[]): void {
     if (this.front?.on && this.front.attach(files)) return
     const put = (list: Held[]) => { if (list.length) this.insert(list.map(f => typed(f.path)).join(' ') + ' ') }
     const s = sess(this.sid)
-    if (!s?.host) { put(files); return }
+    if (!s?.host) { put(files as Held[]); return } // only a browser has them without a path, and no session of its own
     // Its computer has none of them: they go there first.
     void (async () => { const there: Held[] = []; for (const f of files) there.push(await carry(s, f)); return there })().then(put, e => toast(String((e as Error).message ?? e), true))
   }

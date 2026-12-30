@@ -7,7 +7,7 @@
 import { type Held, native, rpc, boot, mobile, pc, windows } from './bridge'
 import { currentView, newGroup } from './layout'
 import { type Host, type Kind, type Project, type Session, beside, afterRender, basename, fallbackCanvas, hidden, invalidate, mine, online, onSave, person, proj, rt, save, sess, syncBadge, uid, ws,  } from './store'
-import { activate, askedFor, dropProject, forget, sayAway, settle, sharedMore } from './actions'
+import { activate, askedFor, dropProject, forget, refreshUsage, sayAway, settle, sharedMore } from './actions'
 import { popFaces, writing as inWords } from './faces'
 import { terms } from './term'
 import { alert, prompt, toast } from './ui'
@@ -493,6 +493,12 @@ export async function renameHere(): Promise<void> {
   invalidate('sidebar')
 }
 
+/** Takes a project off the server it is shared from, for everyone. Its folder stays as it is. */
+export async function stopSharing(host: string, id: string, name: string): Promise<void> {
+  if (await alert(tr('Stop sharing “{name}”?', { name }), tr('Everyone loses it, and what runs in it is stopped. Its workspace stays as it is.'), [tr('Stop Sharing'), tr('Cancel')], 0) !== 0) return
+  try { await rpc('project.remove', { host, id }) } catch (e) { toast(String((e as Error).message), true) }
+}
+
 /** Keeps a project from everyone but you, or shares it with them again. What runs in it runs on. */
 export async function pauseProject(p: Project): Promise<void> {
   const { host, id } = p.shared!
@@ -617,15 +623,23 @@ export async function followCloud(fresh = false): Promise<void> {
   if (boot.web) {
     // The browser owns its connections, but the shared UI needs the account's ownership and invitation data.
     try {
-      const was = JSON.stringify(cloud)
+      const was = JSON.stringify([cloud, cloudDown])
       cloud = await rpc<Listing>('cloud.computers')
       heard = following = true
       cloudDown = false
-      if (JSON.stringify(cloud) !== was) { invalidate('sidebar', 'headers'); watcher?.(); sayAway() }
+      downs = 0
+      let renamed = false // from another device
+      for (const c of cloud.computers) { const h = hosts()[c.id]; if (h && h.name !== c.name) { h.name = c.name; renamed = true } }
+      if (renamed) save()
+      if (JSON.stringify([cloud, cloudDown]) !== was) { invalidate('sidebar', 'headers'); watcher?.(); sayAway() }
       void hearNews()
-    } catch { // its page handles going offline
+    } catch {
+      // A server's own page has no account to ask about. One request that is lost isn't said: a phone that was just
+      // picked up has no network for a moment.
       clearTimeout(cloudTimer)
-      if (following) cloudTimer = window.setTimeout(() => void followCloud(), 10_000)
+      if (!following) return
+      if (downs++ && !cloudDown) { cloudDown = true; invalidate('sidebar', 'headers'); watcher?.(); sayAway() }
+      cloudTimer = window.setTimeout(() => void followCloud(), Math.min(15_000, 1000 * 2 ** downs))
     }
     return
   }
@@ -1002,6 +1016,7 @@ native.remote = (host, name, data) => {
         if (direct && !direct.off) { twice(host); save(); changed(); break }
       }
       online.add(host)
+      tried.delete(host)
       if (data?.name && !h.cloud) h.name = data.name // a computer goes by the name its account gave it
       if (data?.addrs?.length) h.addrs = data.addrs
       if (data?.version) h.version = data.version
@@ -1011,7 +1026,14 @@ native.remote = (host, name, data) => {
       if (data?.device) h.device = data.device
       changed()
       void loadTalk(host)
+      if (boot.web) void refreshUsage() // the limits it shows are those of the agents there
       void sync(host).then(() => { tell(); return settle(Object.values(ws.sessions).filter(s => s.host === host), host) })
+      break
+    // In a browser, whose connections are its page's: what the last try to reach a computer came to.
+    case 'tried':
+      if (tried.get(host) === data?.why) break
+      tried.set(host, data?.why)
+      changed(false)
       break
     case 'down':
     case 'denied':

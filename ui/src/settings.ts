@@ -80,7 +80,7 @@ export function settingSections(): { id: Section; label: string; icon: string }[
   // A computer reached through Still Cloud is let in on the account's word: no login to keep there, nobody to add.
   const own = !!account && !ws.hosts?.[account]?.cloud
   const has = (id: Section): boolean => id === 'account' ? own : id === 'users' ? admin && own : id === 'projects' ? admin
-    : id === 'activity' ? !!host : id !== 'connect' || !boot.web
+    : id === 'activity' ? !!host : id !== 'connect' || !boot.web || !!account && !own // one reached by a login has its own pages
   const list = SECTIONS.filter(x => has(x.id)).map(x => ({ ...x, label: tr(x.label) }))
   return boot.web ? list.sort((a, b) => Number(OF_A_SERVER.includes(b.id)) - Number(OF_A_SERVER.includes(a.id))) : list
 }
@@ -311,7 +311,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row(tr('Session icons'), tr('Shows what each session is before its name: its agent’s logo, a shell or a process.'), show('session.icons', 'sidebar')),
         row(tr('Uncommitted files'), tr('Marks a project in a Git repository with how many of its files have changes that aren’t committed.'), show('git.changes', 'sidebar')),
         boot.web ? null : row('Still Cloud', tr('Your account, or how to get one, under Open Workspace.'), show('cloud', 'sidebar'))),
-      ...(boot.web ? [] : [card(tr('Usage limits'),
+      card(tr('Usage limits'),
         row(tr('Compact view'), tr('Each agent as a ring and two percentages, the session above and the week below.'),
           toggle(() => st.usageView === 'compact', v => { st.usageView = v ? 'compact' : undefined; invalidate('usage') })),
         row(tr('Claude session'), null, show('usage.claude.session', 'usage')),
@@ -320,7 +320,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row(tr('Codex week'), null, show('usage.codex.week', 'usage')),
         row(tr('Antigravity session'), tr('Of Google’s models or the others it runs, whichever is nearer its limit.'), show('usage.agy.session', 'usage')),
         row(tr('Antigravity week'), null, show('usage.agy.week', 'usage'))),
-      note(tr('Claude’s limits come from its own usage data and its status line; your status line keeps working. Codex’s and Antigravity’s show once they have run here. With an agent’s rows off, Still doesn’t read its limits.'))])),
+      note(boot.web ? tr('The limits of the agents on your own computers, as Still last read them there.') : tr('Claude’s limits come from its own usage data and its status line; your status line keeps working. Codex’s and Antigravity’s show once they have run here. With an agent’s rows off, Still doesn’t read its limits.'))),
     terminal: () => h('div', null,
       card(tr('Open sessions as'),
         boot.web ? null : row(tr('Agents'), tr('Conversation is easy to read and wraps to the window. Terminal is the agent’s own screen.'),

@@ -2,9 +2,10 @@
 
 import { REMOVE_MS, cancelRemove, envInfo, newSession, removingSince, settle } from '../../../ui/src/actions'
 import { rpc } from '../../../ui/src/bridge'
-import { invite as byEmail, isOnline, present, whereabouts } from '../../../ui/src/connect'
+import { invite as byEmail, isOnline, pauseProject, present, stopSharing, whereabouts } from '../../../ui/src/connect'
 import { type Kind, type Project, type Session, invalidate, isAdmin, isAgent, isLive, lastRun, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
-import { h, icon, kindIcon, popup, setKids, toast } from '../../../ui/src/ui'
+import { h, icon, kindIcon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
+import { computerScreen, ownComputer } from './computer'
 import { type Pane, filesPane } from './files'
 import { changesPane } from './git'
 import { followGlances } from './glance'
@@ -108,10 +109,17 @@ export function projectScreen(pid: string): Screen {
   const more = () => {
     const p = proj(pid)
     if (!p) return
+    const { host, id } = p.shared!, admin = isAdmin(host)
     void popup([
       { header: true, label: p.name },
-      isAdmin(p.shared!.host) && { label: tr('Invite Someone…'), run: () => void invite(p.shared!.host) },
-      { label: tr('People'), run: () => push(peopleScreen(pid)) },
+      admin && { label: tr('Invite Someone…'), run: () => void invite(host) },
+      { label: tr('People'), run: () => push(ownComputer(host) ? computerScreen(host) : peopleScreen(pid)) },
+      admin && isOnline(host) && { label: tr('Pause for Others'), checked: !!p.paused, run: () => void pauseProject(p) },
+      admin && { label: tr('Rename…'), run: async () => {
+        const v = await prompt(tr('Rename project'), '', [{ value: p.name }], tr('Rename'))
+        if (v?.[0].trim()) await rpc('project.update', { host, id, name: v[0].trim() }).catch(e => toast(String((e as Error).message), true))
+      } },
+      admin && { label: tr('Stop Sharing…'), run: () => void stopSharing(host, id, p.name) },
     ], 0, 0)
   }
 

@@ -7,12 +7,12 @@ import {
   unwake, wake, setCommand,
 } from './actions'
 import { boot, rpc } from './bridge'
-import { accountHost } from './account'
-import { addProjectHere, stopSharing } from './admin'
+import { accountHost, mayAdd } from './account'
+import { addProjectHere } from './admin'
 import { bubble, ownFace, placed, sessionFaces, stack, whose } from './faces'
 import { type DragSide, dragFrom, removeRing } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
-import { cloudHere, cloudState, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, whereabouts } from './connect'
+import { cloudHere, cloudState, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
 import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
 import { invites, managing, peopleOf } from './computers'
@@ -68,7 +68,7 @@ export function buildSidebar(): void {
     bodyEl,
     usageEl,
     footEl = h('div', { class: 'sb-foot' }),
-    ...(boot.web ? [] : [cloudLine()]),
+    cloudLine(),
   )
   renderFoot()
   renderModes()
@@ -85,9 +85,10 @@ on('usage', () => renderUsage())
 setInterval(() => { if (!document.hidden) renderUsage() }, 60_000)
 
 /** Each agent's session and weekly limits above the footer, under its mark: Claude's as its status line last
- *  reported them, Codex's and Antigravity's once a session of theirs here has. */
+ *  reported them, Codex's and Antigravity's once a session of theirs here has. In a browser they are those of your
+ *  own computers (`borrowUsage`). */
 function renderUsage(): void {
-  if (!usageEl || boot.web) return // a browser has no agents of its own to have limits
+  if (!usageEl) return
   const now = Date.now(), compact = compactUsage()
   // Codex's limits stay once it has been used here, with or without a session of it now. Settings hides them.
   const codex = ws.codexUsage
@@ -861,7 +862,7 @@ function deviceRow(d: Device, n: number): HTMLElement {
     n ? h('span', { class: 'badge' }, n) : null,
     // Its + opens a workspace there: a folder of this computer, or one the owner picks on a server that answers.
     (d.host ? isAdmin(d.host) && isOnline(d.host) : !boot.web)
-      ? h('span', { class: 'acts' }, ibtn('plus', boot.web ? tr('Add Project') : tr('Open Workspace'), () => void (d.host ? addProjectHere(d.host) : openFolder()))) : null,
+      ? h('span', { class: 'acts' }, ibtn('plus', tr('Open Workspace'), () => void (d.host ? addProjectHere(d.host) : openFolder()))) : null,
     h('span', { class: 'dev-light' + (on ? ' on' : wait ? ' wait' : ''), title: on ? tr('Online') : wait ? tr('Connecting…') : tr('Offline') }))
   row.addEventListener('click', () => {
     const was = ws.sidebar.folded ?? []
@@ -1017,11 +1018,12 @@ function renderSessions(): void {
   const cards = ws.settings.projects === 'cards'
   if (cards !== sessionsEl.classList.contains('cards')) forget('sessions') // another layout is another picture
   sessionsEl.classList.toggle('cards', cards)
-  // With more than one computer to show, each is a row over its projects.
-  const devs = devices(), grouped = devs.length > 1
+  // With more than one computer to show, each is a row over its projects. A browser is none of them, so there the
+  // only one of an account has its row too, with its name and its light.
+  const devs = devices(), grouped = devs.length > 1 || !!boot.web && !!ws.hosts?.[devs[0]?.host]?.cloud
   if (!grouped && !devs[0]?.projects.length) {
-    out.push(h('div', { class: 'empty-side' }, h('b', null, `${tr('No projects yet.')} `), !boot.web ? tr('Open a workspace to start agents, shells and processes in it.')
-      : mayAdd() ? tr('Add a workspace on the server to start sessions in it.') : tr('The owner can let you into one. It shows up here as soon as they do.')))
+    out.push(h('div', { class: 'empty-side' }, h('b', null, `${tr('No projects yet.')} `), mayAdd() ? tr('Open a workspace to start agents, shells and processes in it.')
+      : tr('The owner can let you into one. It shows up here as soon as they do.')))
   }
 
   // Uncommitted files beside each project: the checkouts not read yet are read now.
@@ -1114,17 +1116,14 @@ async function promptCanvas(): Promise<void> {
   if (v?.[0].trim()) newCanvas(v[0].trim())
 }
 
-/** In a browser a project is a folder on the server, and the owner's to add. */
-function mayAdd(): boolean { return !boot.web || isAdmin(accountHost()) }
-
 let footEl: HTMLElement
-/** Under the list: Open Workspace (in a browser, Add Project), your account there, and Settings. */
+/** Under the list: Open Workspace, your account on a server whose own page this is, and Settings. */
 function renderFoot(): void {
   if (!footEl) return
   const host = boot.web ? accountHost() : undefined
-  const me = host ? ws.hosts?.[host] : undefined, mine_ = me?.people?.[me.person]
+  const at = host ? ws.hosts?.[host] : undefined, me = at?.cloud ? undefined : at, mine_ = me?.people?.[me.person]
   setKids(footEl, [
-    h('div', { class: 'grow' }, mayAdd() ? h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), boot.web ? tr('Add Project…') : tr('Open Workspace…~short')) : null),
+    h('div', { class: 'grow' }, mayAdd() ? h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), tr('Open Workspace…~short')) : null),
     ...(me ? [h('button', { class: 'me-btn', title: mine_ ? `${mine_.name} · ${tr('Account')}` : tr('Your account'), 'aria-label': tr('Account'), onclick: () => openSettings('account') },
       bubble(mine_?.name ?? '', me.person, mine_?.avatar, '', 'big'))] : []),
     // On a phone or a tablet, by choice: the way back to the page that is made for one (web/src/browser.ts).

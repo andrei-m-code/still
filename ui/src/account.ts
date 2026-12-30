@@ -4,7 +4,7 @@ import { boot, rpc } from './bridge'
 import { isOnline } from './connect'
 import { bubble } from './faces'
 import { button, card, field, note, row } from './form'
-import { type Host, ws } from './store'
+import { type Host, isAdmin, ws } from './store'
 import { h, toast } from './ui'
 import { tr, type Constant } from './words'
 
@@ -18,6 +18,9 @@ export const accountHost = (): string | undefined => {
   // In a browser a server that doesn't answer is listed too: one that does goes first.
   return (all.find(x => x.id === chosen) ?? all.find(x => isOnline(x.id)) ?? all[0])?.id
 }
+
+/** Whether you may open a workspace: on a server that is its owner's to do, and a browser has no folders but those. */
+export const mayAdd = (): boolean => !boot.web || accountHosts().some(x => isAdmin(x.id))
 
 export const failed = (e: unknown): void => toast(String((e as Error)?.message ?? e), true)
 

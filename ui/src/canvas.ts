@@ -4,14 +4,14 @@ import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, newSession, openFolder, openView, REMOVE_MS, removeSession, removingSince, renderEnd, resume,
   effortName, effortNow, modelNow, muteItem, sessionLaunch, sessionTheme, spin, start, stop, wake, windowSessions,
 } from './actions'
-import { accountHost } from './account'
+import { mayAdd } from './account'
 import { readerFaces } from './explorer'
 import { lookers, whose } from './faces'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
   type Canvas, type Group, type Kind, type Node, type Session, type Side, type Split, type View,
-  afterRender, basename, canRun, cv, invalidate, isAdmin, isAgent, isLive, lastRun, on, proj, rootById, rt, save, sess, tildify, ws, local,
+  afterRender, basename, canRun, cv, invalidate, isAgent, isLive, lastRun, on, proj, rootById, rt, save, sess, tildify, ws, local,
 } from './store'
 import { showSession } from './reader'
 import { terms } from './term'
@@ -633,17 +633,16 @@ function groupMeta(c: Canvas, g: Group, v: View | undefined): HTMLElement {
   return h('div', { class: 'gmeta', 'data-k': v ? vkey(v) : null }, where ? h('span', { class: 'where', title: where }, midTrunc(where, 48)) : null, acts)
 }
 
-/** In a browser a project is a folder on the server: what there is to do is to start something in one, or add one. */
+/** In a browser a workspace is a folder on a server: what there is to do is to start something in one, or open one. */
 function webStart(): HTMLElement {
   const c = cv(), p = c?.project ? proj(c.project) : undefined
-  const admin = isAdmin(accountHost())
   const root = p?.roots[0]?.id
   const start = (kind: Kind, label: string, primary = false) =>
     h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: () => void newSession(kind, { rootId: root }) }, icon(kindIcon(kind)), label)
   const [title, text, acts] = p
     ? [tr('Start a session'), tr('Claude, Codex, Antigravity or a shell, running on the server in this project’s workspace. It runs on when you close the browser.'), [start('claude', tr('New Claude'), true), start('codex', tr('New Codex')), start('agy', tr('New Antigravity')), start('shell', tr('New Shell'))]]
-    : admin
-      ? [tr('Add a project'), tr('A project is a workspace on the server, with its sessions, files and changes, for everyone with an account.'), [h('button', { class: 'btn primary', onclick: () => void openFolder() }, tr('Add Project…'))]]
+    : mayAdd()
+      ? [tr('Start from a workspace'), tr('Open a workspace to start agents, shells and processes in it.'), [h('button', { class: 'btn primary', onclick: () => void openFolder() }, tr('Open Workspace…'))]]
       : [tr('No projects yet'), tr('The owner adds them. They show up here as soon as that happens.'), []]
   return h('div', { class: 'empty' }, h('div', { class: 'start' },
     h('img', { src: 'icon.png', alt: '', draggable: 'false' }), h('h2', null, title as string), h('p', null, text as string),

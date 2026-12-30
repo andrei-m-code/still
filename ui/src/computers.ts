@@ -21,7 +21,7 @@ const panel = (computer?: string) => () => { document.getElementById('overlay')!
 export function peopleOf(host: string): MenuItem[] {
   const x = ws.hosts?.[host], c = cloudNow().computer(host)
   if (!x) return []
-  if (x.cloud) return !boot.web && c && !c.guest ? [{ label: tr('People…'), run: panel(host) }] : []
+  if (x.cloud) return c && !c.guest ? [{ label: tr('People…'), run: panel(host) }] : []
   if (boot.web || pc) return isAdmin(host) ? [{ label: tr('People…'), run: () => { chooseHost(host); openSettings('users') } }] : []
   const there = new Set(ws.projects.filter(p => p.shared?.host === host).flatMap(p => present(p)))
   const people = Object.entries(x.people ?? {}).sort((a, b) => a[1].name.localeCompare(b[1].name))
@@ -105,7 +105,7 @@ function computer(x: Host): HTMLElement {
 const ways = (): (MenuItem & { label: string; note: string; run: () => void })[] => [
   cloudNow().account ? { label: tr('Link Another Computer…'), note: tr('Links another of yours to your Still Cloud account'), run: web('/account#computers') }
     : { label: tr('Sign In to Still Cloud…'), note: tr('Shows your computers, and those you’re invited to'), run: panel() },
-  ...(pc ? [{ label: tr('Sign In with a Login…'), note: tr('With a server’s address and your password there'), run: loginSheet }] : []),
+  ...(pc && !boot.web ? [{ label: tr('Sign In with a Login…'), note: tr('With a server’s address and your password there'), run: loginSheet }] : []),
 ]
 
 /** The last row: a menu where there are several ways, else a button for the one there is. */
@@ -115,15 +115,16 @@ function adding(): HTMLElement {
     : row(tr('Add a computer'), way.note, button(cloudNow().account ? tr('Link…') : tr('Sign In…'), way.run), 'plus')
 }
 
-/** The page has two halves: what others can open of this computer, and which other computers show here. */
+/** The page has two halves: what others can open of this computer, and which other computers show here. In a browser
+ *  there is no such computer, and all of the account's are listed. */
 export function computersPage(): HTMLElement {
   const page = h('div')
   const paint = (): void => {
     const all = Object.values(ws.hosts ?? {}), direct = (x: Host) => !!x.cloud && !!x.pin && !!ws.hosts?.[x.pin] && !ws.hosts[x.pin].off
     // This computer is the half above, and one that was joined by link as well shows once, as in the Sessions list.
     const others = all.filter(x => x.id !== cloudHere() && !(x.cloud && x.self) && !direct(x)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-    setKids(page, [here(),
-      card(tr('Other computers'), ...others.map(computer), adding()),
+    setKids(page, [boot.web ? '' : here(),
+      card(boot.web ? tr('Computers') : tr('Other computers'), ...others.map(computer), adding()),
       others.length ? note(tr('Switch one off to hide its workspaces here. Nothing stops running there.')) : ''].filter(x => x !== '') as HTMLElement[],
     n => n.matches('section, .set-card, .set, .set-acts'))
   }

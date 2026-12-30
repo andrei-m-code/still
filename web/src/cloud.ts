@@ -6,10 +6,9 @@ import { badge, boot, deviceName, dropWorkspace, type Env, frame, kept, language
 import { deviceKey, forgetKey } from './device'
 import { heard, keep, opened } from './fresh'
 import { closeGate, el, gate } from './gate'
-import { canInstall, install } from './install'
 import { Link, type Listener } from './link'
-import { hear, speak } from '../../ui/src/lang'
-import { tr, type Constant } from './words'
+import { speak } from '../../ui/src/lang'
+import { tr } from './words'
 
 interface Computer { id: string; name: string; os?: string; online: boolean; summary: string }
 interface Account { id: string; name: string; email: string; standing: string; may: boolean; left: string; picture?: string; pay?: boolean }
@@ -20,12 +19,13 @@ interface Listing { account: Account; computers: Computer[]; invites?: Invite[];
 
 /** A computer of the account, and the connection to it while there is one. `why`: what kept the last try out,
  *  after `fails` of them in a row; it isn't tried again before `after`. */
-interface Peer { c: Computer; link?: Link; trying: boolean; why: string; fails: number; after: number; person: string; device: string; os: string; version: string }
+interface Peer { c: Computer; link?: Link; trying: boolean; /** Switched off here, in Settings. */ off: boolean; why: string; fails: number; after: number; person: string; device: string; os: string; version: string }
 
 const w = window as any
 const peers = new Map<string, Peer>()
 let account: Account
-let invites: Invite[] = []
+/** The list this began with, which answers the page's first question at once. */
+let known: Listing | undefined
 let started = false
 
 /** Asks Still Cloud which computers the account has, and which of them are on. */
@@ -43,7 +43,7 @@ let queue: (() => void)[] | null = []
 const tell = (f: () => void): void => { if (queue) queue.push(f); else f() }
 
 async function connect(p: Peer): Promise<void> {
-  if (p.link || p.trying || Date.now() < p.after) return
+  if (p.off || p.link || p.trying || Date.now() < p.after) return
   p.trying = true
   const link = new Link()
   const listener: Listener = {
@@ -53,7 +53,6 @@ async function connect(p: Peer): Promise<void> {
       if (p.link !== link) return
       p.link = undefined
       if (started) tell(() => w.__still.remote(p.c.id, 'down', { reason }))
-      foot()
       window.setTimeout(lookAgain, 800)
     },
   }
@@ -62,6 +61,7 @@ async function connect(p: Peer): Promise<void> {
     if (!hello.cloud) throw new Error('The server on that computer is older than Still Cloud. Update it.')
     link.listener = listener
     const r = await link.enter('cloud', { device: deviceName() }, await deviceKey())
+    if (p.off) return link.close('Switched off.') // meanwhile
     p.link = link
     p.person = r.person
     p.device = r.device
@@ -74,12 +74,12 @@ async function connect(p: Peer): Promise<void> {
   } catch (e) {
     link.close('The computer can’t be reached.')
     // Still Cloud goes on saying it is on, every five seconds: it is tried again after 5 s, then 10, up to a
-    // minute, and the row says what is in the way (a server too old for Still Cloud never gets in).
+    // minute, and the page says what is in the way (a server too old for Still Cloud never gets in).
     p.why = String((e as Error).message)
     p.after = Date.now() + Math.min(60_000, 2500 * 2 ** ++p.fails)
+    if (started && !queue) w.__still.remote(p.c.id, 'tried', { why: p.why })
   } finally {
     p.trying = false
-    foot()
   }
 }
 
@@ -92,8 +92,6 @@ async function look(): Promise<Listing | null> {
   if (!now) return null
   // With nothing left to open, starting over says what to do (`door`).
   if (!now.account.may || now.computers.length !== peers.size || now.computers.some(c => !peers.has(c.id))) { leave(); return null }
-  account = now.account
-  invites = now.invites ?? []
   void heard(now.build)
   for (const c of now.computers) {
     const p = peers.get(c.id)!
@@ -101,7 +99,6 @@ async function look(): Promise<Listing | null> {
     p.c = c
     if (c.online) void connect(p)
   }
-  foot()
   return now
 }
 const lookAgain = (): void => { void look().catch(() => {}) } // out of reach, it is asked again in a while
@@ -134,18 +131,20 @@ async function answer(m: string, a: any): Promise<unknown> {
     case 'connect.open': {
       const p = peers.get(a.host)
       if (!p) throw new Error('That computer isn’t linked to this account.')
+      if (p.off) { p.off = false; again(p); if (p.c.online) void connect(p) }
       // The page listens from here on. It hears "up" of each computer that is on, then what came meanwhile.
       if (queue) window.setTimeout(() => {
         if (!queue) return
         const waited = queue
         queue = null
-        for (const x of peers.values()) if (x.link) w.__still.remote(x.c.id, 'up', describe(x))
+        for (const x of peers.values()) if (x.link) w.__still.remote(x.c.id, 'up', describe(x)); else if (x.why) w.__still.remote(x.c.id, 'tried', { why: x.why })
         for (const f of waited) f()
       })
       return describe(p)
     }
     case 'cloud.computers': {
-      const now = await look()
+      const now = known ?? await look()
+      known = undefined
       if (!now) throw new Error('Still Cloud can’t be reached.')
       return { ...now, url: location.origin }
     }
@@ -166,7 +165,12 @@ async function answer(m: string, a: any): Promise<unknown> {
       return cloudRequest(`${computer ? 'computers' : 'people'}/${encodeURIComponent(a.id)}/${a.act}`, a.act === 'invite' ? { email: a.email } : a.act === 'rename' ? { name: a.name } : { on: a.on })
     }
     case 'cloud.accept': return accept(a.id)
-    case 'connect.forget': return true
+    case 'connect.forget': { // switched off, or gone from the list, which starts the page over
+      const p = peers.get(a.host), link = p?.link
+      if (p) { p.off = true; p.link = undefined }
+      link?.close('Switched off.')
+      return true
+    }
     case 'connect.join': throw new Error('Link a computer on your Still Cloud account page.')
     case 'web.signout': await signOut(); return true
   }
@@ -201,10 +205,10 @@ async function accept(id: string): Promise<boolean> {
   return true
 }
 
-// ------------------------------------------------------------ the foot of the sidebar
+// ------------------------------------------------------------ before there is anything to open
 
-const STANDING: Record<string, Constant> = { active: 'Subscribed', past_due: 'Payment failed', comp: 'Free' }
-const plan = (): string => account.standing === 'trial' ? tr('Trial · {left}', { left: hear(account.left) }) : STANDING[account.standing] ? tr(STANDING[account.standing]) : ''
+const pause = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
+
 /** The account's picture, which is its initials until there is one. */
 const picture = (): HTMLElement => el('img', { src: `/account/picture?v=${encodeURIComponent(account.picture ?? '')}`, alt: '' })
 const button = (cls: string, run: (e: MouseEvent) => void, ...kids: (Node | string)[]): HTMLElement => {
@@ -212,51 +216,6 @@ const button = (cls: string, run: (e: MouseEvent) => void, ...kids: (Node | stri
   b.addEventListener('click', run)
   return b
 }
-
-/** What there is to do with the account, over its row. */
-async function accountMenu(at: Element): Promise<void> {
-  const box = at.getBoundingClientRect()
-  const picked = await w.__STILL_HOST__.rpc.postMessage({ m: 'menu', a: { x: box.left, y: box.top - 4, items: [
-    { header: true, title: account.email },
-    { id: 'account', title: account.standing === 'comp' ? tr('Account') : tr('Account and Billing') }, // nothing of billing while it is free
-    ...(canInstall() === 'ask' ? [{ id: 'install', title: tr('Install Still…') }] : []),
-    { sep: true },
-    { id: 'out', title: tr('Sign Out') },
-  ] } })
-  switch (picked && JSON.parse(picked)) {
-    case 'account': return leave('/account')
-    case 'install': await install(); return
-    case 'out': return signOut()
-  }
-}
-
-/** Where an app shows its usage limits, a browser on Still Cloud shows the account's computers, which of them
- *  are on, and the account itself. */
-let drawn = ''
-function foot(): void {
-  const side = document.getElementById('sidebar'), under = side?.querySelector('.sb-foot')
-  if (!started || !side || !under) return
-  let box = side.querySelector<HTMLElement>('.cloud-foot')
-  const state = [...peers.values()].map(p => [p.c.id, p.c.name, p.link ? 'on' : p.c.online ? 'wait' : 'off', p.c.summary, p.link ? '' : p.why])
-  const now = JSON.stringify([state, plan(), account.name, account.picture, invites])
-  if (box && now === drawn) return
-  drawn = now
-  if (!box) side.insertBefore(box = el('div', { class: 'cloud-foot' }), under)
-  const asks = invites.map(x => el('div', { class: 'cloud-ask' }, el('span', {}, tr('{owner} invites you to “{name}”', { owner: x.owner, name: x.name })),
-    button('tbtn', () => void accept(x.id).catch(() => leave('/account')), tr('Accept'))))
-  const rows = state.map(([, name, how, summary, why]) => {
-    const row = el('div', { class: `cloud-comp ${how}` }, el('i', { class: 'cloud-dot' }), el('span', { class: 'cloud-name' }, name), el('small', {}, how === 'on' ? tr('Online') : how !== 'wait' ? tr('Offline') : why ? tr('Can’t connect') : tr('Connecting…')))
-    row.title = how !== 'wait' ? hear(summary) : why ? tr('{name} is on, but Still couldn’t connect to it: {why}', { name, why: hear(why) }) : tr('{name} is on. Connecting to it…', { name })
-    return row
-  })
-  const acct = button('cloud-acct', e => void accountMenu(e.currentTarget as Element), picture(), el('span', { class: 'cloud-name' }, account.name || account.email), el('small', {}, plan()))
-  acct.title = tr('Your Still Cloud account: computers, plan and billing')
-  box.replaceChildren(...asks, ...rows, acct)
-}
-
-// ------------------------------------------------------------ before there is anything to open
-
-const pause = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
 
 /** The account, asked for until it answers. A phone that was just picked up has no network for a moment, so the first
  *  try that fails isn't said. */
@@ -330,11 +289,11 @@ async function start(): Promise<void> {
   if (!first || await opened(first.build)) return
   if (!first.account.may || !first.computers.length) { keep(); return door(first) }
   account = first.account
-  invites = first.invites ?? []
+  known = first
   const saved = workspace(workspaceKey()), back = !!kept.get(wsKey(workspaceKey()))
   for (const c of first.computers) {
     const was = saved.hosts?.[c.id]
-    peers.set(c.id, { c, trying: false, why: '', fails: 0, after: 0, person: was?.person ?? '', device: was?.device ?? '', os: was?.os ?? c.os ?? '', version: was?.version ?? '' })
+    peers.set(c.id, { c, trying: false, off: !!was?.off, why: '', fails: 0, after: 0, person: was?.person ?? '', device: was?.device ?? '', os: was?.os ?? c.os ?? '', version: was?.version ?? '' })
   }
   // Those that are on are connected to first, so the page opens with them there. One that is slow comes later, and
   // soon when there is something kept to show meanwhile.
@@ -342,9 +301,11 @@ async function start(): Promise<void> {
   await Promise.race([Promise.allSettled(on), pause(back ? 1500 : 6000)])
   const up = [...peers.values()].find(p => p.link)
   if (up?.link) env = await up.link.call<Env>('env').catch(() => env)
-  // Only the account's computers are servers here: one that was unlinked goes, with its projects.
-  saved.hosts = Object.fromEntries([...peers.values()].map(p => [p.c.id, { ...saved.hosts?.[p.c.id], ...describe(p), off: undefined }]))
+  // Only the account's computers are servers here: one that was unlinked goes, with its projects and all that was in them.
+  saved.hosts = Object.fromEntries([...peers.values()].map(p => [p.c.id, { ...saved.hosts?.[p.c.id], ...describe(p) }]))
   saved.projects = (saved.projects ?? []).filter((x: any) => !x.shared || peers.has(x.shared.host))
+  const there = new Set(saved.projects.map((x: any) => x.id))
+  for (const of of [saved.canvases ?? {}, saved.sessions ?? {}]) for (const [id, x] of Object.entries<any>(of)) if (x.project && !there.has(x.project)) delete of[id]
   started = true
   await boot(saved, env, up?.version ?? '', answer, send)
   keep()
@@ -356,10 +317,6 @@ async function start(): Promise<void> {
   addEventListener('online', wake)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
   window.setInterval(() => { if (!document.hidden) lookAgain() }, 5000)
-  // The sidebar is the page's to redraw: what was put under it is put back.
-  const side = document.getElementById('sidebar')
-  if (side) new MutationObserver(() => { if (!side.querySelector('.cloud-foot')) { drawn = ''; foot() } }).observe(side, { childList: true })
-  foot()
 }
 
 splash()

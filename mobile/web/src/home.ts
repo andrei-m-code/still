@@ -3,11 +3,12 @@
 
 import { settle } from '../../../ui/src/actions'
 import { boot, rpc, send } from '../../../ui/src/bridge'
-import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, invite, removeComputer, isOnline, isSynced, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
+import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, forgetServer, isOnline, isSynced, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
 import { LANGS, type Lang, speak } from '../../../ui/src/lang'
 import { type Host, type Project, attention, invalidate, isAgent, proj, save, sess, ws } from '../../../ui/src/store'
 import { terms } from '../../../ui/src/term'
 import { h, icon, popup, setKids } from '../../../ui/src/ui'
+import { computerRow, computerScreen, ownComputer } from './computer'
 import { refreshLook, usageFoot } from './look'
 import { followGlances } from './glance'
 import { type Screen, bar, barButton, face, glyph, home, push, redraw, screen, sessionRow, setRows, state } from './nav'
@@ -230,7 +231,7 @@ export function settingsScreen(): Screen {
   const list = h('div', { class: 'm-scroll' })
   const head = h('div'), el = screen(head, list)
   const language = (id: Lang | undefined) => { ws.settings.language = id; save(); if (boot.web) send('language', { language: id }); speak(id); draw() }
-  // In a browser the computers come with the account: there is no other sign-in, and none is switched off here.
+  // In a browser the computers come with the account: there is no other sign-in.
   const web = !!boot.web
   el.classList.add('m-grouped')
   const step = (label: string, name: string, by: number) => h('button', { class: 'm-step', 'aria-label': label, onclick: () => {
@@ -262,13 +263,12 @@ export function settingsScreen(): Screen {
       ...(hosts.length ? [h('h3', { class: 'm-head' }, hosts.every(h => h.cloud) ? tr('Computers') : tr('Servers'))] : []),
       ...hosts.map(host => {
         const me = host.people?.[host.person]?.name
-        const computer = now.computer(host.id)
+        const computer = ownComputer(host.id)
         const sw = h('button', { class: 'm-switch' + (host.off ? '' : ' on'), role: 'switch', 'aria-checked': String(!host.off), 'aria-label': tr('Use {name}', { name: host.name }), onclick: () => setServer(host.id, !!host.off) })
         const what = host.cloud ? cloudState(host).text : [host.addrs[0], me ? tr('as {name}', { name: me }) : ''].filter(Boolean).join(' · ')
         return h('div', { class: 'm-card m-set', 'data-id': host.id },
-          h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, host.name || tr('Server')), h('small', null, what)), web ? null : sw),
-          computer && !computer.guest ? h('button', { class: 'm-row', onclick: () => void invite(host.id) }, h('span', { class: 'm-text' }, h('b', null, tr('Invite Someone…')))) : null,
-          computer && !computer.guest ? h('button', { class: 'm-row danger', onclick: () => void removeComputer(computer) }, h('span', { class: 'm-text' }, h('b', null, tr('Remove from Account…')))) : null,
+          h('div', { class: 'm-row plain' }, h('span', { class: 'm-text' }, h('b', null, host.name || tr('Server')), h('small', null, what)), web && !host.cloud ? null : sw),
+          computer ? computerRow(computer, () => push(computerScreen(host.id))) : null,
           host.cloud || web ? null : h('button', { class: 'm-row danger', onclick: () => void forgetServer(host.id) }, h('span', { class: 'm-text' }, h('b', null, tr('Forget This Server…')))))
       }),
       h('h3', { class: 'm-head' }, tr('Language')),

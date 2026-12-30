@@ -65,9 +65,9 @@ const EVERY: Named[] = [
 const ALL = EVERY.filter(c => TALK || c.id !== 'toggleTalk')
 
 /** What there is nothing to do for in a browser, which has no computer of its own behind it. */
-const NOT_IN_A_BROWSER = ['exportProjects', 'importProjects', 'openInEditor', 'checkUpdates']
+const NOT_IN_A_BROWSER = ['toggleAwake', 'exportProjects', 'importProjects', 'openInEditor', 'checkUpdates']
 const all: Named[] = !boot.web ? ALL
-  : ALL.filter(c => c.id !== 'toggleAwake' && !NOT_IN_A_BROWSER.includes(c.id)).map(c => (c.id === 'openFolder' ? { ...c, label: 'Add Project' } : c))
+  : ALL.filter(c => !NOT_IN_A_BROWSER.includes(c.id))
 /** Named in the language of the moment, whenever they are read. */
 export const commands: Cmd[] = all.map(c => ({ ...c, get label(): string { return tr(c.label) }, get group(): string { return tr(c.group) } }))
 

@@ -146,7 +146,7 @@ export function openPalette(mode: Mode = 'sessions'): void {
       if (close(f) || (words.includes('theme') && words.length === 1)) out.push({ glyph: 'appearance', title: tr('{label} theme', { label: t.label }), sub: ws.settings.theme === t.id ? tr('Current') : tr('Switch theme'), score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => setTheme(t.id), group: tr('Themes') })
     }
     const u = ws.usage
-    if (!boot.web && (fuzzy(q, tr('Usage limits')) || words.some(w => /^(usage|limits?|quota|week(ly)?|session|fable|plan|reset)/.test(w)))) {
+    if ((!boot.web || u || ws.codexUsage || ws.agyUsage) && (fuzzy(q, tr('Usage limits')) || words.some(w => /^(usage|limits?|quota|week(ly)?|session|fable|plan|reset)/.test(w)))) {
       const parts = [u?.session ? tr('Session {n}%', { n: Math.round(u.session.pct) }) : '', u?.week ? tr('Week {n}%', { n: Math.round(u.week.pct) }) : ''].filter(Boolean)
       out.push({ glyph: 'gauge', title: tr('Usage limits'), sub: parts.join(' · ') || 'Claude Code', score: 30, idx: [], run: () => showUsage(), group: tr('Usage') })
     }
