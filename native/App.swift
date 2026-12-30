@@ -109,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   }
 
   func applicationWillTerminate(_ n: Notification) {
+    Ask.stopAll()
     runs.detachAll()
     connect.closeAll()
     if let update { Update.install(update) }
@@ -585,7 +586,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "agy.models": Env.shared.whenReady { bg { Antigravity.models() } }
     case "agy.session": let id = s("id"); bg { Antigravity.session(id) }
     case "agent.commands": let kind = s("kind"), cwd = s("cwd"); Env.shared.whenReady { bg { Slash.list(kind, cwd: cwd) } } // of a session here, as above
-    case "ai.ask": let kind = s("kind"), model = s("model"), effort = s("effort"), system = s("system"), prompt = s("prompt"); Env.shared.whenReady { bg { try Ask.ask(kind, model: model, effort: effort, system: system, prompt: prompt) } }
+    case "ai.stop": Ask.stop(s("id")); reply(true)
+    case "ai.ask": let id = s("id"), kind = s("kind"), model = s("model"), effort = s("effort"), system = s("system"), prompt = s("prompt"); Env.shared.whenReady { bg { try Ask.ask(id, kind, model: model, effort: effort, system: system, prompt: prompt) } }
     case "fs.real": let p = s("path"); bg { FS.real(p) }
     case "fs.walk": let p = s("path"); bg { FS.walk(p) }
     case "git.info": let p = s("path"); Env.shared.whenReady { bg { Git.info(p) } }

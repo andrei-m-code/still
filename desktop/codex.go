@@ -59,26 +59,6 @@ func (h *host) codexSession(id string) any {
 	return nil
 }
 
-// codexModels are the ones Codex lists in its own picker, each with its effort levels, from the list it caches.
-func (h *host) codexModels() any {
-	out := []any{}
-	for _, v := range array(readJSON(filepath.Join(h.codexHome(), "models_cache.json"))["models"]) {
-		m := object(v)
-		id := text(m["slug"])
-		if id == "" || text(m["visibility"]) != "list" {
-			continue
-		}
-		efforts := []string{}
-		for _, l := range array(m["supported_reasoning_levels"]) {
-			if e := text(object(l)["effort"]); e != "" {
-				efforts = append(efforts, e)
-			}
-		}
-		out = append(out, map[string]any{"id": id, "name": cmp.Or(text(m["display_name"]), id), "efforts": efforts, "effort": text(m["default_reasoning_level"])})
-	}
-	return out
-}
-
 // codexDefaults is the model and effort Codex uses when it's given none: the top of its config.toml.
 func (h *host) codexDefaults() any {
 	out := map[string]string{}

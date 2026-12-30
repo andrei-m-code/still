@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAnswers(t *testing.T) {
@@ -15,6 +16,8 @@ func TestAnswers(t *testing.T) {
 		{"claude", `{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}`, "", "Not logged in · Please run /login"},
 		{"codex", "{\"type\":\"thread.started\"}\n" + `{"type":"item.completed","item":{"type":"agent_message","text":"I’ll look."}}` + "\n" + `{"type":"item.completed","item":{"type":"agent_message","text":"hi"}}` + "\n{\"type\":\"turn.completed\"}\n", "hi", ""},
 		{"codex", `{"type":"error","message":"Reconnecting"}` + "\n" + `{"type":"turn.failed","error":{"message":"No such model"}}`, "", "No such model"},
+		{"codex", `{"type":"item.completed","item":{"type":"agent_message","text":"{\"do\":[]}"}}` + "\n" + `{"type":"turn.failed","error":{"message":"Out of tokens"}}`, "", "Out of tokens"},
+		{"codex", `{"type":"item.completed","item":{"type":"agent_message","text":"I’ll look."}}`, "", ""}, // it was cut off
 		{"claude", "a warning, and nothing else", "", ""},
 	} {
 		if text, why := Answer(c.kind, []byte(c.out)); text != c.text || why != c.why {
@@ -57,6 +60,52 @@ printf '{"type":"result","is_error":false,"result":"%s"}' "$(cat)"
 	}
 	if _, err := a.Ask(Question{Kind: "codex", Prompt: "x"}); err == nil || err.Error() != "Codex isn’t installed on that computer." {
 		t.Error(err)
+	}
+}
+
+// A question that is stopped ends its agent at once.
+func TestStop(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script stands in for Claude")
+	}
+	dir := t.TempDir()
+	exe, began := filepath.Join(dir, "claude"), filepath.Join(dir, "began")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\ntouch "+began+"\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := Asker{Dir: filepath.Join(dir, "ask"), Env: os.Environ(), Which: func(string) []string { return []string{exe} }}
+	for _, stop := range []func(){func() { Stop("one") }, StopAll} {
+		os.Remove(began)
+		got := make(chan error, 1)
+		go func() { _, err := a.Ask(Question{ID: "one", Kind: "claude", Prompt: "x"}); got <- err }()
+		for i := 0; i < 500; i++ {
+			if _, err := os.Stat(began); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		Stop("another")
+		stop()
+		select {
+		case err := <-got:
+			if err == nil || err.Error() != "Stopped." {
+				t.Fatalf("got %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("it ran on")
+		}
+	}
+}
+
+func TestModels(t *testing.T) {
+	dir := t.TempDir()
+	if got := Models(dir); got == nil || len(got) != 0 {
+		t.Fatalf("with no list: %v", got)
+	}
+	os.WriteFile(filepath.Join(dir, "models_cache.json"), []byte(`{"models":[{"slug":"a","display_name":"A","visibility":"list","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},{"slug":"b","visibility":"hide"},{"slug":"c","visibility":"list"}]}`), 0o600)
+	got := Models(dir)
+	if len(got) != 2 || got[0].Name != "A" || got[0].Effort != "low" || len(got[0].Efforts) != 2 || got[1].Name != "c" || got[1].Efforts == nil {
+		t.Fatalf("got %+v", got)
 	}
 }
 

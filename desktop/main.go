@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	asker "github.com/andrei-m-code/still/shared/ask"
 	"github.com/andrei-m-code/still/shared/runs"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -174,6 +175,7 @@ func main() {
 	if err := ui.app.Run(); err != nil {
 		fail(err)
 	}
+	asker.StopAll()
 	var left sync.WaitGroup // what others started on this computer ends at the same time
 	left.Go(h.remote.server.quit)
 	if h.remote.server.atBoot() { // Still runs on with no window, and so does what runs here

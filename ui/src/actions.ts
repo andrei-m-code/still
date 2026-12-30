@@ -172,8 +172,9 @@ function agyModels(): Promise<Model[]> {
   return Promise.resolve(had)
 }
 /** The models to offer: Claude's aliases, the list Codex keeps for its own picker, or Antigravity's. */
-export const models = (k: Kind): Promise<Model[]> => (k === 'codex' ? rpc<Model[]>('codex.models').catch(() => []) : k === 'agy' ? agyModels() : Promise.resolve(claudeModels()))
-export const modelName = async (k: Kind, id: string): Promise<string> => (await models(k)).find(m => m.id === id)?.name ?? id
+/** `host` is the server whose Codex is meant, where it isn't this computer's. */
+export const models = (k: Kind, host = ''): Promise<Model[]> => (k === 'codex' ? rpc<Model[]>('codex.models', host ? { host } : {}).catch(() => []) : k === 'agy' ? agyModels() : Promise.resolve(claudeModels()))
+export const modelName = async (k: Kind, id: string, host = ''): Promise<string> => (await models(k, host)).find(m => m.id === id)?.name ?? id
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 export const effortName = (e: string): string => {
@@ -252,11 +253,11 @@ export async function defaultEffort(k: Kind, model: string, agent = false): Prom
 }
 
 /** A menu of an agent's models. The first item picks none and says which model that comes to, `def`; any other can be named. */
-export async function modelMenu(kind: Kind, cur: string, def: string, set: (model: string) => void, away = false): Promise<MenuItem[]> {
+export async function modelMenu(kind: Kind, cur: string, def: string, set: (model: string) => void, away = false, host = ''): Promise<MenuItem[]> {
   // Codex's and Antigravity's lists are of the computer they run on: this one's says nothing about a server's.
-  const list = away && kind !== 'claude' ? [] : await models(kind)
+  const list = away && kind !== 'claude' ? [] : await models(kind, host)
   return [
-    { label: def ? tr('Default ({name})', { name: await modelName(kind, def) }) : tr('Default'), checked: !cur, run: () => set('') },
+    { label: def ? tr('Default ({name})', { name: await modelName(kind, def, host) }) : tr('Default'), checked: !cur, run: () => set('') },
     { sep: true },
     ...list.map(m => ({ label: m.name, checked: m.id === cur, run: () => set(m.id) })),
     ...(cur && !list.some(m => m.id === cur) ? [{ label: cur, checked: true }] : []),
@@ -280,8 +281,8 @@ export async function sessionLaunch(s: Session): Promise<MenuItem[]> {
 
 /** A slider over the effort levels of `model`, for a menu. With none chosen it rests on the default, `def`, and
  *  letting go there chooses none again. An unknown default gets a stop of its own. */
-export async function effortSlider(kind: Kind, model: string, cur: string, def: string, set: (effort: string) => void): Promise<MenuItem> {
-  const known = kind === 'claude' ? undefined : (await models(kind)).find(m => m.id === model), listed = known?.efforts
+export async function effortSlider(kind: Kind, model: string, cur: string, def: string, set: (effort: string) => void, host = ''): Promise<MenuItem> {
+  const known = kind === 'claude' ? undefined : (await models(kind, host)).find(m => m.id === model), listed = known?.efforts
   if (kind === 'agy' && listed && !listed.length) return { header: true, label: tr('Effort: set by the model') }
   if (kind === 'agy') { cur = fitEffort(cur, known); def = fitEffort(def, known) } // as it will start
   const list = [...(listed?.length ? listed : kind === 'codex' ? EFFORTS.slice(0, 4) : EFFORTS)]
@@ -1280,7 +1281,7 @@ export function hideEverywhere(sid: string): void {
 
 export function rename(sid: string, name: string): void {
   const s = sess(sid)
-  name = name.replace(/\s+/g, ' ').trim()
+  name = name.replace(/[\s\p{Cc}]+/gu, ' ').trim()
   if (!s || !name || name === s.name) return
   if (!canRun(s)) { toast(tr('{name} runs this one in the Still app on that computer: rename it there.', { name: person(s.host, s.owner) }), true); return }
   if (s.appsOwn) { void wish(s, 'set', { name }).catch(refused); return } // its app tells the agent
@@ -1308,7 +1309,7 @@ function tellClaudeName(sid: string): void {
   const name = r.pendingName
   if (!name || !t || !r.idle || (r.attn && !r.attn.acked) || !promptEmpty(t)) return
   r.pendingName = undefined
-  t.term.input('/rename ' + name)
+  t.term.input('/rename ' + name.replace(/\p{Cc}+/gu, ' ')) // which would be keys there
   setTimeout(() => t.term.input('\r'), 300)
 }
 

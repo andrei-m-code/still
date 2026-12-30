@@ -8,19 +8,21 @@ import {
 import { type Model } from './agy'
 import { type Args, type Ask, type Plan, Slip, type Tool, describeBy, teachTools } from './ask'
 import { boot, mobile, rpc } from './bridge'
-import { readStatus, uncommitted } from './changes'
+import { insideRepo, readStatus, uncommitted } from './changes'
 import { type CloudComputer, cloudHere, cloudNow, cloudShared, followCloud, hereName, isOnline, pauseProject, renameComputer, renameHere, shareHere, shareThis, sharedOn, through, typist, whereabouts } from './connect'
 import { locale } from './lang'
 import { currentView } from './layout'
 import { readMenu } from './menu'
-import { type Kind, type Project, type Root, type Session, type Usage, agentName, canRun, cv, devices, invalidate, isAgent, isIdle, isLive, isWorking, lastRun, mine, person, proj, rt, runningTasks, save, sess, touched, visibleProjects, ws } from './store'
+import { parse } from './porcelain'
+import { type Kind, type Project, type Root, type Session, type Usage, agentName, canRun, cv, devices, invalidate, isAdmin, isAgent, isIdle, isLive, isWorking, lastRun, mine, person, proj, rt, runningTasks, save, sess, touched, visibleProjects, ws } from './store'
 import { terms } from './term'
 import { THEMES } from './themes'
 import { timeAgo } from './ui'
 import { tr } from './words'
 
 const q = (s: string): string => JSON.stringify(s)
-const text = (v: unknown, most = 4000): string => (typeof v === 'string' ? v.trim().slice(0, most) : '')
+/** Without control characters: in a terminal those are keys. */
+const text = (v: unknown, most = 4000): string => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\t\n]/gu, '').trim().slice(0, most) : '')
 const sleep = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
 
 // ------------------------------------------------------------ what is there
@@ -35,7 +37,7 @@ const stateOf = (s: Session): string => {
   const r = rt(s.id)
   if (s.archived) return 'archived'
   if (r.state === 'unreachable') return 'out of reach'
-  if (r.attn && !r.attn.acked) return r.attn.kind === 'failed' ? 'failed' : `waits for the person: ${q(r.attn.msg.slice(0, 160))}`
+  if (r.attn && !r.attn.acked) return r.attn.kind === 'failed' ? 'failed' : r.attn.kind === 'question' ? 'asks the person a question' : 'waits for the person' // not in its words, which may be anybody's
   if (!isLive(s.id)) return lastRun(s) ? 'stopped' : 'not started'
   if (r.state === 'starting') return 'starting'
   if (!isAgent(s.kind)) return 'running'
@@ -51,6 +53,7 @@ function limits(who: string, u: Pick<Usage, 'session' | 'week'> | undefined): st
 
 describeBy(async () => {
   const out: string[] = [], here = cv(), computers = cloudNow().computers
+  let others = false
   out.push(`Now: ${new Date().toLocaleString('en', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. The person uses Still ${mobile ? 'on a phone' : boot.web ? 'in a browser' : 'on their computer'}.`)
   out.push('## Computers')
   const people = (c?: CloudComputer) => c?.people?.length ? `; invited: ${c.people.map(g => `${q(g.name || g.email)} <${g.email}> (person ${g.id}${g.paused ? ', paused' : ''}${g.in ? '' : ', hasn’t come yet'})`).join(', ')}` : ''
@@ -65,15 +68,17 @@ describeBy(async () => {
   for (const p of visibleProjects()) {
     const c = ws.canvases[p.canvas], at = p.roots.find(r => r.host)?.host
     const roots = p.roots.map(r => `${p.roots.length > 1 ? `folder ${r.id} ` : ''}${q(r.path)}${r.git ? ` on branch ${q(r.git.branch ?? '?')}, ${uncommitted(r.id)} uncommitted files` : ', no Git'}`).join('; ')
+    if (at && !isAdmin(at)) others = true
     out.push(`- workspace ${p.id}: ${q(p.name)}, on computer ${at ?? 'here'}, ${roots}${p.shared ? p.paused ? ', shared but paused' : ', shared' : ''}${c?.id === here?.id ? ', IN FRONT' : ''}`)
     const there = whereabouts(p)
-    if (there.length) out.push(`  people there now: ${there.map(w => `${q(w.name)} (${w.what})`).join(', ')}`)
+    if (there.length) out.push(`  people there now: ${there.map(w => `${q(w.name.slice(0, 40))} (${w.what.slice(0, 80)})`).join(', ')}`)
   }
   out.push('## Sessions')
   const shows = visibleProjects().flatMap(p => p.sessions.map(id => ws.sessions[id])).filter(Boolean)
   const live = shows.filter(s => !s.archived && isLive(s.id)), rest = shows.filter(s => !live.includes(s)).sort((a, b) => usedAt(b) - usedAt(a))
   for (const s of [...live, ...rest.slice(0, 80)]) {
     const p = proj(s.project)
+    if (!mine(s)) others = true
     const agent = isAgent(s.kind) ? `, model ${q(s.kind === 'agy' ? rt(s.id).model ?? modelOf(s) : modelNow(s) || modelOf(s) || 'default')}, effort ${s.kind === 'agy' ? s.effort ?? 'default' : effortNow(s) || 'default'}` : s.command ? `, runs ${q(s.command.slice(0, 120))}` : ''
     const tasks = runningTasks(s).length
     out.push(`- session ${s.id}: ${q(s.name)}, ${isAgent(s.kind) ? agentName(s.kind) : s.kind}, workspace ${p?.id}, ${stateOf(s)}${agent}${tasks ? `, ${tasks} background tasks` : ''}${s.muted ? ', muted' : ''}${mine(s) ? '' : `, started by ${q(person(s.host, s.owner))}`}${live.includes(s) ? '' : `, last used ${timeAgo(usedAt(s))}`}`)
@@ -88,7 +93,7 @@ describeBy(async () => {
     const list = await modelsOf(k)
     if (list.length) out.push(`- ${agentName(k)}: ${list.map(m => `${m.id}: ${q(m.name)}${m.efforts ? ` (${m.efforts.join(', ')})` : ''}`).join('; ')}${k === 'claude' ? '. Efforts: low, medium, high, xhigh, max' : ''}`)
   }
-  return out.join('\n')
+  return { text: out.join('\n'), others }
 })
 /** Antigravity's are the ones Still knows already: asking for them starts it. */
 const modelsOf = (k: Kind): Promise<Model[]> => k === 'agy' ? Promise.resolve(ws.agyModels?.list ?? []) : models(k)
@@ -186,7 +191,7 @@ async function diffOf(r: Root, only: string): Promise<string> {
   return out.join('\n\n') || 'Nothing uncommitted there.'
 }
 
-const paths = (v: unknown): string[] => { const l = (Array.isArray(v) ? v : []).map(x => text(x, 1000)).filter(Boolean); if (l.some(x => x.startsWith('/') || x.split('/').includes('..'))) throw new Slip('Name files from the workspace’s folder.'); return l }
+const paths = (v: unknown): string[] => { const l = (Array.isArray(v) ? v : []).map(x => text(x, 1000)).filter(Boolean); if (l.some(x => /^([/\\]|[a-z]:[/\\])/i.test(x) || x.split(/[/\\]/).includes('..'))) throw new Slip('Name files from the workspace’s folder.'); return l }
 async function git(a: Args): Promise<Plan> {
   const r = rootIn(a), op = String(a.op), name = projectIn(a.workspace).name, branch = r.git?.branch ?? ''
   const read = (says: string, run: () => Promise<string>): Plan => ({ says, looks: true, reads: true, run: async () => ({ text: await run() }) })
@@ -200,18 +205,28 @@ async function git(a: Args): Promise<Plan> {
     case 'stage': case 'unstage': {
       const l = paths(a.paths)
       if (op === 'unstage' && !l.length) throw new Slip('Name the files.')
-      return { says: op === 'stage' ? tr('Stage changes in {name}', { name }) : tr('Unstage changes in {name}', { name }), run: async () => { await act(r, op, { paths: l }); await changedIn(r) } }
+      return { says: op === 'stage' ? tr('Stage changes in {name}', { name }) : tr('Unstage changes in {name}', { name }), lines: l.length ? l : undefined, run: async () => { await act(r, op, { paths: l }); await changedIn(r) } }
     }
     case 'commit': {
       const message = text(a.message, 8000), l = paths(a.paths)
       if (!message) throw new Slip('A commit needs a message.')
-      const st = await readStatus(r.id), staged = st?.items.filter(i => i.kind === 'staged') ?? [], every = [...new Set((st?.items ?? []).map(i => i.path))]
-      if (!every.length) throw new Slip('There is nothing to commit there.')
-      // As the Changes panel does: what is staged, or with nothing staged everything.
-      const takes = l.length ? [...new Set([...staged.map(i => i.path), ...l])] : a.all || !staged.length ? every : staged.map(i => i.path)
+      // As the Changes panel does: what is staged, or with nothing staged everything. Git commits all that is staged in the
+      // repository, also outside the folder that is open: that is named too.
+      const look = async () => {
+        const x = await rpc<{ raw?: string; error?: string }>('git.status', { path: r.path, host: r.host })
+        if (x.raw === undefined) throw new Error(x.error || tr('No answer came. Try again.'))
+        const under = insideRepo(r), up = '../'.repeat(under.split('/').length - 1), every = parse(x.raw, under).items, staged = every.filter(i => i.kind === 'staged')
+        const beside = under ? parse(x.raw).items.filter(i => i.kind === 'staged' && !i.path.startsWith(under)).map(i => up + i.path) : []
+        const all = !l.length && (!!a.all || !staged.length)
+        return { all, files: [...new Set([...(all ? every : staged).map(i => i.path), ...l, ...beside])].sort() }
+      }
+      const { all, files: takes } = await look()
+      if (!takes.length) throw new Slip('There is nothing to commit there.')
       return does(tr('Commit in {name}', { name }), tr('Commit {n} {n#file|files} in {name} on {branch}', { n: takes.length, name, branch }), tr('Commit'), async () => {
+        const now = await look()
+        if (now.all !== all || now.files.join('\n') !== takes.join('\n')) throw new Error(tr('Other files would be committed by now. Look at them again.'))
         if (l.length) await act(r, 'stage', { paths: l })
-        await act(r, 'commit', { message, all: !l.length && (!!a.all || !staged.length) })
+        await act(r, 'commit', { message, all })
       }, { quote: message, lines: takes })
     }
     case 'push': { const st = await readStatus(r.id); return does(tr('Push {name}', { name }), st?.upstream ? tr('Push {branch} of {name}', { branch, name }) : tr('Publish {branch} of {name}', { branch, name }), tr('Push'), () => act(r, 'push'), { final: true }) }
@@ -278,15 +293,16 @@ const tools: Record<string, Tool> = {
       if (want.model === undefined && want.effort === undefined) throw new Slip('Give a model or an effort.')
       const name = want.model ? (await modelsOf(all[0].kind)).find(m => m.id === want.model)?.name ?? want.model : want.model === '' ? tr('Default') : ''
       const to = [name, want.effort ? tr('{level} effort', { level: want.effort }) : ''].filter(Boolean).join(', ') || tr('Default')
-      const tasks = all.reduce((n, s) => n + (isLive(s.id) ? runningTasks(s).length : 0), 0)
+      const tasks = () => all.reduce((n, s) => n + (isLive(s.id) ? runningTasks(s).length : 0), 0)
       const says = tr('Switch {sessions} to {model}', { sessions: named(all), model: to })
       return {
         says,
-        ask: tasks ? { title: says, lines: [...(lines(all) ?? []), tr('{n} background {n#task stops|tasks stop}.', { n: tasks })], ok: tr('Switch Model') } : undefined,
+        lines: lines(all),
+        get ask() { const n = tasks(); return n ? { title: says, lines: [...(lines(all) ?? []), tr('{n} background {n#task stops|tasks stop}.', { n })], ok: tr('Switch Model') } : undefined },
         run: async () => {
           const was = all.map(s => ({ s, model: s.model ?? '', effort: s.effort ?? '' }))
           for (const s of all) await setLaunch(s.id, want, true)
-          return { undo: { holds: () => was.every(w => sess(w.s.id) && (want.model === undefined || (w.s.model ?? '') === want.model) && (want.effort === undefined || (w.s.effort ?? '') === want.effort)),
+          return { undo: { holds: () => was.every(w => sess(w.s.id) && (w.s.model ?? '') === (want.model ?? w.model) && (w.s.effort ?? '') === (want.effort ?? w.effort)),
             run: () => { for (const w of was) void setLaunch(w.s.id, { model: w.model, effort: w.effort }) } } }
         },
       }
@@ -305,11 +321,11 @@ const tools: Record<string, Tool> = {
         says.push(tr('Change the theme of {sessions}', { sessions: named(all) }))
       }
       if (!says.length) throw new Slip('Say what to change.')
-      const live = a.archived === true ? all.filter(s => isLive(s.id)) : [], line = says.join(', ')
+      const live = () => a.archived === true ? all.filter(s => isLive(s.id)).length : 0, line = says.join(', ')
       return {
         says: line,
         mild: true,
-        ask: live.length ? { title: line, lines: [...(lines(all) ?? []), tr('{n} running {n#session stops|sessions stop}.', { n: live.length })], ok: tr('Stop and Archive') } : undefined,
+        get ask() { const n = live(); return n ? { title: line, lines: [...(lines(all) ?? []), tr('{n} running {n#session stops|sessions stop}.', { n })], ok: tr('Stop and Archive') } : undefined },
         run: async () => {
           const was = all.map(s => ({ s, name: s.name, muted: s.muted, theme: s.theme, archived: s.archived }))
           for (const s of all) {
@@ -343,6 +359,7 @@ const tools: Record<string, Tool> = {
       const own = all.length === 1 && mine(all[0]) && isAgent(all[0].kind)
       return {
         says: tr('Message {sessions}', { sessions: named(all) }),
+        quote: words,
         ask: own ? undefined : { title: isAgent(all[0].kind) ? tr('Send this to {sessions}', { sessions: named(all) }) : tr('Run this in {name}', { name: named(all) }), lines: lines(all), quote: words, ok: isAgent(all[0].kind) ? tr('Send') : tr('Run'), final: true },
         run: async off => {
           const went = await Promise.allSettled(all.map(s => tell(s.id, words, off))), bad = went.flatMap((w, i) => w.status === 'rejected' ? [`${all.length > 1 ? all[i].name + ': ' : ''}${String(w.reason?.message ?? w.reason)}`] : [])
@@ -361,6 +378,7 @@ const tools: Record<string, Tool> = {
       const what = isAgent(kind) ? agentName(kind) : kind === 'shell' ? tr('Shell') : tr('Process')
       return {
         says: tr('Start {what} in {name}', { what: name ? `${what} “${name}”` : what, name: p.name }),
+        quote: message || undefined,
         ask: kind === 'process' ? { title: tr('Run this in {name}', { name: p.name }), quote: command, ok: tr('Run') } : undefined,
         run: async off => {
           const sid = await newSession(kind, { rootId: r.id, name: name || (kind === 'process' ? command.split(/\s+/).slice(0, 3).join(' ') : undefined), command: command || undefined, quiet: true })

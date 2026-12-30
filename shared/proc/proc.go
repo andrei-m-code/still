@@ -12,6 +12,7 @@ import (
 
 // Options are the optional parts of a call.
 type Options struct {
+	Ctx     context.Context // ends it early, when there is one
 	Dir     string
 	Env     []string
 	Input   []byte
@@ -55,7 +56,10 @@ func Run(exe string, args []string, o Options) Output {
 	if o.MaxOut == 0 {
 		o.MaxOut = 32 << 20
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), o.Timeout)
+	if o.Ctx == nil {
+		o.Ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(o.Ctx, o.Timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...)
 	NoWindow(cmd)

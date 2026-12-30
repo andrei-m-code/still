@@ -5,7 +5,7 @@ import { dragFrom } from './canvas'
 import { openPreview, readerFaces, resolveRoot } from './explorer'
 import { prettyKey } from './keymap'
 import { type Item, type Porcelain, parse } from './porcelain'
-import { basename, dirname,hostOf, invalidate, rootById, shown, tildify, touched, visibleProjects } from './store'
+import { type Root, basename, dirname, hostOf, invalidate, rootById, shown, tildify, touched, visibleProjects } from './store'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, prompt, setKids, toast } from './ui'
 import { absPath, copyPath, refreshDocs } from './views'
 import { locale } from './lang'
@@ -21,6 +21,9 @@ const reads = new Map<string, number>()
 
 /** Reads a checkout's status, for the Changes panel and for the count beside its project. A read that a newer
  *  one of the same checkout overtook is dropped. */
+/** Where in its repository a folder lies, with a slash at the end: nothing when it is the whole of it. */
+export const insideRepo = (r: Root): string => r.git?.top && r.path.startsWith(r.git.top + '/') ? r.path.slice(r.git.top.length + 1) + '/' : ''
+
 export async function readStatus(rootId: string): Promise<Status | null> {
   const r = rootById(rootId)?.root
   if (!r) return null
@@ -30,7 +33,7 @@ export async function readStatus(rootId: string): Promise<Status | null> {
   if (reads.get(rootId) !== mine) return null
   const before = byRoot.get(rootId)
   const none = { branch: '', oid: '', upstream: false, ahead: 0, behind: 0, items: [], n: 0 }
-  const under = r.git?.top && r.path.startsWith(r.git.top + '/') ? r.path.slice(r.git.top.length + 1) + '/' : ''
+  const under = insideRepo(r)
   const st: Status = res.error ? { ...none, error: res.error, at: Date.now() } : { ...parse(res.raw, under), raw: res.raw, at: Date.now() }
   byRoot.set(rootId, st)
   if (st.branch && r.git && r.git.branch !== st.branch && st.branch !== '(detached)') { r.git.branch = st.branch; invalidate('sidebar', 'toolbar', 'headers') }

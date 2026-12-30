@@ -39,6 +39,8 @@ modo oscuro
 终端
 =打开工作区`
 const ask = `
+usage?
+which sessions
 how much of my week is left
 switch all sessions to opus
 say to this session that the tests pass
@@ -95,6 +97,18 @@ to session layout|-|
 +To this session run the tests|.|run the tests
 +To currently running agents say hi|-|
 +Total: five|-|
+to nobody here: hello|-|
+to Review: api: look again|Review: api|look again
+to fix login tests: go on|fix login tests|go on
+to indexers: go on|-|
++To Indexer run the tests|Indexer|run the tests
++To indexer, run the tests|Indexer|run the tests
++To fix login tests go on|fix login tests|go on
++To indexers go on|-|
++A reviewer should look at this|-|
++A session is stuck|-|
++给测试运行一遍|测试|运行一遍
+a la session en cours : lance les tests|.|lance les tests
 a la sesión actual: ejecuta las pruebas|.|ejecuta las pruebas
 à la session en cours : lance les tests|.|lance les tests
 текущей сессии: запусти тесты|.|запусти тесты
@@ -102,10 +116,18 @@ a la sesión actual: ejecuta las pruebas|.|ejecuta las pruebas
 当前会话：运行测试|.|运行测试
 +给当前会话运行测试|.|运行测试
 src/main.ts: 12|-|`
+const names = ['Indexer', 'fix login', 'fix login tests', 'Review: api', '测试', 'reviewer']
 for (const line of to.split('\n').filter(Boolean)) {
-  const said = line[0] === '+', [text, name, words] = line.slice(said ? 1 : 0).split('|'), a = addressed(text, said)
+  const said = line[0] === '+', [text, name, words] = line.slice(said ? 1 : 0).split('|'), a = addressed(text, said, names)
   n++
   if ((a ? a.name || '.' : '-') !== name || (a?.words ?? '') !== words) { wrong++; console.error(`“${text}” is addressed as ${JSON.stringify(a)}`) }
+}
+// Whatever is pasted, it is read on every key.
+for (const [text, said] of [['to ' + ' '.repeat(50_000) + 'x', false], ['to ' + ' '.repeat(50_000) + 'x', true], ['to ' + 'a '.repeat(25_000), true], ['给'.repeat(50_000), true]]) {
+  const from = performance.now()
+  addressed(text, said, names)
+  guess(text, false, false)
+  if (performance.now() - from > 100) { wrong++; console.error(`${text.slice(0, 5)}… of ${text.length} characters takes ${Math.round(performance.now() - from)} ms`) }
 }
 if (wrong) process.exit(1)
 console.log(`${n} ways to type into Spotlight`)

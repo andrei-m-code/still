@@ -164,8 +164,8 @@ export interface UsageLog { resets: number; all: [number, number][]; model?: [nu
 /** What Spotlight was asked and what became of it (ask.ts): a chat is what was asked in one go. A step is one thing it
  *  did, or wants to do: `wait` for a yes, `left` when that was a no. */
 export interface AskStep { tool: string; args: Record<string, unknown>; says: string; state: 'run' | 'wait' | 'done' | 'failed' | 'left'; why?: string; show?: 'usage' }
-export interface AskTurn { q: string; at: number; say?: string; steps: AskStep[]; error?: string; /** It is over. */ done?: boolean; /** It has read what others wrote. */ read?: boolean }
-export interface AskChat { id: string; title: string; at: number; turns: AskTurn[]; /** Its answer hasn't been looked at. */ news?: boolean }
+export interface AskTurn { q: string; at: number; say?: string; steps: AskStep[]; error?: string; /** It is over. */ done?: boolean }
+export interface AskChat { id: string; title: string; at: number; turns: AskTurn[]; /** Its answer hasn't been looked at. */ news?: boolean; /** What others wrote has been in it, for good: turns go, this stays. */ read?: boolean }
 
 export interface Workspace {
   v: 1

@@ -53,7 +53,7 @@ func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, er
 	case "codex.account":
 		return h.codexAccount(), true, nil
 	case "codex.models":
-		return h.codexModels(), true, nil
+		return asker.Models(h.codexHome()), true, nil
 	case "codex.session":
 		return h.codexSession(arg[struct{ ID string }](raw).ID), true, nil
 	case "agy.usage":
@@ -66,6 +66,9 @@ func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, er
 	case "ai.ask": // Spotlight's question, to an agent here
 		text, err := asker.Asker{Dir: filepath.Join(h.data, "ask"), Env: h.env.For(false, nil), Which: h.program}.Ask(arg[asker.Question](raw))
 		return map[string]string{"text": text}, true, err
+	case "ai.stop":
+		asker.Stop(arg[struct{ ID string }](raw).ID)
+		return true, true, nil
 	case "agy.session":
 		return h.agySession(arg[struct{ ID string }](raw).ID), true, nil
 	case "shells.busy":

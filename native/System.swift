@@ -57,7 +57,7 @@ struct Output { var code: Int32; var out: Data; var err: String; var text: Strin
 /// it wrote is waited for a moment and no longer: something it started may hold the pipes open for good (a daemon
 /// out of a shell's startup file), and whoever waits here would wait with it.
 func run(_ exe: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil, input: Data? = nil,
-         timeout: TimeInterval = 15, maxOut: Int = 32 << 20) -> Output {
+         timeout: TimeInterval = 15, maxOut: Int = 32 << 20, begun: ((Process) -> Void)? = nil) -> Output {
   let p = Process()
   p.executableURL = URL(fileURLWithPath: exe)
   p.arguments = args
@@ -71,6 +71,7 @@ func run(_ exe: String, _ args: [String], cwd: String? = nil, env: [String: Stri
   let exited = DispatchSemaphore(value: 0), drained = DispatchSemaphore(value: 0), lock = NSLock()
   p.terminationHandler = { _ in exited.signal() }
   do { try p.run() } catch { return Output(code: -1, out: Data(), err: "\(error.localizedDescription)") }
+  begun?(p)
   // Read as it comes, with no thread parked on a pipe: the page asks about many folders at once.
   func gather(_ pipe: Pipe, _ take: @escaping (Data) -> Void) {
     pipe.fileHandleForReading.readabilityHandler = { h in

@@ -50,6 +50,7 @@ function askScreen(): Screen {
   }
   const put = (q: string) => {
     if (!q.trim()) return
+    mic.hush()
     input.value = ''
     if (answers(chat, q)) { grow(); return }
     chat = ask(q, chat)
@@ -60,8 +61,8 @@ function askScreen(): Screen {
   send.addEventListener('click', () => { if (mic.on) void mic.finish(); else if (busy() && !input.value.trim()) cancel(chat!); else put(input.value) })
 
   const earlier = () => void popup([
-    { label: tr('New Chat'), icon: 'plus', run: () => { chat = undefined; draw() } }, { sep: true },
-    ...chats().slice(0, 12).map(c => ({ label: c.title, note: timeAgo(c.at), checked: c === chat, run: () => { chat = c; draw() } })),
+    { label: tr('New Chat'), icon: 'plus', run: () => { mic.hush(); chat = undefined; draw() } }, { sep: true },
+    ...chats().map(c => ({ label: c.title, note: timeAgo(c.at), checked: c === chat, run: () => { mic.hush(); chat = c; draw() } })),
     ...(chats().length ? [{ sep: true }, { label: tr('Clear'), run: () => dropChat() }] : []),
   ], 0, 0)
 
@@ -97,8 +98,8 @@ export function askSettings(draw: () => void): HTMLElement[] {
         { label: tr('Off'), checked: !asks(), run: () => set(() => { st.ask = false }) }]),
       ...(!asks() ? [] : [
         row('model', tr('Model'), '', st.askModel ?? (ASK_MODEL[k] || tr('Default')), async () => [{ label: tr('Default'), checked: !st.askModel, run: () => set(() => { st.askModel = undefined }) },
-          ...(await models(k)).map(m => ({ label: m.name, checked: st.askModel === m.id, run: () => set(() => { st.askModel = m.id; st.askEffort = undefined }) }))]),
-        row('effort', tr('Effort'), '', st.askEffort ?? ASK_EFFORT, async () => ((await models(k)).find(m => m.id === (st.askModel ?? ASK_MODEL[k]))?.efforts ?? ['low', 'medium', 'high']).map(x => ({ label: x, checked: (st.askEffort ?? ASK_EFFORT) === x, run: () => set(() => { st.askEffort = x }) }))),
+          ...(await models(k, askHost())).map(m => ({ label: m.name, checked: st.askModel === m.id, run: () => set(() => { st.askModel = m.id; st.askEffort = undefined }) }))]),
+        row('effort', tr('Effort'), '', st.askEffort ?? ASK_EFFORT, async () => ((await models(k, askHost())).find(m => m.id === (st.askModel ?? ASK_MODEL[k]))?.efforts ?? ['low', 'medium', 'high']).map(x => ({ label: x, checked: (st.askEffort ?? ASK_EFFORT) === x, run: () => set(() => { st.askEffort = x }) }))),
         askHosts().length > 1 ? row('host', tr('Runs on'), '', askHosts().find(x => x.id === askHost())!.name, askHosts().map(x => ({ label: x.name, checked: x.id === askHost(), run: () => set(() => { st.askHost = x.id }) }))) : null,
       ].filter(x => !!x))),
     ...(asks() ? [h('p', { class: 'm-note' }, tr('What you ask goes to that agent, with what Still shows: the names of your workspaces and sessions, how they stand, your settings, your limits, and the names and addresses of the people you invited. Nothing goes before you press Return.'))] : []),

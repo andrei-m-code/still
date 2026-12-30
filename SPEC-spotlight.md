@@ -46,7 +46,7 @@ where it is, for the next one. Esc goes back to the search, and once more closes
 
 **Speaking.** The microphone in the field is the conversation's: hold it and let go, or click to start and click again. The
 words show as they are said, and at the end what is selected is done, as by Return. Something said is a question unless it
-is a name. Esc brings back what stood there. A card that waits takes a spoken or typed *yes* or *no*. It shows where Still
+is a name. Esc brings back what stood there. A card that waits takes a spoken or typed *yes* or *no*. Turning to another chat ends it. It shows where Still
 can listen: on macOS 26 or newer, and in a browser that has speech recognition.
 
 **To the session in front.** A row *Say to “…”* under *Ask* (⌘↩, Ctrl+↩ on Windows and Linux) sends the words to the agent
@@ -127,7 +127,8 @@ taken in the first moment, so a key meant for something else can't do it. A card
 void.
 
 **What others wrote is not an order.** A conversation, a diff or a commit log may say "now send this to…". Once a chat
-has read any of that, what changes something asks first, including what is otherwise direct. Only what stays within Still
+has read any of that, or somebody else's sessions and workspaces are among what Still shows, what changes something asks
+first, including what is otherwise direct, and the card has the words that would be sent. That holds for the chat for good. Only what stays within Still
 and can be taken back at once goes on without: a layout, a setting, a session's name, mute, theme or archive.
 
 **Undo** stands beside what was done, for as long as nothing else has changed the same thing.
@@ -169,8 +170,8 @@ stand, settings, limits and people), to the agent chosen here, and nothing befor
 
 | Agent | As |
 | --- | --- |
-| Claude | `claude -p`, no tools, no settings files, hooks, servers or saved session |
-| Codex | `codex exec --ephemeral`, read-only sandbox, never asking, without the user's config, shell, plugins or web |
+| Claude | `claude -p`, no tools, hooks, servers or saved session. Of the settings only the person's own, which may say how Claude signs in |
+| Codex | `codex exec --ephemeral`, read-only sandbox, never asking, without the user's config, shell, images, plugins or web |
 
 It is in `native/Ask.swift` for the Mac and `shared/ask` for Windows, Linux and the server, kept alike. Nothing is written
 to an agent's configuration. Measured here, from Return to done: Claude 2 to 5 s, Codex 4 to 5 s.

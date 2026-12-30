@@ -87,6 +87,9 @@ const SAY = pc ? 'Ctrl+↩' : '⌘↩'
 /** What could be asked, for whoever turns to asking with nothing typed. */
 const IDEAS = ['Which of my agents are waiting for me?', 'How much of this week is left?', 'Show the running sessions side by side', 'Commit what changed here with a good message'] as const
 
+/** What didn't get there while something else was open: it stands in the field when that is opened next. */
+const unsent: string[] = []
+
 /** Words go to a session as they are, as if written in its own box. Where they can't, what was typed comes back with why. */
 async function sayTo(sid: string, words: string, typed = words): Promise<void> {
   try {
@@ -95,7 +98,8 @@ async function sayTo(sid: string, words: string, typed = words): Promise<void> {
     await tell(sid, words, () => false, rests ? 60_000 : 8000)
   } catch (e) {
     toast(tr('“{name}” didn’t get your message. {why}', { name: sess(sid)?.name ?? '', why: hear(String((e as Error).message ?? e)) }), true)
-    if (!document.getElementById('overlay')!.childElementCount) openPalette('sessions', typed)
+    if (document.getElementById('overlay')!.childElementCount) unsent.push(typed)
+    else openPalette('sessions', typed)
   }
 }
 
@@ -103,6 +107,7 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   const overlay = document.getElementById('overlay')!
   const prevFocus = document.activeElement as HTMLElement | null
   const ai = mode === 'sessions' && asks()
+  if (ai) words ||= unsent.pop() ?? ''
   const input = h('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': tr('Search') }) as HTMLInputElement
   const list = h('div', { class: 'list', role: 'listbox' })
   let items: Item[] = []
@@ -118,13 +123,17 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   let turned: Reading | undefined
   /** What stands in the field was said, not typed: that is a question unless it is a name. */
   let spoken = false
-  /** The agent in front, to which what is typed can go as it is. */
-  const at = inFront(), current = at && isAgent(at.kind) && !at.archived ? at : undefined
+  /** A new chat was asked for: the last one doesn't go on. */
+  let anew = false
+  /** The agent in front, to which what is typed can go as it is. What is asked here may bring another there. */
+  const current = (): Session | undefined => { const s = inFront(); return s && isAgent(s.kind) && !s.archived ? s : undefined }
   /** The agent that words are addressed to ("to current: …", "to Indexer: …"), and what is to be said to it. */
   const aimed = (q: string): { s: Session; words: string } | undefined => {
-    const a = ai && turned !== 'search' ? addressed(q, spoken) : undefined
+    if (!ai || turned === 'search' || !q) return
+    const agents = visibleProjects().flatMap(p => p.sessions.map(id => ws.sessions[id])).filter(s => s && !s.archived && isAgent(s.kind))
+    const a = addressed(q, spoken, agents.map(s => s.name)), here = current()
     if (!a) return
-    const all = a.name ? visibleProjects().flatMap(p => p.sessions.map(id => ws.sessions[id])).filter(s => s && !s.archived && isAgent(s.kind) && s.name.toLowerCase() === a.name.toLowerCase()) : current ? [current] : []
+    const all = a.name ? agents.filter(s => s.name.toLowerCase() === a.name.toLowerCase()) : here ? [here] : []
     return all.length === 1 ? { s: all[0], words: a.words } : undefined
   }
   const reads = (hits: Item[]): Reading => {
@@ -241,12 +250,15 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
     const q = input.value.trim(), hits = view === 'chat' ? [] : view === 'history' ? chats().filter(c => fuzzy(q, c.title)).map(ofChat) : compute()
     const reading: Reading = view === 'chat' ? 'ask' : view === 'history' ? 'search' : reads(hits)
     const asking: Item = { glyph: 'spark', title: q.replace(/^[?？¿]\s*/, ''), score: 0, idx: [], asks: true, stays: true, run: () => put(q) }
-    const aim = view === 'search' ? aimed(q) : undefined, whom = aim?.s ?? current, what = aim ? aim.words : q
+    const aim = view === 'search' ? aimed(q) : undefined, whom = aim?.s ?? current(), what = aim ? aim.words : q, held = fresh ? undefined : items[sel]
+    if (fresh) chosen = false
     const saying: Item[] = whom ? [{ glyph: kindIcon(whom.kind), title: what, says: whom.name, kbd: SAY, score: 0, idx: [], stays: !what, run: () => { if (what) void sayTo(whom.id, what, q) } }] : []
     if (view !== 'search' || !ai || q.startsWith('>')) items = hits
     else if (!q) items = reading === 'search' ? hits : [...chats().slice(0, 3).map(ofChat), ...IDEAS.map(t => ({ glyph: 'spark', title: tr(t), score: 0, idx: [], stays: true, run: () => put(tr(t)), group: tr('Try asking') }))]
     else if (aim) items = [...saying, asking]
     else items = reading === 'ask' ? [asking, ...saying, ...hits.slice(0, 8)] : [...hits, asking, ...saying]
+    // Who asks or says stays chosen, wherever its row stands by now.
+    if (held?.asks || held?.says) { const i = items.findIndex(x => !!x.asks === !!held.asks && !!x.says === !!held.says); if (i >= 0) sel = i }
     // Nothing found is no question yet: Return asks only what one has turned to.
     const least = (!q && reading === 'ask') || (reading === 'search' && items[0]?.asks) ? -1 : 0
     sel = Math.max(least, Math.min(fresh ? least : sel, items.length - 1))
@@ -260,7 +272,7 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
         it.sub ? h('span', { class: 's' }, it.sub) : null,
         it.kbd ? h('kbd', null, it.kbd) : null,
         view === 'history' ? ibtn('trash', tr('Delete'), () => { dropChat(it.chat!.id); input.focus() }) : null)
-      el.addEventListener('mousemove', () => { if (sel !== i) { sel = i; paint() } })
+      el.addEventListener('mousemove', () => { if (sel !== i) { sel = i; chosen = true; paint() } })
       el.addEventListener('click', () => pick(it))
       return [...head, el]
     })
@@ -291,10 +303,14 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   const mic = new Mic(input, {
     begins: () => { spoken = true; input.focus() },
     // A recognizer ends a sentence with a stop, which no name has.
-    changed: () => { if (mic.on && input.value) input.value = input.value.replace(/([^\s.])[.。]$/, '$1'); if (view === 'chat') dress(); else { fresh = true; render() } },
+    changed: () => { if (mic.on && input.value) input.value = input.value.replace(/([^\s.])[.。]$/, '$1'); 
+      if (view === 'chat') { dress(); return }
+      fresh = !chosen // what one has gone to meanwhile stays
+      render()
+    },
     end: () => { const to = aside; aside = false; if (to) say(); else enter() },
   })
-  let aside = false
+  let aside = false, chosen = false
   const tools = h('div', { class: 'sp-tools' })
   const foot = h('div', { class: 'sp-foot' })
   const glyph = ai ? h('span', { class: 'sp-glyph' }, icon('search'), h('i', { class: 'sp-star' })) : icon(mode === 'commands' ? 'chev' : 'search')
@@ -313,8 +329,9 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   }
   const hint = (key: string, does: string) => h('span', null, h('kbd', null, key), does)
   const dress = (reading = last) => {
+    const front = current()
     last = reading
-    if (!ai) return
+    if (!ai) { input.placeholder = searches; return }
     const card = chat && view === 'chat' ? waits(chat) : undefined, busy = !!chat && view === 'chat' && isAsking(chat)
     // What Return would do is what shows: the row that asks may be chosen in a search, and a session under a question.
     const on = view === 'chat' || (view === 'search' && (items[sel] ? !!items[sel].asks || !!items[sel].says || (!input.value.trim() && reading === 'ask') : reading === 'ask'))
@@ -329,22 +346,25 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
     if (input.placeholder !== says) input.placeholder = says
     tools.replaceChildren(...[
       busy && !card ? ibtn('stop', tr('Stop'), () => { cancel(chat!); input.focus() }) : null,
-      view === 'chat' ? ibtn('plus', tr('New Chat'), () => { view = 'search'; chat = undefined; turned = 'ask'; input.value = ''; fresh = true; render(); input.focus() }) : null,
-      chats().length ? ibtn('history', tr('Earlier Chats'), () => { view = view === 'history' ? 'search' : 'history'; input.value = ''; fresh = true; render(); input.focus() }, view === 'history' ? 'on' : '') : null,
+      view === 'chat' ? ibtn('plus', tr('New Chat'), () => { mic.hush(); anew = true; view = 'search'; chat = undefined; turned = 'ask'; input.value = ''; fresh = true; render(); input.focus() }) : null,
+      chats().length ? ibtn('history', tr('Earlier Chats'), () => { mic.hush(); view = view === 'history' ? 'search' : 'history'; input.value = ''; fresh = true; render(); input.focus() }, view === 'history' ? 'on' : '') : null,
     ].filter(x => !!x))
     foot.replaceChildren(h('button', { class: 'sp-who', tabindex: '-1', title: tr('Spotlight Settings'), onclick: () => openSettings('spotlight') }, who),
       ...(card ? [hint('↩', card.all.length > 1 ? tr('Do All') : card.all[0].ok), hint('esc', tr('Cancel'))]
-        : view === 'chat' ? [hint('↩', tr('Ask~verb')), ...(current ? [hint(SAY, tr('Say to “{name}”', { name: current.name }))] : []), hint('esc', tr('Back'))]
+        : view === 'chat' ? [hint('↩', tr('Ask~verb')), ...(front ? [hint(SAY, tr('Say to “{name}”', { name: front.name }))] : []), hint('esc', tr('Back'))]
         : view === 'history' ? [hint('↩', tr('Open')), hint('esc', tr('Back'))]
         : [hint('↩', to ? tr('Say to “{name}”', { name: to }) : on ? tr('Ask~verb') : tr('Open')), hint('⇥', on ? tr('Search') : tr('Ask~verb'))]))
   }
 
   const turn = () => {
+    mic.hush()
     if (view !== 'search') { view = 'search'; turned = 'search' } else turned = spot.classList.contains('asking') ? 'search' : 'ask'
     fresh = true
     render()
   }
   const show = (c: AskChat) => {
+    mic.hush() // what is being said was for what stood here before
+    anew = false
     chat = c
     view = 'chat'
     input.value = ''
@@ -357,24 +377,26 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   const put = (q: string) => {
     if (!q.replace(/^[?？¿]\s*/, '').trim()) return
     if (view === 'chat' && answers(chat, q)) { input.value = ''; dress(); return }
-    const aim = aimed(q)
-    if (aim) { if (aim.words) { close(); void sayTo(aim.s.id, aim.words, q) } return }
-    // What leads elsewhere takes the panel away, unless it has put something in its place already.
-    show(ask(q, view === 'chat' ? chat : lastChat(), () => { if (palette.isConnected && view === 'chat') overlay.replaceChildren() }))
+    const l = anew ? undefined : lastChat()
+    // What leads elsewhere takes the panel away, unless it has put something in its place already, or one has gone on
+    // to another chat or begun to write.
+    const c: AskChat = ask(q, view === 'chat' ? chat : l && !isAsking(l) ? l : undefined, () => { if (palette.isConnected && view === 'chat' && chat === c && !input.value.trim() && !mic.on) overlay.replaceChildren() })
+    show(c)
   }
   /** What Return does. */
   const enter = () => {
     if (mic.on) { void mic.finish(); return }
     if (view !== 'chat') pick(items[sel])
-    else if (input.value.trim()) put(input.value)
+    else if (input.value.trim()) { if (aimed(input.value.trim())) say(); else put(input.value) }
   }
   /** Says it to the session in front. */
   const say = () => {
-    const q = input.value.trim(), aim = aimed(q), whom = aim?.s ?? current, what = aim ? aim.words : q
+    const q = input.value.trim(), aim = aimed(q), whom = aim?.s ?? current(), what = aim ? aim.words : q
     if (mic.on) { aside = true; void mic.finish(); return }
     if (whom && what) { close(); void sayTo(whom.id, what, q) }
   }
   const back = () => {
+    mic.hush()
     if (chat && view === 'chat' && waits(chat)) { answer(chat, false); return }
     if (view === 'search') { close(); return }
     view = 'search'
@@ -389,10 +411,10 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
     e.stopPropagation()
     if (e.isComposing) return
     if (commandFor(e) === 'findSession') { e.preventDefault(); close() }
-    else if (e.key === 'Tab' && ai) { e.preventDefault(); turn() }
+    else if (e.key === 'Tab' && ai) { e.preventDefault(); if (e.shiftKey) reach(-1); else turn() }
     else if (view === 'chat' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); talk.scrollBy({ top: e.key === 'ArrowDown' ? 60 : -60 }) }
-    else if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); paint() }
-    else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) { e.preventDefault(); sel = Math.max(0, sel - 1); paint() }
+    else if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); chosen = true; paint() }
+    else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) { e.preventDefault(); sel = Math.max(0, sel - 1); chosen = true; paint() }
     else if (e.key === 'Enter') {
       e.preventDefault()
       if (ai && (pc ? e.ctrlKey : e.metaKey)) say()
@@ -403,7 +425,17 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   })
   // The keyboard stays with the field: what is done meanwhile may give it to a terminal.
   const hold = () => { if (palette.isConnected && !palette.contains(document.activeElement)) input.focus() }
-  palette.addEventListener('keydown', e => { if (e.target !== input) { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); back(); input.focus() } } })
+  /** ⇧Tab leads from the field to the buttons, and from there on Tab goes round them all. */
+  const reach = (by: number) => {
+    const all = [input, ...palette.querySelectorAll<HTMLElement>('button')].filter(b => b.tabIndex >= 0 && b.offsetParent)
+    all[(all.indexOf(document.activeElement as HTMLElement) + by + all.length) % all.length]?.focus()
+  }
+  palette.addEventListener('keydown', e => {
+    if (e.target === input) return
+    e.stopPropagation()
+    if (e.key === 'Escape') { e.preventDefault(); back(); input.focus() }
+    else if (e.key === 'Tab') { e.preventDefault(); reach(e.shiftKey ? -1 : 1) }
+  })
 
   overlay.replaceChildren(h('div', { class: 'scrim', onclick: () => close() }), spot)
   // However the panel goes, nobody listens any longer.

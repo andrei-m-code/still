@@ -93,7 +93,7 @@ export const themeChoices = (): { id: string; label: string }[] =>
 /** Who answers in Spotlight, in a word or two: the agent and its model. */
 export async function askName(k: 'claude' | 'codex'): Promise<string> {
   const m = ws.settings.askModel ?? ASK_MODEL[k], on = askHosts().find(x => x.id === askHost())
-  return [k === 'claude' ? 'Claude' : 'Codex', m && (await modelName(k, m)).replace(/^GPT-/, ''), on?.name].filter(Boolean).join(' · ')
+  return [k === 'claude' ? 'Claude' : 'Codex', m && (await modelName(k, m, askHost())).replace(/^GPT-/, ''), on?.name].filter(Boolean).join(' · ')
 }
 
 /** Every section's page. `changed` runs after a control changes a setting. */
@@ -328,8 +328,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
           card(tr('Who answers'),
             row(tr('Agent'), tr('It runs on your computer, signed in as you are, and uses your limits.'),
               choice<'claude' | 'codex'>([['claude', 'Claude'], ['codex', 'Codex']], kind, v => { st.askAgent = v; delete st.askModel; delete st.askEffort; again() })),
-            row(tr('Model'), tr('A quick one is best here: these are small tasks.'), pick(() => st.askModel ?? '', v => { if (v) st.askModel = v; else delete st.askModel }, () => ASK_MODEL[kind()] ? Promise.resolve(ASK_MODEL[kind()]) : Promise.resolve(''), v => modelName(kind(), v), (cur, def, to) => modelMenu(kind(), cur, def, to))),
-            row(tr('Effort'), null, pick(() => st.askEffort ?? '', v => { if (v) st.askEffort = v; else delete st.askEffort }, () => Promise.resolve(ASK_EFFORT), effortName, async (cur, def, to) => [await effortSlider(kind(), st.askModel || ASK_MODEL[kind()] || await defaultModel(kind(), true), cur, def, to)])),
+            row(tr('Model'), tr('A quick one is best here: these are small tasks.'), pick(() => st.askModel ?? '', v => { if (v) st.askModel = v; else delete st.askModel }, () => ASK_MODEL[kind()] ? Promise.resolve(ASK_MODEL[kind()]) : Promise.resolve(''), v => modelName(kind(), v, askHost()), (cur, def, to) => modelMenu(kind(), cur, def, to, false, askHost()))),
+            row(tr('Effort'), null, pick(() => st.askEffort ?? '', v => { if (v) st.askEffort = v; else delete st.askEffort }, () => Promise.resolve(ASK_EFFORT), effortName, async (cur, def, to) => [await effortSlider(kind(), st.askModel || ASK_MODEL[kind()] || await defaultModel(kind(), true), cur, def, to, askHost())])),
             boot.web && askHosts().length ? row(tr('Runs on'), tr('Which of your computers answers.'), picker(askHosts().find(x => x.id === askHost())?.name ?? '', () => askHosts().map(x => ({ label: x.name, checked: x.id === askHost(), run: () => { st.askHost = x.id; again() } })))) : null),
           note(tr('What you ask goes to that agent, with what Still shows: the names of your workspaces and sessions, how they stand, your settings, your limits, and the names and addresses of the people you invited. Nothing goes before you press Return.')),
           card(tr('Chats'), row(tr('Earlier Chats'), tr('The last 30, kept on this {computer}.'), button(tr('Clear'), () => { dropChat(); again() }))),

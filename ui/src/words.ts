@@ -1234,6 +1234,7 @@ const table = {
   'Earlier Chats': ['Chats anteriores', 'Discussions précédentes', '以前的对话', 'Прежние чаты'],
   'Spotlight Settings': ['Ajustes de Spotlight', 'Réglages de Spotlight', 'Spotlight 设置', 'Настройки Spotlight'],
   'No agent to ask': ['No hay agente al que preguntar', 'Aucun agent à qui demander', '没有可提问的智能体', 'Спросить некого'],
+  'Other files would be committed by now. Look at them again.': ['Ahora se confirmarían otros archivos. Vuelve a mirarlos.', 'D’autres fichiers seraient validés à présent. Regardez-les à nouveau.', '现在会提交的文件已经不同。请再看一遍。', 'Теперь в коммит попали бы другие файлы. Посмотрите на них ещё раз.'],
   'Say to “{name}”': ['Decir a “{name}”', 'Dire à « {name} »', '发给“{name}”', 'Сказать «{name}»'],
   '“{name}” didn’t get your message. {why}': ['“{name}” no recibió tu mensaje. {why}', '« {name} » n’a pas reçu votre message. {why}', '“{name}”没有收到你的消息。{why}', '«{name}» не получила ваше сообщение. {why}'],
   'Do It': ['Hacerlo', 'Le faire', '执行', 'Сделать'],
