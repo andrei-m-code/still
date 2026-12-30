@@ -9,6 +9,7 @@ import { addProjectHere } from './admin'
 import { boot, rpc } from './bridge'
 import { CLOUD, type CloudAccount, type CloudComputer, type Guest, cloudBrowser, cloudCallOff, cloudHere, cloudMine, cloudNow, cloudPlan, cloudShared, cloudSignIn, cloudSignOut, hereName, invite, isOnline, linkHere, pauseGuest, pauseProject, removeComputer, removeGuest, renameComputer, setServer, shareHere, shareThis, stopSharing, unlinkHere } from './connect'
 import { bubble } from './faces'
+import { showSidebar, sidebarShows } from './fit'
 import { button, field } from './form'
 import { hear } from './lang'
 import { openSettings } from './settings'
@@ -121,7 +122,7 @@ export function showCloud(computer?: string): void {
   }
   if (pop) { if (computer) fill(false); return }
   if (!boot.web && !shown('cloud')) { setShown('cloud', true); save(); renderCloud() }
-  if (ws.sidebar.hidden) { ws.sidebar.hidden = false; document.body.classList.remove('sb-hidden'); save(); invalidate('toolbar', 'explorer') }
+  if (!sidebarShows()) showSidebar(true)
   if (signing !== 'browser') signing = '' // one that waits for the browser goes on while the panel is closed
   telling = false
   popFor = cloudNow().account?.id ?? (cloudNow().down ? 'lost' : '') // as `renderCloud` names it, which draws it anew when that changes

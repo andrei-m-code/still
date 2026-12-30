@@ -94,7 +94,7 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 /* ------------------------------------------------------------------ sidebar */
 
 #sidebar {
-  width: var(--sbw);
+  width: clamp(208px, var(--sbw), 100vw - 480px); /* the canvas keeps its room (ROOM in fit.ts) */
   flex: none;
   display: flex;
   flex-direction: column;
@@ -104,6 +104,13 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 body.sb-hidden #sidebar, body.sb-hidden #sb-resize { display: none; }
 #sb-resize { width: 5px; margin-left: -3px; margin-right: -2px; cursor: col-resize; z-index: 5; flex: none; }
 #sb-resize:hover, #sb-resize.on { background: linear-gradient(90deg, transparent 2px, var(--sep-strong) 2px, var(--sep-strong) 3px, transparent 3px); }
+
+/* With less room than that the sidebar is a drawer over the canvas. */
+.slim #sidebar { position: fixed; z-index: 41; inset: 0 auto 0 0; width: min(max(var(--sbw), 300px), 100vw - 56px); background: var(--side, var(--bg)); box-shadow: var(--shadow); animation: sb-in var(--move) var(--ease); }
+.slim #sb-resize { display: none; }
+.slim:not(.sb-hidden) #main::after { content: ""; position: absolute; inset: 0; z-index: 40; background: rgba(0, 0, 0, .28); animation: fade-in var(--move) var(--ease); }
+@keyframes sb-in { from { transform: translateX(-100%); } }
+@keyframes fade-in { from { opacity: 0; } }
 
 /* The row the Mac's traffic lights stand in. In full screen there are none, and the mode switch takes its place,
    level with the toolbar. */
@@ -696,13 +703,15 @@ body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
 #toolbar .title { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0 5px 0 8px; }
 #toolbar .title b, #toolbar .title span { line-height: 16px; }
 #toolbar .title svg { flex: none; width: 13px; height: 13px; margin-left: -2px; }
-#toolbar .title b { font-weight: 650; font-size: 13px; white-space: nowrap; }
-#toolbar .title span { color: var(--text3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#toolbar .title b { flex: none; overflow: hidden; text-overflow: ellipsis; font-weight: 650; font-size: 13px; white-space: nowrap; }
+#toolbar .title span { flex: 0 1000 auto; min-width: 0; color: var(--text3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #toolbar .drag { flex: 1 0 28px; align-self: stretch; } /* always somewhere to drag the window by */
-/* In a narrow window the toolbar gives things up in turn (fitToolbar): the project switch, then the words for when Keep Awake holds and the search field's width. */
-#toolbar:is([data-tight="1"], [data-tight="2"]) .title { display: none; }
-#toolbar[data-tight="2"] .awake-when span, #toolbar[data-tight="2"] .search-pill kbd { display: none; }
-#toolbar[data-tight="2"] .search-pill { min-width: 0; }
+/* In a narrow window the toolbar gives things up in turn (fitToolbar): the search field's width and the words for when Keep Awake holds, then every word but the project's name. */
+#toolbar:not([data-tight="0"]) :is(.awake-when span, .search-pill kbd), #toolbar[data-tight="2"] :is(.view-switch, .search-pill) span { display: none; }
+#toolbar:not([data-tight="0"]) .search-pill { min-width: 0; }
+#toolbar[data-tight="2"] .view-switch button { padding: 0 9px; }
+#toolbar[data-tight="2"] .title b { flex: 0 1 auto; min-width: 0; }
+#toolbar[data-tight="2"] .title span { display: none; }
 .search-pill { height: 32px; min-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; background: var(--seg-bg); color: var(--text3); margin-left: 6px; }
 .search-pill:hover { color: var(--text2); }
 /* Keep Awake: a coffee cup that stays pressed while it's on, and when it holds. It steams while the Mac is kept awake:
@@ -890,10 +899,10 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 /* ------------------------------------------------------------------ empty canvas */
 
 .empty { flex: 1; display: flex; align-items: center; justify-content: center; }
-.empty .card { width: 380px; display: flex; flex-direction: column; gap: 4px; }
+.empty .card { width: min(380px, 100% - 32px); display: flex; flex-direction: column; gap: 4px; }
 .empty h2 { font-size: 15px; font-weight: 650; margin: 0 0 2px; }
 .empty p { margin: 0 0 14px; color: var(--text3); font-size: 12px; }
-.empty .start { width: 420px; display: flex; flex-direction: column; align-items: center; text-align: center; margin-top: -6vh; }
+.empty .start { width: min(420px, 100% - 32px); display: flex; flex-direction: column; align-items: center; text-align: center; margin-top: -6vh; }
 .start img { width: 88px; height: 88px; margin-bottom: 18px; -webkit-user-drag: none; }
 .start h2 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; margin: 0 0 8px; }
 .start p { color: var(--text2); font-size: 13px; line-height: 19px; margin: 0 0 22px; max-width: 360px; }
@@ -1159,6 +1168,23 @@ button.talk-ref:hover { background: var(--press); }
      scroll with the windows. */
   background-image: radial-gradient(circle at 2px 2px, color-mix(in srgb, var(--text) 26%, transparent) 1.2px, transparent 1.6px);
   background-size: var(--cw, 40px) var(--rh, 32px); background-position: 5px 5px; background-attachment: local; }
+/* At a phone's width a window over the page has nearly all of it, and Settings' pages are a row over the one that shows. */
+.slim .sheet, .slim .palette { max-width: calc(100vw - 20px); }
+.slim .sheet { top: 10px; max-height: calc(100% - 20px); }
+.slim .palette { top: 10px; }
+.slim .sheet.settings { flex-direction: column; height: calc(100% - 20px); }
+.slim .set-side { width: auto; padding: 10px 10px 8px; border-right: 0; border-bottom: 1px solid var(--sep); }
+.slim .set-side > :not(.set-nav) { display: none; }
+.slim .set-nav { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+.slim .set-nav button { flex: none; }
+.slim .set-main { min-height: 0; }
+.slim .set-main header { padding-left: 20px; }
+.slim .set-body { padding: 6px 16px 20px; }
+.slim .set-card .set:not(.col) { flex-wrap: wrap; }
+.slim .set-card .set:not(.col) > label { flex: 1 1 40%; } /* beside a switch; two buttons go under it */
+/* At a phone's width the selected window is the canvas. */
+.board.one { display: flex; padding: 0; background: none; overflow: hidden; scrollbar-gutter: auto; }
+.board.one .win { flex: 1; border-radius: 0; box-shadow: none; animation: none; }
 .board.custom { gap: 0; padding: 7px; grid-auto-flow: row dense; }
 .board.custom .win { margin: 7px; }
 /* Each window is its own layer, so a terminal's inner layers can't show through a window lying on top. */
@@ -1514,7 +1540,7 @@ button.talk-ref:hover { background: var(--press); }
 .reader-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 6%; text-align: center; color: var(--text2); }
 /* A question may come first (whether to trust the folder): its card would lie under the greeting in a low pane. */
 .reader-empty[hidden], .m-chat:has(> .m-now > .m-ask) > .reader-empty { display: none; }
-.reader-empty svg.i { width: 38px; height: 38px; }
+.reader-empty svg.i { flex: 0 1 38px; min-height: 0; width: 38px; } /* gives way in a low window */
 .reader-empty b { margin-top: 14px; font-size: 17px; font-weight: 600; letter-spacing: -.014em; color: var(--text); }
 .reader-empty p { max-width: 300px; margin: 5px 0 0; font-size: 13px; line-height: 19px; text-wrap: balance; }
 

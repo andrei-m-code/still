@@ -27,6 +27,23 @@ const stack: Screen[] = []
 export const top = (): Screen | undefined => stack[stack.length - 1]
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
+// A tablet has room for the first screen beside the others, as the desktop's sidebar is beside its canvas: there it is
+// always in sight and drawn, and what is opened from it takes the place of what was open. A phone on its side has not:
+// its short side says so, which no keyboard changes.
+const broad = matchMedia('(min-width: 700px)')
+export const beside = (): boolean => broad.matches && Math.min(window.screen.width, window.screen.height) >= 600
+/** Whether the last tap was in the first screen. */
+let fromList = false
+addEventListener('click', e => { fromList = !!stack[0]?.el.contains(e.target as Node) }, true)
+function settle(): void {
+  document.documentElement.classList.toggle('beside', beside())
+  const first = stack[0]
+  if (stack.length < 2 || first.el.hidden !== beside()) return
+  first.el.hidden = !beside()
+  if (beside()) { first.draw(); first.shown?.() } else first.covered?.()
+}
+broad.addEventListener('change', settle)
+
 /** Hears of every screen that came or went. */
 let moved = (): void => {}
 export const onMove = (f: () => void): void => { moved = f }
@@ -39,20 +56,22 @@ export function trail(): string[] {
 
 /** Puts a screen on top. `there`: it was there already, and doesn't slide in. */
 export function push(s: Screen, there = false): void {
-  const under = top()
-  under?.covered?.()
+  if (beside() && fromList) home()
+  fromList = false
+  const under = top(), stays = beside() && under === stack[0]
+  if (!stays) under?.covered?.()
   stack.push(s)
   document.body.append(s.el)
   if (under) {
-    const settled = () => { s.el.classList.remove('m-in'); if (top() !== under) under.el.hidden = true }
+    const settled = () => { s.el.classList.remove('m-in'); if (top() !== under && !stays) under.el.hidden = true }
     // With Reduce Motion on nothing slides in, so nothing ends either: the screen underneath goes at once.
-    if (calm.matches || there) settled()
+    if (calm.matches || there || stays) settled()
     else {
       s.el.classList.add('m-in')
       s.el.addEventListener('animationend', settled, { once: true })
     }
   }
-  s.draw()
+  redraw()
   s.shown?.()
   moved()
 }
@@ -75,7 +94,8 @@ export function pop(): boolean {
 /** Back to the first screen. */
 export function home(): void { while (pop()); }
 
-export const redraw = (): void => top()?.draw()
+export const redraw = (): void => { top()?.draw(); if (stack.length > 1 && beside()) stack[0].draw() }
+settle()
 
 export const screen = (...kids: Node[]): HTMLElement => h('section', { class: 'm-screen' }, ...kids)
 
@@ -209,7 +229,7 @@ export function sessionRow(s: Session, tap: () => void, more: () => void, detail
   const when = glance(s.id)?.at ?? rec?.ended ?? rec?.started
   // Everything that changes is on a child, so a row stays itself while the list is redrawn (`setRows`), and its
   // mark turns on.
-  const row = h('button', { class: 'm-row m-session', 'data-id': s.id, onclick: tap },
+  const row = h('button', { class: 'm-row m-session' + (beside() && top()?.at === 's:' + s.id ? ' on' : ''), 'data-id': s.id, onclick: tap },
     avatar(s, detail ? 'input' : mood),
     h('span', { class: 'm-text' },
       h('span', { class: 'm-top' }, h('b', null, s.name), h('time', null, aside || (mood === 'working' || !when ? '' : ago(when)))),

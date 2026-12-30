@@ -3,14 +3,15 @@
 import { activate, reconcile, refreshRootInfo } from './actions'
 import * as actions from './actions'
 import { boot as bootInfo, type Held, native, rpc, send, pc } from './bridge'
-import { boardControls, renderCanvas } from './canvas'
+import { boardControls, renderCanvas, watchCanvas } from './canvas'
 import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
 import * as connect from './connect'
 import { explorer } from './explorer'
 import { placed } from './faces'
+import { showSidebar, sidebarShows, slim, startFit } from './fit'
 import { commandFor, keyLabel, leftToTerminal } from './keymap'
-import { buildSidebar, clickedRow, toggleSidebar } from './sidebar'
+import { buildSidebar, clickedRow } from './sidebar'
 import { applyTheme, openSettings, sayTitles, setTheme } from './settings'
 import * as store from './store'
 import { cv, invalidate, on, proj, rootById, tildify, ws } from './store'
@@ -43,16 +44,16 @@ function renderToolbar(): void {
   }
   // Keep Awake stays where it is while the rest is drawn anew: put in again, it would light up from nothing.
   place(tb, [
-    ibtn('sidebar', `${ws.sidebar.hidden ? tr('Show Sidebar') : tr('Hide Sidebar')}  ${keyLabel('toggleSidebar')}`, () => toggleSidebar()),
+    ibtn('sidebar', `${sidebarShows() ? tr('Hide Sidebar') : tr('Show Sidebar')}  ${keyLabel('toggleSidebar')}`, () => showSidebar(!sidebarShows())),
     c ? h('button', { class: 'title tbtn', title: (r ? tildify(r.path) + '\n' : '') + tr('Switch project or canvas'), onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
       h('b', null, c.name), sub ? h('span', null, sub) : null, r?.git?.branch ? h('span', null, r.git.branch) : null, icon('updown', 'dim')) : h('span'),
     h('div', { class: 'drag', 'data-drag': '1' }),
     p?.shared ? peopleStack(p) : '',
     talkButton(),
     store.shown('btn.awake') && !bootInfo.web ? awakeControl() : '',
-    c?.grid && c.project ? boardControls(c) : '',
-    p && c ? viewSwitch(c, p.id) : '',
-    h('button', { class: 'search-pill', onclick: () => runCommand('findSession') }, icon('search'), tr('Search'), h('kbd', null, keyLabel('findSession'))),
+    c?.grid && c.project && !slim() ? boardControls(c) : '',
+    p && c && !slim() ? viewSwitch(c, p.id) : '',
+    h('button', { class: 'search-pill', 'aria-label': tr('Search'), onclick: () => runCommand('findSession') }, icon('search'), h('span', null, tr('Search')), h('kbd', null, keyLabel('findSession'))),
   ].filter((x): x is HTMLElement => !!x))
   fitToolbar()
 }
@@ -70,16 +71,16 @@ function peopleStack(p: store.Project): HTMLElement | '' {
     at.length > 4 ? h('span', { class: 'face more' }, `+${at.length - 4}`) : null)
 }
 
-/** In a narrow window the toolbar gives things up in turn until the rest fits: the project switch, then the words
- *  for when Keep Awake holds and the search field's width. Measured, so it holds for any project name and either
- *  view. */
+/** In a narrow window the toolbar gives things up in turn until the rest fits: the search field's width and the words
+ *  for when Keep Awake holds, then every word but the project's name, which says where you are. Measured, so it holds
+ *  for any name and either view. */
 function fitToolbar(): void {
   const tb = document.getElementById('toolbar')!
-  const title = tb.querySelector<HTMLElement>('.title')
+  const title = tb.querySelector<HTMLElement>('.title'), branch = title?.querySelector('span')
   for (let n = 0; n < 3; n++) {
     tb.dataset.tight = String(n)
-    // The switch shrinks by cutting its branch short; once the project's name itself is squeezed, it goes.
-    if (tb.scrollWidth <= tb.clientWidth && (n > 0 || !title || title.scrollWidth <= title.clientWidth)) break
+    // The project's switch cuts its branch short, but not to a letter or two.
+    if (tb.scrollWidth <= tb.clientWidth && (!title || title.scrollWidth <= title.clientWidth) && (!branch || branch.clientWidth >= Math.min(branch.scrollWidth, 48))) break
   }
   syncDrag()
 }
@@ -133,7 +134,7 @@ function viewSwitch(c: store.Canvas, projectId: string): HTMLElement {
   const b = (icn: string, label: string, sel: boolean, off = false) => {
     const el = h('button', { class: sel ? 'on' : '', role: 'radio', 'aria-checked': String(sel), 'aria-label': label,
       title: off ? tr('Show sessions as windows (needs a session)') : sel ? label : `${label}  ${key}`,
-      onclick: () => { if (!sel) actions.setWindows(c, !on) } }, icon(icn), label)
+      onclick: () => { if (!sel) actions.setWindows(c, !on) } }, icon(icn), h('span', null, label))
     el.disabled = off
     return el
   }
@@ -252,7 +253,7 @@ async function askStartOver(): Promise<void> {
 
 function boot(): void {
   document.documentElement.style.setProperty('--sbw', ws.sidebar.w + 'px')
-  document.body.classList.toggle('sb-hidden', ws.sidebar.hidden)
+  startFit()
   applyTheme()
   const front = ws.active ? ws.canvases[ws.active] : undefined
   if (!front || store.hidden(proj(front.project ?? ''))) ws.active = store.fallbackCanvas() // nothing in front, or what was is on a server that is off
@@ -271,6 +272,7 @@ function boot(): void {
   noteDark()
   renderToolbar()
   renderCanvas()
+  watchCanvas()
   syncDrag()
   rpc<{ fullscreen: boolean }>('ready').then(s => { document.body.classList.toggle('fullscreen', !!s?.fullscreen); syncDrag() }).catch(() => {})
   sayTitles()

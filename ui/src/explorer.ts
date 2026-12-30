@@ -5,6 +5,7 @@ import { boot, rpc, send } from './bridge'
 import { dragFrom, viewLabel } from './canvas'
 import { readers, reading } from './connect'
 import { ownFace, placed } from './faces'
+import { sidebarShows } from './fit'
 import { gitMarks } from './changes'
 import { currentView, focusedGroup, locate, vkey } from './layout'
 import { type ExplorerState, type Project, type View,cv, hostOf, invalidate, local, person, proj, visibleProjects, rootById, save, sess, tildify, ws } from './store'
@@ -101,7 +102,7 @@ class Explorer {
   refresh(): void {
     if (!this.shown) return
     this.cache.clear()
-    if (this.el.isConnected && !ws.sidebar.hidden) void this.load()
+    if (this.el.isConnected && sidebarShows()) void this.load()
     else this.late = true
   }
 

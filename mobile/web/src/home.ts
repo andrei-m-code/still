@@ -11,7 +11,7 @@ import { h, icon, popup, setKids } from '../../../ui/src/ui'
 import { computerRow, computerScreen, mayOpen, openWorkspace, ownComputer } from './computer'
 import { refreshLook, usageFoot } from './look'
 import { followGlances } from './glance'
-import { type Screen, bar, barButton, face, glyph, home, push, redraw, screen, sessionRow, setRows, state } from './nav'
+import { type Screen, bar, barButton, depth, face, glyph, home, push, redraw, screen, sessionRow, setRows, state } from './nav'
 import { addSession, listed, projectScreen, sessionRows } from './project'
 import { openSession, sessionMenu } from './session'
 import { alert, toast } from '../../../ui/src/ui'
@@ -126,7 +126,7 @@ export function homeScreen(): Screen {
 
   const draw = () => {
     // On this screen no project is in front, and the servers are told so.
-    if (ws.active) { ws.active = null; invalidate('canvas') }
+    if (ws.active && depth() < 2) { ws.active = null; invalidate('canvas') }
     const hosts = Object.values(ws.hosts ?? {}).sort((a, b) => a.name.localeCompare(b.name))
     const calls = attention().filter(x => isAgent(sess(x.sid)!.kind))
     const account = cloudNow().account

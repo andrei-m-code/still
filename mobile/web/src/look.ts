@@ -7,7 +7,7 @@ import { type AgyUsage, type Usage, online, save, ws } from '../../../ui/src/sto
 import { refreshTermThemes, terms } from '../../../ui/src/term'
 import { paint } from '../../../ui/src/themes'
 import { h, icon } from '../../../ui/src/ui'
-import { SESSION, WEEK, usageRow } from '../../../ui/src/usage'
+import { usageRing } from '../../../ui/src/usage'
 import { redraw } from './nav'
 import { tr } from './words'
 
@@ -70,13 +70,15 @@ export function dress(): void {
   else void rpc('appearance', { theme: look }).catch(() => {})
 }
 
-/** The usage limits, as the desktop's sidebar draws them. */
+/** The usage limits, as the desktop's compact view draws them: a line under the list, which is what the screen is for. */
 export function usageFoot(): HTMLElement | null {
   const now = Date.now()
   const group = (name: string, glyph: string, u?: Usage) => {
-    const rows = [u?.session && usageRow(tr('Session'), u.session, now, SESSION), u?.week && usageRow(tr('Week'), u.week, now, WEEK)].filter(Boolean) as HTMLElement[]
-    return rows.length ? h('div', { class: 'usage-group' }, h('span', { class: 'usage-who', 'aria-label': name }, icon(glyph)), h('div', { class: 'usage-rows' }, rows)) : null
+    const limits = [...(u?.session ? [{ label: tr('Session'), w: u.session }] : []), ...(u?.week ? [{ label: tr('Week'), w: u.week }] : [])]
+    if (!limits.length) return null
+    const { ring, figures } = usageRing(limits, now)
+    return h('div', { class: 'usage-group' }, h('span', { class: 'usage-who', 'aria-label': name }, ring, icon(glyph)), figures)
   }
   const groups = [group('Claude', 'agent', look.usage), group('Codex', 'codex', look.codexUsage), group('Antigravity', 'agy', nearest(look.agyUsage, now))].filter(Boolean) as HTMLElement[]
-  return groups.length ? h('footer', { class: 'usage m-usage' }, groups) : null
+  return groups.length ? h('footer', { class: 'usage compact m-usage' }, groups) : null
 }

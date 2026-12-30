@@ -17,6 +17,7 @@ import { narrowActivity } from './activity'
 import { cardOpen, cloudLine, hides, renderCloud, showCloud, showComputer } from './cloudpanel'
 import { invites, managing, peopleOf } from './computers'
 import { hereName, renameHere } from './connect'
+import { ROOM, showSidebar, sidebarShows, slim } from './fit'
 import { talkItem, talkMark } from './talkpanel'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
@@ -89,7 +90,7 @@ setInterval(() => { if (!document.hidden) renderUsage() }, 60_000)
  *  own computers (`borrowUsage`). */
 function renderUsage(): void {
   if (!usageEl) return
-  const now = Date.now(), compact = compactUsage()
+  const now = Date.now(), compact = compactUsage() || slim() // in a drawer the list needs the room
   // Codex's limits stay once it has been used here, with or without a session of it now. Settings hides them.
   const codex = ws.codexUsage
   const group = (name: string, glyph: string, key: Who, u: typeof ws.usage, of?: Constant) => {
@@ -206,7 +207,7 @@ async function toggleUsage(who: Who): Promise<void> {
 /** Opens the usage details, from search. */
 export function showUsage(): void {
   if (!usageOn('claude') && !usageOn('codex') && !usageOn('agy')) { openSettings('sidebar', tr('Claude session')); return }
-  if (ws.sidebar.hidden) toggleSidebar()
+  if (!sidebarShows()) showSidebar(true)
   if (!usagePop) requestAnimationFrame(() => { const g = usageEl.querySelector<HTMLElement>('.usage-group'); if (g) void toggleUsage(g.dataset.who as Who) })
 }
 
@@ -416,15 +417,9 @@ function burnup(now: number, log = ws.usageLog): HTMLElement | null {
 const chartSec = (chart: HTMLElement) => usec(tr('This week'), chart.dataset.since ?? '', tr('Still’s first reading this week. The line before it is dotted.'), chart)
 
 
-export function toggleSidebar(): void {
-  ws.sidebar.hidden = !ws.sidebar.hidden
-  document.body.classList.toggle('sb-hidden', ws.sidebar.hidden)
-  save()
-  invalidate('toolbar', 'explorer') // the files weren't read while nobody saw them
-}
 
 export function setMode(m: 'sessions' | 'files' | 'changes'): void {
-  if (ws.sidebar.hidden) toggleSidebar()
+  if (!sidebarShows()) showSidebar(true)
   ws.sidebar.mode = m
   save()
   renderModes()
@@ -459,7 +454,7 @@ function resizer(): void {
     r.classList.add('on')
     document.body.classList.add('resizing-x')
     const move = (ev: PointerEvent) => {
-      ws.sidebar.w = Math.max(208, Math.min(440, ev.clientX))
+      ws.sidebar.w = Math.max(208, Math.min(440, innerWidth - ROOM, ev.clientX))
       document.documentElement.style.setProperty('--sbw', ws.sidebar.w + 'px')
     }
     const up = () => {
@@ -1141,7 +1136,7 @@ on('presence', () => { if (ws.sidebar.mode === 'files') explorer.repaint(); else
 on('explorer', () => { if (ws.sidebar.mode === 'files') explorer.update() })
 on('changes', () => { if (ws.sidebar.mode === 'changes') changes.update(false); else if (listShown()) void scanChanges() })
 // A commit made in a shell or another app shows when Still comes to the front, or within half a minute while it stays there.
-const listShown = () => ws.sidebar.mode === 'sessions' && !ws.sidebar.hidden
+const listShown = () => ws.sidebar.mode === 'sessions' && sidebarShows()
 window.addEventListener('focus', () => { if (listShown()) void scanChanges(5000) })
 setInterval(() => { if (document.hasFocus() && listShown()) void scanChanges(20_000) }, 30_000)
 

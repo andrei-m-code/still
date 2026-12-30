@@ -27,7 +27,7 @@ export const kept = {
 
 const VIEW = 'still.view'
 /** Whether a finger is what points here: a phone's or a tablet's browser. */
-const fingers = matchMedia('(pointer: coarse)').matches
+const fingers = matchMedia('(pointer: coarse)').matches || /iPhone|iPod|Android.+Mobile/.test(navigator.userAgent) // a phone with a pen or a mouse is one too
 /** Whether the page is the phone's. It is for fingers, however wide the screen: the desktop's has menus that open with
  *  a right click and buttons that show under a pointer. Someone who wants that one all the same can have it. */
 const phone = fingers && kept.get(VIEW) !== 'desktop' // once: what this page still saves as it goes is its own

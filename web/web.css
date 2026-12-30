@@ -5,6 +5,10 @@
 .touch #splash { position: absolute; inset: 0; z-index: 800; display: flex; align-items: center; justify-content: center; background: var(--bg); }
 .touch body > :is(#sidebar, #sb-resize, #main) { display: none; }
 
+/* The desktop's page on a phone keeps clear of the camera and the home indicator, and so does its drawer. */
+html:not(.touch) body, .slim #sidebar { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+html:not(.touch) body { padding-right: env(safe-area-inset-right, 0px); }
+
 .gate { position: fixed; inset: 0; z-index: 900; display: flex; overflow-y: auto; padding: 24px; background: var(--bg); }
 .gate-card { display: flex; flex-direction: column; gap: 12px; width: 320px; max-width: 100%; margin: auto; }
 .gate-logo { width: 64px; height: 64px; align-self: center; }

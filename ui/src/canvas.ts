@@ -7,6 +7,7 @@ import {
 import { mayAdd } from './account'
 import { readerFaces } from './explorer'
 import { lookers, whose } from './faces'
+import { slim } from './fit'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
@@ -97,15 +98,37 @@ export function renderCanvas(): void {
   boardSize = undefined
   // Every redraw makes a new board: the same workspace's stays scrolled to where it was.
   const was = root.querySelector<HTMLElement>('.board'), top = was && was.dataset.c === c?.id ? was.scrollTop : 0
+  folded = !!c && !c.grid && folds(c, root)
   if (!c) content = startScreen()
-  else if (c.grid && c.project) content = renderWindows(c, visible, root)
-  else content = renderNode(c, c.tree, visible)
+  else if (c.grid && c.project && !(slim() && !windowSessions(c.project).length && !c.gridViews?.length)) content = renderWindows(c, visible, root)
+  else content = renderNode(c, folded ? focusedGroup(c) : c.tree, visible)
   root.replaceChildren(content)
   if (top) content.querySelector('.board')?.scrollTo({ top }) // none, when it has just left the windows view
   for (const [k, inst] of mounted) if (!visible.has(k)) { inst.unmount(); mounted.delete(k) }
   if (held?.isConnected && document.activeElement !== held) held.focus({ preventScroll: true })
   afterRender(showTabs)
 }
+
+// ------------------------------------------------------------ panes in a narrow canvas
+
+// Panes side by side need room. With less than this for each, the pane in front has the whole canvas and its strip
+// has the tabs of them all, each of which brings its own pane forward. The split stays as it is, for a wider window.
+const PANE_W = 280, PANE_H = 160
+let folded = false
+const need = (n: Node): [number, number] => n.t === 'g' ? [PANE_W, PANE_H]
+  : n.kids.map(need).reduce(([w, t], [kw, kt]) => (n.dir === 'row' ? [w + kw, Math.max(t, kt)] : [Math.max(w, kw), t + kt]), [0, 0])
+function folds(c: Canvas, el: HTMLElement): boolean {
+  if (c.tree.t === 'g' || !el.clientWidth) return false
+  const [w, t] = need(c.tree)
+  return w > el.clientWidth || t > el.clientHeight
+}
+/** Draws the canvas again when its panes begin to fit, or no longer do. */
+export function watchCanvas(): void {
+  const el = document.getElementById('canvas')!
+  new ResizeObserver(() => { const c = cv(); if (c && !c.grid && folds(c, el) !== folded) invalidate('canvas') }).observe(el)
+}
+/** Every tab the strip of a pane shows. */
+const stripOf = (c: Canvas, g: Group): { g: Group; v: View; i: number }[] => (folded ? groups(c.tree) : [g]).flatMap(own => own.tabs.map((v, i) => ({ g: own, v, i })))
 
 /** A strip with more tabs than fit is drawn from its start: the tab in front is brought back into sight. Once
  *  everything is drawn, so that measuring it lays the page out no more than the frame would have. */
@@ -164,9 +187,11 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
   const rank = (id: string) => { const i = c.gridOrder?.indexOf(id) ?? -1; return i < 0 ? Infinity : i }
   type Win = { id: string; s?: Session; v?: Exclude<View, { t: 's' }> }
   const all: Win[] = [...windowSessions(c.project).map(s => ({ id: s.id, s })), ...(c.gridViews ?? []).map(v => ({ id: vkey(v), v }))]
-  const list = all.map((w, i) => ({ w, i })).sort((a, b) => (rank(a.w.id) - rank(b.w.id)) || a.i - b.i).map(x => x.w)
+  const sorted = all.map((w, i) => ({ w, i })).sort((a, b) => (rank(a.w.id) - rank(b.w.id)) || a.i - b.i).map(x => x.w)
+  // A phone's width has no room for windows: the selected one is the canvas, and the sidebar leads to the others.
+  const one = slim(), list = one ? [sorted.find(w => w.id === c.gridFocus) ?? sorted[0]].filter(Boolean) : sorted
   const size: Size = c.gridSize ?? 'm'
-  const board = h('div', { class: ws.settings.glued ? 'board glued' : 'board', 'data-c': c.id })
+  const board = h('div', { class: one ? 'board one' : ws.settings.glued ? 'board glued' : 'board', 'data-c': c.id })
   list.forEach(({ id, s, v }, i) => {
     const key = s ? vkey({ t: 's', sid: s.id }) : id
     visible.add(key)
@@ -177,7 +202,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
       bar.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
     } else fillDocBar(bar, c, v!)
     const win = h('div', { class: 'win' + (c.gridFocus === id ? ' focused' : '') + (s && needsYou(id) ? ' needs' : s && doneUnseen(id) ? ' done' : ''), 'data-sid': id, style: { order: String(i) } }, bar, body,
-      (['x', 'y', 'xy'] as const).map(d => h('div', { class: 'win-size ' + d, onpointerdown: (e: PointerEvent) => sizeWindow(e, c, board, win, d) })))
+      one ? null : (['x', 'y', 'xy'] as const).map(d => h('div', { class: 'win-size ' + d, onpointerdown: (e: PointerEvent) => sizeWindow(e, c, board, win, d) })))
     win.addEventListener('pointerdown', () => {
       if (s && rt(id).unseen) { rt(id).unseen = false; invalidate('headers', 'sidebar') } // looked at now
       if (c.gridFocus === id) { raise(c, board, id); return }
@@ -188,8 +213,10 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
       win.classList.add('focused')
       invalidate('sidebar', 'explorer')
     }, true)
-    bar.addEventListener('pointerdown', e => grabWindow(e, c, board, win))
-    bar.addEventListener('dblclick', () => { c.grid = undefined; openView(s ? { t: 's', sid: id } : v!) })
+    if (!one) {
+      bar.addEventListener('pointerdown', e => grabWindow(e, c, board, win))
+      bar.addEventListener('dblclick', () => { c.grid = undefined; openView(s ? { t: 's', sid: id } : v!) })
+    }
     board.append(win)
     if (!s) {
       const d = docFor(v!)
@@ -202,6 +229,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     renderEnd(id)
   })
   if (!list.length) board.append(h('div', { class: 'board-empty' }, tr('No running sessions in this project.')))
+  if (one) return h('div', { class: 'board-wrap' }, board)
   const n = Math.max(1, list.length)
   const lay = (w: number, hgt: number) => {
     // The dots in the background are the custom layout's grid: a window's corner snaps to one of them.
@@ -278,7 +306,7 @@ function fillBar(bar: HTMLElement, s: Session): void {
   bar.className = 'win-bar' + (sp.cls ? ' ' + sp.cls : '')
   if (sp.until) bar.dataset.until = String(sp.until)
   else delete bar.dataset.until
-  bar.title = tr('Drag to move · double-click to open in the panes')
+  if (!slim()) bar.title = tr('Drag to move · double-click to open in the panes')
   const since = removingSince(s.id)
   bar.parentElement?.classList.toggle('removing', since !== undefined)
   const acts = h('span', { class: 'win-acts' })
@@ -312,7 +340,7 @@ function docButtons(v: Exclude<View, { t: 's' }>): HTMLElement[] {
 /** The title bar of a file's or a diff's window: its name, where it is, and Close. */
 function fillDocBar(bar: HTMLElement, c: Canvas, v: Exclude<View, { t: 's' }>): void {
   const l = viewLabel(v), key = vkey(v)
-  bar.title = tr('Drag to move · double-click to open in the panes')
+  if (!slim()) bar.title = tr('Drag to move · double-click to open in the panes')
   const acts = h('span', { class: 'win-acts' }, ...docButtons(v), ibtn('close', tr('Close'), async () => {
     if (!await mayClose(key)) return
     c.gridViews = c.gridViews?.filter(x => vkey(x) !== key)
@@ -577,14 +605,14 @@ function renderGroup(c: Canvas, g: Group, visible: Set<string>): HTMLElement {
   return el
 }
 
-function tabStrip(c: Canvas, g: Group): HTMLElement {
+function tabStrip(c: Canvas, front: Group): HTMLElement {
   const strip = h('div', { class: 'tabs', role: 'tablist' })
-  g.tabs.forEach((v, i) => {
-    const key = vkey(v)
+  stripOf(c, front).forEach(({ g, v, i }) => {
+    const key = vkey(v), on = g === front && i === g.active
     const { label, glyph, title } = viewLabel(v)
     const pre = v.t !== 's' && v.pre
     const sp: ReturnType<typeof spin> = v.t === 's' ? spin(v.sid) : { cls: '' }
-    const tab = h('div', { class: 'tab' + (i === g.active ? ' on' : '') + (sp.cls ? ' ' + sp.cls : ''), 'data-until': sp.until ? String(sp.until) : null, role: 'tab', 'aria-selected': String(i === g.active), title, 'data-k': key },
+    const tab = h('div', { class: 'tab' + (on ? ' on' : '') + (sp.cls ? ' ' + sp.cls : ''), 'data-until': sp.until ? String(sp.until) : null, role: 'tab', 'aria-selected': String(on), title, 'data-k': key },
       h('span', { class: 'glyph' }, icon(glyph)),
       h('span', { class: 'lbl' + (pre ? ' pre' : '') }, label),
       ...(v.t === 's' ? lookers(v.sid) : docReaders(v)),
@@ -611,7 +639,7 @@ function tabStrip(c: Canvas, g: Group): HTMLElement {
     tab.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await tabMenu(c, g, v), e.clientX, e.clientY) })
     strip.append(tab)
   })
-  const fill = h('div', { class: 'tabfill', 'data-drag': isTopEdge(c, g) ? '1' : null })
+  const fill = h('div', { class: 'tabfill', 'data-drag': folded || isTopEdge(c, front) ? '1' : null })
   return h('div', { class: 'grow', style: { display: 'flex', minWidth: '0' } }, strip, fill)
 }
 
@@ -860,6 +888,9 @@ function hit(x: number, y: number, drop: HTMLElement, caret: HTMLElement): Targe
     const hr = head.getBoundingClientRect()
     const cx = index < tabs.length ? tabs[index].getBoundingClientRect().left : tabs.length ? tabs[tabs.length - 1].getBoundingClientRect().right : hr.left + 8
     Object.assign(caret.style, { display: 'block', left: cx - 1 + 'px', top: hr.top + 7 + 'px', height: hr.height - 14 + 'px' })
+    // In one strip for all panes a place is one in the pane of the tab that is there.
+    const c = cv(), to = folded && c ? locate(c, tabs[index]?.dataset.k ?? '') : undefined
+    if (folded) return to ? { gid: to.g.id, index: to.i } : { gid }
     return { gid, index }
   }
   const body = group.querySelector('.gbody') as HTMLElement
@@ -901,7 +932,7 @@ function applyDrop(v: View, t: NonNullable<Target>): void {
 
 export function moveActive(side: Side): void {
   const c = cv()
-  if (!c) return
+  if (!c || folded) return // nobody would see where to
   const g = focusedGroup(c)
   const v = activeView(g)
   if (!v) return
@@ -920,6 +951,11 @@ export function moveActive(side: Side): void {
 export function focusDir(side: Side): void {
   const c = cv()
   if (!c) return
+  if (folded) {
+    const all = groups(c.tree), to = all[all.indexOf(focusedGroup(c)) + (side === 'left' || side === 'top' ? -1 : 1)]
+    if (to) bringForward(c, to)
+    return
+  }
   const other = neighbor(c, c.focus, side, groupRects())
   if (other) { setFocus(other); focusActive() }
 }
@@ -927,9 +963,15 @@ export function focusDir(side: Side): void {
 export function cycleTab(d: number): void {
   const c = cv()
   if (!c) return
-  const g = focusedGroup(c)
-  if (g.tabs.length < 2) return
-  g.active = (g.active + d + g.tabs.length) % g.tabs.length
+  const front = focusedGroup(c), all = stripOf(c, front)
+  if (all.length < 2) return
+  const { g, i } = all[(all.findIndex(x => x.g === front && x.i === front.active) + d + all.length) % all.length]
+  g.active = i
+  bringForward(c, g)
+}
+
+function bringForward(c: Canvas, g: Group): void {
+  c.focus = g.id
   save()
   invalidate('canvas', 'toolbar', 'explorer')
   requestAnimationFrame(() => requestAnimationFrame(focusActive))

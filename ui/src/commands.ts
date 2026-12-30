@@ -10,7 +10,8 @@ import { activeView, currentView, focusedGroup, groups, redoLayout, undoLayout, 
 import { openPalette } from './palette'
 import { launchSession, turnSession } from './reader'
 import { openSettings } from './settings'
-import { setMode, toggleSidebar } from './sidebar'
+import { showSidebar, sidebarShows, slim } from './fit'
+import { setMode } from './sidebar'
 import { talkShortcut } from './talkpanel'
 import { type View, cv, invalidate, local, save, sess, ws } from './store'
 import { terms } from './term'
@@ -54,7 +55,7 @@ export function runCommand(id: string): void {
     case 'modeSessions': setMode('sessions'); break
     case 'modeFiles': setMode('files'); break
     case 'modeChanges': setMode('changes'); break
-    case 'toggleSidebar': toggleSidebar(); break
+    case 'toggleSidebar': showSidebar(!sidebarShows()); break
     case 'newShell': void newSession('shell'); break
     case 'newClaude': void newSession('claude'); break
     case 'newCodex': void newSession('codex'); break
@@ -67,7 +68,7 @@ export function runCommand(id: string): void {
       break
     }
     case 'reopenHidden': reopenHidden(); break
-    case 'toggleWindows': { const c = cv(); if (c?.project) setWindows(c, !c.grid); break }
+    case 'toggleWindows': { const c = cv(); if (c?.project && !slim()) setWindows(c, !c.grid); break }
     case 'windowsLarger': case 'windowsSmaller': { const c = cv(); if (c?.grid) stepGridSize(c, id === 'windowsLarger' ? 1 : -1); break }
     case 'splitRight': void newSession('shell', { place: 'right' }); break
     case 'splitDown': void newSession('shell', { place: 'bottom' }); break

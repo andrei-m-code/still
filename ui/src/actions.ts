@@ -10,6 +10,7 @@ import {
 } from './store'
 import { addProjectHere } from './admin'
 import { type Wants, speakFor, whyAway, wish, write } from './connect'
+import { closeDrawer, sidebarShows } from './fit'
 import { declines } from './menu'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onStatus, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
@@ -606,6 +607,7 @@ function splitArgs(s: string): string[] {
 
 export function activate(canvasId: string): void {
   if (!ws.canvases[canvasId]) return
+  closeDrawer()
   ws.active = canvasId
   const c = ws.canvases[canvasId]
   if (c.project) { const p = proj(c.project); if (p) p.open = true }
@@ -758,7 +760,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   await new Promise<void>(r => afterRender(r))
   // A new agent asks for its name first, so it starts with the right one.
   // Escape cancels the new session, as Escape on a new file's name does in a code editor.
-  if (isAgent(kind) && !o.name && askName && !ws.sidebar.hidden && ws.sidebar.mode === 'sessions' && !await askName(s.id)) {
+  if (isAgent(kind) && !o.name && askName && sidebarShows() && ws.sidebar.mode === 'sessions' && !await askName(s.id)) {
     forget(s.id)
     focusActive()
     return
@@ -1639,6 +1641,7 @@ export function goForward(): void {
 
 /** Focuses a view. Sessions not on this canvas open on their project's canvas, unless `here`. */
 export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid: string; side?: Side; index?: number }, takeFocus = true): void {
+  closeDrawer()
   const key = vkey(v)
   if (v.t === 's' && how === 'focus' && !place) {
     const p = proj(sess(v.sid)?.project ?? '')
