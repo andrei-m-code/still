@@ -11,7 +11,6 @@ import { followGlances } from './glance'
 import { type Screen, bar, barButton, face, hostName, pop, push, redraw, screen, sessionRow, setRows } from './nav'
 import { openSession, sessionMenu } from './session'
 import { sheet } from './shim'
-import { talkButton } from './talk'
 import { tr } from './words'
 
 /** A link that lets one more person into the server, handed to the share sheet. */
@@ -147,7 +146,6 @@ export function projectScreen(pid: string): Screen {
     const sh = p.shared!, here = present(p)
     const sub = [hostName(sh.host), isOnline(sh.host) ? '' : tr('unreachable'), here.length === 1 ? tr('{name} is here', { name: person(sh.host, here[0]) }) : here.length ? tr('{n} {n#person|people} here', { n: here.length }) : ''].filter(Boolean).join(' · ')
     setKids(head, [bar(p.name, sub, [
-      talkButton({ host: sh.host, room: sh.id }),
       barButton('plus', tr('New session'), () => void addSession(pid), 'm-add'),
       barButton('more', tr('Project actions'), more),
     ])])

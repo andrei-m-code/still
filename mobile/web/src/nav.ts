@@ -5,6 +5,7 @@ import { deviceOf, isAway, present } from '../../../ui/src/connect'
 import { bubble } from '../../../ui/src/faces'
 import { h, icon, kindIcon, timeAgo } from '../../../ui/src/ui'
 import { doing, glance } from './glance'
+import { talkBadge } from './talk'
 import { locale } from '../../../ui/src/lang'
 import { tr } from './words'
 
@@ -195,7 +196,7 @@ export function sessionRow(s: Session, tap: () => void, more: () => void, detail
     h('span', { class: 'm-text' },
       h('span', { class: 'm-top' }, h('b', null, s.name), h('time', null, aside || (mood === 'working' || !when ? '' : ago(when)))),
       h('span', { class: 'm-under' }, h('small', { class: detail ? 'input' : mood }, detail || line),
-        ...lookers(s))))
+        ...lookers(s), (s.host && talkBadge(s.host, s.id)) || null)))
   hold(row, more)
   return row
 }

@@ -58,7 +58,7 @@ const shows = (t: There, me: string | undefined): boolean => t.person !== me || 
  *  is away (the user's wish: a face that left with the window read as nobody there): they stay on what the last such
  *  window had open, and only until a window of theirs shows something, which is then where they are. Your own other
  *  devices are left as they are, for `elsewhere` to choose from. */
-function places(host: string): There[] {
+export function places(host: string): There[] {
   const all = here.get(host) ?? [], at = new Map<string, There>()
   const rank = (t: There): number => !t.project ? 0 : t.away ? 1 : 2
   for (const t of all) {
@@ -141,7 +141,7 @@ export function writers(sid: string): string[] {
   return [...new Set([...(t ? [t] : []), ...[...writing.get(sid) ?? []].filter(([id, until]) => until > now && id !== me).map(([id]) => id)])]
 }
 
-/** The same for a room of the team's chat, which is kept among the sessions under a key of its own. */
+/** The same for a session's chat, which is kept among the sessions under a key of its own. */
 export function talkers(host: string, room: string): string[] {
   const now = Date.now(), me = hosts()[host]?.person
   return [...writing.get(roomKey(host, room)) ?? []].filter(([id, until]) => until > now && id !== me).map(([id]) => id)
@@ -170,7 +170,7 @@ const said = new Map<string, number>()
  *  who types in its terminal, so this is for a box of one's own, and for the app's own terminal, whose keys (`keys`)
  *  don't pass the server. */
 export const write = (sid: string, on: boolean, keys = false): void => announce(sharedOn(sess(sid)), sid, on, { session: sid, keys })
-/** The same for a room of the team's chat. */
+/** The same for a session's chat. */
 export const writeRoom = (host: string, room: string, on: boolean): void => announce(host, roomKey(host, room), on, { room })
 
 function announce(host: string | undefined, key: string, on: boolean, where: object): void {

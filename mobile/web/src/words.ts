@@ -81,17 +81,8 @@ const table = {
   'Chat~mode': ['Chat', 'Conversation', '对话', 'Разговор'],
   'Session actions': ['Acciones de la sesión', 'Actions de la session', '会话操作', 'Действия с сессией'],
   'Choose an answer above': ['Elige una respuesta arriba', 'Choisissez une réponse ci-dessus', '请选择上方的回答', 'Выберите ответ выше'],
-  'Team chat': ['Chat de grupo', 'Chat d’équipe', '团队聊天', 'Чат команды'],
-  'You': ['Tú', 'Vous', '你', 'Вы'],
-  'Nothing said yet': ['Nada todavía', 'Aucun message', '尚无消息', 'Пока пусто'],
-  'Open shells and processes on a computer.': ['Abre las shells y los procesos en un equipo.', 'Ouvrez les shells et les processus sur un ordinateur.', '请在电脑上打开 Shell 和进程。', 'Открывайте shell и процессы на компьютере.'],
   'A file that is gone': ['Un archivo que ya no existe', 'Un fichier disparu', '已不存在的文件', 'Файла больше нет'],
-  'Share a session': ['Compartir una sesión', 'Partager une session', '共享会话', 'Поделиться сессией'],
-  'Don’t share it': ['No compartirla', 'Ne pas la partager', '不共享', 'Не делиться'],
-  'There is no session here to share.': ['No hay ninguna sesión aquí que compartir.', 'Il n’y a aucune session à partager ici.', '这里没有可共享的会话。', 'Здесь нет сессий, которыми можно поделиться.'],
   'Delete Message': ['Eliminar mensaje', 'Supprimer le message', '删除消息', 'Удалить сообщение'],
-  'Nothing said about {name} yet.': ['Aún no se ha dicho nada sobre {name}.', 'Rien n’a encore été dit sur {name}.', '还没有关于“{name}”的消息。', 'О проекте {name} пока ничего не написали.'],
-  'Everyone on the server reads what is said here.': ['Todas las personas del servidor leen lo que se dice aquí.', 'Tout le monde sur le serveur lit ce qui se dit ici.', '服务器上的每个人都能看到这里的消息。', 'Всё, что здесь написано, видят все на сервере.'],
 } satisfies Record<string, Row>
 
 export const tr = teach(table) as Say<Word | keyof typeof table>

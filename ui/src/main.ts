@@ -64,8 +64,7 @@ function peopleStack(p: store.Project): HTMLElement | '' {
   return h('button', { class: 'people-stack', 'data-at': p.id, title: at.map(w => tr('{name} is {what}', { name: w.name, what: w.what })).join('\n'), 'aria-label': tr('{n} here: {names}', { n: at.length, names: at.map(w => w.name).join(', ') }),
     onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, [
       ...at.map(w => ({ label: w.name, note: w.what, run: () => { if (w.sid) actions.openView({ t: 's', sid: w.sid }); else activate(p.canvas) } })),
-      { sep: true },
-      ...[...new Set(at.map(w => w.id))].map(id => messageItem(p.shared!.host, id)),
+      ...[...new Set(at.map(w => w.id))].map(id => messageItem(p.shared!.host, id)).filter(x => !!x).flatMap((x, i) => (i ? [x] : [{ sep: true }, x])),
     ]) },
     ...at.slice(0, 4).map(w => placed(p.shared!.host, w.id, tr('{name} is {what}', { name: w.name, what: w.what }), true)),
     at.length > 4 ? h('span', { class: 'face more' }, `+${at.length - 4}`) : null)

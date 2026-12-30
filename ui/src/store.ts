@@ -30,7 +30,7 @@ export interface Project {
 export interface Host {
   id: string; name: string; addrs: string[]; device: string; person: string; os?: string; version?: string; rev?: number; off?: boolean
   people?: Record<string, { name: string; email?: string; avatar?: string; admin?: boolean }>
-  /** The newest message read in each room (talk.ts), and under "*" what counts as read in all of them. */
+  /** The newest message read about each session (talk.ts), and under "*" what counts as read about all of them. */
   read?: Record<string, number>
   /** It runs on this computer and shows this app's sessions. */
   self?: boolean

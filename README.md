@@ -55,7 +55,7 @@ Still gives your agents a calm, native desk. It organizes Claude Code, Codex, An
 
 ### Optional: Any device & multiplayer ([Still Cloud](https://stilldesk.dev))
 - **Stay 100% local, or connect when you need it.** Link your computers through optional [Still Cloud](https://stilldesk.dev) to access your live sessions from another computer, any web browser, or the iOS and Android apps.
-- **Work together in the same sessions.** Invite teammates into shared workspaces with live presence avatars, typing indicators, shared message queues, per-project pause controls, and built-in team chat (`⇧⌘M`).
+- **Work together in the same sessions.** Invite teammates into shared workspaces with live presence avatars, typing indicators, shared message queues, per-project pause controls, and a chat beside each session (`⇧⌘M`).
 
 <br>
 
@@ -123,7 +123,7 @@ Every shortcut is remappable in **Settings › Shortcuts** and has a Windows/Lin
 | `⌘O` | Open workspace | | `⌘D` / `⇧⌘D` | Split shell right / below |
 | `⇧⌘T` / `⌘T` | New Claude / new shell | | `⌘1` `⌘2` `⌘3` | Sessions, Files, Changes |
 | `⇧⌘X` / `⇧⌘A` | New Codex / new Antigravity | | `⌘B` | Toggle sidebar |
-| `⌘W` / `⇧⌘H` | Hide pane / reopen pane | | `⌘Z` / `⇧⌘M` | Undo layout / Team chat |
+| `⌘W` / `⇧⌘H` | Hide pane / reopen pane | | `⌘Z` / `⇧⌘M` | Undo layout / Chat about the session |
 
 ---
 

@@ -10,6 +10,7 @@ import { type Session, agentName, canRun, isLive, mine, person, proj, rt, save, 
 import { type TermView, termFor, terms } from '../../../ui/src/term'
 import { alert, h, icon, kindIcon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
 import { type Screen, bar, barButton, face, glyph, pop, push, redraw, say, screen, serverUp, top } from './nav'
+import { talkButton } from './talk'
 import { tr } from './words'
 
 // The keys' arrows, drawn: a phone's monospace fonts draw each its own way, if at all.
@@ -258,7 +259,7 @@ export function sessionScreen(sid: string): Screen {
       ? h('button', { class: 'm-mode', onclick: () => { ws.settings.phoneTerminal = reading; save(); read(!reading) } }, reading ? tr('Terminal') : tr('Chat~mode'))
       : null
     setKids(head, [bar(s.name, [proj(s.project)?.name, mine(s) ? '' : person(s.host, s.owner), say(s), modelWords(talk.model())].filter(Boolean).join(' · '),
-      [...(switcher ? [switcher] : []), barButton('more', tr('Session actions'), () => void sessionMenu(sid))])])
+      [...(switcher ? [switcher] : []), ...(s.host ? [talkButton(s.host, sid)] : []), barButton('more', tr('Session actions'), () => void sessionMenu(sid))])])
     drawCompany(s)
     stage.classList.toggle('reading', reading)
     foot.classList.toggle('reading', reading)

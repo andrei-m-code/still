@@ -1,33 +1,28 @@
-// Talk: what the people on a server say to each other, in one room for everyone and one for each project. This
-// is what the page holds of it. The desktop draws it in a panel beside the work (talkpanel.ts), the phone on
-// screens of its own.
+// Talk: what people say to each other about a session, beside it. Each session that is shared has a chat, kept by the
+// server that shares it, whose room is the session's id. This is what the page holds of it. The desktop draws it in a
+// panel beside the work (talkpanel.ts), the phone on a screen of its own.
 
 import { rpc } from './bridge'
-import { type Host, type Project, isAdmin, save, visibleProjects, ws } from './store'
+import { type Host, isAdmin, save, ws } from './store'
 import { toast } from './ui'
 import { tr } from './words'
 
-/** What a message points at, for the others to open: a session, or a file of a project (by its server id). */
-export interface Ref { project?: string; session?: string; file?: string; diff?: boolean }
-/** `room` is "" for everyone's, else a project's id on the server. `id` is when it was said, in ms. */
+/** What a message points at, for the others to open: a file of a project (by its server id), or its changes. */
+export interface Ref { project: string; file: string; diff?: boolean }
+/** `room` is the session it is about. `id` is when it was said, in ms. */
 export interface Msg { id: number; room: string; person: string; name: string; at: number; text: string; ref?: Ref }
-export interface Room { id: string; name: string; project?: Project }
 
 interface Listed { messages: Msg[]; more: boolean }
-/** A server's messages: all rooms' together, oldest first. `done` are the rooms read back to their start. */
+/** A server's messages: all sessions' together, oldest first. `done` are the rooms read back to their start. */
 interface Held { list: Msg[]; more: boolean; done: Set<string> }
 const held = new Map<string, Held>()
 
 const listeners: ((host: string, m?: Msg) => void)[] = []
 /** Called after anything of the messages changes, with the message when one has just come from someone else. */
 export const onTalk = (f: (host: string, m?: Msg) => void): void => { listeners.push(f) }
-const fire = (host: string, m?: Msg): void => { for (const f of listeners) f(host, m) }
+const fire = (host: string, m?: Msg): void => { counted.delete(host); for (const f of listeners) f(host, m) }
 
 export const talkHosts = (): Host[] => Object.values(ws.hosts ?? {}).filter(h => !h.off)
-
-export function rooms(host: string): Room[] {
-  return [{ id: '', name: tr('Everyone') }, ...visibleProjects().filter(p => p.shared?.host === host).map(p => ({ id: p.shared!.id, name: p.name, project: p }))]
-}
 
 export const messages = (host: string, room: string): Msg[] => (held.get(host)?.list ?? []).filter(m => m.room === room)
 
@@ -92,7 +87,12 @@ export async function say(host: string, room: string, text: string, ref?: Ref): 
     if (add(host, m)) fire(host)
     markRead(host, room)
     return true
-  } catch (e) { toast(String((e as Error).message), true); return false }
+  } catch (e) {
+    // A server from before sessions had chats takes the session for a project it doesn't have.
+    const old = /project is no longer shared/.test(String((e as { said?: string }).said))
+    toast(old ? tr('{name} needs a newer Still for this. It gets it when Still opens there.', { name: ws.hosts?.[host]?.name || tr('Server') }) : String((e as Error).message), true)
+    return false
+  }
 }
 
 export const canUnsay = (host: string, m: Msg): boolean => m.person === ws.hosts?.[host]?.person || isAdmin(host)
@@ -103,16 +103,22 @@ export async function unsay(host: string, id: number): Promise<void> {
 
 // ------------------------------------------------------------ what is news
 
-/** The messages of others you haven't read, in one room or in all. */
-function news(host: string, room?: string): Msg[] {
-  const h = ws.hosts?.[host]
-  if (!h?.read) return []
-  const open = new Set(rooms(host).map(r => r.id))
-  return (held.get(host)?.list ?? []).filter(m => (room === undefined ? open.has(m.room) : m.room === room) && m.person !== h.person && m.id > Math.max(h.read!['*'] ?? 0, h.read![m.room] ?? 0))
+/** How many messages of others you haven't read about each session, and how many of them name you. Every row of the
+ *  Sessions list asks, so they are counted once after each change. */
+const counted = new Map<string, Map<string, { n: number; named: number; last: number }>>()
+export function news(host: string, room: string): { n: number; named: number; last: number } {
+  let all = counted.get(host)
+  if (!all) {
+    counted.set(host, (all = new Map()))
+    const h = ws.hosts?.[host]
+    for (const m of h?.read ? held.get(host)?.list ?? [] : []) {
+      if (m.person === h!.person || m.id <= Math.max(h!.read!['*'] ?? 0, h!.read![m.room] ?? 0)) continue
+      const c = all.get(m.room) ?? { n: 0, named: 0, last: 0 }
+      all.set(m.room, { n: c.n + 1, named: c.named + (mentions(host, m.text).includes(h!.person) ? 1 : 0), last: m.id })
+    }
+  }
+  return all.get(room) ?? { n: 0, named: 0, last: 0 }
 }
-
-export const unread = (host: string, room?: string): number => news(host, room).length
-export const mentioned = (host: string, room?: string): number => news(host, room).filter(m => mentions(host, m.text).includes(ws.hosts![host].person)).length
 
 export function markRead(host: string, room: string): void {
   const h = ws.hosts?.[host], list = messages(host, room), last = list[list.length - 1]?.id
@@ -127,7 +133,7 @@ export function markRead(host: string, room: string): void {
  *  asks for it, and again when its people change (`peopleChanged`, from connect.ts). */
 interface Called { names: Map<string, string>; find: RegExp }
 const called = new Map<string, Called>()
-export const peopleChanged = (host: string): void => { called.delete(host) }
+export const peopleChanged = (host: string): void => { called.delete(host); counted.delete(host) }
 
 function calledOn(host: string): Called {
   let c = called.get(host)

@@ -13,7 +13,6 @@ import { followGlances } from './glance'
 import { type Screen, bar, barButton, face, glyph, home, push, redraw, screen, sessionRow, setRows, state } from './nav'
 import { addSession, listed, projectScreen, sessionRows } from './project'
 import { openSession, sessionMenu } from './session'
-import { talkButton } from './talk'
 import { tr } from './words'
 
 const WARNING = 'M8 2.5 14.25 13H1.75L8 2.5ZM8 6.5v3M8 11.4v.1'
@@ -90,7 +89,7 @@ export function homeScreen(): Screen {
     const calls = attention().filter(x => isAgent(sess(x.sid)!.kind))
     const account = cloudNow().account
     // The welcome says the name itself.
-    setKids(head, hosts.length || account ? [bar('Still', hosts.length ? summary(hosts, calls.length) : account!.email, [talkButton(), barButton('people', tr('Join a server'), () => push(joinScreen())), barButton('gear', tr('Settings'), () => push(settingsScreen()))], false)] : [])
+    setKids(head, hosts.length || account ? [bar('Still', hosts.length ? summary(hosts, calls.length) : account!.email, [barButton('people', tr('Join a server'), () => push(joinScreen())), barButton('gear', tr('Settings'), () => push(settingsScreen()))], false)] : [])
     if (!hosts.length) {
       setKids(usage, [])
       setKids(list, [h('div', { class: 'm-welcome' + (account ? ' in' : '') },

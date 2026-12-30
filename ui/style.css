@@ -466,6 +466,10 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .tchip svg { width: 9px; height: 9px; }
 .tchip.open svg { transform: rotate(90deg); }
 .tchip:hover { color: var(--text); }
+/* What is unread in a session's chat. */
+.tmark { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 10.5px; font-weight: 650; line-height: 16px; font-variant-numeric: tabular-nums; }
+.tmark svg.i { width: 10px; height: 10px; }
+.tmark.at { background: var(--warn); }
 /* Each task has an elbow before it, under its session's icon, and its words under the session's name. */
 .row.task { height: 26px; padding-left: 22px; gap: 4px; font-size: 12px; }
 .row.task > svg.i-elbow { width: 10px; height: 10px; color: var(--text3); opacity: .85; }
@@ -1010,21 +1014,12 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 .talk-grip { position: absolute; left: 0; top: 0; bottom: 0; width: 5px; z-index: 2; cursor: col-resize; }
 .talk-grip:hover, .talk-grip.on { background: linear-gradient(90deg, var(--sep-strong) 1px, transparent 1px); }
 .talk-head { flex: none; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--sep); }
-.talk-head b { font-size: 13px; font-weight: 650; }
-.talk-server { margin-left: -8px; color: var(--text); font-weight: 650; }
-.talk-server svg { width: 10px; height: 10px; transform: rotate(90deg); color: var(--text3); }
+.talk-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 650; }
+.talk-head svg.kind { flex: none; width: 14px; height: 14px; }
 .talk-drag { flex: 1; align-self: stretch; }
-.talk-rooms { flex: none; display: flex; gap: 2px; padding: 7px 10px; overflow-x: auto; scrollbar-width: none; }
-.talk-rooms:empty { display: none; }
-.talk-room { flex: none; height: 24px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--text2); white-space: nowrap; }
-.talk-room:hover { background: var(--hover); color: var(--text); }
-.talk-room.on { background: var(--sel); color: var(--text); }
-/* The workspace's folder, as in the Sessions list. */
-.talk-room svg.i { flex: none; width: 13px; height: 13px; color: var(--accent); }
-.talk-about { flex: none; display: flex; flex-direction: column; padding: 0 16px 8px 20px; font-size: 11.5px; line-height: 16px; color: var(--text3); }
+.talk-about { flex: none; padding: 9px 16px 8px 14px; font-size: 11.5px; line-height: 16px; color: var(--text3); }
+.talk-about:empty { display: none; }
 .talk-about span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.talk-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.talk-dot.at { background: var(--warn); }
 .talk-list { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; display: flex; flex-direction: column; gap: 14px; padding: 4px 16px 12px; }
 .talk-list > :first-child { margin-top: auto; }
 .talk-list > * { flex: none; }
@@ -1053,6 +1048,7 @@ button.talk-ref:hover { background: var(--press); }
 .talk-ref > span { overflow: hidden; text-overflow: ellipsis; }
 .talk-ref .ibtn { width: 18px; height: 18px; margin-right: -5px; }
 /* The box is the conversation's, and stands in line with it. */
+.talk-compose[hidden] { display: none; }
 .talk-compose { flex: none; position: relative; padding: 4px 12px 30px; }
 .talk-compose .reader-box { flex-wrap: wrap; }
 .talk-compose .reader-shape, .talk-compose .reader-box textarea { font: 13.5px/20px var(--ui); letter-spacing: -.004em; }

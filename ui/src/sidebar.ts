@@ -17,7 +17,7 @@ import { narrowActivity } from './activity'
 import { cloudLine, renderCloud } from './cloudpanel'
 import { invites, managing, peopleOf } from './computers'
 import { hereName, renameHere } from './connect'
-import { openTalk } from './talkpanel'
+import { talkItem, talkMark } from './talkpanel'
 import { explorer } from './explorer'
 import { keyLabel } from './keymap'
 import { SESSION, WEEK, clampPct, heat, lower, passed, resetsText, usageBar, usageRing, usageRow, weekTime } from './usage'
@@ -544,8 +544,8 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   if (ports.length) items.push({ sep: true }, ...ports.map(p => ({ label: tr('Open http://localhost:{p}', { p }), run: () => rpc('open.url', { url: `http://localhost:${p}` }) })))
   if (!s.host) items.push({ sep: true }, { label: tr('Reveal Workspace in {fileManager}'), icon: 'folder', run: () => rpc('reveal', { path: s.cwd }) })
   else if (!mine(s)) items.push({ sep: true }, { header: true, label: whose(s) })
-  items.push({ sep: true })
-  items.push(muteItem(s))
+  const chat = talkItem(s)
+  items.push({ sep: true }, ...(chat ? [chat] : []), muteItem(s))
   if (s.archived) items.push({ label: tr('Unarchive'), icon: 'archivebox', run: () => unarchive(s.id) })
   else items.push({ label: tr('Archive'), icon: 'archivebox', run: () => archive(s.id) })
   if (can) items.push({ label: tr('Remove'), icon: 'trash', run: () => stopAndRemove(s.id) })
@@ -630,7 +630,7 @@ function takeRow(sid: string): void {
  *  What else a row has to press waits for a click of its own. */
 export function clickedRow(at: Element): boolean {
   const row = at.closest<HTMLElement>('.row.sess, .row.task')
-  if (!row || at.closest('.acts, .tchip, input')) return false
+  if (!row || at.closest('.acts, .tchip, .tmark, input')) return false
   if (row.dataset.sid) takeRow(row.dataset.sid)
   else row.click()
   return true
@@ -680,6 +680,8 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   // Whose it is and whoever has it in front right now, as one stack.
   const who = sessionFaces(s)
   if (who) name.after(who)
+  const said = talkMark([s])
+  if (said) name.after(said)
   if (tasks.length) {
     // Its background tasks fold behind a small count after the name, so that no row keeps room in front for an
     // arrow that most of them lack.
@@ -691,10 +693,10 @@ function sessionRow(s: Session, sel: string | undefined, nest = false): HTMLElem
   }
   if (renaming !== s.id) {
     row.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .tchip')) return
+      if (e.button !== 0 || (e.target as HTMLElement).closest('.acts, .tchip, .tmark')) return
       dragFrom(e, () => ({ view: { t: 's', sid: s.id }, label: s.name, icon: kindIcon(s.kind) }), () => takeRow(s.id), reorder(s, row))
     })
-    row.addEventListener('dblclick', e => { if (canRun(s) && !(e.target as HTMLElement).closest('.acts, .tchip')) { unwake(s.id); beginRename(s.id) } })
+    row.addEventListener('dblclick', e => { if (canRun(s) && !(e.target as HTMLElement).closest('.acts, .tchip, .tmark')) { unwake(s.id); beginRename(s.id) } })
   }
   row.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
   return row
@@ -877,7 +879,6 @@ function deviceMenu(host: string): MenuItem[] {
   return [
     ...(says ? [{ header: true, label: says }] : []),
     ...(admin && isOnline(host) ? [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void addProjectHere(host) }, { sep: true }] : []),
-    { label: tr('Chat'), icon: 'bubble.left', run: () => openTalk(host) },
     ...managing(host),
   ]
 }
@@ -896,7 +897,6 @@ function sharingMenu(p: Project): MenuItem[] {
   return [
     { header: true, label: sharedFrom(p) },
     ...(people.length ? [{ header: true, label: tr('Here now: {names}', { names: people.join(', ') }) }] : []),
-    { label: tr('Chat'), icon: 'bubble.left', run: () => openTalk(host, id) },
     { label: tr('Activity…'), icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host, id); openSettings('activity') } },
     ...(invites(host) ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
     ...(admin && isOnline(host) ? [{ label: tr('Pause for Others'), icon: 'pause', checked: !!p.paused, run: () => void pauseProject(p) }] : []),
@@ -1028,10 +1028,10 @@ function renderSessions(): void {
   const marks = shown('git.changes')
   if (marks) void scanChanges()
   // A project's sessions: those that show, and those under History.
+  const list = (p: Project) => p.sessions.map(id => ws.sessions[id]).filter((s): s is Session => !!s && !s.archived)
   const parts = (p: Project) => {
-    const list = p.sessions.map(id => ws.sessions[id]).filter((s): s is Session => !!s && !s.archived)
-    const active = list.filter(s => isLive(s.id) || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
-    return { active, history: list.filter(s => !active.includes(s)) }
+    const all = list(p), active = all.filter(s => isLive(s.id) || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
+    return { active, history: all.filter(s => !active.includes(s)) }
   }
   for (const d of devs) {
    if (grouped) {
@@ -1064,12 +1064,13 @@ function renderSessions(): void {
         f.onclick = () => { if (w.sid) openView({ t: 's', sid: w.sid }) }
         return f
       })], elsewhere.slice(4).map(w => tr('{name} is {what}', { name: w.name, what: w.what })), p.id),
+      p.open ? null : talkMark(list(p)),
       loose ? h('span', { class: 'proj-changes', title: `${tr('{n} uncommitted {n#file|files}', { n: loose })}\n${tr('Click to show Changes')}`,
         onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
       h('span', { class: 'acts' }, ibtn('plus', tr('New session'), e => void menuAt(e.currentTarget as Element, newMenu(p)))))
     head.addEventListener('pointerdown', e => dragProject(e, p, head))
     head.addEventListener('click', () => { if (renamingProject !== p.id) { activate(p.canvas); p.open = true; fold() } })
-    head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph, .proj-changes, .faces')) beginProjectRename(p.id) })
+    head.addEventListener('dblclick', e => { if (!(e.target as HTMLElement).closest('.acts, .glyph, .proj-changes, .faces, .tmark')) beginProjectRename(p.id) })
     head.addEventListener('contextmenu', e => { e.preventDefault(); void popup(projectMenu(p), e.clientX, e.clientY) })
     out.push(head)
     if (!p.open) continue
@@ -1078,8 +1079,8 @@ function renderSessions(): void {
     if (history.length) {
       // In a card it is the card's foot, and says how many there are.
       kids.append(h('div', { class: 'row sess off hist' + (p.historyOpen ? ' open' : ''), onclick: () => { p.historyOpen = !p.historyOpen; save(); fold() } },
-        h('span', { class: 'glyph' }, icon('chev')), ...(cards ? [h('span', { class: 'name' }, tr('{n} in history', { n: history.length }))]
-          : [h('span', { class: 'name' }, tr('History')), h('span', { class: 'meta' }, history.length)])))
+        h('span', { class: 'glyph' }, icon('chev')), ...(cards ? [h('span', { class: 'name' }, tr('{n} in history', { n: history.length })), p.historyOpen ? null : talkMark(history)]
+          : [h('span', { class: 'name' }, tr('History')), p.historyOpen ? null : talkMark(history), h('span', { class: 'meta' }, history.length)])))
       if (p.historyOpen) {
         for (const s of history.sort((a, b) => (lastRun(b)?.ended ?? 0) - (lastRun(a)?.ended ?? 0))) {
           const row = sessionRow(s, sel, true)

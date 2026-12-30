@@ -16,7 +16,7 @@ const ALL: Named[] = [
   { id: 'back', label: 'Back', key: 'Cmd+[', win: 'Ctrl+Shift+[', group: 'General' },
   { id: 'forward', label: 'Forward', key: 'Cmd+]', win: 'Ctrl+Shift+]', group: 'General' },
   { id: 'settings', label: 'Settings', key: 'Cmd+,', win: 'Ctrl+,', group: 'General' },
-  { id: 'toggleTalk', label: 'Chat', key: 'Cmd+Shift+M', win: 'Ctrl+Shift+M', group: 'General' },
+  { id: 'toggleTalk', label: 'Chat About This Session', key: 'Cmd+Shift+M', win: 'Ctrl+Shift+M', group: 'General' },
   { id: 'toggleAwake', label: 'Keep {computer} Awake', group: 'General' },
   { id: 'exportProjects', label: 'Export Projects', group: 'General' },
   { id: 'importProjects', label: 'Import Projects', group: 'General' },
