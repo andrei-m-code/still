@@ -1165,7 +1165,7 @@ button.talk-ref:hover { background: var(--press); }
   :not(.spinner, .m-spark, .working > .glyph svg), *::before, *::after { animation: none !important; }
 }
 
-/* Windows view: a project's agent sessions as soft windows on a dotted board. */
+/* Tiles view: a project's agent sessions as soft windows on a dotted board. */
 .board-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column;
   background-color: color-mix(in srgb, var(--bg) 94%, var(--text)); }
 .board { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: grid; gap: 14px; padding: 14px; position: relative;

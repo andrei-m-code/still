@@ -1649,7 +1649,7 @@ export function spin(sid: string): { cls: '' | 'working' | 'settling'; until?: n
   return { cls: '' }
 }
 
-// ------------------------------------------------------------ windows view
+// ------------------------------------------------------------ tiles view
 
 /** The sessions a project shows as windows: the ones its list shows above History, terminals and processes too. */
 export function windowSessions(projectId: string | null): Session[] {
@@ -1764,7 +1764,7 @@ export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid
     }
   }
   let c = cv()
-  // In the windows view a file or a diff opens as a window of its own on the board. A preview (a single click in
+  // In the tiles view a file or a diff opens as a window of its own on the board. A preview (a single click in
   // the file list) takes the place of the preview before it.
   if (c?.grid && v.t !== 's' && !place) {
     const list = c.gridViews ??= []

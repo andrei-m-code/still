@@ -126,7 +126,7 @@ const shots = {
     return document.querySelector('.upop') ? 'ready' : 'no popup'
   },
 
-  // Midnight: the windows view in a custom layout. The agents restart (Resume) so they draw in the dark theme. Then one Claude
+  // Midnight: the tiles view in a custom layout. The agents restart (Resume) so they draw in the dark theme. Then one Claude
   // asks to run a command, which makes its window glow, and one Codex counts as finished and not looked at.
   async midnight() {
     if (document.querySelector('.upop')) document.querySelector('.usage-group[data-who="codex"]').click()

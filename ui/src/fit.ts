@@ -10,7 +10,7 @@ export const ROOM = 480
 const NARROW = matchMedia(`(max-width: ${208 + ROOM - 1}px), (max-height: 480px) and (pointer: coarse)`)
 let open = false
 
-/** Whether the window is a phone's size: the sidebar is a drawer, and the windows view shows one window. */
+/** Whether the window is a phone's size: the sidebar is a drawer, and the tiles view shows one window. */
 export const slim = (): boolean => NARROW.matches
 export const sidebarShows = (): boolean => (slim() ? open : !ws.sidebar.hidden)
 

@@ -128,18 +128,18 @@ function awakeControl(): HTMLElement {
   return awake
 }
 
-/** Panes or windows for the project in front. Windows need a session to show. */
+/** Panes or tiles for the project in front. Tiles need a session to show. */
 function viewSwitch(c: store.Canvas, projectId: string): HTMLElement {
   const on = !!c.grid, key = keyLabel('toggleWindows')
   const none = !on && !actions.windowSessions(projectId).length
   const b = (icn: string, label: string, sel: boolean, off = false) => {
     const el = h('button', { class: sel ? 'on' : '', role: 'radio', 'aria-checked': String(sel), 'aria-label': label,
-      title: off ? tr('Show sessions as windows (needs a session)') : sel ? label : `${label}  ${key}`,
+      title: off ? tr('Show sessions as tiles (needs a session)') : sel ? label : `${label}  ${key}`,
       onclick: () => { if (!sel) actions.setWindows(c, !on) } }, icon(icn), h('span', null, label))
     el.disabled = off
     return el
   }
-  return h('div', { class: 'seg view-switch', role: 'radiogroup', 'aria-label': tr('View~mode') }, b('canvas', tr('Standard'), !on), b('windows', tr('Windows'), on, none))
+  return h('div', { class: 'seg view-switch', role: 'radiogroup', 'aria-label': tr('View~mode') }, b('canvas', tr('Standard'), !on), b('windows', tr('Tiles'), on, none))
 }
 
 // ------------------------------------------------------------ window drag regions
@@ -201,7 +201,7 @@ native.drop = (items, x, y) => {
   const group = at?.closest<HTMLElement>('.group')
   const c = store.cv()
   const v = group && c ? activeView(findGroup(c, group.dataset.g ?? '')) : undefined
-  // In the windows view, the window under the pointer takes the drop and comes to the front.
+  // In the tiles view, the window under the pointer takes the drop and comes to the front.
   const win = at?.closest<HTMLElement>('.win[data-sid]')?.dataset.sid
   const sid = win ?? (v?.t === 's' ? v.sid : undefined)
   const t = sid && store.isLive(sid) ? terms.get(sid) : undefined

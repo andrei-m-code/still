@@ -14,7 +14,7 @@ Size is how much of the app a change touches: **S** is one or two files, **M** c
 | --- | --- | --- |
 | Sessions come back | Often a resume from the saved conversation. cmux says it doesn't checkpoint live processes | Ended when Still closes, brought back when it opens: agents resume their conversations, shells and processes start again |
 | Who needs you | Common: rings, badges, notifications | Has it. Notifications can't be answered yet |
-| All agents at once | Mostly lists, tabs and splits | Windows view with free layout |
+| All agents at once | Mostly lists, tabs and splits | Tiles view with free layout |
 | Usage limits | Conductor added spending and usage views in November | Has it, with a burn-up chart |
 | A worktree per task | Standard in Conductor, Paradev (once Superset), T3 Code and the Codex app | Recognizes a worktree, can't make one |
 | Comments on a diff, sent to the agent | Conductor, Paradev, Codex app | Missing |

@@ -103,7 +103,7 @@ export function renderCanvas(): void {
   else if (c.grid && c.project && !(slim() && !windowSessions(c.project).length && !c.gridViews?.length)) content = renderWindows(c, visible, root)
   else content = renderNode(c, folded ? focusedGroup(c) : c.tree, visible)
   root.replaceChildren(content)
-  if (top) content.querySelector('.board')?.scrollTo({ top }) // none, when it has just left the windows view
+  if (top) content.querySelector('.board')?.scrollTo({ top }) // none, when it has just left the tiles view
   for (const [k, inst] of mounted) if (!visible.has(k)) { inst.unmount(); mounted.delete(k) }
   if (held?.isConnected && document.activeElement !== held) held.focus({ preventScroll: true })
   afterRender(showTabs)
@@ -141,7 +141,7 @@ function showTabs(): void {
   }
 }
 
-// ------------------------------------------------------------ windows view
+// ------------------------------------------------------------ tiles view
 
 // The project's sessions as windows on a dotted board. A size picks a window width; the columns
 // share the board's width, windows keep a landscape shape, and the board scrolls past what fits.
@@ -163,7 +163,7 @@ function readSnap(): void {
 }
 /** What a window is resized by, named as on a compass. The corners come last and so lie over the edges' ends. */
 const EDGES = ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'] as const
-const SIZE_NAMES = { s: 'Small windows', m: 'Medium windows', l: 'Large windows' } as const
+const SIZE_NAMES = { s: 'Small tiles', m: 'Medium tiles', l: 'Large tiles' } as const
 type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
 // A drag is on, and whether a redraw was asked for meanwhile.
@@ -247,21 +247,21 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
   return h('div', { class: 'board-wrap' }, board)
 }
 
-/** The windows view's controls, for the toolbar: the three sizes, or Reset Layout in a custom layout. */
+/** The tiles view's controls, for the toolbar: the three sizes, or Reset Layout in a custom layout. */
 export function boardControls(c: Canvas): HTMLElement {
-  if (c.gridCustom) return h('button', { class: 'btn board-reset', title: tr('Back to windows of one size'), onclick: () => setGridSize(c, c.gridSize ?? 'm') }, tr('Reset Layout'))
+  if (c.gridCustom) return h('button', { class: 'btn board-reset', title: tr('Back to tiles of one size'), onclick: () => setGridSize(c, c.gridSize ?? 'm') }, tr('Reset Layout'))
   // A slider with three stops, as in Finder: a small window on its left, a large one on its right.
   const order: Size[] = ['s', 'm', 'l']
-  const range = h('input', { type: 'range', min: '0', max: '2', step: '1', 'aria-label': tr('Window size') }) as HTMLInputElement
+  const range = h('input', { type: 'range', min: '0', max: '2', step: '1', 'aria-label': tr('Tile size') }) as HTMLInputElement
   const show = () => { range.title = `${tr(SIZE_NAMES[order[+range.value]])}  ${keyLabel('windowsSmaller')} ${keyLabel('windowsLarger')}` }
   range.value = String(order.indexOf(c.gridSize ?? 'm'))
   show()
   range.addEventListener('input', () => { show(); setGridSize(c, order[+range.value], true) })
-  const end = (by: 1 | -1) => h('button', { class: 'bs-end ' + (by < 0 ? 'small' : 'large'), 'aria-label': by < 0 ? tr('Smaller windows') : tr('Larger windows'), onclick: () => stepGridSize(c, by) }, h('i'))
+  const end = (by: 1 | -1) => h('button', { class: 'bs-end ' + (by < 0 ? 'small' : 'large'), 'aria-label': by < 0 ? tr('Smaller tiles') : tr('Larger tiles'), onclick: () => stepGridSize(c, by) }, h('i'))
   return h('div', { class: 'board-size' }, end(-1), range, end(1))
 }
 
-/** In the windows view the wheel scrolls the selected window alone, whatever it shows: over the others, the gaps and
+/** In the tiles view the wheel scrolls the selected window alone, whatever it shows: over the others, the gaps and
  *  title bars, or with ⌥, the board. Where windows cover the board, each taking the wheel left no way to scroll it.
  *  A terminal under the pointer is found from where the pointer is rather than from the event's target. In panes
  *  this takes over only while the program reads the mouse (Claude full-screen): xterm turns small trackpad

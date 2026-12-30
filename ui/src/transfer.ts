@@ -209,7 +209,7 @@ function readCanvas(f: Rec, project: string | null, sids: Map<string, string>, r
   normalize(c)
   if (!project) return c
 
-  // The windows view names a session by its id and a file by its view key, which holds its root's id.
+  // The tiles view names a session by its id and a file by its view key, which holds its root's id.
   const views = recs(f.gridViews).map(view).filter((v): v is Extract<FileView, { t: 'f' }> => v?.t === 'f')
   const key = (k: unknown): string | undefined => {
     const [, r, p] = /^f:([^:]+):([^]*)$/.exec(str(k, 2400)) ?? []
@@ -389,7 +389,7 @@ export function exportProjects(): void {
       card(tr('Include'),
         check(tr('Archived sessions'), null, o.archived, v => { o.archived = v; paint() }),
         check(tr('Settings and shortcuts'), tr('Without extra arguments and the external editor.'), o.settings, v => { o.settings = v })),
-      h('p', { class: 'foot' }, sentences(tr('The file holds workspaces, sessions and windows. Your code, conversations and terminal output stay where they are.'),
+      h('p', { class: 'foot' }, sentences(tr('The file holds workspaces, sessions and their layout. Your code, conversations and terminal output stay where they are.'),
         commands ? tr('Commands are saved as written: check them for passwords or keys before sharing the file.') : '')))
   }
   paint()

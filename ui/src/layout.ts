@@ -46,7 +46,7 @@ export function activeView(g: Group | undefined): View | undefined {
   return g?.tabs[Math.min(g.active, g.tabs.length - 1)]
 }
 
-/** The view the keyboard is on: the focused pane's, or in the windows view the selected window's. */
+/** The view the keyboard is on: the focused pane's, or in the tiles view the selected window's. */
 export function currentView(c: Canvas): View | undefined {
   if (!c.grid) return activeView(focusedGroup(c))
   const k = c.gridFocus

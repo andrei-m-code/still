@@ -24,7 +24,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/midnight.png" alt="Still in the Midnight theme: three Claude and three Codex sessions and a file as windows in a custom layout, two in color themes of their own. One glows amber because it is waiting for an answer, one glows blue because it has finished.">
+  <img src="docs/screenshots/midnight.png" alt="Still in the Midnight theme: three Claude and three Codex sessions and a file as tiles in a custom layout, two in color themes of their own. One glows amber because it is waiting for an answer, one glows blue because it has finished.">
 </p>
 
 ## Why Still
@@ -48,7 +48,7 @@ Still gives your agents a calm, native desk. It organizes Claude Code, Codex, An
 - **Everything comes back.** Quit Still and reopen it later: agents resume their conversations (even picking up interrupted turns), and shells and dev servers restart with their previous scrollback intact.
 
 ### Designed for parallel focus
-- **Split panes and free-form Windows view (`⌥⌘G`).** Arrange sessions, files, and diffs in tabs and splits, or switch to Windows view to monitor every session in a workspace at once—either auto-tiled or dragged into a custom grid that scales with your window.
+- **Split panes and free-form Tiles view (`⌥⌘G`).** Arrange sessions, files, and diffs in tabs and splits, or switch to Tiles to monitor every session in a workspace at once—either auto-tiled or dragged into a custom grid that scales with your window.
 - **Files and Git built right in.** Browse your workspace tree, preview and edit files in place (`⌘E`), inspect inline or side-by-side diffs, stage/unstage/discard changes, commit (`⌘↩`), switch branches, fetch, pull, and push—while safely skipping untrusted repository hooks on read.
 - **Live usage limits and burn-up charts.** Session and weekly utilization for Claude, Codex, and Antigravity sit quietly in the sidebar. Click any provider for detailed breakdowns, available limit resets, and a weekly burn-up chart plotted against an even pace.
 - **Keep Awake, themes, and languages.** Hold off system sleep while agents are working (with optional display and closed-lid control on macOS), pick from Auto, Light, Dark, and 15 color themes (including per-session themes), remap every keyboard shortcut, export/import workspaces, and run Still in English, Spanish, French, Simplified Chinese, or Russian.
@@ -119,7 +119,7 @@ Every shortcut is remappable in **Settings › Shortcuts** and has a Windows/Lin
 | `⌘K` | Find session | | `⇧⌘C` | Toggle conversation / terminal |
 | `⌘P` | Quick open file | | `⇧⌘L` | Choose model & effort |
 | `⇧⌘P` | Command palette | | `⌘E` | Edit file in place |
-| `⌘J` | Next session needing you | | `⌥⌘G` | Toggle Windows view |
+| `⌘J` | Next session needing you | | `⌥⌘G` | Toggle Tiles view |
 | `⌘O` | Open workspace | | `⌘D` / `⇧⌘D` | Split shell right / below |
 | `⇧⌘T` / `⌘T` | New Claude / new shell | | `⌘1` `⌘2` `⌘3` | Sessions, Files, Changes |
 | `⇧⌘X` / `⇧⌘A` | New Codex / new Antigravity | | `⌘B` | Toggle sidebar |

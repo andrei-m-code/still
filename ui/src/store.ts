@@ -88,9 +88,9 @@ export type Node = Group | Split
 export interface Canvas {
   id: string; name: string; project: string | null; tree: Node; focus: string
   lastRoot?: string | null
-  /** The windows view: the project's agent sessions tiled as windows, and the one in front. */
+  /** The tiles view: the project's agent sessions tiled as windows, and the one in front. */
   grid?: boolean; gridFocus?: string
-  /** Files and diffs opened in the windows view: windows on the board beside the sessions'. Layout, order and
+  /** Files and diffs opened in the tiles view: windows on the board beside the sessions'. Layout, order and
    *  selection name them by their view key. */
   gridViews?: Exclude<View, { t: 's' }>[]
   /** Window size in that view (medium when unset), and the windows' order. */

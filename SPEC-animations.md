@@ -19,7 +19,7 @@ Size is as in `ROADMAP.md`: **S** is one or two files, **M** is more than that.
 | [6](#6-a-new-pane-tab-or-window) | A new pane, tab or window | M | core |
 | [7](#7-a-terminals-first-output) | A terminal's first output | S | core |
 | [8](#8-tabs) | Tabs: closing, moving, the underline | S | core |
-| [9](#9-the-windows-view) | The windows view: landing and making room | M | core |
+| [9](#9-the-windows-view) | The tiles view: landing and making room | M | core |
 | [10](#10-where-a-drag-will-land) | Where a drag will land | S | repair |
 | [11](#11-panels-that-close) | Panels that close | S | core |
 | [12](#12-segmented-controls) | Segmented controls | S | nice |
@@ -182,7 +182,7 @@ The other half of starting a session. It happens together with 1, so the eye goe
 - **Where** `tabStrip` in `canvas.ts`. `.tab::after` keeps its look and loses its transition.
 - **Not** between two panes: the underline doesn't travel from one strip to another.
 
-### 9. The windows view
+### 9. The tiles view
 
 - **When** a dragged window is let go, a window comes or goes in the standard layout, or the size is changed.
 - **What is seen** Let go: the window settles the last few points onto its cell, where today it jumps. Otherwise: windows glide
@@ -192,7 +192,7 @@ The other half of starting a session. It happens together with 1, so the eye goe
 - **Where** `grabWindow` and `renderWindows` in `canvas.ts`, keyed by session id or view key.
 - **In a layout of your own no other window moves**, as decided: only the one you moved, or the new one fading in.
 - **Not** while the size slider or a window's edge is being dragged, nor when the app's window is resized. Not between the
-  Standard and Windows views: that is a different picture, and it changes at once.
+  Standard and Tiles views: that is a different picture, and it changes at once.
 - **Linux** draws terminals on the CPU. Leave board motion off there until it has been seen on a real machine.
 
 ### 10. Where a drag will land
@@ -291,7 +291,7 @@ Almost everything in Still arrives softly and vanishes in one frame. This is the
 
 On purpose, so that nobody adds it later:
 
-- **Switching** between sessions, tabs, workspaces, and the Standard and Windows views. It happens hundreds of times a day.
+- **Switching** between sessions, tabs, workspaces, and the Standard and Tiles views. It happens hundreds of times a day.
 - **Typing and terminals.** No smooth cursor, no smooth scrolling, no fading lines.
 - **Search results**, and any list that follows typing.
 - **An agent's logo in a row**, and your own face.
@@ -349,13 +349,13 @@ Found while writing this, and fixed with step 1, but for the transitions of issu
 
 | # | Issue | Kind | Needed by |
 | --- | --- | --- | --- |
-| 1 | The windows view loses its scroll position | bug | 6, 9 |
+| 1 | The tiles view loses its scroll position | bug | 6, 9 |
 | 2 | The working ring stands still under Reduce Motion | bug | |
 | 3 | Scripted motion ignores Reduce Motion | bug | all of them |
 | 4 | The drag preview jumps instead of gliding | bug, small | 10 |
 | 5 | Transitions that never play | dead code | 3, 8, 12, 13, 14 |
 
-### 1. The windows view loses its scroll position
+### 1. The tiles view loses its scroll position
 
 - **What happens** With more windows than fit, scroll the board down and then choose a session in the list, or start, archive or
   remove one. The board goes back to its top, and at most scrolls just far enough to show the window in front.

@@ -202,7 +202,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     const size = h('span', { class: 'dim num' }, '…')
     rpc<number>('run.bytes').then(n => { size.textContent = fmtSize(n) }).catch(() => { size.textContent = '' })
     return card(tr('Data'),
-      row(tr('Export projects'), tr('Workspaces, sessions and windows in one file. Code and conversations stay where they are.'), h('button', { class: 'btn', onclick: exportProjects }, tr('Export…'))),
+      row(tr('Export projects'), tr('Workspaces, sessions and their layout in one file. Code and conversations stay where they are.'), h('button', { class: 'btn', onclick: exportProjects }, tr('Export…'))),
       row(tr('Import projects'), tr('Adds projects from a file. Nothing you have is changed, and nothing is started.'), h('button', { class: 'btn', onclick: () => void importProjects() }, tr('Import…'))),
       row(tr('Saved terminal history'), tr('Kept on this {computer}, readable only by your user, not encrypted. Deleting a session’s history removes it.'), size),
       row(tr('Data folder'), null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, tr('Show in {fileManager}'))))
@@ -289,10 +289,10 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
           choice<boolean>([[false, tr('Sleep')], [true, tr('Keep Running')]], () => !!st.awakeLid, v => { st.awakeLid = v || undefined; syncBadge(); invalidate('toolbar') })),
         row(tr('Show Keep Awake in toolbar'), tr('A coffee cup button at the top of the window that turns Keep Awake on and off, with a menu for when. Hiding it changes nothing else: Keep Awake still works as set here.'),
           toggle(() => shown('btn.awake'), v => { setShown('btn.awake', v); invalidate('toolbar') }))),
-      card(tr('Windows view'),
-        row(tr('Gaps'), tr('Spaced keeps room around each window. Glued has them meet on the dots.'),
+      card(tr('Tiles'),
+        row(tr('Gaps'), tr('Spaced keeps room around each tile. Glued has them meet on the dots.'),
           choice<boolean>([[true, tr('Glued')], [false, tr('Spaced')]], () => !!st.glued, v => { st.glued = v; invalidate('canvas') })),
-        row(tr('Snapping'), tr('How far apart the dots are that windows snap to.'),
+        row(tr('Snapping'), tr('How far apart the dots are that tiles snap to.'),
           choice<Settings['snap']>([['fine', tr('Fine')], [undefined, tr('Medium~snap')], ['coarse', tr('Coarse')]], () => st.snap, v => { st.snap = v; invalidate('canvas') }))),
       card(tr('Files'),
         boot.web ? null : row(tr('External editor'), windows

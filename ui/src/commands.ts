@@ -21,14 +21,14 @@ import { checkUpdates } from './update'
 import { rpc } from './bridge'
 import { tr } from './words'
 
-/** The session in the focused pane, or in the selected window of the windows view. */
+/** The session in the focused pane, or in the selected window of the tiles view. */
 function focusedSession(): string | undefined {
   const c = cv()
   const v = c && currentView(c)
   return v?.t === 's' && sess(v.sid) ? v.sid : undefined
 }
 
-/** The file or diff in the focused pane, or in the selected window of the windows view. */
+/** The file or diff in the focused pane, or in the selected window of the tiles view. */
 function focusedDoc(): Exclude<View, { t: 's' }> | undefined {
   const c = cv()
   const v = c && currentView(c)

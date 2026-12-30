@@ -511,7 +511,7 @@ function onCanvasAnywhere(sid: string): boolean {
   return Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
 }
 
-/** A session's menu: in the list here, and on its window in the windows view. */
+/** A session's menu: in the list here, and on its window in the tiles view. */
 export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   const live = isLive(s.id)
   const r = rt(s.id)
