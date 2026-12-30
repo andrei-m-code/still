@@ -484,19 +484,32 @@ function sizeWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
   grip.addEventListener('pointercancel', up)
 }
 
-// Moving a window by its title bar: it goes wherever it is dropped, on the nearest cell. Like resizing, the
-// first move turns the even tiles into the custom layout. Windows may overlap; the selected one is on top.
+// Moving a window by its title bar: it goes wherever it is dropped, on the nearest cell. Glued, it goes from cell to
+// cell under the pointer already, so its edges meet the others' as it moves. Like resizing, the first move turns the
+// even tiles into the custom layout. Windows may overlap; the selected one is on top.
 function grabWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement): void {
   if (e.button !== 0) return
   const bar = e.currentTarget as HTMLElement, sid = win.dataset.sid!
   const x0 = e.clientX, y0 = e.clientY, top0 = board.scrollTop
   let started = false, dx = 0, dy = 0
+  /** The cell it is over, all of its width on the board. */
+  const over = (u: ReturnType<typeof cells>): [number, number] => {
+    const [col, row] = u.at(win, dx, dy)
+    return [Math.min(col, COLS - Math.min(COLS, (c.gridCustom!.by[sid] ??= [...c.gridCustom!.def])[0]) + 1), row]
+  }
   const move = (ev: PointerEvent) => {
     dx = ev.clientX - x0
     dy = ev.clientY - y0 + board.scrollTop - top0
     if (!started && Math.hypot(dx, dy) < 4) return
     if (!started) { started = moving = true; enterCustom(c, board); win.classList.add('lifted'); document.body.classList.add('dragging') }
     getSelection()?.removeAllRanges() // the pointer passes over the text of the windows behind
+    if (!GAP) {
+      // Moved by whole cells and not placed on them: the board keeps its height, and so its scroll position.
+      const u = cells(board), [col0, row0] = u.at(win), [col, row] = over(u)
+      const px = (v: number) => Math.round(v * devicePixelRatio) / devicePixelRatio // where the edges are drawn
+      dx = px((col - 1) * u.cw) - px((col0 - 1) * u.cw)
+      dy = px((row - 1) * u.rh) - px((row0 - 1) * u.rh)
+    }
     win.style.transform = `translate(${dx}px, ${dy}px)`
   }
   const up = () => {
@@ -505,9 +518,8 @@ function grabWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
     bar.removeEventListener('pointercancel', up)
     if (!started) return
     document.body.classList.remove('dragging')
-    const u = cells(board), g = c.gridCustom!, now = g.by[sid] ??= [...g.def]
-    const [col, row] = u.at(win, dx, dy)
-    now[2] = Math.min(col, COLS - Math.min(COLS, now[0]) + 1)
+    const [col, row] = over(cells(board)), now = c.gridCustom!.by[sid]
+    now[2] = col
     now[3] = row
     win.style.transition = 'none'
     win.style.transform = ''
