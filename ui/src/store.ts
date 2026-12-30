@@ -79,7 +79,7 @@ export interface BgTask {
 }
 export type View =
   | { t: 's'; sid: string }
-  | { t: 'f'; root: string; path: string; pre?: boolean; name?: string; chat?: true | 'codex' | 'agy' } // a subagent's conversation: Claude's by its file, the others' by its id
+  | { t: 'f'; root: string; path: string; pre?: boolean; name?: string; chat?: true | 'codex' | 'agy'; of?: string } // `of` is the session on another computer it belongs to; a subagent's conversation: Claude's by its file, the others' by its id
   /** A diff: of what is staged, unstaged or untracked, or (`kind` a commit's hash) of what that commit changed. */
   | { t: 'd'; root: string; path: string; kind: string; pre?: boolean }
 export interface Group { t: 'g'; id: string; tabs: View[]; active: number }

@@ -714,7 +714,10 @@ function taskRow(s: Session, t: BgTask, deep = 0): HTMLElement {
     t.label, t.detail && t.detail !== t.label ? t.detail : '',
     `${t.by ? agentName(t.by) : chat ? tr('Subagent') : tr('Background shell')} · ${tr('started {when}', { when })}`,
   ].filter(Boolean).join('\n')
-  const showOutput = () => { if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat: chat || undefined }) }
+  const showOutput = () => {
+    if (s.host && chat && t.out) openView({ t: 'f', root: '/', path: t.id, name: t.label, chat: true, of: s.id })
+    else if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat: chat || undefined, of: s.host && s.id })
+  }
   const row = h('div', { class: 'row task', title, style: deep ? `--deep: ${Math.min(deep, 5)}` : undefined },
     icon('elbow'), t.by ? icon(kindIcon(t.by), 'kind') : null, h('span', { class: 'name' }, t.label || (t.by ? agentName(t.by) : '')), chat ? h('span', { class: 'meta' }, h('span', { class: 'spinner', title: tr('Working') })) : null)
   row.addEventListener('click', () => { if (t.out) showOutput(); else openFromList(s.id) })

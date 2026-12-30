@@ -2009,6 +2009,29 @@ function trackTasks(s: Session, ev: any): boolean {
   return met
 }
 
+const unnamed = new Set<string>()
+/** The subagents of a session on another computer that ran before this one was there to hear of them: their names,
+ *  those not heard of, and an end to those that ended meanwhile. */
+async function helpersOf(s: Session): Promise<void> {
+  if (!s.host || s.kind !== 'claude') return
+  const from = Date.now(), list = await rpc<{ id: string; label: string; type: string; started: number }[]>('session.helpers', { ...at(s), session: s.id }).catch(() => null)
+  if (!Array.isArray(list) || !isLive(s.id)) return // an older server: they are told of as they work
+  const had = (s.tasks ??= []), on = new Set(list.map(x => x.id))
+  let changed = false
+  for (const x of list) {
+    const t = had.find(t => t.id === x.id)
+    if (t && t.state !== 'running') continue
+    // Where it is kept there says only that it can be asked for (`session.helper`, by its id).
+    const more = { label: x.label || t?.label || x.type || tr('Agent'), detail: x.type || t?.detail, out: t?.out || x.id }
+    if (t && t.label === more.label && t.out === more.out) continue
+    if (t) Object.assign(t, more)
+    else had.push({ id: x.id, kind: 'agent', state: 'running', started: x.started || from, ...more })
+    changed = true
+  }
+  for (const t of had) if (t.kind === 'agent' && t.state === 'running' && !on.has(t.id) && t.started < from - 5000) { t.state = 'done'; t.ended = from; changed = true }
+  if (changed) { save(); invalidate('sidebar', 'headers'); syncBadge() }
+}
+
 /** Claude's status line names the model and effort in use. With no effort asked for, that is the model's default. */
 function noteEffort(s: Session, d: any): void {
   const level = d?.effort?.level, id = d?.model?.id
@@ -2037,6 +2060,7 @@ function onEvent(sid: string, ev: any): void {
   const running = () => s.tasks?.filter(t => t.state === 'running').length ?? 0
   const before = running(), was = look(sid)
   const tasks = trackTasks(s, ev)
+  if (tasks && s.host && s.tasks?.some(t => t.kind === 'agent' && t.state === 'running' && (!t.out || t.label === t.detail) && !unnamed.has(t.id) && unnamed.add(t.id))) void helpersOf(s)
   if (tasks) save()
   if (running() < before) r.turn = true // Claude reports a finished background task in a turn of its own
   // Claude moves to a new conversation id on /clear, a resume and a rewind (a fork), and only the first
@@ -2154,6 +2178,7 @@ native.info = (id, json) => {
   const s = sess(sid)
   const rec = s?.runs.find(r => r.id === id)
   if (rec) rec.child = info.child
+  if (s) void helpersOf(s)
   rt(sid).state = 'live'
   terms.get(sid)?.onInfo(info)
   invalidate('sidebar', 'headers')

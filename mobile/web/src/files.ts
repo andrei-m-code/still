@@ -53,10 +53,10 @@ function folderScreen(rootId: string, rel: string): Screen {
 export function docScreen(v: Exclude<View, { t: 's' }>): Screen {
   const box = h('div', { class: 'm-doc' })
   const doc = docFor(v)
-  const el = screen(bar(basename(v.path), dirname(v.path)), box)
+  const el = screen(v.t === 'f' && v.chat ? bar(v.name ?? tr('Conversation'), tr('Subagent')) : bar(basename(v.path), dirname(v.path)), box)
   return {
     el, draw: () => {},
-    shown: () => { doc.mount(box); looking({ path: v.path, diff: v.t === 'd' }) },
+    shown: () => { doc.mount(box); if (v.t === 'd' || !v.chat) looking({ path: v.path, diff: v.t === 'd' }) },
     covered: () => { doc.unmount(); looking() },
     closed: () => dropDoc(doc.key),
   }

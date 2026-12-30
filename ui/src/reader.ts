@@ -108,7 +108,8 @@ export class Reader {
 
   /** A subagent's own conversation. Claude keeps those in a folder beside the session's, of the same name. */
   private async helper(id: string, name: string): Promise<void> {
-    const kind = sess(this.sid)?.kind
+    const s = sess(this.sid), kind = s?.kind
+    if (s?.host) return openView({ t: 'f', root: '/', path: id, name, chat: kind === 'codex' || kind === 'agy' ? kind : true, of: s.id })
     if (kind === 'codex' || kind === 'agy') return openView({ t: 'f', root: '/', path: id, name, chat: kind })
     const path = await rpc<string | null>('claude.transcript', { id: sess(this.sid)?.claudeId }).catch(() => null)
     if (path) openView({ t: 'f', root: '/', path: `${path.replace(/^\/+|\.jsonl$/g, '')}/subagents/agent-${id}.jsonl`, name, chat: true })
@@ -118,7 +119,7 @@ export class Reader {
     const s = sess(sid), agent = this.agent = told(s)
     const away = (on: boolean, news: boolean) => { this.latest.classList.toggle('on', on); this.latest.classList.toggle('news', news && agent) }
     this.talk = agent
-      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, brief: true, queue: (rows, given) => this.next(rows, given), helper: s?.host ? undefined : (id, name) => void this.helper(id, name) })
+      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, brief: true, queue: (rows, given) => this.next(rows, given), helper: (id, name) => void this.helper(id, name) })
       : lines(t, { away }, () => this.turn(true))
     const show = (glyph: string, name: string, title: string, terminal: boolean) => h('button', { title, 'aria-label': name, onclick: () => this.turn(terminal) }, icon(glyph))
     this.flip = h('div', { class: 'seg reader-flip' },

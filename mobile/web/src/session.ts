@@ -9,6 +9,7 @@ import { Asking, menuCard, takesWords } from '../../../ui/src/menu'
 import { type Session, agentName, canRun, isLive, mine, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
 import { type TermView, termFor, terms } from '../../../ui/src/term'
 import { alert, h, icon, kindIcon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
+import { docScreen } from './files'
 import { type Screen, bar, barButton, face, glyph, pop, push, redraw, say, screen, serverUp, top } from './nav'
 import { TALK } from '../../../ui/src/bridge'
 import { talkButton } from './talk'
@@ -128,7 +129,9 @@ export function sessionScreen(sid: string): Screen {
   // Claude's and Antigravity's conversations read as text that fits the phone. The terminal is a tap away, for what only it shows:
   // a menu, a permission, a command's screen. Codex, and a server too old to tell a conversation, have it alone.
   let reading = told(sess(sid)) && !ws.settings.phoneTerminal, older = false
-  const talk = chat(sid, why => { if (/doesn.t know/.test(why)) { older = true; read(false) } })
+  const talk = chat(sid, why => { if (/doesn.t know/.test(why)) { older = true; read(false) } }, {
+    helper: (id, name) => { const k = sess(sid)?.kind; push(docScreen({ t: 'f', root: '/', path: id, name, chat: k === 'codex' || k === 'agy' ? k : true, of: sid })) },
+  })
   const read = (on: boolean) => {
     reading = on && !older
     if (reading) talk.start()

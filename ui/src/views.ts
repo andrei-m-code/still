@@ -5,7 +5,8 @@ import { boot, mod, rpc, pc } from './bridge'
 import { doing } from './chat'
 import { esc, highlight } from './highlight'
 import { groups, vkey } from './layout'
-import { type Canvas, type View, basename, hostOf, rootById } from './store'
+import { isOnline } from './connect'
+import { type Canvas, type View, basename, hostOf, rootById, sess, ws } from './store'
 import { alert, h, icon, toast } from './ui'
 import { tr } from './words'
 
@@ -30,7 +31,7 @@ const docs = new Map<string, DocView>()
 export function docFor(v: Exclude<View, { t: 's' }>): DocView {
   const key = vkey(v)
   let d = docs.get(key)
-  if (!d) docs.set(key, (d = v.t === 'f' ? (v.chat ? new ChatView(v.path, v.name ?? tr('Conversation'), v.chat) : new FileView(v.root, v.path)) : new DiffView(v.root, v.path, v.kind)))
+  if (!d) docs.set(key, (d = v.t === 'f' ? (v.chat ? new ChatView(v.path, v.name ?? tr('Conversation'), v.chat, v.of) : new FileView(v.root, v.path, v.of)) : new DiffView(v.root, v.path, v.kind)))
   return d
 }
 
@@ -191,11 +192,17 @@ class FileView extends Base {
   private stale = false
   private crlf = false
   dirty = false
-  constructor(root: string, path: string) { super(vkey({ t: 'f', root, path }), root, path) }
+  /** `of` is the session on another computer whose background command writes this file: it is read by way of that. */
+  constructor(root: string, path: string, private readonly of?: string) { super(vkey({ t: 'f', root, path }), root, path) }
+  private ask(path: string, max = 0): Promise<any> {
+    if (this.of) return rpc<any>('session.output', { host: sess(this.of)?.host, session: this.of, path, max })
+    return max ? rpc<any>('fs.read', { path, max, host: hostOf(this.root) }) : rpc<any>('fs.stat', { path, host: hostOf(this.root) })
+  }
   label(): string { return basename(this.path) }
   async load(): Promise<void> {
     const abs = absPath(this.root, this.path)
-    const st = await rpc<any>('fs.stat', { path: abs, host: hostOf(this.root) }).catch(() => null)
+    if (this.of && !isOnline(sess(this.of)?.host)) { if (!this.text) this.note(tr('Offline')); return }
+    const st = await this.ask(abs).catch(() => null)
     if (this.area) { // being edited: the text stays, and a change on disk is only pointed out
       if (!this.stale && (!st?.exists || st.mtime !== this.mtime)) { this.stale = true; this.editBanner() }
       return
@@ -221,7 +228,7 @@ class FileView extends Base {
       return
     }
     if (image) { this.showImage((boot.img ?? 'still-img://') + abs.split('/').map(encodeURIComponent).join('/') + '?m=' + st.mtime, st.size); return }
-    const r = await rpc<any>('fs.read', { path: abs, max: 2 << 20, host: hostOf(this.root) }).catch((e: Error) => ({ error: e.message }))
+    const r = await this.ask(abs, 2 << 20).catch((e: Error) => ({ error: e.message }))
     // What couldn't be read is read at the next look: a server that was away for a moment is back by then.
     if (r.error) { this.mtime = 0; this.note(r.error === 'Permission denied' ? tr('Still can’t read this file. Check its permissions.') : r.error); return }
     if (r.bin) { this.note(tr('Binary file · {size}. Open it in another app to view it.', { size: fmtSize(r.size) })); return }
@@ -341,14 +348,25 @@ class ChatView extends Base {
   private next = 0
   private count = 0
   private first = true
-  constructor(path: string, private readonly name: string, private readonly of: true | 'codex' | 'agy') {
+  private reading = false
+  /** `sid` is the session it belongs to when that is on another computer, which finds the conversation by its id. */
+  constructor(path: string, private readonly name: string, private readonly of: true | 'codex' | 'agy', private readonly sid?: string) {
     super(vkey({ t: 'f', root: '/', path }), '/', path)
     this.body.className = 'talk'
   }
   label(): string { return this.name }
   async load(): Promise<void> {
-    const r = await rpc<{ entries: ChatEntry[]; next: number; reset: boolean; error?: string }>(this.of === true ? 'claude.chat' : 'session.chat',
-      { ...(this.of === true ? { path: '/' + this.path } : { kind: this.of, id: this.path }), from: this.next }).catch(() => null)
+    if (this.reading) return // one that is still on its way brings the same
+    this.reading = true
+    try { await this.read() } finally { this.reading = false }
+  }
+  private async read(): Promise<void> {
+    const host = this.sid && sess(this.sid)?.host
+    if (this.sid && !isOnline(host)) { if (!this.count) this.note(tr('Offline')); return }
+    let old = false
+    const r = await rpc<{ entries: ChatEntry[]; next: number; reset: boolean; error?: string }>(host ? 'session.helper' : this.of === true ? 'claude.chat' : 'session.chat',
+      { ...(host ? { host, session: this.sid, id: this.path } : this.of === true ? { path: '/' + this.path } : { kind: this.of, id: this.path }), from: this.next }).catch((e: any) => { old = /doesn.t know/.test(String(e?.said ?? e?.message)); return null })
+    if (old) { this.note(tr('{name} needs a newer Still for this. It gets it when Still opens there.', { name: ws.hosts?.[host!]?.name ?? tr('Server') })); return }
     if (!r || r.error) { if (!this.count) this.note(tr('This conversation isn’t on disk yet. It appears once the subagent starts writing.')); return }
     const follow = !this.count || this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 12
     if (r.reset || !this.count) { this.body.replaceChildren(); this.count = 0; this.first = true }
