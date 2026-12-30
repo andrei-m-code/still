@@ -17,6 +17,7 @@ import { type Command, Offer } from './slash'
 import { type Session, afterRender, agentName, canRun, isLive, isWorking, lastRun, person, rt, save, sess, syncSpin } from './store'
 import { type TermView, termFor, terms } from './term'
 import { h, icon, kindIcon, place, setKids, toast } from './ui'
+import { type Listening, canListen, listen } from './voice'
 import { tr } from './words'
 
 /** A message on its way: sent once the ones before it are, with nobody typing and no unsent text in the terminal. */
@@ -51,6 +52,12 @@ export class Reader {
   /** Sends, or stops the agent while it works and there is nothing to send. */
   private readonly go = h('button', { class: 'reader-go', onclick: () => { if (this.stops) this.halt(); else this.submit(); this.focus() } }, icon('arrowUp'), icon('stop'))
   private stops = false
+  /** Writes down what is said: held, it sends when it is let go; pressed, it goes on until it is pressed again. */
+  private readonly mic = h('button', { class: 'reader-mic', title: tr('Dictate. Hold and let go to send, or click to start and click again to send.'), 'aria-label': tr('Dictate'),
+    onpointerdown: (e: PointerEvent) => this.press(e), onclick: (e: MouseEvent) => { if (!e.detail) this.voice ? void this.sayIt() : this.hear() } }, icon('mic'))
+  private voice?: Listening
+  /** What stood in the box before, which Esc brings back. */
+  private unsaid = ''
   private sentAt = 0
   /** Files that go with the next message. */
   private held: Held[] = []
@@ -119,12 +126,13 @@ export class Reader {
       show('shell', tr('Terminal'), s && through(s) ? tr('The terminal: everyone shares it') : tr('Terminal'), true))
     this.asking = new Asking(sid, d => this.type(d), () => this.watch())
     this.offer = new Offer(sid, this.box, () => typeof this.prompt === 'string', (c, from, go) => this.command(c, from, go))
-    this.box.addEventListener('input', () => { this.grow(); write(sid, !!this.box.value.trim()); if (agent) this.offer.look() })
+    this.box.addEventListener('input', () => { this.hush(); this.grow(); write(sid, !!this.box.value.trim()); if (agent) this.offer.look() })
     this.box.addEventListener('keyup', e => { if (this.offer.open && /^(Arrow(Left|Right)|Home|End)$/.test(e.key)) this.offer.look() })
     this.box.addEventListener('keydown', e => {
       // Ctrl+C stops what a shell runs, as in the terminal, but where text is marked for copying.
       if (!agent && e.ctrlKey && e.code === 'KeyC' && !e.metaKey && !e.altKey && this.box.selectionStart === this.box.selectionEnd && getSelection()?.isCollapsed) { e.preventDefault(); this.type('\x03') }
       if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (this.voice && e.key === 'Escape') { e.preventDefault(); this.hush(this.unsaid); return }
       if (this.offer.key(e)) { e.preventDefault(); return }
       if (e.key === 'Tab' && !e.shiftKey && this.idea && !this.box.value) { e.preventDefault(); this.insert(this.idea); return }
       if (agent && e.key === 'Escape' && !e.shiftKey) { e.preventDefault(); this.escape(); return }
@@ -150,7 +158,7 @@ export class Reader {
     // A press beside the words puts the keyboard in the box.
     const compose = h('div', { class: 'reader-box', onclick: (e: Event) => { if (!(e.target as Element).closest('button')) this.box.focus() } },
       this.offer.el, this.files, h('div', { class: 'reader-text' }, this.shape, this.box),
-      h('div', { class: 'reader-tools' }, agent && !boot.web ? h('button', { class: 'reader-plus', title: tr('Add Files'), 'aria-label': tr('Add Files'), onclick: () => void this.choose() }, icon('plus')) : null, this.notes, this.launcher, this.go))
+      h('div', { class: 'reader-tools' }, agent && !boot.web ? h('button', { class: 'reader-plus', title: tr('Add Files'), 'aria-label': tr('Add Files'), onclick: () => void this.choose() }, icon('plus')) : null, this.notes, this.launcher, agent && canListen ? this.mic : null, this.go))
     compose.hidden = s?.kind === 'process' // it reads no commands: what it does read is the terminal's
     this.el = h('div', { class: agent ? 'reader' : 'reader plain' }, this.talk.el, h('div', { class: 'reader-foot' }, this.latest, this.queue, compose, this.company))
   }
@@ -174,6 +182,7 @@ export class Reader {
     this.flip.remove()
     this.apart.remove()
     this.body = undefined
+    setTimeout(() => { if (!this.body) this.hush() }) // it may only be moving to another pane
   }
 
   /** Someone scrolls the terminal of a session that isn't theirs, which would move it for everyone: their own place is
@@ -191,6 +200,57 @@ export class Reader {
     if (!document.execCommand('insertText', false, text)) this.box.setRangeText(text, this.box.selectionStart, this.box.selectionEnd, 'end') // the first can be undone
     this.grow()
     this.focus()
+  }
+
+  /** The button for speaking goes down. Let go soon after, it was a click, and what is said is written until the next. */
+  private press(e: PointerEvent): void {
+    if (e.button || e.ctrlKey) return
+    e.preventDefault() // the box keeps the keyboard
+    if (this.voice) { void this.sayIt(); return }
+    this.hear()
+    const voice = this.voice, at = Date.now(), over = new AbortController()
+    const up = (e: Event) => { over.abort(); if (e.type === 'pointerup' && Date.now() - at > 400 && this.voice === voice) void this.sayIt() }
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, up, { capture: true, signal: over.signal })
+  }
+
+  /** Listens, and writes what is said where the cursor stands. */
+  private hear(): void {
+    const { value, selectionStart, selectionEnd } = this.box, before = value.slice(0, selectionStart), after = value.slice(selectionEnd)
+    this.offer.shut()
+    this.unsaid = value
+    this.voice = listen(text => {
+      const head = before + (text && before && !/[\s\p{Script=Han}]$/u.test(before) ? ' ' : '') + text
+      this.box.value = text ? head + (after && !/^[\s\p{P}]/u.test(after) ? ' ' : '') + after : value
+      this.box.setSelectionRange(head.length, head.length)
+      write(this.sid, !!this.box.value.trim())
+      this.grow()
+    }, why => { this.voice = undefined; this.grow(); if (why) toast(why) })
+    this.focus()
+    this.grow()
+  }
+
+  /** Stops listening and sends what was said, once the last of it is there. */
+  private async sayIt(): Promise<void> {
+    const voice = this.voice
+    if (!voice || this.mic.classList.contains('ends')) return
+    this.mic.classList.add('ends')
+    const text = await voice.stop()
+    this.mic.classList.remove('ends')
+    if (this.voice !== voice) return // taken back, or written on by hand
+    this.voice = undefined
+    this.grow()
+    if (text) this.submit()
+    else toast(tr('Nothing was heard.'))
+  }
+
+  /** Stops listening and sends nothing: the words stay in the box to be written on, unless others are to stand there. */
+  private hush(words = this.box.value): void {
+    if (!this.voice) return
+    this.voice.cancel()
+    this.voice = undefined
+    this.box.value = words
+    write(this.sid, !!words.trim())
+    this.grow()
   }
 
   /** Takes files along with the next message. Says whether it does: a shell is given their paths. */
@@ -289,7 +349,7 @@ export class Reader {
     this.box.setAttribute('aria-label', this.says)
     // A pane is put together before it is in the page, where nothing scrolls yet.
     if (on) afterRender(() => { if (this.on) this.talk.start() })
-    else this.talk.stop()
+    else { this.talk.stop(); this.hush() }
     this.seen = ''
     this.watch()
     this.grow()
@@ -369,6 +429,7 @@ export class Reader {
 
   /** ↑ and ↓ bring back what was sent before, as long as nothing else is written. */
   private recall(back: number): boolean {
+    if (this.voice) return false
     const all = this.agent ? [...this.talk.el.querySelectorAll('.m-talk .m-say:not(.other)')].map(e => (e as HTMLElement).dataset.said ?? e.textContent ?? '').filter(Boolean) : this.said
     if (this.box.value !== (this.past ? all[all.length - this.past] : '')) { this.past = 0; return false }
     const to = this.past + back
@@ -408,20 +469,21 @@ export class Reader {
 
   private grow(): void {
     // In gray, after what is written: what a command takes, or in an empty box what Claude suggests.
-    const idea = !this.box.value && !this.held.length ? this.idea : '', more = idea || (this.agent ? this.offer.hint(this.box.value) : '')
+    const idea = !this.box.value && !this.held.length && !this.voice ? this.idea : '', more = idea || (this.agent ? this.offer.hint(this.box.value) : '')
     this.shape.replaceChildren(h('span', null, this.box.value + '\u200b'), more ? h('span', { class: 'reader-more' }, more, idea ? h('kbd', null, 'Tab') : null) : '') // a last, empty line counts too
     this.shape.parentElement?.classList.toggle('idea', !!idea)
-    const says = idea || this.says
+    const says = this.voice ? tr('Listening…') : idea || this.says
     if (this.box.placeholder !== says) this.box.placeholder = says
     if (this.box.selectionEnd === this.box.value.length) this.box.scrollTop = this.box.scrollHeight // what is put in by a script isn't followed
-    rt(this.sid).draft = !!this.box.value || !!this.held.length || !!this.coming.length || this.out.length > 0 // Still doesn't restart for an update over it
+    rt(this.sid).draft = !!this.box.value || !!this.held.length || !!this.coming.length || !!this.voice || this.out.length > 0 // Still doesn't restart for an update over it
     this.ready()
   }
 
   /** What the button does now: sends what is written, or stops the agent. */
   private ready(): void {
     const some = !!this.box.value.trim() || !!this.held.length || !!this.coming.length, s = sess(this.sid)
-    this.stops = this.agent && !some && !!s && this.turning() && !this.asking.holds
+    this.mic.classList.toggle('on', !!this.voice)
+    this.stops = this.agent && !some && !this.voice && !!s && this.turning() && !this.asking.holds
     this.go.classList.toggle('ready', some)
     this.go.classList.toggle('stops', this.stops)
     const does = this.stops ? tr('Interrupt') : tr('Send')
@@ -449,6 +511,7 @@ export class Reader {
     if (this.again) { this.type('\r'); return }
     this.type('\x03')
     if (whose !== 'mine' || !was) return
+    this.hush()
     this.held = [...was.pictures, ...this.held]
     this.box.value = [was.text, this.box.value].filter(Boolean).join('\n')
     this.showFiles()
@@ -470,6 +533,7 @@ export class Reader {
   }
 
   private submit(): void {
+    if (this.voice) { void this.sayIt(); return }
     if (this.coming.length) { this.eager = true; return } // it goes once its files are there
     const menu = this.asking.holds, held = menu ? [] : this.held, pictures = held.filter(isPicture)
     // Of a file that is no picture the agent gets the path, and reads it if it needs to.
@@ -564,6 +628,7 @@ export class Reader {
     if (this.sending && this.out[0] === m) return
     this.out = this.out.filter(x => x !== m)
     m.bubble.drop()
+    this.hush()
     this.box.value = [m.text, this.box.value].filter(Boolean).join('\n')
     this.held.unshift(...m.pictures)
     this.showFiles()

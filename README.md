@@ -44,6 +44,7 @@ Still gives your agents a calm, native desk. It organizes Claude Code, Codex, An
 - **Claude Code, Codex, and Antigravity side by side.** Run any mix of agents in the same workspace with unified working, finished, and needs-input indicators, live subagent and background-task tracking, synced session titles, and per-session model and reasoning effort controls (`⇧⌘L`).
 - **Conversation view or live terminal (`⇧⌘C`).** Read any agent as a clean, scrollable conversation—with collapsible tool steps, image/file attachments, and an "Up next" prompt queue—or flip straight to its raw terminal whenever you want.
 - **Instant triage.** Sessions waiting for an answer or permission glow amber; sessions that finished while you were away glow blue until you look. Press `⌘J` to jump to the next agent that needs you, or mute noisy sessions from their menu.
+- **Say it instead of typing it.** Hold the microphone in the message box, speak, and let go to send; or click to start and click again to send. Your Mac writes it down by itself (macOS 26 or newer), so the sound never leaves it.
 - **Everything comes back.** Quit Still and reopen it later: agents resume their conversations (even picking up interrupted turns), and shells and dev servers restart with their previous scrollback intact.
 
 ### Designed for parallel focus

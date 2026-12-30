@@ -1526,6 +1526,15 @@ button.talk-ref:hover { background: var(--press); }
 .launch-chip > span { overflow: hidden; text-overflow: ellipsis; }
 .launch-chip small { font-size: 11.5px; color: var(--accent); }
 .launch-chip svg.i { flex: none; width: 9px; height: 9px; color: var(--text3); transform: rotate(90deg); }
+/* Speaking in place of writing. While it listens a ring goes out from it, by transform and opacity alone. */
+.reader-mic { position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-right: 4px; border-radius: 15px; color: var(--text2); touch-action: none; -webkit-user-select: none; user-select: none; transition: background .15s, color .15s; }
+.reader-mic:hover { background: var(--hover); color: var(--text); }
+.reader-mic svg.i { position: relative; width: 16px; height: 16px; }
+.reader-mic.on { background: var(--accent); color: var(--bg); }
+.reader-mic.on::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); pointer-events: none; animation: mic-ring 1.6s ease-out infinite; }
+.reader-mic.ends::before { animation: none; opacity: 0; }
+@keyframes mic-ring { from { opacity: .45; } to { opacity: 0; transform: scale(1.7); } }
+@media (prefers-reduced-motion: reduce) { .reader-mic.on::before { animation: none; opacity: 0; } }
 .reader-go { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 16px; background: var(--seg-bg); color: var(--text3); transition: background .18s, color .18s, transform .18s var(--ease); }
 .reader-go.ready, .reader-go.stops { background: var(--text); color: var(--bg); }
 .reader-go.ready:hover, .reader-go.stops:hover { transform: scale(1.05); }

@@ -11,6 +11,8 @@ export interface Boot {
   web?: boolean
   /** The system's languages, the preferred one first, where the page can't tell by itself (lang.ts). */
   langs?: string[]
+  /** Whether the app can write down what is said (`voice.start`, voice.ts): the Mac's, from macOS 26 on. */
+  voice?: boolean
 }
 
 const w = window as any
@@ -68,10 +70,12 @@ export interface NativeEvents {
   over(x: number, y: number): void
   /** Where the click fell that brought the window forward (macOS, which gives such a click to nobody). */
   clicked(x: number, y: number): void
+  /** All that has been said since `voice.start`, or null once the microphone has gone away. */
+  voice(text: string | null): void
 }
 const noop = () => {}
 export const native: NativeEvents = {
-  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, flush: noop, fullscreen: noop, drop: noop, over: noop, clicked: noop,
+  d: noop, info: noop, replay: noop, ev: noop, exit: noop, closed: noop, size: noop, remote: noop, join: noop, menu: noop, open: noop, focus: noop, flush: noop, fullscreen: noop, drop: noop, over: noop, clicked: noop, voice: noop,
 }
 w.__still = native
 

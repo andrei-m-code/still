@@ -214,10 +214,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     // A file that isn't UTF-8 still goes to the page, as far as it reads: empty would say there is none, and the
     // page would save over it.
     let ws = (try? Data(contentsOf: Paths.workspace)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    var voice = false
+    if #available(macOS 26, *) { voice = true }
     let boot: [String: Any] = [
       "ws": ws, "home": Paths.home, "worker": Paths.worker, "runs": Paths.runs.path, "shell": Env.shared.shell,
       "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
-      "debug": debug, "langs": Locale.preferredLanguages,
+      "debug": debug, "langs": Locale.preferredLanguages, "voice": voice,
     ]
     let d = try! JSONSerialization.data(withJSONObject: boot)
     return "window.__STILL_BOOT__=\(String(decoding: d, as: UTF8.self));"
@@ -337,6 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     connect.detachAll()
     // The new page takes Keep Awake for off until it says otherwise, so a hold of the old one's would never end.
     keepAwake(false, display: false, lid: false, linger: false)
+    if #available(macOS 26, *) { Task { _ = try? await Voice.answer("voice.cancel", lang: "") { _ in } } }
     // The page starts from the workspace as it is saved now, not as it was when the app launched.
     let ucc = w.configuration.userContentController
     ucc.removeAllUserScripts()
@@ -641,6 +644,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       guard let data = Data(base64Encoded: s("data")) else { replyHandler(nil, "Bad request"); return }
       let name = s("name")
       bg { do { return ["path": try Attached.keep(data, name: name)] } catch { return ["error": error.localizedDescription] } }
+    case "voice.start", "voice.fetch", "voice.stop", "voice.cancel":
+      guard #available(macOS 26, *) else { replyHandler(nil, "Unknown method \(k)"); return }
+      let lang = s("lang")
+      Task { @MainActor in
+        do { reply(try await Voice.answer(k, lang: lang) { [weak self] text in self?.js("__still.voice(\(text.map(lit) ?? "null"))") }) }
+        catch { fail(error is Fail ? "\(error)" : "Dictation stopped working. Try again.") }
+      }
     case "dialog.save":
       if hidden { reply(NSNull()); return }
       let p = NSSavePanel(), text = s("text")

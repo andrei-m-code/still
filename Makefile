@@ -57,13 +57,14 @@ build/icon/AppIcon.icns: scripts/icon.swift
 	iconutil -c icns build/icon/AppIcon.iconset -o $@
 endif
 
-$(APP): build/Still build/still-session build/ui/app.js $(ICON) native/Info.plist
+$(APP): build/Still build/still-session build/ui/app.js $(ICON) native/Info.plist $(wildcard native/lproj/*/*)
 	rm -rf $(APP)
 	mkdir -p $(CONTENTS)/MacOS $(CONTENTS)/Resources
 	cp build/Still build/still-session $(CONTENTS)/MacOS/
 	cp build/still-session $(CONTENTS)/MacOS/still-worker # TODO: the old names. Sessions that run call it by the one it had
 	cp native/Info.plist $(CONTENTS)/
 	cp -R build/ui $(CONTENTS)/Resources/ui
+	cp -R native/lproj/ $(CONTENTS)/Resources
 	cp $(ICON) $(CONTENTS)/Resources/
 	sips -s format png -Z 176 $(filter %.icns,$(ICON)) --out $(CONTENTS)/Resources/ui/icon.png >/dev/null
 	codesign --force --deep --timestamp=none --sign $(SIGN) $(APP) 2>/dev/null
