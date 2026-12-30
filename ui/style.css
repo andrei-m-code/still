@@ -1123,7 +1123,16 @@ button.talk-ref:hover { background: var(--press); }
 .invite-body > input:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
 .invite-body .foot { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--text2); }
 .invite-body .foot.warn { color: var(--warn); }
-.invite-list { max-height: 210px; overflow: auto; }
+.invite-body h4 { margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--text2); }
+.invite-risk { display: flex; gap: 9px; margin-top: 12px; padding: 10px 12px; border-radius: 9px; background: color-mix(in srgb, var(--danger) 10%, transparent); font-size: 12px; line-height: 17px; }
+.invite-risk svg.i { flex: none; width: 15px; height: 15px; margin-top: 1px; color: var(--danger); }
+.invite-risk b { font-weight: 600; color: var(--danger); }
+.invite-risk p { margin: 2px 0 0; color: var(--text); }
+.invite-contact.in:hover { background: none; }
+.invite-contact.in .invite-pick { color: var(--text2); cursor: default; }
+.invite-contact .cl-pill { margin-right: 6px; }
+.cl-pill.on { color: var(--ok); }
+.invite-list { max-height: 150px; overflow: auto; }
 .invite-contact { display: flex; align-items: center; gap: 8px; border-radius: 6px; }
 .invite-contact:hover { background: var(--hover); }
 .invite-pick { flex: 1; min-width: 0; padding: 7px 8px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

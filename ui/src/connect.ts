@@ -440,7 +440,7 @@ async function inviteTo(host: string): Promise<void> {
     if (r.link) await rpc('clip.write', { text: r.link })
     toast(r.link ? tr('Invite link copied. Send it to one person: it lets them in once, within a week.') : tr('Invitation sent to {email}.', { email }))
     return true
-  })
+  }, () => cloud?.computers.find(c => c.id === host)?.people ?? [])
 }
 
 /** Removes an owned computer from the cloud account on every device, even while that computer is offline. */

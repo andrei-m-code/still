@@ -294,12 +294,12 @@ function linkThis(a: CloudAccount): HTMLElement[] {
   return [h('div', { class: 'cl-title' }, h('b', null, tr('Not linked yet')), h('span', null, `${tr('Open its sessions from anywhere, and invite others into them.')} ${cost}`.trim())), h('div', { class: 'cl-acts' }, go)]
 }
 
-/** What a computer needs an account for, while nobody is signed in. */
+/** What this computer needs an account for, while nobody is signed in, and that the rest needs none. */
 function signFirst(): HTMLElement[] {
   if (cloudNow().down) return [h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.'))]
   if (signing === 'browser') return waiting()
   return [
-    h('div', { class: 'cl-title' }, h('b', null, tr('Sign-in required')), h('span', null, tr('Sign in to Still Cloud to open its sessions from anywhere, and invite others into them.'))),
+    h('div', { class: 'cl-title' }, h('b', null, tr('Sign in to share this {computer}')), h('span', null, tr('Open its sessions from your other devices and invite others into them. Everything on this {computer} works without an account.'))),
     ...(signing ? [form()] : [
       h('div', { class: 'cl-acts' }, button(terms.free ? tr('Create Account') : tr('Start Free Trial'), web('/signup')), button(tr('Sign In'), browser, true)),
       h('div', { class: 'cl-links' }, h('button', { class: 'cl-link', onclick: () => showCloud() }, tr('How It Works'))),
@@ -428,11 +428,11 @@ function otherOne(c: CloudComputer, host: string): HTMLElement {
 
 /** The card of a computer that isn't of your account: somebody let you in, or you joined its server. */
 function theirs(host: string): HTMLElement {
-  const x = ws.hosts![host], lacks = !!x.cloud && !cloudNow().account
+  const x = ws.hosts![host]
   const items = [...(isAdmin(host) && isOnline(host) ? [{ label: tr('Open Workspace…'), run: () => void addProjectHere(host) }] : []), ...managing(host), hides(host, nameOf(host))].filter((m: MenuItem) => !!m.label)
   return h('div', { class: 'cl-card' },
     compHead(host, undefined),
-    lacks ? asksFor(signFirst()) : says(x) ? h('div', { class: 'cl-band' }, h('span', { class: 'cl-hint' }, says(x))) : null,
+    says(x) ? h('div', { class: 'cl-band' }, h('span', { class: 'cl-hint' }, says(x))) : null,
     h('div', { class: 'cl-band' }, ...items.map((m: MenuItem) => h('button', { class: 'cl-add', onclick: (e: Event) => { if (m.sub) void menuAt(e.currentTarget as Element, m.sub); else { closeCloud(); m.run?.() } } }, m.label!))))
 }
 
