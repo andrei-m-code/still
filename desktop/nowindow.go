@@ -7,7 +7,7 @@
 //     `app.here` to this computer's server, through Still Cloud as any device of the account, and answers.
 //
 // It doesn't follow what an agent does, so it tells a running one nothing: a new name or model for it waits for a
-// window, or for the agent to stop.
+// window, or for the agent to stop. Nor does it learn a conversation id that an agent picks by itself.
 //
 // It touches the workspace only while it holds the lock of a Still with a window, which reads the file once it has
 // that lock itself: the two never write over each other.
@@ -21,9 +21,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -32,10 +32,7 @@ import (
 )
 
 // How often a Still with no window looks whether a run has ended, and tries again to hear what is asked of it.
-var tendBeat, askAgain = 5 * time.Second, 10 * time.Second
-
-// Its connection is found dead and kept alive as a window's is.
-var askIdle, askPing = deadAfter, pingEvery
+const tendBeat, askAgain = 5 * time.Second, 10 * time.Second
 
 const runsKept = 3 // RUNS_KEPT in the page
 
@@ -139,22 +136,23 @@ func (k *absent) live(s map[string]any) bool {
 	return rec != nil && !ended(rec) && k.h.runs.Status(text(rec["id"])).S == "live"
 }
 
-// settle brings a session's last run in line with its worker: one that is over is marked so, with how it ended.
-// It says whether anything was noted.
-func (k *absent) settle(s map[string]any) bool {
+// settle brings a session's last run in line with its worker, and says whether anything was noted. One that is over
+// is marked so, with how it ended. One whose worker is gone with no word was cut off, which is noted only where
+// what becomes of it is decided too (cutOff): marked and left, it would be over for good.
+func (k *absent) settle(s map[string]any, cutOff bool) bool {
 	rec := lastRun(s)
 	if rec == nil || ended(rec) {
 		return false
 	}
-	switch st := k.h.runs.Status(text(rec["id"])); st.S {
-	case "live":
-		return false
-	case "exited":
+	switch st := k.h.runs.Status(text(rec["id"])); {
+	case st.S == "exited":
 		rec["ended"], rec["code"], rec["sig"] = int64(st.Ended), st.Code, st.Sig
 		if st.Ended <= 0 {
 			rec["ended"] = nowMillis()
 		}
-	default: // its worker is gone and left no word
+	case st.S == "live" || !cutOff:
+		return false
+	default:
 		rec["ended"], rec["lost"] = nowMillis(), true
 	}
 	for _, t := range objects(s["tasks"]) { // what it ran in the background went with it
@@ -165,11 +163,12 @@ func (k *absent) settle(s map[string]any) bool {
 	return true
 }
 
-// tend notes which runs have ended by themselves, so that nothing takes them for cut off later.
+// tend notes which runs have ended by themselves, so that nothing takes them for cut off later. One that was cut
+// off stays as it is: the computer may be going down, and it is to come back after.
 func (k *absent) tend() error {
 	changed := false
 	for _, s := range k.own() {
-		changed = k.settle(s) || changed
+		changed = k.settle(s, false) || changed
 	}
 	if !changed {
 		return nil
@@ -221,6 +220,9 @@ func (k *absent) start(sid, mode, say string) error {
 	if l.titled {
 		rec["titled"] = true
 	}
+	if say != "" { // cut off again, it is told again
+		rec["busy"] = "working"
+	}
 	if l.dark != nil {
 		rec["dark"] = *l.dark
 	}
@@ -259,21 +261,16 @@ func (k *absent) another(s map[string]any) {
 // bringBack starts again what was running when Still last went down with the computer: an agent goes back into
 // its conversation, a shell or a process starts anew. A run that isn't marked ended and has no worker was cut off;
 // one the page saw end, one its person stopped and one that is archived stay as they are. An agent that was in the
-// middle of a turn when the page last looked is told to go on.
+// middle of a turn when the page last looked is told to go on. Each is taken in turn and saved with its new run,
+// so one that Still doesn't get to, going down again, is as it was for the next time.
 func (k *absent) bringBack() error {
-	sessions, was := k.own(), map[string]map[string]any{}
-	ids := make([]string, 0, len(sessions))
-	for id := range sessions {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	changed := false
-	for _, id := range ids {
+	sessions, changed := k.own(), false
+	for _, id := range slices.Sorted(maps.Keys(sessions)) {
 		s, rec := sessions[id], lastRun(sessions[id])
 		if rec == nil || ended(rec) {
 			continue
 		}
-		if !k.settle(s) {
+		if !k.settle(s, true) {
 			// It ran on while no window was there, which nothing followed: whether it is in a turn isn't known.
 			if rec["busy"] != nil {
 				delete(rec, "busy")
@@ -282,30 +279,21 @@ func (k *absent) bringBack() error {
 			continue
 		}
 		changed = true
-		if !flag(rec["userStop"], false) && s["archived"] == nil {
-			was[id] = rec
-		}
-	}
-	if changed {
-		if err := k.save(); err != nil {
-			return err
-		}
-	}
-	for _, id := range ids {
-		s, rec := sessions[id], was[id]
-		if rec == nil {
-			continue
-		}
-		// A command that had finished by itself is not run again.
 		code, exited := number(rec["code"])
-		if sig, _ := number(rec["sig"]); text(s["kind"]) == "process" && exited && code == 0 && sig == 0 {
-			continue
-		}
-		if err := k.back(id, s, rec); err != nil {
-			log.Println("bringing a session back:", err) // one that can't start doesn't hold up the rest
+		sig, _ := number(rec["sig"])
+		switch {
+		case flag(rec["userStop"], false) || s["archived"] != nil:
+		case text(s["kind"]) == "process" && exited && code == 0 && sig == 0: // a command that had finished by itself
+		default:
+			if err := k.back(id, s, rec); err != nil {
+				log.Println("bringing a session back:", err) // one that can't start doesn't hold up the rest
+			}
 		}
 	}
-	return nil
+	if !changed {
+		return nil
+	}
+	return k.save()
 }
 
 func (k *absent) back(id string, s, rec map[string]any) error {
@@ -347,7 +335,7 @@ func (k *absent) asked(a asking) error {
 		return errGone
 	}
 	kind := text(s["kind"])
-	if k.settle(s) {
+	if k.settle(s, true) {
 		k.save()
 	}
 	was := lastRun(s)
@@ -444,29 +432,50 @@ func (k *absent) forget(id string, s map[string]any) error {
 	return nil
 }
 
+// trouble is said in the log when it begins and when it changes, not at every try: nobody sits at this computer
+// to see it, and the log is where its person looks.
+type trouble string
+
+func (t *trouble) log(what string, err error) {
+	now := ""
+	if err != nil {
+		now = err.Error()
+	}
+	if now != "" && now != string(*t) {
+		log.Println(what, now)
+	}
+	*t = trouble(now)
+}
+
 // tendSessions is a Still with no window keeping this computer's sessions, until it is told to stop.
 func (h *host) tendSessions(stop <-chan struct{}) {
-	if err := h.inWorkspace((*absent).bringBack); err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Println("sessions:", err)
+	var said trouble
+	do := func(what func(*absent) error) {
+		// No workspace yet, or a window that has it, is no trouble.
+		if err := h.inWorkspace(what); err != errOpening && !errors.Is(err, os.ErrNotExist) {
+			said.log("sessions:", err)
+		}
 	}
+	do((*absent).bringBack)
 	go h.hearAsks(stop)
 	for {
 		select {
 		case <-stop:
 			return
 		case <-time.After(tendBeat):
-			h.inWorkspace((*absent).tend)
+			do((*absent).tend)
 		}
 	}
 }
 
 // hearAsks keeps a connection to this computer's server for as long as that runs, as the app whose sessions it
-// shows.
+// shows. It is found dead and kept alive as a window's is.
 func (h *host) hearAsks(stop <-chan struct{}) {
+	var said trouble
 	for {
 		s := h.remote.server
 		if at, id := h.remote.signedIn(), s.computer(); at != nil && id != "" && s.on() {
-			h.hearAt(at, id, stop)
+			said.log("hearing what is asked:", h.hearAt(at, id, stop, deadAfter, pingEvery))
 		}
 		select {
 		case <-stop:
@@ -476,17 +485,18 @@ func (h *host) hearAsks(stop <-chan struct{}) {
 	}
 }
 
-func (h *host) hearAt(at *cloudAt, computer string, stop <-chan struct{}) {
+// hearAt is one such connection until it ends. An error is why it never came to answer.
+func (h *host) hearAt(at *cloudAt, computer string, stop <-chan struct{}, idle, ping time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	w, err := at.dial(ctx, computer)
 	if err != nil {
-		return
+		return err
 	}
-	w.SetIdle(askIdle) // silence for this long is a dead connection,
+	w.SetIdle(idle) // silence for this long is a dead connection,
 	c, err := client.Over(ctx, w, "")
 	if err != nil {
-		return
+		return err
 	}
 	defer c.Close()
 	go func() { // and it asks often enough itself that a live one is never silent, however seldom the server asks
@@ -494,7 +504,7 @@ func (h *host) hearAt(at *cloudAt, computer string, stop <-chan struct{}) {
 			select {
 			case <-c.Done():
 				return
-			case <-time.After(askPing):
+			case <-time.After(ping):
 				if w.Ping() != nil {
 					return
 				}
@@ -502,40 +512,42 @@ func (h *host) hearAt(at *cloudAt, computer string, stop <-chan struct{}) {
 		}
 	}()
 	key, err := h.remote.deviceKey()
-	if err != nil || c.Hello.Cloud == "" {
-		return
+	if err != nil {
+		return err
+	}
+	if c.Hello.Cloud == "" {
+		return errors.New("this computer’s server isn’t reached through Still Cloud")
 	}
 	if _, err := c.Cloud(key, computerName()); err != nil {
-		return
+		return err
 	}
-	h.answerAsks(c, stop)
+	return h.answerAsks(c, stop)
 }
 
-// answerAsks is the app on a connection that is signed in, until that ends.
-func (h *host) answerAsks(c *client.Client, stop <-chan struct{}) {
+// answerAsks is the app on a connection that is signed in, until that ends: what is asked is done one at a time,
+// in the order it came.
+func (h *host) answerAsks(c *client.Client, stop <-chan struct{}) error {
 	// Nobody sits here: it says so, and a page leaves it out of who is there.
 	c.Call("presence.set", map[string]any{"on": "nobody"}, nil)
-	if c.Call("app.here", struct{}{}, nil) != nil {
-		return
+	if err := c.Call("app.here", struct{}{}, nil); err != nil {
+		return err
 	}
 	for {
 		select {
 		case <-stop:
-			return
+			return nil
 		case <-c.Done():
-			return
+			return nil
 		case ev := <-c.Events:
 			var a asking
 			if ev.Name != "ask" || json.Unmarshal(ev.Data, &a) != nil {
 				continue
 			}
-			go func() {
-				why := ""
-				if err := h.inWorkspace(func(k *absent) error { return k.asked(a) }); err != nil {
-					why = err.Error()
-				}
-				c.Call("app.done", map[string]any{"n": a.N, "error": why}, nil)
-			}()
+			why := ""
+			if err := h.inWorkspace(func(k *absent) error { return k.asked(a) }); err != nil {
+				why = err.Error()
+			}
+			c.Call("app.done", map[string]any{"n": a.N, "error": why}, nil)
 		}
 	}
 }

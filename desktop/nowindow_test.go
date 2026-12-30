@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -129,7 +130,7 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 	"sessions":{
 		"shellcutoff1":{"kind":"shell","name":"sh","cwd":"WORK","runs":[{"id":"oldrun000001","started":1}]},
 		"proccutoff01":{"kind":"process","name":"dev","cwd":"WORK","command":"sleep 300","runs":[{"id":"oldrun000002","started":1}],"tasks":[{"id":"t","state":"running"}]},
-		"procdone0001":{"kind":"process","name":"ls","cwd":"WORK","command":"true","runs":[{"id":"oldrun000003","started":1,"ended":2,"code":0}]},
+		"procdone0001":{"kind":"process","name":"ls","cwd":"WORK","command":"true","runs":[{"id":"oldrun000003","started":1}]},
 		"stopped00001":{"kind":"shell","name":"stopped","cwd":"WORK","runs":[{"id":"oldrun000004","started":1,"userStop":true}]},
 		"archived0001":{"kind":"shell","name":"old","cwd":"WORK","archived":5,"runs":[{"id":"oldrun000005","started":1}]},
 		"elsewhere001":{"kind":"shell","name":"theirs","cwd":"WORK","host":"h1","runs":[{"id":"oldrun000006","started":1}]},
@@ -137,11 +138,19 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 		"nofolder0002":{"kind":"claude","name":"lost too","cwd":"WORK/gone","claudeId":"c-gone","runs":[{"id":"oldrun000009","started":1}]},
 		"claudework01":{"kind":"claude","name":"Fix","cwd":"WORK","claudeId":"c-kept","runs":[{"id":"oldrun000008","started":1,"busy":"working","titled":true}]}
 	}}`)
+	// Looking after the sessions marks nothing over that was cut off: the computer may be going down, and it is to
+	// come back after.
+	before := n.raw()
+	if err := n.inWorkspace((*absent).tend); err != nil || n.raw() != before {
+		t.Errorf("tending changed what was cut off: %v", err)
+	}
+	// One command had finished by itself, which its worker wrote down and nobody read.
+	os.WriteFile(filepath.Join(n.data, "runs", "oldrun000003.exit"), []byte("0 0 5\n"), 0o600)
 	if err := n.inWorkspace((*absent).bringBack); err != nil {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]string{"shellcutoff1": "live", "proccutoff01": "live", "claudework01": "live",
-		"procdone0001": "none", "stopped00001": "none", "archived0001": "none", "elsewhere001": "none", "nofolder0001": "none", "nofolder0002": "none"} {
+		"procdone0001": "exited", "stopped00001": "none", "archived0001": "none", "elsewhere001": "none", "nofolder0001": "none", "nofolder0002": "none"} {
 		if got := n.status(id); got != want {
 			t.Errorf("%s is %s, not %s", id, got, want)
 		}
@@ -150,7 +159,11 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 	if s := n.session("proccutoff01"); len(objects(s["runs"])) != 2 || objects(s["runs"])[0]["lost"] != true || objects(s["runs"])[0]["ended"] == nil || s["tasks"] != nil || text(lastRun(s)["mode"]) != "new" {
 		t.Errorf("the process that was cut off is saved as %v", s)
 	}
-	// One that was stopped, or put away, is only known to be over. A server's session is the server's.
+	// A command that had finished is not run again, and one that was stopped, or put away, is only known to be over.
+	// A server's session is the server's.
+	if s := n.session("procdone0001"); len(objects(s["runs"])) != 1 || lastRun(s)["ended"] != 5.0 || lastRun(s)["code"] != 0.0 || lastRun(s)["lost"] != nil {
+		t.Errorf("the command that had finished is saved as %v", s)
+	}
 	if s := n.session("stopped00001"); len(objects(s["runs"])) != 1 || lastRun(s)["ended"] == nil {
 		t.Errorf("the one its person stopped is saved as %v", s)
 	}
@@ -168,7 +181,7 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 	if got, want := n.args("claude"), []string{"--resume", "c-kept", "--name", "Fix", "--", "Continue where you left off."}; !slices.Equal(got, want) {
 		t.Errorf("Claude came back with %q, not %q", got, want)
 	}
-	if rec := lastRun(n.session("claudework01")); rec["titled"] != true || rec["dark"] != nil || rec["busy"] != nil || rec["child"] == nil {
+	if rec := lastRun(n.session("claudework01")); rec["titled"] != true || rec["dark"] != nil || rec["busy"] != "working" || rec["child"] == nil {
 		t.Errorf("its run is saved as %v", rec)
 	}
 	// What the page saved and this doesn't know of is as it was written, and everything in the order it was in:
@@ -179,10 +192,10 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 		t.Errorf("the rest of the workspace changed: %s", raw)
 	}
 
-	// Asked again, nothing that runs is started twice: it has only run on, and whether it works isn't known.
-	before := n.raw()
-	if err := n.inWorkspace((*absent).bringBack); err != nil || n.raw() != before {
-		t.Errorf("a second look changed things: %v", err)
+	// Asked again, nothing that runs is started twice: it has only run on, and whether it still works isn't known.
+	started := strings.Count(n.raw(), `"started"`)
+	if err := n.inWorkspace((*absent).bringBack); err != nil || strings.Count(n.raw(), `"started"`) != started || lastRun(n.session("claudework01"))["busy"] != nil {
+		t.Errorf("a second look left %s: %v", n.raw(), err)
 	}
 
 	// A run that ends by itself is noted, so nothing takes it for cut off later.
@@ -333,11 +346,11 @@ func TestNoWindowIsTheApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The server there never asks whether anyone is left: the connection lives by what this one asks.
-	idle, ping := askIdle, askPing
-	askIdle, askPing = 400*time.Millisecond, 100*time.Millisecond
-	defer func() { askIdle, askPing = idle, ping }()
 	stop, over := make(chan struct{}), make(chan struct{})
-	go func() { n.hearAt(n.remote.signedIn(), fakeComputer, stop); close(over) }()
+	go func() {
+		n.hearAt(n.remote.signedIn(), fakeComputer, stop, 400*time.Millisecond, 100*time.Millisecond)
+		close(over)
+	}()
 	soon(t, 10*time.Second, "it says it is the app", func() bool {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
@@ -479,6 +492,54 @@ func TestNoWindowBringsSessionsBack(t *testing.T) {
 	if !back() {
 		t.Errorf("it took the session with it: %v", last())
 	}
+}
+
+// Cut short while it brings sessions back, by the computer going down again or a newer Still taking its place, it
+// has left the rest as they were, and the next one brings those back.
+func TestCutShortItBringsBackTheRest(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Still with no window is Linux's")
+	}
+	n := newNowhere(t)
+	if last, _ := cutOff(t, n); last == nil {
+		t.Skip("still-worker is not built: build it, or set STILL_WORKER")
+	}
+	sessions := map[string]any{}
+	for i := range 24 {
+		sessions[fmt.Sprintf("proc%08d", i)] = map[string]any{"kind": "process", "name": "dev", "cwd": filepath.Join(n.data, "work"), "command": "sleep 300",
+			"runs": []any{map[string]any{"id": fmt.Sprintf("oldrun%06d", i), "started": 1}}}
+	}
+	saved := filepath.Join(n.data, "workspace.json")
+	raw, _ := json.Marshal(map[string]any{"v": 1, "sessions": sessions})
+	os.WriteFile(saved, raw, 0o600)
+	m, err := runs.New(filepath.Join(n.data, "runs"), filepath.Join(n.app, "still-worker"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	back := func() (live int) {
+		raw, _ := os.ReadFile(saved)
+		for _, s := range object(parsed(t, string(raw))["sessions"]) {
+			if rec := lastRun(object(s)); !strings.HasPrefix(text(rec["id"]), "oldrun") && m.Status(text(rec["id"])).S == "live" {
+				live++
+			}
+		}
+		return live
+	}
+	start := func() *exec.Cmd {
+		still := exec.Command(filepath.Join(n.app, "still"), bootFlag)
+		still.Env = append(os.Environ(), n.env...)
+		if err := still.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { still.Process.Kill(); still.Wait() })
+		return still
+	}
+	first := start()
+	soon(t, 15*time.Second, "the first of them is back", func() bool { return back() > 0 })
+	first.Process.Kill()
+	first.Wait()
+	start()
+	soon(t, 30*time.Second, "all of them are back", func() bool { return back() == len(sessions) })
 }
 
 // cutOff leaves a session in n's folders as it is saved when the computer goes down while it runs, and the worker

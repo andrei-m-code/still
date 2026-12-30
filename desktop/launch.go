@@ -133,9 +133,9 @@ func (h *host) agyArgs(ws, set, s map[string]any, extra []string) []string {
 		on, _ = splitModel(h.agyOwn(ws))
 	}
 	var known []any
-	for _, m := range objects(object(ws["agyModels"])["list"]) {
-		if on != "" && text(m["id"]) == on {
-			known = array(m["efforts"])
+	for _, x := range objects(object(ws["agyModels"])["list"]) {
+		if on != "" && text(x["id"]) == on {
+			known = array(x["efforts"])
 		}
 	}
 	e := ""

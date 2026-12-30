@@ -225,6 +225,7 @@ func (h *host) background() {
 		time.Sleep(bootBeat)
 	}
 	close(stop)
+	tending.Lock() // what is being started is, with the worker that is here, and nothing after it
 	s.close(false)
 	leaving.Lock()
 	h.install()
