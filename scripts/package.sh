@@ -49,6 +49,12 @@ if [ "$(uname -s)" = Darwin ]; then
   # What the apps carry has to be this key's other half, or they would refuse the release.
   public=$(openssl ec -in "$key" -pubout -outform DER 2>/dev/null | tail -c 65 | base64)
   grep -qF "\"$public\"" native/Update.swift || { echo "the apps carry another key than $key" >&2; exit 1; }
+  # An app without Still's own certificate would lose what people allowed it (scripts/sign.sh).
+  cert=${STILL_CERT:-$root/../still-cloud/keys/app.pem}
+  id=$(openssl x509 -in "$cert" -noout -fingerprint -sha1 | sed 's/.*=//;s/://g' | tr 'A-F' 'a-f')
+  ditto -xk "$out/Still-$version.zip" "$work"
+  codesign -d -r- "$work/Still.app" 2>/dev/null | grep -qF "certificate leaf = H\"$id\"" || { echo "Still-$version.zip isn't signed with $cert: make release again" >&2; exit 1; }
+  rm -rf "$work"
   openssl dgst -sha256 -sign "$key" -out "$out/SHA256SUMS.sig" "$out/SHA256SUMS"
 fi
 cat "$out/SHA256SUMS"

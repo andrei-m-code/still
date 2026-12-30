@@ -99,7 +99,8 @@ install: $(APP)
 	@echo "installed /Applications/Still.app"
 
 # A universal (Apple silicon and Intel) app for a GitHub release: zipped, in a disk image, with checksums.
-# Signed ad hoc, not with a personal certificate: not notarized. What it leaves in build/release is what is uploaded.
+# Signed with Still's own certificate (scripts/sign.sh), not with a personal one: not notarized. What it leaves in
+# build/release is what is uploaded.
 VERSION = $(shell plutil -extract CFBundleShortVersionString raw native/Info.plist)
 REL := build/release
 
@@ -111,7 +112,7 @@ release: $(APP)
 	cp -R $(APP) $(REL)/Still.app
 	lipo -create build/Still $(REL)/Still-x86_64 -output $(REL)/Still.app/Contents/MacOS/Still
 	for f in still-session still-worker; do cp $(REL)/still-session $(REL)/Still.app/Contents/MacOS/$$f; done # TODO: the old names
-	codesign --force --deep --sign - $(REL)/Still.app
+	sh scripts/sign.sh $(REL)/Still.app
 	cd $(REL) && ditto -c -k --keepParent Still.app Still-$(VERSION).zip
 	cp -R $(REL)/Still.app $(REL)/dmg/ && ln -s /Applications $(REL)/dmg/Applications
 	hdiutil create -quiet -volname Still -srcfolder $(REL)/dmg -format UDZO -ov $(REL)/Still-$(VERSION).dmg
