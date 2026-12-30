@@ -6,8 +6,6 @@ on:
   push:
     branches: [main]
     paths: ['shared/**', 'native/worker*', '.github/workflows/go.yml']
-  pull_request:
-    paths: ['shared/**', 'native/worker*', '.github/workflows/go.yml']
 
 permissions:
   contents: read
