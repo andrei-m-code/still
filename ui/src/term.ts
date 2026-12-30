@@ -131,9 +131,9 @@ export class TermView {
   private holding = false
   private sizeTimer = 0
   private chip?: HTMLElement
-  /** When the program last drew, and since when and until when it last kept drawing by itself: with nobody
-   *  having just typed, scrolled or resized (`poked`), and no pause longer than `PAUSE`. A screen that keeps
-   *  moving by itself is a program at work (`pulse` in actions). */
+  /** When the screen last changed (the program drew, or it got a new size), and since when and until when the
+   *  program last kept drawing by itself: with nobody having just typed, scrolled or resized (`poked`), and no
+   *  pause longer than `PAUSE`. A screen that keeps moving by itself is a program at work (`pulse` in actions). */
   outAt = 0
   selfFrom = 0
   selfAt = 0
@@ -190,9 +190,12 @@ export class TermView {
       // every copy of a shared terminal answers, and the program must hear one.
       const answer = ANSWER.test(d)
       send(answer ? 'wa' : 'w', { id: this.run, d })
-      if (!answer) this.poked = performance.now()
+      if (answer) return
+      this.poked = performance.now()
       if (!d.startsWith('\x1b[<') && !d.startsWith('\x1b[M')) inputHook(this.sid, d) // mouse reports aren't typing
     })
+    // A smaller size cuts the last lines off until the program has drawn anew: a screen like that says nothing yet.
+    this.term.onResize(() => { this.outAt = performance.now() })
     this.term.onBinary(d => { if (this.run && this.live && !this.replaying) { send('wb', { id: this.run, d }); this.poked = performance.now() } })
     this.term.onTitleChange(t => { this.title = t; if (this.live && !this.replaying) titleHook(this.sid, t) })
     // "4;…" is a progress report, not a message.
