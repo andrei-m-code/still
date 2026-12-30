@@ -34,6 +34,9 @@ import (
 // How often a Still with no window looks whether a run has ended, and tries again to hear what is asked of it.
 var tendBeat, askAgain = 5 * time.Second, 10 * time.Second
 
+// Its connection is found dead and kept alive as a window's is.
+var askIdle, askPing = deadAfter, pingEvery
+
 const runsKept = 3 // RUNS_KEPT in the page
 
 var (
@@ -664,12 +667,24 @@ func (h *host) hearAt(at *cloudAt, computer string, stop <-chan struct{}) {
 	if err != nil {
 		return
 	}
-	w.SetIdle(deadAfter) // the server asks every so often whether this is there: silence is a dead connection
+	w.SetIdle(askIdle) // silence for this long is a dead connection,
 	c, err := client.Over(ctx, w, "")
 	if err != nil {
 		return
 	}
 	defer c.Close()
+	go func() { // and it asks often enough itself that a live one is never silent, however seldom the server asks
+		for {
+			select {
+			case <-c.Done():
+				return
+			case <-time.After(askPing):
+				if w.Ping() != nil {
+					return
+				}
+			}
+		}
+	}()
 	key, err := h.remote.deviceKey()
 	if err != nil || c.Hello.Cloud == "" {
 		return

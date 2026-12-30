@@ -326,6 +326,10 @@ func TestNoWindowIsTheApp(t *testing.T) {
 	if _, err := asked(t, n.remote, "", "cloud.signin", map[string]any{"url": web.URL + "/", "email": "ann@example.com", "password": "right"}); err != nil {
 		t.Fatal(err)
 	}
+	// The server there never asks whether anyone is left: the connection lives by what this one asks.
+	idle, ping := askIdle, askPing
+	askIdle, askPing = 400*time.Millisecond, 100*time.Millisecond
+	defer func() { askIdle, askPing = idle, ping }()
 	stop, over := make(chan struct{}), make(chan struct{})
 	go func() { n.hearAt(n.remote.signedIn(), fakeComputer, stop); close(over) }()
 	soon(t, 10*time.Second, "it says it is the app", func() bool {
@@ -338,6 +342,11 @@ func TestNoWindowIsTheApp(t *testing.T) {
 		t.Errorf("it said %s, not %s", got, want)
 	}
 	fake.mu.Unlock()
+	select {
+	case <-over:
+		t.Fatal("it let the connection go, though the server answers")
+	case <-time.After(1200 * time.Millisecond):
+	}
 	close(stop)
 	select {
 	case <-over:
