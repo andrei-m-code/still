@@ -23,6 +23,8 @@ export const windows = boot.os === 'windows'
 export const pc = windows || boot.os === 'linux'
 /** Whether this is the phone app (mobile/), on iOS or Android: Still Connect alone, on a touch screen. */
 export const mobile = boot.os === 'ios' || boot.os === 'android'
+/** Whether sessions have a chat (talk.ts). Off for now: nothing leads to it, and nothing of it is read. */
+export const TALK: boolean = false
 /** What this computer is called in a text (`{computer}`, words.ts). */
 export const computer = boot.web ? 'browser' : windows ? 'PC' : pc ? 'computer' : mobile ? 'device' : 'Mac'
 /** Whether an event holds the system's own modifier: ⌘ on the Mac, Ctrl elsewhere (AltGr reads as Ctrl+Alt). */

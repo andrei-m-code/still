@@ -15,7 +15,7 @@ shares on a server, from your phone. A phone runs no sessions of its own, so thi
   the keys a phone lacks (esc, arrows, ⇧⇥, ^C and so on) and a message box, which has the phone's dictation
   and autocorrect. The keyboard button types straight into the terminal.
 - Read files, look at changes, stage, commit, switch branches, pull and push.
-- Talk with your team about a session, in a chat of its own. Invite people, if you run the server.
+- Invite people, if you run the server.
 
 There are no notifications while the app is closed: it hears from a server only while it is connected to it.
 

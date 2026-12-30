@@ -3,7 +3,7 @@
 
 import { activate, focusActive, openView } from './actions'
 import { dayName } from './activity'
-import { native, rpc } from './bridge'
+import { TALK, native, rpc } from './bridge'
 import { openPreview } from './explorer'
 import { places, sharedOn, talkers, writeRoom } from './connect'
 import { bubble, typingLine } from './faces'
@@ -39,6 +39,7 @@ const time = (at: number): string => new Date(at).toLocaleTimeString(locale(), {
 
 /** Opens it for the session in front, or for another, which comes to the front with it. `start` is written already. */
 export function openTalk(sid?: string, start?: string): void {
+  if (!TALK) return
   if (!talkHosts().length) { toast(tr('Chat is with the people you share workspaces with. Set up sharing in Settings › Connect.')); return }
   if (sid) {
     const p = proj(sess(sid)?.project)
@@ -106,7 +107,7 @@ export function talkMark(list: Session[]): HTMLElement | null {
 
 /** "Chat" for a session's menu, where others see the session. */
 export const talkItem = (s: Session): MenuItem | undefined =>
-  sharedOn(s) ? { label: tr('Chat About This Session'), icon: 'bubble.left', run: () => openTalk(s.id) } : undefined
+  TALK && sharedOn(s) ? { label: tr('Chat About This Session'), icon: 'bubble.left', run: () => openTalk(s.id) } : undefined
 
 function build(): void {
   head = h('header', { class: 'talk-head' })
@@ -419,7 +420,7 @@ function take(name: string): void {
 export function messageItem(at: string, id: string): MenuItem | undefined {
   const name = id === me(at) ? undefined : ws.hosts?.[at]?.people?.[id]?.name
   const theirs = places(at).find(t => t.person === id && t.session && sess(t.session))?.session, sid = theirs ?? inFront()
-  return name && sharedOn(sess(sid)) === at ? { label: tr('Message {name}', { name }), icon: 'bubble.left', run: () => openTalk(sid, `@${name} `) } : undefined
+  return TALK && name && sharedOn(sess(sid)) === at ? { label: tr('Message {name}', { name }), icon: 'bubble.left', run: () => openTalk(sid, `@${name} `) } : undefined
 }
 
 /** A right click on anyone's bubble, in a list, a tab or a title bar. */

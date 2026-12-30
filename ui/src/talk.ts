@@ -2,7 +2,7 @@
 // server that shares it, whose room is the session's id. This is what the page holds of it. The desktop draws it in a
 // panel beside the work (talkpanel.ts), the phone on a screen of its own.
 
-import { rpc } from './bridge'
+import { TALK, rpc } from './bridge'
 import { type Host, isAdmin, save, ws } from './store'
 import { toast } from './ui'
 import { tr } from './words'
@@ -22,7 +22,7 @@ const listeners: ((host: string, m?: Msg) => void)[] = []
 export const onTalk = (f: (host: string, m?: Msg) => void): void => { listeners.push(f) }
 const fire = (host: string, m?: Msg): void => { counted.delete(host); for (const f of listeners) f(host, m) }
 
-export const talkHosts = (): Host[] => Object.values(ws.hosts ?? {}).filter(h => !h.off)
+export const talkHosts = (): Host[] => Object.values(ws.hosts ?? {}).filter(h => TALK && !h.off)
 
 export const messages = (host: string, room: string): Msg[] => (held.get(host)?.list ?? []).filter(m => m.room === room)
 
@@ -33,6 +33,7 @@ export const hasOlder = (host: string, room: string): boolean => {
 
 /** Reads what a server holds of late, when it answers. */
 export async function loadTalk(host: string): Promise<void> {
+  if (!TALK) return
   let got: Listed
   try { got = await rpc<Listed>('talk.list', { host, limit: 200 }) } catch { return } // it comes when the server is back
   held.set(host, { list: got.messages, more: got.more, done: new Set() })
@@ -67,6 +68,7 @@ function add(host: string, m: Msg): boolean {
 
 /** What a server tells of its messages. */
 export function talkEvent(host: string, data: { message?: Msg; deleted?: number }): void {
+  if (!TALK) return
   if (data.message) {
     if (add(host, data.message)) fire(host, data.message.person === ws.hosts?.[host]?.person ? undefined : data.message)
   } else if (data.deleted) {

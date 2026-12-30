@@ -1,6 +1,6 @@
 // Remappable shortcuts, with defaults for macOS and for Windows; every binding can be changed in Settings.
 
-import { boot, pc } from './bridge'
+import { TALK, boot, pc } from './bridge'
 import { ws } from './store'
 import { tr, type Constant } from './words'
 
@@ -8,7 +8,7 @@ import { tr, type Constant } from './words'
 export interface Cmd { id: string; label: string; key?: string; win?: string; group: string }
 
 type Named = Omit<Cmd, 'label' | 'group'> & { label: Constant; group: Constant }
-const ALL: Named[] = [
+const EVERY: Named[] = [
   { id: 'palette', label: 'Command Palette', key: 'Cmd+Shift+P', win: 'Ctrl+Shift+P', group: 'General' },
   { id: 'findSession', label: 'Find Session', key: 'Cmd+K', win: 'Ctrl+Shift+K', group: 'General' },
   { id: 'quickOpen', label: 'Quick Open File', key: 'Cmd+P', win: 'Ctrl+P', group: 'General' },
@@ -62,6 +62,7 @@ const ALL: Named[] = [
   { id: 'renameSession', label: 'Rename Session', group: 'Pane' },
   { id: 'newCanvas', label: 'New Canvas', group: 'Canvas' },
 ]
+const ALL = EVERY.filter(c => TALK || c.id !== 'toggleTalk')
 
 /** What there is nothing to do for in a browser, which has no computer of its own behind it. */
 const NOT_IN_A_BROWSER = ['exportProjects', 'importProjects', 'openInEditor', 'checkUpdates']
