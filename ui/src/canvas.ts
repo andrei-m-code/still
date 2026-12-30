@@ -161,6 +161,8 @@ function readSnap(): void {
   ROWS = COLS / 1.5
   GAP = TOP = ws.settings.glued ? 0 : 14
 }
+/** What a window is resized by, named as on a compass. The corners come last and so lie over the edges' ends. */
+const EDGES = ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'] as const
 const SIZE_NAMES = { s: 'Small windows', m: 'Medium windows', l: 'Large windows' } as const
 type Size = keyof typeof WIDTH
 let boardSize: ResizeObserver | undefined
@@ -202,7 +204,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
       bar.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
     } else fillDocBar(bar, c, v!)
     const win = h('div', { class: 'win' + (c.gridFocus === id ? ' focused' : '') + (s && needsYou(id) ? ' needs' : s && doneUnseen(id) ? ' done' : ''), 'data-sid': id, style: { order: String(i) } }, bar, body,
-      one ? null : (['x', 'y', 'xy'] as const).map(d => h('div', { class: 'win-size ' + d, onpointerdown: (e: PointerEvent) => sizeWindow(e, c, board, win, d) })))
+      one ? null : EDGES.map(d => h('div', { class: 'win-size ' + d, onpointerdown: (e: PointerEvent) => sizeWindow(e, c, board, win, d) })))
     win.addEventListener('pointerdown', () => {
       if (s && rt(id).unseen) { rt(id).unseen = false; invalidate('headers', 'sidebar') } // looked at now
       if (c.gridFocus === id) { raise(c, board, id); return }
@@ -476,15 +478,16 @@ function leaveDrag(c: Canvas): void {
   invalidate('canvas', 'toolbar') // the toolbar's controls change, and the terminals fit their new sizes
 }
 
-// Resizing a window by its right edge, bottom edge or corner. As with moving one, the others stay as they are and
-// where they are. The first drag turns the board's even tiles into the custom layout.
-function sizeWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement, dir: 'x' | 'y' | 'xy'): void {
+// Resizing a window by any edge or corner: the edge across from it stays where it is. As with moving one, the others
+// stay as they are and where they are. The first drag turns the board's even tiles into the custom layout.
+function sizeWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLElement, dir: (typeof EDGES)[number]): void {
   if (e.button !== 0) return
   e.preventDefault()
   e.stopPropagation()
   const grip = e.currentTarget as HTMLElement
   const x0 = e.clientX, y0 = e.clientY
-  let at: number[] | undefined, cs = 0, rs = 0
+  let at: number[] | undefined, cs = 0, rs = 0, right = 0, under = 0
+  const within = (v: number, least: number, most: number) => Math.min(most, Math.max(least, v))
   const move = (ev: PointerEvent) => {
     const dx = ev.clientX - x0, dy = ev.clientY - y0, u = cells(board)
     if (!at) {
@@ -493,9 +496,14 @@ function sizeWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
       enterCustom(c, board)
       win.classList.add('sizing')
       at = spot(c.gridCustom!, win, u.at(win)); [cs, rs] = at
+      right = at[2] + cs
+      under = at[3] + rs
     }
-    if (dir !== 'y') at[0] = Math.max(Math.ceil(WIN_MIN_W / u.cw), Math.min(COLS + 1 - at[2], cs + Math.round(dx / u.cw)))
-    if (dir !== 'x') at[1] = Math.max(Math.ceil(WIN_MIN_H / u.rh), Math.min(ROWS, rs + Math.round(dy / u.rh)))
+    const nx = Math.round(dx / u.cw), ny = Math.round(dy / u.rh), w = Math.ceil(WIN_MIN_W / u.cw), t = Math.ceil(WIN_MIN_H / u.rh)
+    if (dir.includes('e')) at[0] = within(cs + nx, w, COLS + 1 - at[2])
+    if (dir.includes('w')) at[2] = right - (at[0] = within(cs - nx, w, right - 1))
+    if (dir.includes('s')) at[1] = within(rs + ny, t, ROWS)
+    if (dir.includes('n')) at[3] = under - (at[1] = within(rs - ny, t, Math.min(ROWS, under - 1)))
     place(win, at)
   }
   const up = () => {

@@ -1198,14 +1198,24 @@ button.talk-ref:hover { background: var(--press); }
 .board.custom .win.lifted, .board.custom .win.sizing { z-index: 1000; }
 .win { position: relative; }
 .win-size { position: absolute; z-index: 3; }
-.win-size.x { top: 30px; right: 0; bottom: 16px; width: 7px; cursor: ew-resize; }
-.win-size.y { left: 0; right: 16px; bottom: 0; height: 7px; cursor: ns-resize; }
-.win-size.xy { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
-/* The corner shows a grip, and an edge lights up under the pointer. */
-.win-size.xy::after { content: ''; position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px; border-right: 1.5px solid var(--text3); border-bottom: 1.5px solid var(--text3);
+.win-size.e, .win-size.w { top: 10px; bottom: 16px; width: 7px; cursor: ew-resize; }
+.win-size.n, .win-size.s { left: 10px; right: 16px; height: 7px; cursor: ns-resize; }
+.win-size.e { right: 0; clip-path: polygon(4px 0, 100% 0, 100% 100%, 0 100%, 0 20px, 4px 20px); } /* thinner beside the title bar's buttons */
+.win-size.w { left: 0; width: 5px; }
+.win-size.s { bottom: 0; }
+.win-size.n { top: 0; right: 10px; height: 5px; } /* the title bar under it moves the window */
+.win-size.nw, .win-size.ne, .win-size.sw { width: 10px; height: 10px; }
+.win-size.se { right: 0; bottom: 0; width: 16px; height: 16px; }
+.win-size.nw { left: 0; top: 0; }
+.win-size.ne { right: 0; top: 0; }
+.win-size.sw { left: 0; bottom: 0; }
+.win-size.nw, .win-size.se { cursor: nwse-resize; }
+.win-size.ne, .win-size.sw { cursor: nesw-resize; }
+/* The bottom right corner shows a grip, and an edge lights up under the pointer. */
+.win-size.se::after { content: ''; position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px; border-right: 1.5px solid var(--text3); border-bottom: 1.5px solid var(--text3);
   border-bottom-right-radius: 5px; opacity: .55; transition: opacity .13s, border-color .13s; }
-.win-size.xy:hover::after { opacity: 1; border-color: var(--accent); }
-.win-size.x:hover, .win-size.y:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.win-size.se:hover::after { opacity: 1; border-color: var(--accent); }
+.win-size:is(.n, .s, .e, .w):hover { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .win.sizing { z-index: 4; box-shadow: 0 0 0 1.5px var(--accent), 0 12px 32px rgba(0, 0, 0, .16); }
 .win-bar .name.pre { font-style: italic; }
 /* The same pill as the view switch and Search beside it, holding a slider. Its thumb is the switch's selected tile. */
