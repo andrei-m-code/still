@@ -99,6 +99,15 @@ export function answer(c: AskChat, yes: boolean, early = false): void {
   r.ask = r.answer = undefined
   go?.(yes)
 }
+const YES = /^(yes|yep|yeah|ok|okay|sure|do it|go ahead|sí|si|vale|hazlo|adelante|oui|d[’']accord|vas-y|да|давай|ок|хорошо|是|是的|好|好的|可以|确定)[\s.!,。！]*$/i
+const NO = /^(no|nope|cancel|stop|don[’']t|cancela|non|annule|нет|не надо|отмена|不|不要|取消)[\s.!,。！]*$/i
+/** Whether words written or said to a chat that waits for a yes were just that, or a no: then they have answered it. */
+export function answers(c: AskChat | undefined, words: string): boolean {
+  const w = words.trim(), yes = YES.test(w)
+  if (!c || !waits(c) || (!yes && !NO.test(w))) return false
+  answer(c, yes)
+  return true
+}
 export function cancel(c: AskChat): void {
   const r = running.get(c.id), t = lastTurn(c)
   if (!r || !t) return

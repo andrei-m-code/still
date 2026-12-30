@@ -1044,6 +1044,15 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 .sp-foot .sp-who { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 3px 6px; border-radius: 6px; color: inherit; font-size: 11px; }
 .sp-foot .sp-who:hover { background: var(--hover); color: var(--text2); }
 
+.spot .reader-mic { margin: 0 -4px 0 0; }
+.spot .reader-mic svg.i { width: 17px; height: 17px; }
+.spot .reader-mic.on, .m-asks .reader-mic.on { background: linear-gradient(135deg, #7657e8, #4a7ff0); color: #fff; }
+.spot .reader-mic.on::before, .m-asks .reader-mic.on::before { background: #7657e8; }
+.spot.hears .sp-aura { opacity: .5; }
+.spot.hears .palette > .sp-rim { opacity: .75; }
+.spot .it .t b { font-weight: 620; }
+.sp-foot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
 /* A chat, there and on a phone. */
 .sp-chat { max-height: min(56vh, 560px); overflow-y: auto; padding: 16px 20px 18px; border-top: 1px solid var(--sep); font-size: 13.5px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
 .sp-turn + .sp-turn { margin-top: 20px; }

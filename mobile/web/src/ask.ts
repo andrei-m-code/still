@@ -2,11 +2,12 @@
 // desktop's Spotlight (ui/src/ask.ts, does.ts), but for those that lay out a window. One's own computer answers.
 
 import { models } from '../../../ui/src/actions'
-import { ASK_EFFORT, ASK_MODEL, ask, askHost, askHosts, asks, cancel, chatById, chats, dropChat, isAsking, lastChat, onAsk, seen, teachTools, waits } from '../../../ui/src/ask'
+import { ASK_EFFORT, ASK_MODEL, answers, ask, askHost, askHosts, asks, cancel, chatById, chats, dropChat, isAsking, lastChat, onAsk, seen, teachTools, waits } from '../../../ui/src/ask'
 import { chatView } from '../../../ui/src/askview'
 import { projectIn, sessionsIn } from '../../../ui/src/does'
 import { type AskChat, isAgent, save, ws } from '../../../ui/src/store'
 import { h, icon, popup, setKids, timeAgo } from '../../../ui/src/ui'
+import { Mic, canListen } from '../../../ui/src/voice'
 import { type Screen, bar, barButton, glyph, push, redraw, screen, top } from './nav'
 import { projectScreen } from './project'
 import { openSession } from './session'
@@ -34,7 +35,8 @@ function askScreen(): Screen {
   const head = h('div'), none = h('div', { class: 'm-scroll m-ask-none' }), said = h('div', { class: 'm-scroll sp-chat' }), drawn = chatView(said, q => put(q))
   const input = h('textarea', { class: 'm-input', rows: '1', placeholder: tr('What should Still do?'), 'aria-label': tr('What should Still do?') }) as HTMLTextAreaElement
   const send = h('button', { class: 'm-send idle' }) as HTMLButtonElement
-  const el = screen(head, none, said, h('footer', { class: 'm-foot' }, h('div', { class: 'm-write' }, input, send)))
+  const mic = new Mic(input, { changed: () => { input.placeholder = mic.on ? tr('Listening…') : tr('What should Still do?'); grow() }, end: () => put(input.value) })
+  const el = screen(head, none, said, h('footer', { class: 'm-foot' }, h('div', { class: 'm-write' }, input, canListen ? mic.el : null, send)))
   el.classList.add('m-asks')
 
   const busy = () => !!chat && isAsking(chat) && !waits(chat)
@@ -49,12 +51,13 @@ function askScreen(): Screen {
   const put = (q: string) => {
     if (!q.trim()) return
     input.value = ''
+    if (answers(chat, q)) { grow(); return }
     chat = ask(q, chat)
     draw()
   }
-  input.addEventListener('input', grow)
+  input.addEventListener('input', () => { mic.hush(); grow() })
   send.addEventListener('pointerdown', e => e.preventDefault()) // the keyboard stays
-  send.addEventListener('click', () => { if (busy() && !input.value.trim()) cancel(chat!); else put(input.value) })
+  send.addEventListener('click', () => { if (mic.on) void mic.finish(); else if (busy() && !input.value.trim()) cancel(chat!); else put(input.value) })
 
   const earlier = () => void popup([
     { label: tr('New Chat'), icon: 'plus', run: () => { chat = undefined; draw() } }, { sep: true },
@@ -74,7 +77,7 @@ function askScreen(): Screen {
     grow()
   }
   let off = () => {}
-  const self: Screen = { el, draw, shown: () => { off(); off = onAsk(() => { if (top() === self) draw() }); draw() }, covered: () => off(), closed: () => off() }
+  const self: Screen = { el, draw, shown: () => { off(); off = onAsk(() => { if (top() === self) draw() }); draw() }, covered: () => { mic.hush(); off() }, closed: () => { mic.hush(); off() } }
   return self
 }
 // What shows on the first screen changes with it.

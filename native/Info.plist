@@ -19,7 +19,7 @@
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSSupportsAutomaticTermination</key><false/>
   <key>NSSupportsSuddenTermination</key><false/>
-  <key>NSMicrophoneUsageDescription</key><string>Still writes down what you say into the message box. The sound never leaves this Mac.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Still writes down what you say, for a message or for Spotlight. The sound never leaves this Mac.</string>
   <key>NSHumanReadableCopyright</key><string>Still · a quiet workspace for terminals and agents</string>
 </dict>
 </plist>

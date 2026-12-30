@@ -221,6 +221,6 @@ teachTools({
     `Pages of Settings: ${settingSections().map(s => s.id).join(', ')}`,
     `# Commands\n${offered().map(id => `${id}: ${commands.find(x => x.id === id)!.label}`).join('\n')}`,
     '# What shows now',
-    !c ? 'Nothing is open.' : `${p ? `Workspace ${p.id}` : `The canvas ${q(c.name)}`}, as ${c.grid ? `tiles (${tiles.join(', ') || 'none'})` : `panes: ${q(show(c.tree))}`}.${v?.t === 's' ? ` Selected: session ${v.sid}.` : v ? ` Selected: the file ${q(v.path)}.` : ''}`,
+    !c ? 'Nothing is open.' : `${p ? `Workspace ${p.id}` : `The canvas ${q(c.name)}`}, as ${c.grid ? `tiles (${tiles.join(', ') || 'none'})` : `panes: ${q(show(c.tree))}`}.${v?.t !== 's' && v ? ` Selected: the file ${q(v.path)}.` : ''}`,
   ].join('\n')
 })

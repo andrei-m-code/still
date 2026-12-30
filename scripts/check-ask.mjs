@@ -41,6 +41,9 @@ modo oscuro
 const ask = `
 how much of my week is left
 switch all sessions to opus
+say to this session that the tests pass
+tell this session to run the tests
+скажи этой сессии запустить тесты
 commit and push still
 что сейчас работает?
 who is waiting for me

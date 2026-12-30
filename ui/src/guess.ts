@@ -10,14 +10,14 @@ const QUESTION = new Set(('what whats which who whos whose when where why how is
   'que cual cuales quien quienes cuando donde cuanto cuanta cuantos cuantas como esta estan hay puedes puede ' +
   'quel quelle quels quelles qui quand ou combien comment pourquoi est-ce peux-tu pouvez-vous peut-on ' +
   'что какой какая какие каков кто когда где сколько как почему зачем есть ли можно можешь можете').split(' '))
-const DO = new Set(('switch change set turn make put move arrange rearrange tile split send ask message rename mute unmute stop start restart resume archive remove delete close kill invite pause unpause share unshare disconnect kick enable disable summarize write create add bring let please use give increase decrease ' +
-  'cambia cambiar pon poner mueve mover ordena organiza envia enviar manda dile pide renombra silencia deten para inicia reanuda archiva quita elimina cierra invita pausa comparte desconecta activa desactiva resume escribe crea anade usa haz por ' +
-  'change changer mets mettre deplace range organise envoie envoyer dis demande renomme arrete lance relance reprends archive retire supprime ferme invite partage deconnecte active desactive resume ecris cree ajoute utilise fais passe ' +
-  'переключи переключить поменяй измени смени поставь сделай передвинь расставь размести отправь пошли скажи спроси попроси переименуй заглуши останови запусти перезапусти возобнови архивируй убери удали закрой пригласи приостанови поделись отключи включи выключи напиши создай добавь используй дай пожалуйста').split(' '))
+const DO = new Set(('switch change set turn make put move arrange rearrange tile split send say reply answer ask message rename mute unmute stop start restart resume archive remove delete close kill invite pause unpause share unshare disconnect kick enable disable summarize write create add bring let please use give increase decrease ' +
+  'cambia cambiar pon poner mueve mover ordena organiza envia enviar manda dile di responde pide renombra silencia deten para inicia reanuda archiva quita elimina cierra invita pausa comparte desconecta activa desactiva resume escribe crea anade usa haz por ' +
+  'change changer mets mettre deplace range organise envoie envoyer dis reponds demande renomme arrete lance relance reprends archive retire supprime ferme invite partage deconnecte active desactive resume ecris cree ajoute utilise fais passe ' +
+  'переключи переключить поменяй измени смени поставь сделай передвинь расставь размести отправь пошли скажи ответь передай спроси попроси переименуй заглуши останови запусти перезапусти возобнови архивируй убери удали закрой пригласи приостанови поделись отключи включи выключи напиши создай добавь используй дай пожалуйста').split(' '))
 const WEAK = new Set(('open show find go list new run commit push pull fetch review check ' +
   'abre abrir muestra busca ve lista nuevo ejecuta revisa ' + 'ouvre ouvrir montre affiche cherche va liste nouveau execute verifie ' +
   'открой покажи найди перейди список новый закоммить запушь проверь').split(' '))
-const ZH = /^(请|帮我|把|将|给|让|切换|更改|修改|设置|打开|关闭|停止|启动|恢复|发送|告诉|重命名|静音|归档|移除|删除|邀请|暂停|共享|提交|推送|拉取|排列|移动|放|显示|哪|什么|谁|为什么|怎么|如何|多少|几|有没有|是否|能不能|可以)/
+const ZH = /^(请|帮我|把|将|给|让|切换|更改|修改|设置|打开|关闭|停止|启动|恢复|发送|告诉|对|跟|说|回复|重命名|静音|归档|移除|删除|邀请|暂停|共享|提交|推送|拉取|排列|移动|放|显示|哪|什么|谁|为什么|怎么|如何|多少|几|有没有|是否|能不能|可以)/
 
 const plain = (s: string): string => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC').replace(/[’']/g, '')
 

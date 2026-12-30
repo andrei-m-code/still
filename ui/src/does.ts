@@ -11,6 +11,7 @@ import { boot, mobile, rpc } from './bridge'
 import { readStatus, uncommitted } from './changes'
 import { type CloudComputer, cloudHere, cloudNow, cloudShared, followCloud, hereName, isOnline, pauseProject, renameComputer, renameHere, shareHere, shareThis, sharedOn, through, typist, whereabouts } from './connect'
 import { locale } from './lang'
+import { currentView } from './layout'
 import { readMenu } from './menu'
 import { type Kind, type Project, type Root, type Session, type Usage, agentName, canRun, cv, devices, invalidate, isAgent, isIdle, isLive, isWorking, lastRun, mine, person, proj, rt, runningTasks, save, sess, touched, visibleProjects, ws } from './store'
 import { terms } from './term'
@@ -23,6 +24,12 @@ const text = (v: unknown, most = 4000): string => (typeof v === 'string' ? v.tri
 const sleep = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
 
 // ------------------------------------------------------------ what is there
+
+/** The session in front, which “this session” means. */
+export function current(): Session | undefined {
+  const c = cv(), v = c && currentView(c)
+  return v?.t === 's' ? sess(v.sid) : undefined
+}
 
 const stateOf = (s: Session): string => {
   const r = rt(s.id)
@@ -72,8 +79,8 @@ describeBy(async () => {
     out.push(`- session ${s.id}: ${q(s.name)}, ${isAgent(s.kind) ? agentName(s.kind) : s.kind}, workspace ${p?.id}, ${stateOf(s)}${agent}${tasks ? `, ${tasks} background tasks` : ''}${s.muted ? ', muted' : ''}${mine(s) ? '' : `, started by ${q(person(s.host, s.owner))}`}${live.includes(s) ? '' : `, last used ${timeAgo(usedAt(s))}`}`)
   }
   if (rest.length > 80) out.push(`(${rest.length - 80} older ones that don’t run are left out)`)
-  const f = here?.project && (here.grid ? here.gridFocus : undefined)
-  if (f && sess(f)) out.push(`Selected: session ${f}`)
+  const f = current()
+  if (f) out.push(`The current session is ${f.id}, ${q(f.name)}: it is the one in front of the person, and what “this session”, “here”, “it” or “say …” with nobody named means.`)
   const all = [limits('Claude', ws.usage), limits('Codex', ws.codexUsage), limits('Antigravity, Google’s models', ws.agyUsage?.gemini), limits('Antigravity, other models', ws.agyUsage?.other)].filter(Boolean)
   out.push('## Usage limits', ...(all.length ? all : ['Not known.']))
   out.push('## Models (id: name; efforts)')

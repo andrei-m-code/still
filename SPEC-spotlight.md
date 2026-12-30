@@ -44,6 +44,15 @@ So a wrong guess costs one arrow key and never hides the other mode. Return does
 **After Return on a question** the panel becomes a chat: the question, what Still is doing, its answer. The field stays
 where it is, for the next one. Esc goes back to the search, and once more closes. Closing doesn't stop what runs.
 
+**Speaking.** The microphone in the field is the conversation's: hold it and let go, or click to start and click again. The
+words show as they are said, and at the end what is selected is done, as by Return. Something said is a question unless it
+is a name. Esc brings back what stood there. A card that waits takes a spoken or typed *yes* or *no*. It shows where Still
+can listen: on macOS 26 or newer, and in a browser that has speech recognition.
+
+**To the session in front.** A row *Say to “…”* under *Ask* (⌘↩, Ctrl+↩ on Windows and Linux) sends the words to the agent
+in front as they are, with no model in between; one that is stopped is resumed first. *Tell this session to…* means the
+same one. Words that can't get there come back into the field, with why.
+
 ## Search or question
 
 Decided on every key, on the device, by rules (`guess` in `guess.ts`): asking a model would be slow, and would send off
