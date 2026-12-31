@@ -6,8 +6,8 @@
 //   - it is the app their person's other devices ask to start, resume and remove them (`askedFor` there): it says
 //     `app.here` to this computer's server, through Still Cloud as any device of the account, and answers.
 //
-// It doesn't follow what an agent does, so it tells a running one nothing: a new name or model for it waits for a
-// window, or for the agent to stop. Nor does it learn a conversation id that an agent picks by itself.
+// It doesn't follow what an agent does, so it tells a running one nothing: a new model for it waits for a window, or
+// for the agent to stop. A new name is taken at once, and the agent hears of it later (`untold`). Nor does it learn a conversation id that an agent picks by itself.
 //
 // It touches the workspace only while it holds the lock of a Still with a window, which reads the file once it has
 // that lock itself: the two never write over each other.
@@ -218,6 +218,9 @@ func (k *absent) start(sid, mode, say string) error {
 	cols, rows := k.size(s)
 	rec := map[string]any{"id": randomID(), "started": nowMillis(), "mode": mode}
 	if l.titled {
+		if text(s["kind"]) == "claude" { // it was started with the name
+			delete(s, "untold")
+		}
 		rec["titled"] = true
 	}
 	if say != "" { // cut off again, it is told again
@@ -373,17 +376,17 @@ func (k *absent) asked(a asking) error {
 	return errors.New("It has no saved conversation to resume. Start a new one.")
 }
 
-// set gives a session another name, command, model or effort. A running agent would have to be told, or started
+// set gives a session another name, command, model or effort. For a new model a running agent would have to be started
 // again once it rests, which takes the page.
 func (k *absent) set(s map[string]any, a asking) error {
 	kind, changed := text(s["kind"]), false
 	agentRuns := isAgent(kind) && k.live(s)
 	if a.Name != nil {
 		if name := strings.Join(strings.Fields(*a.Name), " "); name != "" && name != text(s["name"]) {
-			if agentRuns && flag(lastRun(s)["titled"], false) {
-				return errNoWindow
-			}
 			s["name"], s["named"], changed = name, true, true
+			if isAgent(kind) && lastRun(s) != nil {
+				s["untold"] = true // the page tells it, as soon as a window follows it
+			}
 		}
 	}
 	if a.Command != nil && *a.Command != "" && kind == "process" && *a.Command != text(s["command"]) {

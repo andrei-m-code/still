@@ -262,15 +262,15 @@ func TestAsksAnsweredWithNoWindow(t *testing.T) {
 	if err := n.ask(asking{Session: "claude000001", Do: "resume"}); err != nil || n.runsOf("claude000001") != 2 {
 		t.Errorf("asked for one that runs: %v, %d runs", err, n.runsOf("claude000001"))
 	}
-	// While it runs it can't be told a new name or model: that waits for a window.
-	for what, a := range map[string]asking{"name": {Name: &name}, "model": {Model: &model}} {
-		a.Session, a.Do = "claude000001", "set"
-		if err := n.ask(a); err != errNoWindow {
-			t.Errorf("a new %s for a running agent: %v", what, err)
-		}
+	// While it runs a new model waits for a window. A new name doesn't: the page tells the agent when there is one.
+	if err := n.ask(asking{Session: "claude000001", Do: "set", Model: &model}); err != errNoWindow {
+		t.Errorf("a new model for a running agent: %v", err)
 	}
-	if s := n.session("claude000001"); s["name"] != "Fix" || s["model"] != nil {
-		t.Errorf("it was changed all the same: %v", s)
+	if err := n.ask(asking{Session: "claude000001", Do: "set", Name: &name}); err != nil {
+		t.Errorf("a new name for a running agent: %v", err)
+	}
+	if s := n.session("claude000001"); s["name"] != "Mend it" || s["named"] != true || s["untold"] != true || s["model"] != nil {
+		t.Errorf("it is saved as %v", s)
 	}
 
 	// With no conversation saved there is nothing to resume, but it can start.

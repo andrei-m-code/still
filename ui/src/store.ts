@@ -56,6 +56,8 @@ export interface Session {
   id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number
   command?: string; claudeId?: string; claudeIds?: string[]; bg?: string; runs: RunRec[]
   pinned?: boolean; named?: boolean
+  /** Its agent hasn't been told the name chosen here, and goes by the one before. */
+  untold?: boolean
   /** The model and effort chosen for this session. Unset follows Settings. */
   model?: string; effort?: string
   /** A color theme of its own. Unset follows the app's. */

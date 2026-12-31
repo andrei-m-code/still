@@ -988,7 +988,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
     argv = [...cmd, ...CODEX_CFG, ...askArgs(env?.codexOpen, extra), ...launchArgs(s, extra), ...extra]
     titled = true
     // Codex names a thread itself, after the first prompt. A name chosen here goes to it with /rename.
-    r.pendingName = mode !== 'resume' && s.named ? s.name : undefined
+    r.pendingName = s.untold || (mode !== 'resume' && s.named) ? s.name : undefined
   } else if (s.kind === 'agy') {
     const extra = splitArgs(ws.settings.agyArgs)
     const set = agyLaunch(s, s.host ? null : await agyStatusLine(), env)
@@ -996,7 +996,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
     vars = set.vars
     titled = true
     // It names a conversation itself, after the first prompt. A name chosen here goes to it with /rename.
-    r.pendingName = mode !== 'resume' && s.named ? s.name : undefined
+    r.pendingName = s.untold || (mode !== 'resume' && s.named) ? s.name : undefined
   } else {
     const claude = env?.claude || 'claude'
     const hooks = claudeSettings(s, env?.claudeTheme, usageOn('claude') && !s.host ? await ownStatusLine(s.cwd) : null, s.host ? env?.worker : undefined)
@@ -1019,6 +1019,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   const hadRuns = s.runs.length > 0
   const { cols, rows } = t.size()
   const ctheme = s.kind !== 'claude' || mode === 'bg' || mode === 'install' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme, s) : env?.claudeTheme ?? undefined
+  if (s.kind === 'claude' && titled) delete s.untold
   const rec: RunRec = { id: uid(), started: Date.now(), mode, titled: titled || undefined, dark: ctheme ? ctheme.startsWith('dark') : undefined, busy: say ? 'working' : undefined }
   s.runs.push(rec)
   if (mode === 'install') installs.add(rec.id)
@@ -1302,7 +1303,9 @@ export function rename(sid: string, name: string): void {
   invalidate('sidebar', 'headers', 'toolbar')
   // A running agent learns the new name with /rename, typed when it's idle with an empty prompt.
   const rec = lastRun(s)
-  if (isAgent(s.kind) && rec?.titled && !rec.ended) { rt(sid).pendingName = name; tellClaudeName(sid) }
+  if (!isAgent(s.kind) || !rec) return
+  if (!s.host) { s.untold = true; save() }
+  if (rec.titled && !rec.ended) { rt(sid).pendingName = name; tellClaudeName(sid) }
 }
 
 /** Gives a process another command, for its next start. */
@@ -1319,6 +1322,8 @@ function tellClaudeName(sid: string): void {
   const name = r.pendingName
   if (!name || !t || !r.idle || (r.attn && !r.attn.acked) || !promptEmpty(t)) return
   r.pendingName = undefined
+  const s = sess(sid)
+  if (s?.untold) { delete s.untold; save() }
   t.term.input('/rename ' + name.replace(/\p{Cc}+/gu, ' ')) // which would be keys there
   setTimeout(() => t.term.input('\r'), 300)
 }
@@ -1478,6 +1483,7 @@ function codexTitle(s: Session, title: string): void {
   // The prompt may not be drawn yet when Codex first says Ready, and no other title follows.
   if (r.pendingModel) switchModel(sid)
   if (r.pendingName) { if (r.idle) { tellClaudeName(sid); setTimeout(() => tellClaudeName(sid), 1500) } return }
+  if (s.appsOwn && s.named) return // its app says what it is called
   // A long name comes back cut short.
   const cut = /(\.\.\.|…)$/.test(name) && s.name.startsWith(name.replace(/(\.\.\.|…)$/, ''))
   if (name && !UUID.test(name) && !cut && name !== s.name) { s.name = name; s.named = true; save(); invalidate('sidebar', 'headers', 'toolbar') }
@@ -1569,7 +1575,7 @@ function agyRests(sid: string): void {
   if (r.pendingName) { tellClaudeName(sid); setTimeout(() => tellClaudeName(sid), 1500) }
 }
 function agyNamed(s: Session, title: string): void {
-  if (!title || rt(s.id).pendingName || title === s.name) return
+  if (!title || rt(s.id).pendingName || title === s.name || (s.appsOwn && s.named)) return
   s.name = title
   s.named = true
   save()
@@ -2401,6 +2407,7 @@ export function follow(sid: string): void {
   if (isLive(sid) && ((r.state === 'starting' && !s.appsOwn) || (t.run === rec.id && t.live))) return
   r.state = 'starting'
   if (r.setup === 'missing') { r.setup = undefined; t.front?.paint() } // it is there now: someone started it
+  if (s.untold && rec.titled) r.pendingName = s.name // or its title would bring the old name back
   const after = t.after(rec.id)
   t.attach(rec.id, false)
   rpc('run.attach', { id: rec.id, host: s.host, after }).then(ok => { if (!ok) native.closed(rec.id) }, () => native.closed(rec.id, s.host ? 'offline' : undefined))
