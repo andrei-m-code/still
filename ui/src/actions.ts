@@ -109,10 +109,14 @@ function claudeTheme(userTheme: string | null | undefined, s: Session): string {
   return (themeDark(id) ? 'dark' : 'light') + (themeById(id) ? variant || '-ansi' : variant)
 }
 
+/** Whether a session's agent may ask Still for a secret or to run a connector (`still-session` is on its PATH then). */
+const asksStill = (s: Session): boolean => !s.host && !!proj(s.project)?.connector
+
 function claudeSettings(s: Session, userTheme: string | null | undefined, own: StatusLine | null, worker = boot.worker): string[] {
   const cfg: Record<string, unknown> = {}
   if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme, s)
   if (ws.settings.claudeHooks) cfg.hooks = claudeHooks(worker)
+  if (asksStill(s)) cfg.permissions = { allow: ['Bash(still-session secret:*)'] } // it only opens a window
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
   // Not on a server: the account there is the server's, and its limits aren't this sidebar's to show.
   if (usageOn('claude') && !s.host) {
@@ -818,7 +822,7 @@ function defaultName(kind: Kind, p: Project): string {
   return `${base} ${n}`
 }
 
-export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean }
+export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean; /** What its agent is told as it starts. */ first?: string }
 
 /** Set by the sidebar: shows an inline name field for a session. False means it was cancelled. */
 let askName: ((sid: string) => Promise<boolean>) | null = null
@@ -877,6 +881,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
       return
     }
   }
+  rt(s.id).first = o.first
   await start(s.id, 'new')
   if (!o.quiet) afterRender(() => terms.get(s.id)?.focus())
   return s.id
@@ -1013,8 +1018,9 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
     }
   }
   // Resumed with something to say: the agent takes it as its next prompt.
-  const say = mode === 'resume' && s.claudeId ? r.say : undefined
+  const say = mode === 'resume' && s.claudeId ? r.say : mode === 'new' && isAgent(s.kind) ? r.first : undefined
   r.say = undefined
+  if (mode !== 'install') r.first = undefined
   if (say) argv.push(s.kind === 'agy' ? '--prompt-interactive' : '--', say)
   const hadRuns = s.runs.length > 0
   const { cols, rows } = t.size()
@@ -1048,7 +1054,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   }
   try {
     if (s.host && !env) throw new Error(tr('Not connected to {name}.', { name: ws.hosts?.[s.host]?.name || tr('Server') }))
-    const res = await rpc<{ pid: number; child: number }>('run.spawn', { id: rec.id, cwd: s.cwd, argv, cols, rows, env: envKind, extra: { STILL_SESSION: sid, ...vars }, ...(s.host ? { host: s.host, session: sid } : {}) })
+    const res = await rpc<{ pid: number; child: number }>('run.spawn', { id: rec.id, cwd: s.cwd, argv, cols, rows, env: envKind, extra: { STILL_SESSION: sid, ...vars }, asks: asksStill(s) || undefined, ...(s.host ? { host: s.host, session: sid } : {}) })
     rec.child = res.child
     t.attach(rec.id, true)
     t.onSynced = undefined
@@ -2011,7 +2017,7 @@ async function checkBackgrounded(sid: string): Promise<void> {
   await start(sid, 'bg')
 }
 
-function raise(sid: string, kind: 'input' | 'question', msg: string, at?: number, from?: { use?: string; by?: string }): void {
+export function raise(sid: string, kind: 'input' | 'question', msg: string, at?: number, from?: { use?: string; by?: string }): void {
   const r = rt(sid)
   if (r.attn && !r.attn.acked && r.attn.kind === kind) { r.attn.msg = msg; return }
   r.attn = { kind, since: at || Date.now(), msg, ...from }
@@ -2020,6 +2026,10 @@ function raise(sid: string, kind: 'input' | 'question', msg: string, at?: number
     rpc('notify', { title: `${s.name} · ${proj(s.project)?.name ?? ''}`, body: msg, sid }).catch(() => {})
   }
 }
+
+/** Set by connectors.ts: what a command inside a session asks of Still (`Ask`), or that it waits no more (`AskGone`). */
+let asked: ((sid: string, run: string, ev: any) => void) | null = null
+export function onAsked(fn: (sid: string, run: string, ev: any) => void): void { asked = fn }
 
 const lastEv = new Map<string, string>()
 /** What a session's row and title bar show of its state: a redraw is due only when this changes. */
@@ -2296,7 +2306,10 @@ native.d = (id, data) => { const sid = runToSid.get(id); if (sid) terms.get(sid)
 native.ev = (id, json) => {
   const sid = runToSid.get(id)
   if (!sid) return
-  try { onEvent(sid, JSON.parse(json)) } catch { /* malformed event */ }
+  let ev: any
+  try { ev = JSON.parse(json) } catch { return }
+  if (ev?.event === 'Ask' || ev?.event === 'AskGone') { if (!sess(sid)?.host) asked?.(sid, id, ev); return }
+  try { onEvent(sid, ev) } catch { /* malformed event */ }
 }
 native.exit = (id, s) => {
   const sid = runToSid.get(id)

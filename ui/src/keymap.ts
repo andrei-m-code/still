@@ -31,6 +31,7 @@ const EVERY: Named[] = [
   { id: 'newCodex', label: 'New Codex', key: 'Cmd+Shift+X', win: 'Ctrl+Shift+X', group: 'Sessions' },
   { id: 'newAgy', label: 'New Antigravity', key: 'Cmd+Shift+A', win: 'Ctrl+Shift+A', group: 'Sessions' },
   { id: 'addProcess', label: 'Add Process', group: 'Sessions' },
+  { id: 'newConnector', label: 'New Connector', group: 'Sessions' },
   { id: 'openFolder', label: 'Open Workspace', key: 'Cmd+O', win: 'Ctrl+Shift+O', group: 'Sessions' },
   { id: 'hidePane', label: 'Hide Pane', key: 'Cmd+W', win: 'Ctrl+Shift+W', group: 'Canvas' },
   { id: 'reopenHidden', label: 'Reopen Hidden Pane', key: 'Cmd+Shift+H', win: 'Ctrl+Shift+H', group: 'Canvas' },
@@ -66,7 +67,7 @@ const EVERY: Named[] = [
 const ALL = EVERY.filter(c => TALK || c.id !== 'toggleTalk')
 
 /** What there is nothing to do for in a browser, which has no computer of its own behind it. */
-const NOT_IN_A_BROWSER = ['toggleAwake', 'exportProjects', 'importProjects', 'openInEditor']
+const NOT_IN_A_BROWSER = ['toggleAwake', 'exportProjects', 'importProjects', 'openInEditor', 'newConnector']
 const all: Named[] = !boot.web ? ALL
   : ALL.filter(c => !NOT_IN_A_BROWSER.includes(c.id))
 /** Named in the language of the moment, whenever they are read. */

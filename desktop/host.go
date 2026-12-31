@@ -115,6 +115,7 @@ type spawnArgs struct {
 	Cols  int               `json:"cols"`
 	Rows  int               `json:"rows"`
 	Extra map[string]string `json:"extra"`
+	Asks  bool              `json:"asks"` // its agent may ask Still for something, by the name of the worker
 }
 
 func (h *host) spawn(a spawnArgs) (runs.Started, error) {
@@ -137,7 +138,15 @@ func (h *host) spawn(a spawnArgs) (runs.Started, error) {
 	for k, v := range a.Extra {
 		extra[k] = v
 	}
-	return h.runs.Spawn(a.ID, native(a.Cwd), argv, a.Cols, a.Rows, h.env.For(false, extra))
+	env := h.env.For(false, extra)
+	if a.Asks {
+		for i, kv := range env {
+			if k, v, _ := strings.Cut(kv, "="); strings.EqualFold(k, "PATH") {
+				env[i] = k + "=" + v + string(os.PathListSeparator) + filepath.Dir(h.worker)
+			}
+		}
+	}
+	return h.runs.Spawn(a.ID, native(a.Cwd), argv, a.Cols, a.Rows, env)
 }
 
 func (h *host) workspace() string { return filepath.Join(h.data, "workspace.json") }

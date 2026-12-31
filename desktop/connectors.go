@@ -1,0 +1,236 @@
+// The connectors on this computer, as native/Connectors.swift keeps and runs them, which says how their folders lie: a
+// change to one goes into both.
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/andrei-m-code/still/shared/proc"
+	"github.com/andrei-m-code/still/shared/runs"
+)
+
+const connectorMost = 2 << 20
+
+var (
+	connectorLimit = 90 * time.Second // less than who asked waits for (ASK_WAIT in worker.c)
+	plainName      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	secretName     = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
+	keepingSecrets sync.Mutex
+	errBad         = errors.New("Bad request")
+)
+
+type connectorArgs struct {
+	ID      string            `json:"id"`
+	Account string            `json:"account"`
+	Note    string            `json:"note"`
+	Set     map[string]string `json:"set"`
+	Args    []string          `json:"args"`
+}
+
+type secret struct{ name, value string }
+
+func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
+	if !strings.HasPrefix(m, "connector.") {
+		return nil, false, nil
+	}
+	a := arg[connectorArgs](raw)
+	a.Account = cmp.Or(a.Account, "me")
+	if m == "connector.list" {
+		return h.connectors(), true, nil
+	}
+	if !plainName.MatchString(a.ID) || !plainName.MatchString(a.Account) {
+		return nil, true, errBad
+	}
+	var v any = true
+	var err error
+	switch m {
+	case "connector.make":
+		dir := h.connectorDir("connectors", a.ID)
+		if err = os.MkdirAll(dir, 0o700); err == nil {
+			err = os.WriteFile(filepath.Join(dir, "CONNECTOR.md"), []byte(a.Note), 0o600)
+		}
+		v = map[string]string{"path": web(dir)}
+	case "connector.keep":
+		err = h.keepSecrets(a.ID, a.Account, a.Set)
+	case "connector.use":
+		v, err = h.useConnector(a.ID, a.Account, a.Args)
+	case "connector.remove":
+		err = errors.Join(os.RemoveAll(h.connectorDir("accounts", a.ID)), os.RemoveAll(h.connectorDir("connectors", a.ID)))
+	default:
+		return nil, false, nil
+	}
+	return v, true, err
+}
+
+func (h *host) connectorDir(parts ...string) string {
+	return filepath.Join(append([]string{h.data, "automations"}, parts...)...)
+}
+
+// connectorProgram is a connector's program, if it is there and can be run.
+func (h *host) connectorProgram(id string) string {
+	base := filepath.Join(h.connectorDir("connectors", id), id)
+	if runtime.GOOS != "windows" {
+		if runs.Executable(base) {
+			return base
+		}
+		return ""
+	}
+	for _, end := range []string{".exe", ".cmd", ".bat"} {
+		if st, err := os.Stat(base + end); err == nil && !st.IsDir() {
+			return base + end
+		}
+	}
+	return ""
+}
+
+func (h *host) connectors() []map[string]any {
+	out := []map[string]any{}
+	all, _ := os.ReadDir(h.connectorDir("connectors"))
+	for _, e := range all {
+		id := e.Name()
+		if !plainName.MatchString(id) {
+			continue
+		}
+		dir, has := h.connectorDir("connectors", id), map[string][]string{}
+		accounts, _ := os.ReadDir(h.connectorDir("accounts", id))
+		for _, a := range accounts {
+			if !plainName.MatchString(a.Name()) {
+				continue
+			}
+			names := []string{}
+			for _, s := range h.secrets(id, a.Name()) {
+				names = append(names, s.name)
+			}
+			has[a.Name()] = names
+		}
+		var about any
+		if raw, err := os.ReadFile(filepath.Join(dir, "connector.json")); err == nil && len(raw) <= 256<<10 {
+			about = string(raw)
+		}
+		out = append(out, map[string]any{"id": id, "path": web(dir), "about": about, "has": has, "runs": h.connectorProgram(id) != ""})
+	}
+	return out
+}
+
+func (h *host) secrets(id, account string) []secret {
+	raw, _ := os.ReadFile(filepath.Join(h.connectorDir("accounts", id, account), "secrets.env"))
+	out := []secret{}
+	for _, l := range strings.Split(string(raw), "\n") {
+		if k, v, ok := strings.Cut(l, "="); ok {
+			out = append(out, secret{k, v})
+		}
+	}
+	return out
+}
+
+func (h *host) keepSecrets(id, account string, set map[string]string) error {
+	for k, v := range set {
+		if !secretName.MatchString(k) || v == "" || strings.ContainsAny(v, "\r\n\x00") {
+			return errBad
+		}
+	}
+	keepingSecrets.Lock()
+	defer keepingSecrets.Unlock()
+	dir := h.connectorDir("accounts", id, account)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	var b bytes.Buffer
+	for _, s := range h.secrets(id, account) {
+		if _, again := set[s.name]; !again {
+			fmt.Fprintf(&b, "%s=%s\n", s.name, s.value)
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(set)) {
+		fmt.Fprintf(&b, "%s=%s\n", k, set[k])
+	}
+	next := filepath.Join(dir, "secrets.new")
+	os.Remove(next) // for this user alone from its first byte on
+	if err := os.WriteFile(next, b.Bytes(), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(next, filepath.Join(dir, "secrets.env"))
+}
+
+// capped keeps the first of what a program prints, and lets it print on.
+type capped struct {
+	bytes.Buffer
+	most int
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := c.most - c.Len(); room > 0 {
+		c.Buffer.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}
+
+func (h *host) useConnector(id, account string, args []string) (any, error) {
+	exe, auth := h.connectorProgram(id), filepath.Join(h.connectorDir("accounts", id, account), "auth")
+	if exe == "" {
+		return nil, fmt.Errorf("There is no program %s to run in the connector’s folder.", id)
+	}
+	if err := os.MkdirAll(auth, 0o700); err != nil {
+		return nil, err
+	}
+	has := h.secrets(id, account)
+	extra := map[string]string{"STILL_ACCOUNT": account, "STILL_AUTH": auth}
+	for _, s := range has {
+		extra[s.name] = s.value
+	}
+	ctx, done := context.WithTimeout(context.Background(), connectorLimit)
+	defer done()
+	c := exec.CommandContext(ctx, exe, args...)
+	c.Dir, c.Env, c.WaitDelay = filepath.Dir(exe), h.env.For(false, extra), 2*time.Second
+	proc.NoWindow(c)
+	out, errs := &capped{most: connectorMost}, &capped{most: 64 << 10}
+	c.Stdout, c.Stderr = out, errs
+	err, code := c.Run(), 0
+	if err != nil {
+		if code = 126; c.ProcessState != nil && c.ProcessState.ExitCode() > 0 {
+			code = c.ProcessState.ExitCode()
+		} else if c.ProcessState == nil {
+			fmt.Fprintln(errs, err)
+		}
+	}
+	// A secret that it prints is taken out: that keeps one from an agent's record by accident.
+	slices.SortFunc(has, func(a, b secret) int { return len(b.value) - len(a.value) })
+	clean := func(s string) string {
+		for _, x := range has {
+			if len(x.value) >= 6 {
+				s = strings.ReplaceAll(s, x.value, "•••")
+			}
+		}
+		return strings.ToValidUTF8(s, "\uFFFD")
+	}
+	said := clean(errs.String())
+	if ctx.Err() != nil {
+		code = 124
+		said += fmt.Sprintf("\nStopped after %d seconds.\n", int(connectorLimit.Seconds()))
+	}
+	return map[string]any{"code": code, "out": clean(out.String()), "err": said}, nil
+}
+
+// answered is what a command in a run is told that asked Still for something, as a frame's payload.
+func answered(ask string, code int, out, err string) []byte {
+	b := append([]byte(ask), '\n')
+	b = binary.LittleEndian.AppendUint32(b, uint32(int32(code)))
+	b = binary.LittleEndian.AppendUint32(b, uint32(len(out)))
+	return append(append(b, out...), err...)
+}

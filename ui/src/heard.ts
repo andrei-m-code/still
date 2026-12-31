@@ -212,6 +212,7 @@ export const HEARD: Record<string, Row> = {
   '{n} hrs left': ['quedan {n} h', '{n} h restantes', '还剩 {n} 小时', 'ещё {n} ч'],
   '1 hr left': ['queda 1 h', '1 h restante', '还剩 1 小时', 'ещё 1 ч'],
   '{n} min left': ['quedan {n} min', '{n} min restantes', '还剩 {n} 分钟', 'ещё {n} мин'],
+  'Couldn’t save it on this computer.': ['No se ha podido guardar en este equipo.', 'Impossible de l’enregistrer sur cet ordinateur.', '无法保存在这台电脑上。', 'Не удалось сохранить на этом компьютере.'],
   'just now': ['ahora mismo', 'à l’instant', '刚刚', 'только что'],
   '{n} min ago': ['hace {n} min', 'il y a {n} min', '{n} 分钟前', '{n} мин назад'],
   '1 hour ago': ['hace 1 hora', 'il y a 1 heure', '1 小时前', '1 час назад'],

@@ -24,6 +24,9 @@ export interface Project {
   own?: boolean
   /** A shared one that is kept from everyone but the owner, for now. */
   paused?: boolean
+  /** No workspace but a connector (connectors.ts): the name of its folder, and when it last did what it is for. The
+   *  lists of workspaces leave it out. */
+  connector?: { id: string; ok?: number }
 }
 /** A server this Mac has joined. `id` is its key's pin, `rev` the number of the last change of its state seen here.
  *  Switched `off` (Settings › Connect), Still holds no connection to it and shows nothing of its projects. */
@@ -105,6 +108,8 @@ export interface Canvas {
 }
 export interface ExplorerState { open: string[]; sel?: string; sub?: string; scroll?: number }
 export interface Settings {
+  /** The agent that builds connectors, once one was chosen. */
+  connectorAgent?: Agent
   /** The language Still speaks. Unset follows the system. */
   language?: Lang
   theme: string; fontSize: number; fontFamily: string; lineHeight: number
@@ -339,7 +344,7 @@ export interface Device { host: string; projects: Project[] }
  *  A server that runs on this computer shows this app's own projects, and a computer reached twice shows once. */
 export function devices(): Device[] {
   const hosts = ws.hosts ?? {}
-  const vis = ws.projects.filter(p => !hidden(p))
+  const vis = ws.projects.filter(p => !p.connector && !hidden(p))
   const where = (p: Project) => (p.shared && !p.own ? p.shared.host : '')
   const ids = new Set([...Object.values(hosts).filter(h => !h.off && !h.self && !reachedTwice(h)).map(h => h.id), ...vis.map(where).filter(Boolean)])
   const name = (id: string) => hosts[id]?.name ?? ''
@@ -348,7 +353,7 @@ export function devices(): Device[] {
   return boot.web && !here.length ? there : [{ host: '', projects: here }, ...there]
 }
 /** The projects that show, in the list's order: this Mac's, then those of each server that is on. */
-export const visibleProjects = (): Project[] => (ws.hosts ? devices().flatMap(d => d.projects) : ws.projects)
+export const visibleProjects = (): Project[] => (ws.hosts ? devices().flatMap(d => d.projects) : ws.projects.filter(p => !p.connector))
 /** The canvas to show when the one in front goes away. */
 export const fallbackCanvas = (): string | null => visibleProjects()[0]?.canvas ?? Object.values(ws.canvases).find(c => !c.project)?.id ?? null
 /** The servers that answer right now. */
@@ -394,6 +399,8 @@ export interface Rt {
   state: RunState; agent: AgentState; attn?: Attn; unseen?: boolean; stopAt?: number; note?: string
   /** What to tell the agent as its conversation resumes, after closing Still cut it off. */
   say?: string
+  /** What to tell a new agent as it starts for the first time. */
+  first?: string
   /** A rename made in Still that the agent hasn't been told about yet. */
   pendingName?: string; idle?: boolean
   /** A model or effort chosen in Still for a running agent: it waits for the agent to be idle, then restarts it. */

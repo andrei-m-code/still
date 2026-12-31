@@ -13,6 +13,7 @@ import { bubble, ownFace, placed, sessionFaces, stack, whose } from './faces'
 import { type DragSide, dragFrom, sessionButton } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
+import { connectorMenu, connectors, lookAgain, newConnector, openConnector, standsAs } from './connectors'
 import { narrowActivity } from './activity'
 import { cardOpen, cloudLine, compIcon, renderCloud, showComputer, standing } from './cloudpanel'
 import { invites, peopleOf } from './computers'
@@ -964,6 +965,38 @@ function moveSessions(): void {
   folding = false
 }
 
+/** The connectors, under the workspaces: each is its conversation, with how it stands. */
+function connectorRows(sel: string | undefined): HTMLElement[] {
+  const all = connectors()
+  if (!all.length) return []
+  lookAgain()
+  const key = '#connectors', open = !ws.sidebar.folded?.includes(key)
+  const head = h('div', { class: 'row proj conn-head' + (open ? ' open' : ''), 'data-p': key, onclick: () => {
+    const was = ws.sidebar.folded ?? []
+    ws.sidebar.folded = open ? [...was, key] : was.filter(x => x !== key)
+    save()
+    fold()
+  } },
+    h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')), icon('plug'), h('span', { class: 'name' }, tr('Connectors')),
+    h('span', { class: 'acts' }, ibtn('plus', tr('New Connector'), () => newConnector())))
+  if (!open) return [head]
+  const kids = h('div', { class: 'kids' })
+  for (const c of all) {
+    const sid = c.project.sessions.at(-1), s = sid ? sess(sid) : undefined, how = standsAs(c)
+    const st = s && (isLive(s.id) || rt(s.id).attn) ? statusText(s) : null
+    const says = how === 'ready' ? tr('Connected') : how === 'locked' ? tr('Needs a password') : tr('Not finished')
+    const row = h('div', { class: 'row sess conn' + (sid && sid === sel ? ' sel' : ''), role: 'option', 'data-sid': sid ?? c.id, 'aria-selected': String(!!sid && sid === sel),
+      title: [`${c.project.name} · ${says}`, ...Object.values(c.about?.can ?? {})].join('\n') },
+      h('span', { class: 'conn-icon' }, c.about?.icon || icon('plug')), h('span', { class: 'name' }, c.project.name),
+      h('span', { class: 'meta' }, st ?? (how === 'ready' ? null : h('span', { class: 'st dead' }, says))))
+    const now = () => connectors().find(x => x.id === c.id) ?? c // a row that looks the same is kept
+    row.addEventListener('click', () => { const x = now(), at = x.project.sessions.at(-1); if (at && sess(at)) takeRow(at); else void openConnector(x) })
+    row.addEventListener('contextmenu', e => { e.preventDefault(); void popup(connectorMenu(now()), e.clientX, e.clientY) })
+    kids.append(row)
+  }
+  return [head, kids]
+}
+
 function renderSessions(): void {
   if (ws.sidebar.mode !== 'sessions' || !sessionsEl || editing?.isConnected) return
   const sel = selectedSid()
@@ -1068,6 +1101,7 @@ function renderSessions(): void {
     out.push(kids)
    }
   }
+  out.push(...connectorRows(sel))
 
   const scroll = bodyEl.scrollTop
   setKids(sessionsEl, out, n => n.classList.contains('kids'))

@@ -66,6 +66,11 @@ func usageShown(set map[string]any, who string) bool {
 	return !off("usage."+who+".session") || !off("usage."+who+".week")
 }
 
+// asksStill says whether a session's agent may ask Still for a secret or to run a connector: it builds one.
+func asksStill(ws, s map[string]any) bool {
+	return slices.ContainsFunc(objects(ws["projects"]), func(p map[string]any) bool { return p["id"] == s["project"] && object(p["connector"]) != nil })
+}
+
 // chosen is a session's own model or effort, or the one set for its agent in Settings. Empty leaves it to the agent.
 func chosen(set, s map[string]any, what string) string {
 	if v, ok := s[strings.ToLower(what)].(string); ok {
@@ -336,6 +341,9 @@ func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 		}
 		if flag(set["claudeHooks"], true) {
 			cfg["hooks"] = claudeHooks(worker)
+		}
+		if asksStill(ws, s) {
+			cfg["permissions"] = map[string]any{"allow": []any{"Bash(still-session secret:*)"}}
 		}
 		if usageShown(set, "claude") { // its status line carries the account's limits; the person's own runs under it
 			line := map[string]any{"type": "command", "command": shq(worker) + " statusline"}

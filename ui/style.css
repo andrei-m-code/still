@@ -1312,6 +1312,28 @@ button.talk-ref:hover { background: var(--press); }
 .invite-pick { flex: 1; min-width: 0; padding: 7px 8px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .invite-contact .ibtn { flex: none; margin-right: 3px; }
 .invite-sheet footer { display: flex; flex: none; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--sep); }
+.sheet.conn-new { width: 440px; }
+.conn-body, .secret-body { overflow: auto; padding: 14px 20px 16px; min-height: 0; }
+.conn-body textarea { display: block; width: 100%; margin: 8px 0 0; padding: 7px 9px; border: 0; border-radius: 7px; resize: none; background: var(--seg-bg); outline: 0; line-height: 1.45; }
+.secret-body input { display: block; width: 100%; height: 32px; margin: 5px 0 0; padding: 0 9px; border: 0; border-radius: 7px; background: var(--seg-bg); outline: 0; }
+.conn-body textarea:focus, .secret-body input:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
+.conn-body .foot, .secret-body .foot { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--text2); }
+.secret-body .foot.warn { color: var(--warn); }
+.secret-body .foot.warn:empty { display: none; }
+.sheet.conn-new footer, .sheet.secret footer { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--sep); }
+.sheet.conn-new .btn:disabled, .sheet.secret .btn:disabled { opacity: .45; }
+.conn-by { display: inline-flex; align-items: center; gap: 5px; height: 24px; margin-left: -6px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--text2); }
+.conn-by:hover { background: var(--hover); }
+.conn-by svg { width: 13px; height: 13px; }
+.conn-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; font-size: 13px; line-height: 1; }
+.conn-icon svg { width: 13px; height: 13px; color: var(--text3); }
+.row.proj.conn-head > svg.i-plug { width: 14px; height: 14px; margin-right: 4px; color: var(--accent); }
+.sheet.secret { z-index: 90; width: 400px; max-width: calc(100% - 24px); top: 16vh; }
+.sheet.secret[hidden] { display: none; }
+.sheet.secret header { gap: 8px; padding-right: 20px; }
+.secret-why { margin: 0 0 12px; line-height: 1.5; white-space: pre-wrap; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+.secret-why a { color: var(--accent); }
+.secret-body label { display: block; margin-top: 10px; font-size: 12px; font-weight: 500; color: var(--text2); }
 .sheet.about { width: 340px; top: 14vh; padding: 38px 20px 16px; background: radial-gradient(130% 62% at 50% 0, color-mix(in srgb, var(--accent) 11%, var(--bg-raised)), var(--bg-raised)); }
 .sheet.about:focus { outline: none; }
 .about > .ibtn { position: absolute; top: 10px; right: 10px; }

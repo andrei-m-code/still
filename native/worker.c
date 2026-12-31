@@ -12,12 +12,19 @@
 //       on stdin (it carries the account's rate limits) to $STILL_SOCK as a
 //       StatusLine event, then runs the user's own status line command, if
 //       given (or named by $STILL_STATUSLINE), on the same input.
+//   still-session secret <NAME>... --why <words>
+//   still-session use <connector> <word>...
+//       What an agent asks of Still from inside its session: to have a secret typed in
+//       by its person, or to run a connector. The words go to whoever is attached, and
+//       what comes back is printed, with its exit code.
 //
 // Records (journal and replay):  type:u8 len:u32le ts_ms:u64le payload[len]
 //   'o' output bytes   'r' resize (cols:u16le rows:u16le)   'x' exit ("code sig")
 // Frames (socket):               type:u8 len:u32le payload[len]
-//   client -> worker: 'H' attach, 'i' input, 'r' resize, 'k' signal(i32le), 'n' redraw nudge, 'e' event
+//   client -> worker: 'H' attach, 'i' input, 'r' resize, 'k' signal(i32le), 'n' redraw nudge, 'e' event,
+//                     'q' something asked (json with its id in "ask"), 'a' the answer to one (id, a line feed, the answer)
 //   worker -> client: 'I' info json, 'R' replay records, 'o' output, 'r' resized, 'e' event json, 'x' exit
+//                     to who asked: 'a' code(i32le) length of the output(u32le) output, then what is an error
 
 #ifdef _WIN32
 #include "worker_win_compat.h"
@@ -343,6 +350,80 @@ static int hook_main(void) {
   return 0;
 }
 
+// ---------------------------------------------------------------- asking Still
+
+#define ASK_WAIT 100000  // ms: agents give a command two minutes, and a person may need longer to find a token
+
+// Reads exactly n bytes, or says that they didn't come by `until`.
+static int read_all(int fd, void *d, size_t n, uint64_t until) {
+  uint8_t *p = d;
+  while (n) {
+    uint64_t t = now_ms();
+    if (t >= until) return 0;
+    struct pollfd w = {fd, POLLIN, 0};
+    int r = poll(&w, 1, (int)(until - t));
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) return 0;
+    ssize_t g = io_read(fd, p, n);
+    if (g < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+    if (g <= 0) return -1;
+    p += g;
+    n -= (size_t)g;
+  }
+  return 1;
+}
+
+static int ask_main(int argc, char **argv) {
+  const char *sock = io_getenv("STILL_SOCK");
+  struct sockaddr_un a = {0};
+  if (!sock || strlen(sock) >= sizeof a.sun_path) { fprintf(stderr, "still-session: this works inside a session of Still only.\n"); return 2; }
+  char id[48];
+  snprintf(id, sizeof id, "%llx-%x", (unsigned long long)now_ms(), (unsigned)getpid());
+  buf_t out = {0};
+  buf_put(&out, "{\"event\":\"Ask\",\"ask\":", 21);
+  json_str(&out, id);
+  buf_put(&out, ",\"words\":[", 10);
+  for (int i = 0; i < argc; i++) {
+    if (i) buf_put(&out, ",", 1);
+    json_str(&out, argv[i]);
+  }
+  buf_put(&out, "]}", 2);
+  if (out.len > EVENT_MAX) { fprintf(stderr, "still-session: that is too long.\n"); return 2; }
+  int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+  a.sun_family = AF_UNIX;
+  strcpy(a.sun_path, sock);
+  if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a) != 0 || frame_write(fd, 'q', out.p, out.len) != 0) {
+    fprintf(stderr, "still-session: Still can't be reached from here. If you run in a sandbox, this command needs its socket: %s\n", sock);
+    return 2;
+  }
+  uint64_t until = now_ms() + ASK_WAIT;
+  for (;;) {
+    uint8_t h[5];
+    int r = read_all(fd, h, 5, until);
+    if (r == 1) {
+      uint32_t len = get32(h + 1);
+      uint8_t *d = len >= 8 && len <= (16u << 20) ? malloc(len) : NULL;
+      r = d ? read_all(fd, d, len, until) : -1;
+      if (r == 1 && h[0] == 'a') {
+        uint32_t n = get32(d + 4);
+        if (n > len - 8) n = len - 8;
+        fwrite(d + 8, 1, n, stdout);
+        fwrite(d + 8 + n, 1, len - 8 - n, stderr);
+        fflush(stdout);
+        io_close(fd);
+        return (int)get32(d) & 0xff;
+      }
+      free(d);
+    }
+    if (r == 1) continue;
+    io_close(fd);
+    if (r < 0) { fprintf(stderr, "still-session: the session ended.\n"); return 2; }
+    if (!strcmp(argv[0], "secret")) fprintf(stderr, "Not there yet: Still goes on asking for it. End your turn here. Still writes to you once it is saved.\n");
+    else fprintf(stderr, "still-session: no answer yet. Still may be waiting for the person to allow it.\n");
+    return 75;
+  }
+}
+
 static int run_status_cmd(const char *cmd, const buf_t *in);
 #ifndef _WIN32
 static int run_status_cmd(const char *cmd, const buf_t *in) {
@@ -401,7 +482,7 @@ static int statusline_main(const char *cmd) {
 
 // ---------------------------------------------------------------- worker state
 
-typedef struct { int fd; buf_t in, out; int sub; } client_t;
+typedef struct { int fd; buf_t in, out; int sub; buf_t ask; char askid[48]; } client_t;  // `ask`: what it asked and waits for
 
 static char g_dir[1024], g_id[64], g_sock[1100], g_log[1100];
 static int g_master = -1, g_listen = -1, g_logfd = -1, g_sigr = -1, g_sigw = -1;
@@ -527,14 +608,22 @@ static void record(char type, const void *d, uint32_t len) {
 }
 
 // ---- clients
+static void broadcast(char type, const void *d, uint32_t len);
 static void client_close(client_t *c) {
   if (c->fd < 0) return;
   io_close(c->fd);
   c->fd = -1;
   free(c->in.p);
   free(c->out.p);
+  free(c->ask.p);
   memset(&c->in, 0, sizeof c->in);
   memset(&c->out, 0, sizeof c->out);
+  memset(&c->ask, 0, sizeof c->ask);
+  if (!c->askid[0]) return;
+  char gone[96];  // nobody waits for it any more
+  snprintf(gone, sizeof gone, "{\"event\":\"AskGone\",\"ask\":\"%s\"}", c->askid);
+  c->askid[0] = 0;
+  broadcast('e', gone, strlen(gone));
 }
 static void client_flush(client_t *c) {
   while (c->fd >= 0 && c->out.len) {
@@ -635,6 +724,35 @@ static void on_event(const uint8_t *d, uint32_t len) {
   broadcast('e', d, len);
 }
 
+// Something is asked, by a command inside the session. It isn't the last event, which says where the session stands:
+// it is kept with who asked, for a client that attaches while it waits.
+static void on_ask(client_t *c, const uint8_t *d, uint32_t len) {
+  if (len > EVENT_MAX || c->askid[0]) return;
+  const char *keys[1] = {"ask"};
+  char id[48] = "";
+  char *vals[1] = {id};
+  jfields((const char *)d, (const char *)d + len, keys, vals, sizeof id, 1);
+  if (!id[0]) return;
+  for (char *p = id; *p; p++) if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f') || *p == '-')) return;
+  for (int i = 0; i < g_nclients; i++) if (g_clients[i].fd >= 0 && !strcmp(g_clients[i].askid, id)) return;
+  strcpy(c->askid, id);
+  buf_put(&c->ask, d, len);
+  broadcast('e', d, len);
+}
+
+static void on_answer(const uint8_t *d, uint32_t len) {
+  const uint8_t *nl = memchr(d, '\n', len);
+  size_t n = nl ? (size_t)(nl - d) : 0;
+  if (!n || n >= sizeof g_clients[0].askid) return;
+  for (int i = 0; i < g_nclients; i++) {
+    client_t *c = &g_clients[i];
+    if (c->fd < 0 || strlen(c->askid) != n || memcmp(c->askid, d, n)) continue;
+    c->askid[0] = 0;  // answered: that it goes now is no news
+    client_send(c, 'a', nl + 1, len - n - 1);
+    return;
+  }
+}
+
 static void on_frame(client_t *c, uint8_t type, const uint8_t *d, uint32_t len) {
   switch (type) {
     case 'H':
@@ -643,6 +761,8 @@ static void on_frame(client_t *c, uint8_t type, const uint8_t *d, uint32_t len) 
       client_send(c, 'R', g_ring.p ? g_ring.p : (uint8_t *)"", g_ring.len);
       if (g_last_event.len) client_send(c, 'e', g_last_event.p, g_last_event.len);
       if (g_last_status.len) client_send(c, 'e', g_last_status.p, g_last_status.len);
+      for (int i = 0; i < g_nclients; i++)
+        if (g_clients[i].fd >= 0 && g_clients[i].askid[0]) client_send(c, 'e', g_clients[i].ask.p, g_clients[i].ask.len);
       break;
     case 'i':
       master_write(d, len);
@@ -671,6 +791,12 @@ static void on_frame(client_t *c, uint8_t type, const uint8_t *d, uint32_t len) 
       break;
     case 'e':
       on_event(d, len);
+      break;
+    case 'q':
+      on_ask(c, d, len);
+      break;
+    case 'a':
+      on_answer(d, len);
       break;
   }
 }
@@ -1001,9 +1127,10 @@ static int run_main(int argc, char **argv) {
 #else
 int main(int argc, char **argv) {
 #endif
+  if (argc >= 2 && (!strcmp(argv[1], "secret") || !strcmp(argv[1], "use"))) return ask_main(argc - 1, argv + 1);
   if (argc >= 2 && !strcmp(argv[1], "spawn")) return spawn_main(argc, argv);
   if (argc >= 2 && !strcmp(argv[1], "hook")) return hook_main();
   if (argc >= 2 && !strcmp(argv[1], "statusline")) return statusline_main(argc >= 3 ? argv[2] : NULL);
-  fprintf(stderr, "still-session: spawn | hook | statusline\n");
+  fprintf(stderr, "still-session: spawn | hook | statusline | secret | use\n");
   return 2;
 }

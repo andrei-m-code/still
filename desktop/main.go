@@ -237,6 +237,9 @@ func (h *host) tell(ui shell, m message) {
 		ID         string
 		D          string
 		Cols, Rows int
+		Ask        string
+		Code       int
+		Out, Err   string
 	}](m.A)
 	if h.remote.has(a.ID) { // a run on a server: the same messages, sent there
 		switch m.M {
@@ -266,6 +269,8 @@ func (h *host) tell(ui shell, m message) {
 		}
 	case "nudge":
 		h.att.send(a.ID, 'n', nil)
+	case "answer":
+		h.att.send(a.ID, 'a', answered(a.Ask, a.Code, a.Out, a.Err))
 	case "detach":
 		h.att.detach(a.ID)
 	case "awake":

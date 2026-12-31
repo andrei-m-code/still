@@ -239,7 +239,7 @@ func (k *absent) start(sid, mode, say string) error {
 	for name, v := range l.vars {
 		extra[name] = v
 	}
-	res, err := k.h.spawn(spawnArgs{ID: text(rec["id"]), Cwd: text(s["cwd"]), Argv: l.argv, Cols: cols, Rows: rows, Extra: extra})
+	res, err := k.h.spawn(spawnArgs{ID: text(rec["id"]), Cwd: text(s["cwd"]), Argv: l.argv, Cols: cols, Rows: rows, Extra: extra, Asks: asksStill(k.ws, s)})
 	if err != nil {
 		rec["ended"], rec["error"] = nowMillis(), err.Error()
 		k.save()

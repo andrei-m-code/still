@@ -452,7 +452,7 @@ function thisOne(c: CloudComputer | undefined, down: boolean): HTMLElement {
   if (!a || !c) return h('div', { class: 'cl-card cl-this' },
     compHead('', c), asksFor(!a ? signFirst() : a.may ? linkThis(a) : payFirst()),
     h('div', { class: 'cl-band' }, adds(tr('Open Workspace…'), () => { closeCloud(); void openFolder() })))
-  const on = cloudShared(), up = c.online && !down, projects = ws.projects.filter(p => !p.shared || p.own)
+  const on = cloudShared(), up = c.online && !down, projects = ws.projects.filter(p => !p.connector && (!p.shared || p.own))
   const tick = (p: Project) => {
     const box = h('input', { type: 'checkbox' }) as HTMLInputElement
     box.checked = !!p.own

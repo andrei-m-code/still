@@ -120,6 +120,16 @@ final class Runs {
 
   func nudge(_ id: String) { send(id, "n", Data()) }
 
+  /// What a command in the run is told that asked Still for something: `still-session secret` or `use`.
+  func answer(_ id: String, _ ask: String, code: Int, out: String, err: String) {
+    let o = Data(out.utf8)
+    var d = Data(ask.utf8) + [10]
+    for n in [UInt32(truncatingIfNeeded: code), UInt32(o.count)] { for i in 0..<4 { d.append(UInt8(truncatingIfNeeded: n >> (8 * UInt32(i)))) } }
+    d.append(o)
+    d.append(Data(err.utf8))
+    send(id, "a", d)
+  }
+
   private func send(_ id: String, _ type: Character, _ payload: Data) {
     guard let c = conns[id] else { return }
     var f = Data([type.asciiValue!])

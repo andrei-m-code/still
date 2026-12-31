@@ -1,0 +1,91 @@
+import Foundation
+
+/// The connectors on this Mac (ui/src/connectors.ts): the folder of each, where an agent builds it, and beside those, out
+/// of that agent's way, what is secret of its accounts. Still runs a connector's program itself and gives it the
+/// secrets, so no agent has them. desktop/connectors.go does the same: a change to one goes into both.
+///
+///     automations/connectors/<id>/          connector.json, CONNECTOR.md, the program (named <id>)
+///     automations/accounts/<id>/<account>/  secrets.env, auth/
+enum Connectors {
+  static let limit: TimeInterval = 90 // less than who asked waits for (ASK_WAIT in worker.c)
+  private static let most = 2 << 20
+  private static let writing = NSLock()
+
+  /// A name that is a folder's, and a word in a shell.
+  static func plain(_ s: String) -> Bool { s.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil }
+  private static func variable(_ s: String) -> Bool { s.range(of: "^[A-Z][A-Z0-9_]{0,63}$", options: .regularExpression) != nil }
+
+  private static func folder(_ parts: String...) -> URL { parts.reduce(Paths.support.appendingPathComponent("automations")) { $0.appendingPathComponent($1) } }
+  private static func made(_ u: URL) throws { try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) }
+  private static func checked(_ id: String, _ account: String = "me") throws { if !plain(id) || !plain(account) { throw Fail("Bad request") } }
+
+  /// Makes a connector's folder, with the note for the agent that builds it, or writes that note anew.
+  static func make(_ id: String, note: String) throws -> [String: Any] {
+    try checked(id)
+    let dir = folder("connectors", id)
+    try made(dir)
+    try Data(note.utf8).write(to: dir.appendingPathComponent("CONNECTOR.md"), options: .atomic)
+    return ["path": dir.path]
+  }
+
+  /// Each connector: where it is, what it says of itself, whether its program is there, and which secrets each of its
+  /// accounts has, by name.
+  static func list() -> [[String: Any]] {
+    let fm = FileManager.default
+    return ((try? fm.contentsOfDirectory(atPath: folder("connectors").path)) ?? []).filter(plain).sorted().map { id in
+      let dir = folder("connectors", id)
+      var has: [String: [String]] = [:]
+      for a in (try? fm.contentsOfDirectory(atPath: folder("accounts", id).path)) ?? [] where plain(a) { has[a] = secrets(id, a).map(\.0) }
+      let about = (try? Data(contentsOf: dir.appendingPathComponent("connector.json"))).flatMap { $0.count <= 256 << 10 ? String(decoding: $0, as: UTF8.self) : nil }
+      return ["id": id, "path": dir.path, "about": about ?? NSNull() as Any, "has": has, "runs": fm.isExecutableFile(atPath: dir.appendingPathComponent(id).path)]
+    }
+  }
+
+  private static func secrets(_ id: String, _ account: String) -> [(String, String)] {
+    guard let d = try? Data(contentsOf: folder("accounts", id, account, "secrets.env")) else { return [] }
+    return String(decoding: d, as: UTF8.self).split(separator: "\n").compactMap { l in
+      l.firstIndex(of: "=").map { (String(l[..<$0]), String(l[$0...].dropFirst())) }
+    }
+  }
+
+  /// Keeps what was typed in, in a file for this user alone. What the account had besides stays.
+  static func keep(_ id: String, _ account: String, _ set: [String: String]) throws -> Bool {
+    try checked(id, account)
+    for (k, v) in set where !variable(k) || v.isEmpty || v.contains(where: { $0.isNewline || $0 == "\0" }) { throw Fail("Bad request") }
+    writing.lock(); defer { writing.unlock() }
+    let dir = folder("accounts", id, account), file = dir.appendingPathComponent("secrets.env"), next = dir.appendingPathComponent("secrets.new")
+    try made(dir)
+    let all = secrets(id, account).filter { set[$0.0] == nil } + set.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+    try? FileManager.default.removeItem(at: next)
+    // For this user alone from its first byte on.
+    guard FileManager.default.createFile(atPath: next.path, contents: Data(all.map { "\($0.0)=\($0.1)\n" }.joined().utf8), attributes: [.posixPermissions: 0o600]),
+          rename(next.path, file.path) == 0 else { throw Fail("Couldn’t save it on this computer.") }
+    return true
+  }
+
+  /// Runs a connector's program with the secrets of an account, and gives what it printed. A secret that it prints is
+  /// taken out: that keeps one from an agent's record by accident, not from a program made to give it away.
+  static func use(_ id: String, _ account: String, _ args: [String]) throws -> [String: Any] {
+    try checked(id, account)
+    let dir = folder("connectors", id), exe = dir.appendingPathComponent(id).path, auth = folder("accounts", id, account, "auth")
+    guard FileManager.default.isExecutableFile(atPath: exe) else { throw Fail("There is no program \(id) to run in the connector’s folder.") }
+    try made(auth)
+    let has = secrets(id, account)
+    var env = Env.shared.full
+    for (k, v) in has { env[k] = v }
+    env["STILL_ACCOUNT"] = account
+    env["STILL_AUTH"] = auth.path
+    let began = Date(), r = run(exe, args, cwd: dir.path, env: env, timeout: limit, maxOut: most)
+    func clean(_ s: String) -> String { has.sorted { $0.1.count > $1.1.count }.reduce(s) { $1.1.count < 6 ? $0 : $0.replacingOccurrences(of: $1.1, with: "•••") } }
+    let late = Date().timeIntervalSince(began) >= limit
+    return ["code": late ? 124 : r.code < 0 ? 126 : Int(r.code), "out": clean(String(decoding: r.out.prefix(most), as: UTF8.self)),
+            "err": clean(String(r.err.prefix(64 << 10))) + (late ? "\nStopped after \(Int(limit)) seconds.\n" : "")]
+  }
+
+  /// Takes a connector away, its secrets with it.
+  static func remove(_ id: String) throws -> Bool {
+    try checked(id)
+    for u in [folder("accounts", id), folder("connectors", id)] where FileManager.default.fileExists(atPath: u.path) { try FileManager.default.removeItem(at: u) }
+    return true
+  }
+}

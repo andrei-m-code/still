@@ -9,6 +9,7 @@ import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
 import * as connect from './connect'
 import './desk'
+import * as connectors from './connectors'
 import { explorer } from './explorer'
 import { placed } from './faces'
 import { showSidebar, sidebarShows, slim, startFit } from './fit'
@@ -283,6 +284,7 @@ function boot(): void {
   // Servers are asked for at once: what ran on this computer is brought back one session after another, and a
   // team's sessions don't wait for that.
   void reconcile()
+  void connectors.readConnectors()
   connect.startConnect()
   startUpdates()
   for (const t of ['canvas', 'headers', 'toolbar'] as const) on(t, connect.tell)
@@ -294,4 +296,4 @@ function boot(): void {
 boot()
 
 // STILL_DEBUG=1 exposes internals for scripted checks during development.
-if (bootInfo.debug) (window as any).__s = { actions, store, terms, runCommand, setTheme, transfer, connect }
+if (bootInfo.debug) (window as any).__s = { actions, store, terms, runCommand, setTheme, transfer, connect, connectors }

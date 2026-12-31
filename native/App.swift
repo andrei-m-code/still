@@ -387,6 +387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "wb": if let s = a["d"] as? String { runs.write(id, Data(s.unicodeScalars.map { UInt8(truncatingIfNeeded: $0.value) })) }
     case "resize": runs.resize(id, cols: a["cols"] as? Int ?? 80, rows: a["rows"] as? Int ?? 24)
     case "nudge": runs.nudge(id)
+    case "answer": runs.answer(id, a["ask"] as? String ?? "", code: a["code"] as? Int ?? 0, out: a["out"] as? String ?? "", err: a["err"] as? String ?? "")
     case "detach": runs.detach(id)
     case "drag": dragRects = (a["r"] as? [[Double]] ?? []).compactMap { $0.count == 4 ? NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
     case "busy": busyCount = a["n"] as? Int ?? 0; busyWords = a["words"] as? [String: String] ?? [:]
@@ -550,6 +551,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
           env["TERM_PROGRAM"] = "Still"
           env["TERM_PROGRAM_VERSION"] = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
           for (k, v) in extra { env[k] = v }
+          // Its agent may ask Still for something, by the name of the worker.
+          if a["asks"] as? Bool == true { env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":" + (Paths.worker as NSString).deletingLastPathComponent }
           var av = argv
           if let first = av.first, !first.hasPrefix("/") {
             guard let p = Env.shared.which(first) else { throw Fail("\(first) was not found on your PATH") }
@@ -559,6 +562,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
       }
     case "run.attach": reply(runs.attach(s("id")))
+    case "connector.make": bg { try Connectors.make(s("id"), note: s("note")) }
+    case "connector.list": bg { Connectors.list() }
+    case "connector.keep": let set = a["set"] as? [String: String] ?? [:]; bg { try Connectors.keep(s("id"), s("account"), set) }
+    case "connector.use": let args = a["args"] as? [String] ?? []; Env.shared.whenReady { net { try Connectors.use(s("id"), s("account"), args) } }
+    case "connector.remove": bg { try Connectors.remove(s("id")) }
     case "run.signal":
       runs.signal(s("id"), Int32(a["sig"] as? Int ?? Int(SIGHUP)))
       reply(true)
