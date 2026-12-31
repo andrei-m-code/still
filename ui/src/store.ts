@@ -109,6 +109,8 @@ export interface Settings {
   /** On a phone's browser: that Still can go on the Home Screen has been put away. */
   noInstall?: boolean
   optionMeta: boolean; claudeHooks: boolean; notifications: boolean; minContrast: number
+  /** Off: with notifications on, none for a usage limit that is used up. */
+  limitNotes?: boolean
   showHidden: boolean; showIgnored: boolean; editor: string; keys: Record<string, string>
   claudeArgs: string; claudeTheme?: boolean; codexArgs: string; agyArgs: string
   /** The model and effort new sessions start with. Empty leaves the choice to the agent. */
@@ -187,6 +189,8 @@ export interface Workspace {
   codexUsageLog?: UsageLog
   /** Antigravity's limits as it last gave them, and the weekly readings of each group for their charts. */
   agyUsage?: AgyUsage; agyUsageLog?: UsageLog; agyOtherLog?: UsageLog
+  /** The limits that were said to be used up, each by when its window resets, so each is said once. */
+  limitsTold?: Record<string, number>
   /** The models Antigravity last listed, and what it ran on when it was given none. */
   agyModels?: { at: number; list: { id: string; name: string; efforts?: string[] }[] }
   agyOwn?: { model: string; effort?: string }

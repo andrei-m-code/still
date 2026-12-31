@@ -259,6 +259,13 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     void rpc<Kept>('login.get').then(all, () => rows.forEach(x => x.r.remove()))
     return rows.map(x => x.r)
   }
+  // The second is there with the first on: with that off, nothing notifies.
+  const notes = (): HTMLElement[] => {
+    const limits = row(tr('Usage limit notifications'), tr('When a session or weekly limit is used up, with when it resets.'), toggle(() => st.limitNotes !== false, v => { st.limitNotes = v ? undefined : false }))
+    const show = () => { limits.style.display = st.notifications ? '' : 'none' }
+    show()
+    return [row(tr('Notifications'), tr('When an agent needs you, while Still is in the background.'), toggle(() => st.notifications, v => { st.notifications = v; show() })), limits]
+  }
   const permission = () => {
     if (!boot.web || !('Notification' in window) || Notification.permission === 'granted') return null
     const blocked = Notification.permission === 'denied'
@@ -282,7 +289,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
           { sep: true },
           ...LANGS.map(([id, label]) => ({ label, checked: st.language === id, run: () => language(id) })),
         ])),
-        row(tr('Notifications'), tr('When an agent needs you, while Still is in the background.'), toggle(() => st.notifications, v => (st.notifications = v))),
+        ...notes(),
         permission(),
         boot.web ? null : row(tr('Update automatically'), tr('You have Still {version}. A new version is downloaded from GitHub by itself and put in place when Still closes, or while you’re away: it then restarts by itself, within a day even if something runs in it.', { version: boot.version }),
           toggle(() => st.updates !== false, v => { st.updates = v ? undefined : false })),

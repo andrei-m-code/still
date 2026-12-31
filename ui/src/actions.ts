@@ -15,7 +15,7 @@ import { declines } from './menu'
 import { type Theme, THEMES, themeById } from './themes'
 import { type RunInfo, type TermView, PAUSE, onInput, onNotify, onStatus, onTitle, terms, termFor, termTheme, themeDark, themeFor } from './term'
 import { type MenuItem, alert, clock, h, icon, prompt, toast } from './ui'
-import { WEEK } from './usage'
+import { WEEK, clampPct, resetsText } from './usage'
 import { dropDocs } from './views'
 import { tr } from './words'
 
@@ -437,10 +437,10 @@ const FELL = 5
  *  - `news`: a session's changed figures. A clear fall is a limit reset; a point or two is an answer that came late.
  *  - `old`: the first figures of a session that was already running, of unknown age. They fill in what is
  *    missing and move nothing.
- *  A window a session didn't report keeps its last value until it resets. */
+ *  A window a session didn't report keeps its last value until it resets, and a reading that names neither is none. */
 function setUsage(at: number, session?: UsageWindow, week?: UsageWindow, from: 'exact' | 'news' | 'old' = 'exact'): void {
   const now = Date.now(), prev = ws.usage
-  if (prev && prev.at > at) return
+  if (prev && (prev.at > at || (!session && !week))) return
   const live = (w?: UsageWindow) => (w && w.resets > now ? w : undefined)
   const same = (a: UsageWindow, b: UsageWindow) => Math.abs(a.resets - b.resets) < 3600_000
   let fell = false
@@ -467,7 +467,34 @@ function setUsage(at: number, session?: UsageWindow, week?: UsageWindow, from: '
   ws.usage = { at: when, session: ss, week: wk, extra: prev?.extra, fell: fell ? at : prev?.fell }
   if (wk && live(week) && from !== 'old') logUsage(at, wk.resets, wk.pct, undefined, 'usageLog', weekFell)
   if (changed || fell) { save(); invalidate('usage') }
+  sayLimits()
   if (weekFell && at - (prev?.fell ?? 0) > 3600_000) spendReset(at) // one use, however many readings show it
+}
+
+/** Says that a limit is used up: once for each of its windows, and again only if use went back meanwhile (a limit
+ *  reset). With Still in front it is said there. Called with each reading and not as the page redraws, which a window
+ *  out of sight doesn't do. */
+function sayLimits(): void {
+  const now = Date.now(), told = (ws.limitsTold ??= {}), before = JSON.stringify(told)
+  const all: [Agent, string, Pick<Usage, 'session' | 'week'> | undefined, string?][] = [['claude', 'claude', ws.usage], ['codex', 'codex', ws.codexUsage],
+    ...GROUPS.map(([k, of]): [Agent, string, AgyLimits[typeof k], string] => ['agy', `agy.${k}`, ws.agyUsage?.[k], tr(of)])]
+  for (const [who, key, u, of] of all) {
+    const spent = (['week', 'session'] as const).filter(k => {
+      const w = u?.[k], id = `${key}.${k}`
+      if (!w || w.resets <= now) return false
+      const said = Math.abs((told[id] ?? 0) - w.resets) < 3600_000
+      if (clampPct(w.pct) < 100) { if (said && w.pct <= 100 - FELL) delete told[id]; return false }
+      told[id] = w.resets
+      return !said
+    })
+    if (!spent.length || !ws.settings.notifications || ws.settings.limitNotes === false) continue
+    // With both used up, the week is what one waits for.
+    const title = spent[0] === 'week' ? tr('{agent}: weekly limit reached', { agent: agentName(who) }) : tr('{agent}: session limit reached', { agent: agentName(who) })
+    const body = [of, resetsText(u![spent[0]]!.resets, now)].filter(Boolean).join(' · '), sid = `limit:${who}`
+    if (windowFocused) toast(`${title} · ${body}`, false, { label: tr('Show'), run: () => native.open(sid) })
+    else rpc('notify', { title, body, sid }).catch(() => {})
+  }
+  if (JSON.stringify(told) !== before) save()
 }
 
 /** Use went back at `at`: a limit reset was used. Claude Code saves its list of them only now and then, so
@@ -551,6 +578,7 @@ async function borrowUsage(): Promise<void> {
   Object.assign(ws, next)
   save()
   invalidate('usage')
+  sayLimits()
 }
 
 /** Keeps an agent's limit resets as just seen. An older reading never replaces a newer one. */
@@ -588,6 +616,7 @@ export async function refreshCodexUsage(ask = false): Promise<void> {
   if (was - (c.week?.pct ?? was) >= FELL && !told) void refreshCodexUsage(true) // a reset was used: Codex says what is left
   save()
   invalidate('usage')
+  sayLimits()
 }
 
 /** Takes Antigravity's limits. `exact` is its own answer, just asked for; otherwise a session's status line, which
@@ -613,6 +642,7 @@ function setAgyUsage(at: number, limits: AgyLimits, exact = false): void {
   const said = (u?: AgyLimits) => JSON.stringify([u?.gemini, u?.other])
   ws.agyUsage = next
   if (said(prev) !== said(next)) { save(); invalidate('usage') }
+  sayLimits()
 }
 
 /** A session's status line says its limits again and again: only changed figures are news, as with Claude's. */

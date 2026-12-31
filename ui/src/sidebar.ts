@@ -6,7 +6,7 @@ import {
   changeFolder, dropProject,
   unwake, wake, setCommand,
 } from './actions'
-import { boot, rpc } from './bridge'
+import { boot, rpc, native } from './bridge'
 import { accountHost, mayAdd } from './account'
 import { addProjectHere } from './admin'
 import { bubble, ownFace, placed, sessionFaces, stack, whose } from './faces'
@@ -49,6 +49,8 @@ export function buildSidebar(): void {
   sessionsEl = h('div', { class: 'sess-list', role: 'listbox', 'aria-label': tr('Sessions') })
   bodyEl = h('div', { class: 'sb-body' })
   usageEl = h('div', { class: 'usage', hidden: true })
+  const opened = native.open // a click on a notification
+  native.open = id => { if (id.startsWith('limit:')) showUsage(id.slice(6)); else opened(id) }
   // Right-click picks how the limits show and which, without a trip to Settings.
   usageEl.addEventListener('contextmenu', e => {
     e.preventDefault()
@@ -203,11 +205,11 @@ async function toggleUsage(who: Who): Promise<void> {
   if (Date.now() - at > 5 * 60_000) void reloadUsage()
 }
 
-/** Opens the usage details, from search. */
-export function showUsage(): void {
+/** Opens the usage details, from search, or an agent's, from what said that its limit is used up. */
+export function showUsage(who?: string): void {
   if (!usageOn('claude') && !usageOn('codex') && !usageOn('agy')) { openSettings('sidebar', tr('Claude session')); return }
   if (!sidebarShows()) showSidebar(true)
-  if (!usagePop) requestAnimationFrame(() => { const g = usageEl.querySelector<HTMLElement>('.usage-group'); if (g) void toggleUsage(g.dataset.who as Who) })
+  if (!usagePop || (who && usageWho !== who)) requestAnimationFrame(() => { const g = (who && groupEl(who as Who)) || usageEl.querySelector<HTMLElement>('.usage-group'); if (g) void toggleUsage(g.dataset.who as Who) })
 }
 
 /** Asks the agent for fresh usage, then redraws the popup. */
