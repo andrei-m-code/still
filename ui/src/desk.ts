@@ -2,7 +2,10 @@
 // panes and tiles, settings, and the commands of the palette. The rest is in does.ts.
 
 import { activate, openView, setAwake, setWindows, wake, windowSessions } from './actions'
-import { type Args, type Did, Slip, type Tool, type Undo, teachTools } from './ask'
+import { newAutomation as fillIn } from './autopage'
+import { type Automation, active, automation, automations, nextOf, open as openAuto, removeAuto, runNow, standsAs, stopRun, switchOn, turnOff } from './autos'
+import { type With, readWhen } from './auto'
+import { type Args, type Did, type Plan, Slip, type Tool, type Undo, teachTools } from './ask'
 import { boot, pc } from './bridge'
 import { layOut } from './canvas'
 import { runCommand } from './commands'
@@ -180,10 +183,58 @@ function arrange(a: Args): ReturnType<Tool['plan']> {
 // ------------------------------------------------------------ the tools
 
 /** The palette's commands that can be given: the rest have a tool of their own, or can't be taken back. */
-const COMMANDS = ['nextAttention', 'back', 'forward', 'exportProjects', 'importProjects', 'checkUpdates', 'about', 'modeSessions', 'modeFiles', 'modeChanges', 'openFolder', 'hidePane', 'reopenHidden', 'windowsLarger', 'windowsSmaller', 'undoLayout', 'redoLayout', 'toggleText', 'chooseModel', 'newConnector', 'newCanvas']
-const LEADS = ['nextAttention', 'exportProjects', 'importProjects', 'checkUpdates', 'about', 'openFolder', 'chooseModel', 'newConnector', 'newCanvas']
+const COMMANDS = ['nextAttention', 'back', 'forward', 'exportProjects', 'importProjects', 'checkUpdates', 'about', 'modeSessions', 'modeFiles', 'modeChanges', 'openFolder', 'hidePane', 'reopenHidden', 'windowsLarger', 'windowsSmaller', 'undoLayout', 'redoLayout', 'toggleText', 'chooseModel', 'newAutomation', 'newConnector', 'newCanvas']
+const LEADS = ['nextAttention', 'exportProjects', 'importProjects', 'checkUpdates', 'about', 'openFolder', 'chooseModel', 'newAutomation', 'newConnector', 'newCanvas']
 const offered = (): string[] => COMMANDS.filter(id => commands.some(c => c.id === id))
 const away = (run: () => void) => async (): Promise<Did> => { run(); return { away: true } }
+
+if (!boot.web) teachTools({
+  new_automation: {
+    takes: '{"words": what it should do, in the person’s own words and in full, with when, "when": {"every": 15, "unit": "minutes" | "hours"} or {"at": "07:30", "days": [1, 2, 3, 4, 5]} (0 is Sunday) or {"at": "07:30", "date": 1} (of the month), left out for on demand, "with": [{"workspace": id, "change": true only if it has to change files there}]}: opens the form for a new automation with that filled in. The person sets it up from there. Use it for whatever is to happen again and again, by itself, or at the press of a button.',
+    plan(a) {
+      const words = said(a.words, 4000), when = a.when === undefined || a.when === null ? undefined : readWhen(a.when, true)
+      if (!words) throw new Slip('Say what it should do.')
+      if (a.when && !when) throw new Slip('That is no time it can run at.')
+      const list = (Array.isArray(a.with) ? a.with : []).map((w): With => { const p = projectIn((w as Args)?.workspace); if (p.roots[0]?.host) throw new Slip(`Workspace ${p.id} is on another computer: an automation works with those of this one.`); return { workspace: p.id, change: (w as Args).change === true } })
+      return { says: tr('New Automation'), quote: words, mild: true, run: away(() => fillIn(words, { when, with: list })) }
+    },
+  },
+  automation: {
+    takes: '{"automation": id, "do": "run" | "stop" | "on" | "off" | "open" | "history" | "remove", "words": what to tell it for this run alone, only with "run"}: runs one now (whatever its schedule, also when it is off), stops its run, switches its schedule, shows its page, brings back what its runs came to, or removes it for good.',
+    plan: automate,
+  },
+}, () => {
+  const all = automations()
+  return ['# Automations', ...(all.length ? all.map(a => {
+    const last = a.state.runs.at(-1), next = nextOf(a), how = standsAs(a)
+    return `- automation ${a.id}: ${q(a.project.name)}, ${JSON.stringify(a.about?.when ?? 'on demand')}, ${how === 'setup' ? 'not set up yet' : how}${next ? `, next at ${new Date(next).toLocaleString('en')}` : ''}${active(a) ? ', RUNNING' : last ? `, last run ${last.stage === 'over' ? last.outcome : 'waits its turn'}` : ''}${a.about?.words ? `, needs words when run by hand: ${q(a.about.words)}` : ''}`
+  }) : ['None yet.'])].join('\n')
+})
+
+const said = (v: unknown, most: number): string => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\t\n]/gu, '').trim().slice(0, most) : '')
+function automate(x: Args): Plan {
+  const found = automation(String(x.automation))
+  if (!found) throw new Slip(`There is no automation ${q(x.automation)}.`)
+  const a: Automation = found, name = a.project.name, how = standsAs(a), run = active(a), words = said(x.words, 4000)
+  switch (x.do) {
+    case 'open': return { says: tr('Open {name}', { name }), looks: true, run: away(() => openAuto(a)) }
+    case 'history': return { says: tr('Read “{name}”', { name }), looks: true, reads: true, run: async () => ({ text: a.state.runs.slice(-30).map(r => `${new Date(r.at).toLocaleString('en')}: ${r.stage === 'over' ? r.outcome : r.stage}${r.words ? `, told ${q(r.words)}` : ''}${r.summary ? `. ${r.summary}` : ''}`).join('\n') || 'Nothing has run in the last week.' }) }
+    case 'run':
+      if (how === 'setup') throw new Slip('It isn’t set up yet: open it, and the person turns it on there.')
+      if (a.about?.words && !words) throw new Slip(`It needs words with it. Ask the person: ${q(a.about.words)}`)
+      return { says: tr('Run “{name}” now', { name }), quote: words || undefined, run: async () => { runNow(a, words) } }
+    case 'stop':
+      if (!run) throw new Slip('It isn’t running.')
+      return { says: tr('Stop {sessions}', { sessions: name }), run: () => stopRun(a, run) }
+    case 'off': return { says: `${tr('Turn Off')}: ${name}`, run: async () => turnOff(a) }
+    case 'on':
+      // What it may do is agreed to on its page, with the list in front of one.
+      if (how !== 'off') { if (how === 'on') throw new Slip('It is on.'); return { says: tr('Open {name}', { name }), looks: true, run: away(() => openAuto(a)) } }
+      return { says: `${tr('Turn On')}: ${name}`, run: async () => switchOn(a) }
+    case 'remove': return { says: tr('Remove the automation “{name}”?', { name }), ask: { title: tr('Remove the automation “{name}”?', { name }), lines: [tr('Its folder goes with it: instructions, scripts, what it remembers, what is in its out folder, and its history. Its connectors stay.')], ok: tr('Remove'), final: true }, run: () => removeAuto(a) }
+  }
+  throw new Slip('That can’t be done with an automation.')
+}
 
 teachTools({
   open: {

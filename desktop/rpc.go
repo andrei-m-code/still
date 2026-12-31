@@ -60,6 +60,9 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 	if r, ok, err := h.connectorCall(m, raw); ok {
 		return r, err
 	}
+	if r, ok, err := h.autoCall(m, raw); ok {
+		return r, err
+	}
 	switch m {
 	case "ready":
 		return map[string]any{"fullscreen": false, "focused": true}, nil

@@ -7,7 +7,7 @@ import { putDown, sift, takeAlong } from './carry'
 import { commands, resetTable } from './keymap'
 import { groups, newGroup, normalize, removeKey, vkey } from './layout'
 import { applyLanguage, applyTheme, openSettings } from './settings'
-import {
+import { isWorkspace,
   type Canvas, type Group, type Kind, type Node, type Project, type Session, type Settings, type View,
   basename, dirname, invalidate, isAgent, proj, save, sess, syncBadge, tildify, uid, ws,
 } from './store'
@@ -49,7 +49,7 @@ const inside = (path: string, dir: string): string | undefined =>
   path === dir ? '.' : path.startsWith(dir + '/') ? path.slice(dir.length + 1) : undefined
 
 /** This computer's own: a workspace on a server isn't its to pack, one joins it with an invite. */
-const mine = (): Project[] => ws.projects.filter(p => !p.connector && (!p.shared || p.own))
+const mine = (): Project[] => ws.projects.filter(p => isWorkspace(p) && (!p.shared || p.own))
 
 export async function pack(): Promise<string> {
   const chosen = mine()

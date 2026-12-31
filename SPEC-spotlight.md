@@ -14,8 +14,8 @@ type.
 
 ## What it is not
 
-- **No automations.** Nothing recurring, scheduled, or that waits for something to happen. Each request is done now, once.
-  Asked for one, it says so.
+- **Nothing recurring of its own.** Each request is done now, once. Asked for something that is to happen again or later, it
+  opens New Automation filled in (since 31 December 2026; before that it said no).
 - **Not a coding agent.** It has no shell and no files. It works Still, and sends work to the agents that do have them.
 - **No new account, key or service.** It runs on the agents you have: Claude Code or Codex, signed in as you are, on
   your own computer. Antigravity is left out.
@@ -209,7 +209,7 @@ By the rules in `SPEC-animations.md`, but for the glow, which the field is meant
 
 - The table of guesses passes, in five languages, and so do `make check`, `make go-test` and the server's tests.
 - In a hidden copy, with a real Claude: usage, a setting and its undo, models of several sessions, tiles and panes, a
-  message to a session, a commit that asks, and a request for an automation that is turned down.
+  message to a session, a commit that asks, and a request for an automation, which opens the form.
 - With Codex: one question.
 - In a browser, through a server on loopback.
 - `README.md` and `CLAUDE.md` say it, and it is merged into `main`.

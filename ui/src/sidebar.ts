@@ -13,6 +13,7 @@ import { bubble, ownFace, placed, sessionFaces, stack, whose } from './faces'
 import { type DragSide, dragFrom, sessionButton } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
+import { autoRows, newAutomation } from './autopage'
 import { connectorMenu, connectors, lookAgain, newConnector, openConnector, standsAs } from './connectors'
 import { narrowActivity } from './activity'
 import { cardOpen, cloudLine, compIcon, renderCloud, showComputer, standing } from './cloudpanel'
@@ -891,6 +892,7 @@ function projectMenu(p: Project): MenuItem[] {
   return [
     ...newMenu(p), { sep: true },
     ...(p.shared ? [...sharingMenu(p), { sep: true }] : cloudHere() ? [{ label: tr('Share Through Still Cloud'), icon: 'cloud', run: () => void shareHere(p) }, { sep: true }] : []),
+    ...(boot.web ? [] : [{ label: tr('New Automation…'), icon: 'clock', run: () => newAutomation('', { with: [{ workspace: p.id, change: false }] }) }, { sep: true }]),
     { label: tr('Rename'), icon: 'pencil', run: () => beginProjectRename(p.id) },
     { label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
     { label: tr('Open in Terminal'), icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
@@ -1101,7 +1103,7 @@ function renderSessions(): void {
     out.push(kids)
    }
   }
-  out.push(...connectorRows(sel))
+  out.push(...autoRows(sel), ...connectorRows(sel))
 
   const scroll = bodyEl.scrollTop
   setKids(sessionsEl, out, n => n.classList.contains('kids'))

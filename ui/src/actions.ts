@@ -111,13 +111,21 @@ function claudeTheme(userTheme: string | null | undefined, s: Session): string {
 }
 
 /** Whether a session's agent may ask Still for a secret or to run a connector (`still-session` is on its PATH then). */
-const asksStill = (s: Session): boolean => !s.host && !!proj(s.project)?.connector
+const asksStill = (s: Session): boolean => { const p = proj(s.project); return !s.host && !!(p?.connector || p?.auto) }
+/** What a run of an automation may do, and which folders it has beside its own (autos.ts). Its setup has those folders too,
+ *  and no `rules`: there a person watches. */
+export interface Leave { rules?: Record<string, string[]>; dirs: string[]; profile?: (socket: string) => string }
+let leaveOf: (s: Session) => Leave | undefined = () => undefined
+export const setLeave = (f: typeof leaveOf): void => { leaveOf = f }
 
 function claudeSettings(s: Session, userTheme: string | null | undefined, own: StatusLine | null, worker = boot.worker): string[] {
   const cfg: Record<string, unknown> = {}
   if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme, s)
   if (ws.settings.claudeHooks) cfg.hooks = claudeHooks(worker)
-  if (asksStill(s)) cfg.permissions = { allow: [`Bash(${caller(worker)} secret:*)`] } // it only opens a window
+  // Folders never go by --add-dir: that asks at each start whether they are trusted, and loads their skills and commands.
+  const leave = leaveOf(s), rules = leave?.rules ?? (leave?.dirs.length ? { additionalDirectories: leave.dirs } : undefined)
+  if (rules) cfg.permissions = rules
+  else if (proj(s.project)?.connector && asksStill(s)) cfg.permissions = { allow: [`Bash(${caller(worker)} secret:*)`] } // it only opens a window
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
   // Not on a server: the account there is the server's, and its limits aren't this sidebar's to show.
   if (usageOn('claude') && !s.host) {
@@ -976,6 +984,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   const t = termFor(sid)
   await histories.get(sid)
   const env = await envInfo(s.host, s.kind === 'codex').catch(() => null) // its config may have changed
+  const id = uid() // the run's, which its socket is named after
   let argv: string[]
   let envKind = 'full'
   let titled = false
@@ -991,7 +1000,10 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   } else if (s.kind === 'codex') {
     const cmd = [env?.codex || 'codex', ...(mode === 'resume' && s.claudeId ? ['resume', s.claudeId] : [])]
     const extra = splitArgs(ws.settings.codexArgs)
-    argv = [...cmd, ...CODEX_CFG, ...askArgs(env?.codexOpen, extra), ...launchArgs(s, extra), ...extra]
+    const leave = leaveOf(s)
+    // A run keeps to what was agreed to for it, whatever Extra arguments say.
+    argv = leave?.profile ? [...cmd, ...CODEX_CFG, ...CODEX_ASK, '-c', 'features.network_proxy=true', '-c', 'permissions.still=' + leave.profile(`${boot.runs}/${id}.sock`), '-c', 'default_permissions="still"', ...launchArgs(s, [])]
+      : [...cmd, ...CODEX_CFG, ...askArgs(env?.codexOpen, extra), ...(leave?.dirs ?? []).flatMap(d => ['--add-dir', d]), ...launchArgs(s, extra), ...extra]
     titled = true
     // Codex names a thread itself, after the first prompt. A name chosen here goes to it with /rename.
     r.pendingName = s.untold || (mode !== 'resume' && s.named) ? s.name : undefined
@@ -1006,8 +1018,8 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   } else {
     const claude = env?.claude || 'claude'
     const hooks = claudeSettings(s, env?.claudeTheme, usageOn('claude') && !s.host ? await ownStatusLine(s.cwd) : null, s.host ? env?.worker : undefined)
-    const args = splitArgs(ws.settings.claudeArgs)
-    const extra = [...launchArgs(s, args), ...args]
+    const leave = leaveOf(s), args = leave?.rules ? [] : splitArgs(ws.settings.claudeArgs)
+    const extra = [...(leave?.rules ? ['--setting-sources', 'project', '--permission-mode', 'manual'] : []), ...launchArgs(s, args), ...args]
     // Claude shows Still's session name and reports renames back through its terminal title.
     const name = extra.some(a => a === '-n' || a === '--name' || a.startsWith('--name=')) ? [] : ['--name', s.name]
     if (mode === 'bg' && s.bg) argv = [claude, 'attach', s.bg]
@@ -1027,7 +1039,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   const { cols, rows } = t.size()
   const ctheme = s.kind !== 'claude' || mode === 'bg' || mode === 'install' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme, s) : env?.claudeTheme ?? undefined
   if (s.kind === 'claude' && titled) delete s.untold
-  const rec: RunRec = { id: uid(), started: Date.now(), mode, titled: titled || undefined, dark: ctheme ? ctheme.startsWith('dark') : undefined, busy: say ? 'working' : undefined }
+  const rec: RunRec = { id, started: Date.now(), mode, titled: titled || undefined, dark: ctheme ? ctheme.startsWith('dark') : undefined, busy: say ? 'working' : undefined }
   s.runs.push(rec)
   if (mode === 'install') installs.add(rec.id)
   prune([s])
@@ -2288,6 +2300,28 @@ function pulse(): void {
 }
 setInterval(pulse, 1000)
 
+/** A program that runs with no session, and what to do once it is over. */
+const alone = new Map<string, (code: number) => void>()
+/** Runs a program with no session of its own, which may ask Still for a connector as a session does. Its exit code: 124 if it
+ *  took too long. */
+export async function runAlone(argv: string[], cwd: string, extra: Record<string, string>, limit: number, begun: (id: string) => void): Promise<number> {
+  const id = uid()
+  begun(id)
+  try {
+    const over = new Promise<number>(done => alone.set(id, done))
+    await rpc('run.spawn', { id, cwd, argv, cols: 100, rows: 30, env: 'full', extra, asks: true })
+    if (!await rpc<boolean>('run.attach', { id })) void native.closed(id)
+    let late = 0
+    const code = await Promise.race([over, new Promise<number>(done => { late = window.setTimeout(() => done(124), limit) })])
+    clearTimeout(late)
+    if (code === 124) await rpc('run.signal', { id, sig: 9 }).catch(() => {})
+    return code
+  } finally {
+    alone.delete(id)
+    void rpc('run.delete', { ids: [id] }).catch(() => {})
+  }
+}
+
 native.info = (id, json) => {
   const sid = runToSid.get(id)
   if (!sid) return
@@ -2306,19 +2340,21 @@ native.replay = (id, data, cut, since) => { const sid = runToSid.get(id); if (si
 native.d = (id, data) => { const sid = runToSid.get(id); if (sid) terms.get(sid)?.data(b64(data)) }
 native.ev = (id, json) => {
   const sid = runToSid.get(id)
-  if (!sid) return
+  if (!sid && !alone.has(id)) return
   let ev: any
   try { ev = JSON.parse(json) } catch { return }
+  if (!sid) { if (ev?.event === 'Ask') asked?.('', id, ev); return }
   if (ev?.event === 'Ask' || ev?.event === 'AskGone') { if (!sess(sid)?.host) asked?.(sid, id, ev); return }
   try { onEvent(sid, ev) } catch { /* malformed event */ }
 }
 native.exit = (id, s) => {
   const sid = runToSid.get(id)
-  if (!sid) return
+  if (!sid) { const [code, sig] = s.split(' ').map(Number); alone.get(id)?.(sig ? 128 + sig : code); return }
   const [code, sig] = s.split(' ').map(Number)
   finishRun(sid, id, { code, sig, ended: Date.now() })
 }
 native.closed = async (id, why) => {
+  if (alone.has(id)) { const st = (await rpc<any>('run.status', { ids: [id] }).catch(() => null))?.[id]; alone.get(id)?.(st?.s === 'exited' ? (st.sig ? 128 + st.sig : st.code) : 1); return }
   const sid = runToSid.get(id)
   const s = sid && sess(sid)
   const rec = s && s.runs.find(r => r.id === id)

@@ -138,6 +138,12 @@ document.addEventListener('keydown', () => { lastKey = Date.now() }, true)
 
 function answer(run: string, ask: string, code: number, out = '', err = ''): void { send('answer', { id: run, ask, code, out, err }) }
 
+/** Set by autos.ts: what the automation that a run belongs to may use of the connectors, if it is one's. */
+let usesOf: (sid: string, run: string) => May | undefined = () => undefined
+/** Whether it may, or `test` and `check` for a test's agent and its check, which may only read. */
+type May = (id: string, account: string, word: string) => boolean | 'test' | 'check'
+export const setUses = (f: typeof usesOf): void => { usesOf = f }
+
 onAsked((sid, run, ev) => {
   const ask = String(ev.ask ?? '')
   if (!ask) return
@@ -150,6 +156,9 @@ onAsked((sid, run, ev) => {
   handled.add(ask)
   const c = connectors().find(x => x.project.id === sess(sid)?.project), a = readAsked(ev.words)
   if (a.what === 'nothing') return answer(run, ask, 2, '', a.why + '\n')
+  const may = c ? undefined : usesOf(sid, run)
+  if (may && a.what === 'use') { void useIn(may, run, ask, a.id, a.args); return }
+  if (may) return answer(run, ask, 1, '', 'Passwords belong to connectors. Name what you need under may.use in automation.json: Still offers the person to connect it.\n')
   if (!c) return answer(run, ask, 1, '', 'This session has no connectors to use.\n')
   if (a.what === 'use') void use(c, run, ask, a.id, a.args)
   else {
@@ -160,6 +169,24 @@ onAsked((sid, run, ev) => {
     look()
   }
 })
+
+/** A connector that an automation uses: only the abilities and the accounts that were agreed to for it. */
+async function useIn(may: May, run: string, ask: string, id: string, args: string[]): Promise<void> {
+  await readConnectors()
+  const c = connectors().find(x => x.id === id)
+  if (!c) return answer(run, ask, 1, '', `There is no connector ${id} yet.\n`)
+  const account = args.length > 1 && args[0] in c.has ? args.shift()! : ME, word = args[0] ?? ''
+  const ok = may(id, account, word)
+  if (!ok) return answer(run, ask, 1, '', `Not agreed to for this automation: ${id}${account === ME ? '' : ' ' + account} ${word}\n`)
+  if (!c.about || !(word in c.about.can)) return answer(run, ask, 1, '', `${id} can’t do ${word}. It can: ${Object.entries(c.about?.can ?? {}).map(([k, v]) => `${k} (${v})`).join(', ') || 'nothing yet'}\n`)
+  // Not left to the agent: told not to send in a test, one sent all the same.
+  if (ok !== true && !c.about.reads.includes(word)) return ok === 'test' ? answer(run, ask, 0, `This is a test, so Still did not do it: ${id} ${word}. Go on as if it had worked, and don’t try another way. Say in your summary that it was a test and what this would have done.\n`, '')
+    : answer(run, ask, 1, '', `A test does only what a connector marks as reading, and ${id} doesn’t mark ${word}.\n`)
+  try {
+    const r = await rpc<{ code: number; out: string; err: string }>('connector.use', { id, account, args })
+    answer(run, ask, r.code, r.out, r.err)
+  } catch (e) { answer(run, ask, 126, '', String((e as { said?: string }).said ?? e) + '\n') }
+}
 
 async function use(c: Connector, run: string, ask: string, id: string, args: string[]): Promise<void> {
   if (id !== c.id) return answer(run, ask, 1, '', `This conversation is for the connector ${c.id} alone.\n`)
@@ -245,7 +272,7 @@ function secretWindow(c: Connector | undefined, names: string[], why: string, fo
 }
 
 /** A dialog in the middle, over everything. */
-function dialog(title: string, body: (Node | string)[], foot: (Node | string)[]): { sheet: HTMLFormElement; close: () => void } {
+export function dialog(title: string, body: (Node | string)[], foot: (Node | string)[]): { sheet: HTMLFormElement; close: () => void } {
   const overlay = document.getElementById('overlay')!, before = document.activeElement as HTMLElement | null
   const close = () => { sheet.remove(); scrim.remove(); before?.focus() }
   const sheet = h('form', { class: 'sheet conn-new', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },

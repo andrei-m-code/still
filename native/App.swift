@@ -567,6 +567,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "connector.keep": let set = a["set"] as? [String: String] ?? [:]; bg { try Connectors.keep(s("id"), s("account"), set) }
     case "connector.use": let args = a["args"] as? [String] ?? []; Env.shared.whenReady { net { try Connectors.use(s("id"), s("account"), args) } }
     case "connector.remove": bg { try Connectors.remove(s("id")) }
+    case "auto.make": bg { try Automations.make(s("id"), note: s("note")) }
+    case "auto.list": bg { Automations.list() }
+    case "auto.write": bg { try Automations.write(s("id"), s("name"), s("text")) }
+    case "auto.print": let use = a["use"] as? [String] ?? []; bg { try Automations.print(s("id"), use: use) }
+    case "auto.begin": bg { try Automations.begin(s("id"), s("run"), s("input")) }
+    case "auto.state": let back = a["back"] as? Bool ?? false; bg { try Automations.state(s("id"), back: back) }
+    case "auto.clear": let keep = a["keep"] as? [String] ?? []; bg { try Automations.clear(s("id"), keep: keep) }
+    case "auto.remove": bg { try Automations.remove(s("id")) }
     case "run.signal":
       runs.signal(s("id"), Int32(a["sig"] as? Int ?? Int(SIGHUP)))
       reply(true)

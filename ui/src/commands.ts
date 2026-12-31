@@ -6,6 +6,7 @@ import {
 } from './actions'
 import { cycleTab, focusDir, moveActive, stepGridSize } from './canvas'
 import { asText } from './chat'
+import { newAutomation } from './autopage'
 import { newConnector } from './connectors'
 import { activeView, currentView, focusedGroup, groups, redoLayout, undoLayout, vkey } from './layout'
 import { openPalette } from './palette'
@@ -61,6 +62,7 @@ export function runCommand(id: string): void {
     case 'newCodex': void newSession('codex'); break
     case 'newAgy': void newSession('agy'); break
     case 'addProcess': void newSession('process'); break
+    case 'newAutomation': newAutomation(); break
     case 'newConnector': newConnector(); break
     case 'openFolder': void openFolder(); break
     case 'hidePane': {

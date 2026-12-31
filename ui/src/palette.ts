@@ -9,6 +9,8 @@ import { answer, answers, ask, askAgent, asks, cancel, chatById, chats, dropChat
 import { chatView } from './askview'
 import { boot, pc, rpc } from './bridge'
 import { current as inFront, tell } from './does'
+import { askToRun } from './autopage'
+import { automations, open as openAuto, standsAs } from './autos'
 import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
 import { type Reading, addressed, guess } from './guess'
@@ -185,6 +187,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
       }
     } else {
       for (const s of Object.values(ws.sessions)) {
+        if (s.run) continue // an automation's: they are in its history
         const p = proj(s.project)
         const f = fuzzy(q, s.name) ?? fuzzy(q, `${s.name} ${p?.name ?? ''}`)
         if (!f) continue
@@ -195,6 +198,11 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
       for (const p of visibleProjects()) {
         const f = fuzzy(q, p.name)
         if (f) out.push({ glyph: 'folder', title: p.name, sub: tr('Workspace'), ...f, score: f.score - 1, run: () => activate(p.canvas), group: tr('Workspaces') })
+      }
+      if (!boot.web && q.trim()) for (const a of automations()) {
+        const name = a.project.name, f = fuzzy(q, name), g = standsAs(a) === 'setup' ? null : fuzzy(q, tr('Run “{name}” now', { name }))
+        if (f) out.push({ glyph: 'clock', title: name, sub: tr('Automation'), ...f, score: f.score - 1, run: () => openAuto(a), group: tr('Automations') })
+        if (g) out.push({ glyph: 'play', title: tr('Run “{name}” now', { name }), sub: tr('Automation'), ...g, score: g.score - 2, run: () => void askToRun(a), group: tr('Automations') })
       }
       for (const c of Object.values(ws.canvases)) {
         if (c.project) continue

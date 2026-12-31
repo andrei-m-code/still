@@ -18,8 +18,8 @@ for (const [words, want] of [
 ]) assert.deepEqual(readAsked(words), want)
 for (const words of [['use'], ['use', '../x', 'y'], ['secret'], ['secret', '123456:AAbb'], ['secret', 'A', '--account', '../x'], ['secret', 'PATH=x'], ['drop'], null, 'use x']) assert.equal(readAsked(words).what, 'nothing', String(words))
 
-const about = readAbout('{"name":" Tele\\ngram ","icon":"✈️","can":{"send":"Send","../x":"no","read":3},"needs":[{"secret":"A_B","why":"x"},{"secret":"lower"},null]}')
-assert.deepEqual(about, { name: 'Tele gram', icon: '✈️', can: { send: 'Send', read: 'read' }, needs: [{ secret: 'A_B', why: 'x' }] })
+const about = readAbout('{"name":" Tele\\ngram ","icon":"✈️","can":{"send":"Send","../x":"no","read":3},"reads":["read","toString","gone",4],"needs":[{"secret":"A_B","why":"x"},{"secret":"lower"},null]}')
+assert.deepEqual(about, { name: 'Tele gram', icon: '✈️', can: { send: 'Send', read: 'read' }, reads: ['read'], needs: [{ secret: 'A_B', why: 'x' }] })
 for (const bad of ['', '{', '[]', 'null', '{"name":3}', null]) assert.equal(readAbout(bad), undefined)
 assert.equal(readAbout('{"name":"x","can":[],"needs":{}}').needs.length, 0)
 
@@ -31,6 +31,7 @@ assert.deepEqual(linked('Open https://a.b/c?d=e. Then (https://x.y/z)').filter(x
 for (const win of [false, true]) {
   const said = readAbout(note('telegram', win, caller(win ? 'C:/Users/A B/still-session.exe' : '/Applications/Still.app/Contents/MacOS/still-session')).match(/^      \{\n[^]*?^      \}\n/m)[0])
   assert.equal(said.name, 'Telegram')
+  assert.deepEqual(said.reads, ['last'])
   assert.ok(said.can.send && SECRET.test(said.needs[0].secret))
 }
 console.log('connectors: ok')

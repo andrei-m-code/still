@@ -3,7 +3,7 @@
 import { type Canvas, type Group, type Node, type Side, type Split, type View, uid } from './store'
 
 export const vkey = (v: View): string =>
-  v.t === 's' ? 's:' + v.sid : v.t === 'f' ? `f:${v.root}:${v.path}` : `d:${v.root}:${v.kind}:${v.path}`
+  v.t === 's' ? 's:' + v.sid : v.t === 'f' ? (v.auto ? 'a:' + v.auto : `f:${v.root}:${v.path}`) : `d:${v.root}:${v.kind}:${v.path}`
 
 export const newGroup = (tabs: View[] = []): Group => ({ t: 'g', id: uid(8), tabs, active: 0 })
 

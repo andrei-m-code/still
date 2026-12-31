@@ -36,6 +36,7 @@ export function viewLabel(v: View): { label: string; glyph: string; title: strin
   const r = rootById(v.root)?.root
   const rel = v.path
   const title = `${rel}${r ? ' · ' + r.name : ''}`
+  if (v.t === 'f' && v.auto) return { label: rootById(v.root)?.project.name ?? v.name ?? '', glyph: 'clock', title: tr('Automation') }
   if (v.t === 'f' && v.name) return { label: v.name, glyph: v.chat ? kindIcon(typeof v.chat === 'string' ? v.chat : (v.of && sess(v.of)?.kind) || 'claude') : 'shell', title: typeof v.chat === 'string' ? v.name : '/' + rel }
   if (v.t === 'f') return { label: basename(rel), glyph: 'file', title }
   return { label: basename(rel), glyph: 'diff', title: `${title} · ${/^[0-9a-f]{12,}$/.test(v.kind) ? v.kind.slice(0, 7) : v.kind}` }
@@ -400,8 +401,8 @@ const docReaders = (v: Exclude<View, { t: 's' }>): HTMLElement[] => readerFaces(
 /** What a file's tab and its window offer: Edit, for a file that can be edited in place, and Open in Editor. */
 function docButtons(v: Exclude<View, { t: 's' }>): HTMLElement[] {
   const out: HTMLElement[] = []
-  if (v.t === 'f' && !v.chat && v.root !== '/') out.push(ibtn('pencil', `${tr('Edit')}  ${keyLabel('editFile')}`, () => docFor(v).edit?.()))
-  if (local(v.root) || (!boot.web && v.root === '/')) out.push(ibtn('open', `${tr('Open in Editor')}  ${keyLabel('openInEditor')}`, () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
+  if (v.t === 'f' && !v.chat && !v.auto && v.root !== '/') out.push(ibtn('pencil', `${tr('Edit')}  ${keyLabel('editFile')}`, () => docFor(v).edit?.()))
+  if ((local(v.root) && !(v.t === 'f' && v.auto)) || (!boot.web && v.root === '/')) out.push(ibtn('open', `${tr('Open in Editor')}  ${keyLabel('openInEditor')}`, () => rpc('open.file', { path: absPath(v.root, v.path), app: ws.settings.editor })))
   return out
 }
 

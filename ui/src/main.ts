@@ -9,6 +9,8 @@ import { activeView, findGroup } from './layout'
 import { runCommand } from './commands'
 import * as connect from './connect'
 import './desk'
+import './autopage'
+import * as autos from './autos'
 import * as connectors from './connectors'
 import { explorer } from './explorer'
 import { placed } from './faces'
@@ -283,7 +285,7 @@ function boot(): void {
   if (store.unreadable()) void askStartOver()
   // Servers are asked for at once: what ran on this computer is brought back one session after another, and a
   // team's sessions don't wait for that.
-  void reconcile()
+  void reconcile().finally(() => autos.startAutos())
   void connectors.readConnectors()
   connect.startConnect()
   startUpdates()
@@ -296,4 +298,4 @@ function boot(): void {
 boot()
 
 // STILL_DEBUG=1 exposes internals for scripted checks during development.
-if (bootInfo.debug) (window as any).__s = { actions, store, terms, runCommand, setTheme, transfer, connect, connectors }
+if (bootInfo.debug) (window as any).__s = { actions, store, terms, runCommand, setTheme, transfer, connect, connectors, autos }

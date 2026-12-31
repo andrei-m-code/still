@@ -27,11 +27,14 @@ export interface DocView {
 }
 
 const docs = new Map<string, DocView>()
+/** Set by autopage.ts, which a phone has none of. */
+let autoPage: ((id: string, key: string) => DocView) | undefined
+export const setAutoPage = (f: typeof autoPage): void => { autoPage = f }
 
 export function docFor(v: Exclude<View, { t: 's' }>): DocView {
   const key = vkey(v)
   let d = docs.get(key)
-  if (!d) docs.set(key, (d = v.t === 'f' ? (v.chat ? new ChatView(v.path, v.name ?? tr('Conversation'), v.chat, v.of) : new FileView(v.root, v.path, v.of)) : new DiffView(v.root, v.path, v.kind)))
+  if (!d) docs.set(key, (d = v.t === 'f' ? (v.auto && autoPage ? autoPage(v.auto, key) : v.chat ? new ChatView(v.path, v.name ?? tr('Conversation'), v.chat, v.of) : new FileView(v.root, v.path, v.of)) : new DiffView(v.root, v.path, v.kind)))
   return d
 }
 

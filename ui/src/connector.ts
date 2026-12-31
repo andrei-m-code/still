@@ -2,7 +2,7 @@
 // Nothing here is imported, so that scripts/check-connectors.mjs can try it on a table.
 
 /** What connector.json says, as far as it can be read. */
-export interface About { name: string; icon: string; can: Record<string, string>; needs: { secret: string; why: string }[] }
+export interface About { name: string; icon: string; can: Record<string, string>; /** Which of them change nothing: all that a test may do. */ reads: string[]; needs: { secret: string; why: string }[] }
 const line = (v: unknown, most: number): string => (typeof v === 'string' ? v.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, most) : '')
 export const SECRET = /^[A-Z][A-Z0-9_]{0,63}$/, PLAIN = /^[a-z0-9][a-z0-9-]{0,39}$/
 
@@ -14,7 +14,8 @@ export function readAbout(text: string | null | undefined): About | undefined {
   const can: Record<string, string> = {}
   if (o.can && typeof o.can === 'object') for (const [k, v] of Object.entries(o.can).slice(0, 40)) if (PLAIN.test(k)) can[k] = line(v, 200) || k
   const needs = (Array.isArray(o.needs) ? o.needs : []).filter((n: any) => typeof n?.secret === 'string' && SECRET.test(n.secret)).slice(0, 8)
-  return { name, icon: [...line(o.icon, 16)].length <= 8 ? line(o.icon, 16) : '', can, needs: needs.map((n: any) => ({ secret: n.secret, why: line(n.why, 600) })) }
+  const reads = (Array.isArray(o.reads) ? o.reads : []).filter((w: unknown): w is string => typeof w === 'string' && Object.hasOwn(can, w))
+  return { name, reads, icon: [...line(o.icon, 16)].length <= 8 ? line(o.icon, 16) : '', can, needs: needs.map((n: any) => ({ secret: n.secret, why: line(n.why, 600) })) }
 }
 
 /** The name of a connector's folder, which is also the word it is run by, from what its person wants to connect. */
@@ -99,13 +100,15 @@ making a new one, and open the window for that one. Don't use the one that was p
 
 - \`connector.json\`: what it is. \`can\` lists what it can do, each by the first word the program is called with. Keep
   these few and small, and keep reading apart from sending, changing and deleting, since each is allowed by itself.
-  \`needs\` lists its secrets.
+  \`reads\` names those of them that only look and change nothing, there or for anybody: a test of an automation may do
+  these alone. \`needs\` lists its secrets.
 
       {
         "v": 1,
         "name": "Telegram",
         "icon": "✈️",
-        "can": { "send": "Send a message to your own chat" },
+        "can": { "send": "Send a message to your own chat", "last": "Read the last messages of it" },
+        "reads": ["last"],
         "needs": [{ "secret": "TELEGRAM_BOT_TOKEN", "why": "In Telegram, open @BotFather, send /newbot and copy the token." }]
       }
 

@@ -16,7 +16,7 @@ import { button, field } from './form'
 import { hear } from './lang'
 import { openSettings } from './settings'
 import { setMode } from './sidebar'
-import { type Project, afterRender, invalidate, reachedTwice, isAdmin, save, setShown, shown, ws } from './store'
+import { isWorkspace, type Project, afterRender, invalidate, reachedTwice, isAdmin, save, setShown, shown, ws } from './store'
 import { type MenuItem, alert, h, ibtn, icon, menuAt, popup, setKids, toast } from './ui'
 import { versionLine, versionShown } from './update'
 import { tr } from './words'
@@ -452,7 +452,7 @@ function thisOne(c: CloudComputer | undefined, down: boolean): HTMLElement {
   if (!a || !c) return h('div', { class: 'cl-card cl-this' },
     compHead('', c), asksFor(!a ? signFirst() : a.may ? linkThis(a) : payFirst()),
     h('div', { class: 'cl-band' }, adds(tr('Open Workspace…'), () => { closeCloud(); void openFolder() })))
-  const on = cloudShared(), up = c.online && !down, projects = ws.projects.filter(p => !p.connector && (!p.shared || p.own))
+  const on = cloudShared(), up = c.online && !down, projects = ws.projects.filter(p => isWorkspace(p) && (!p.shared || p.own))
   const tick = (p: Project) => {
     const box = h('input', { type: 'checkbox' }) as HTMLInputElement
     box.checked = !!p.own

@@ -27,9 +27,36 @@ export interface Project {
   /** No workspace but a connector (connectors.ts): the name of its folder, and when it last did what it is for. The
    *  lists of workspaces leave it out. */
   connector?: { id: string; ok?: number }
+  /** No workspace but an automation (autos.ts). */
+  auto?: AutoState
 }
 /** A server this Mac has joined. `id` is its key's pin, `rev` the number of the last change of its state seen here.
  *  Switched `off` (Settings › Connect), Still holds no connection to it and shows nothing of its projects. */
+/** Once that an automation ran, or is about to. */
+export interface AutoRun {
+  id: string; at: number; by: 'time' | 'hand' | 'test'; words?: string
+  stage: 'waiting' | 'check' | 'running' | 'over'
+  began?: number; ended?: number; /** How long its agent worked, not counting what it waited for its person. */ spent?: number
+  outcome?: 'done' | 'nothing' | 'failed' | 'stopped'; summary?: string; sid?: string
+}
+/** What Still keeps of an automation, out of reach of the agents that work in its folder. */
+export interface AutoState {
+  /** The name of its folder. */
+  id: string
+  on?: boolean
+  /** The fingerprint of the files that were agreed to. */
+  agreed?: string
+  /** Its time was last looked after then, and its check last found nothing. */
+  from?: number; checked?: number
+  runs: AutoRun[]
+  /** The conversation it was set up in. */
+  setup?: string
+  agent?: 'claude' | 'codex'; model?: string; effort?: string
+  /** If a run is still going when it is time again: one more waits, unless this says to leave it out. */
+  meet?: 'skip'
+  /** Why Still turned it off for now, in English (`hear`), and the failures in a row that lead to that. */
+  paused?: string; failed?: number[]
+}
 export interface Host {
   id: string; name: string; addrs: string[]; device: string; person: string; os?: string; version?: string; rev?: number; off?: boolean
   people?: Record<string, { name: string; email?: string; avatar?: string; admin?: boolean }>
@@ -75,6 +102,8 @@ export interface Session {
   appsOwn?: boolean
   /** Whether it shows here as its terminal, or as text of one's own (reader.ts). Unset, as `asText` says. */
   asTerminal?: boolean
+  /** A run of an automation, by its id: what it may do is what was agreed to for that. */
+  run?: string
 }
 export interface BgTask {
   id: string; kind: 'shell' | 'agent'; label: string; detail?: string; out?: string; note?: string
@@ -86,7 +115,7 @@ export interface BgTask {
 }
 export type View =
   | { t: 's'; sid: string }
-  | { t: 'f'; root: string; path: string; pre?: boolean; name?: string; chat?: true | Agent; of?: string } // `of` is the session on another computer it belongs to; a subagent's conversation: `true` for Claude's by its file, any other, and one of another agent, by its id
+  | { t: 'f'; root: string; path: string; pre?: boolean; name?: string; chat?: true | Agent; of?: string; /** An automation's page, by the name of its folder. */ auto?: string } // `of` is the session on another computer it belongs to; a subagent's conversation: `true` for Claude's by its file, any other, and one of another agent, by its id
   /** A diff: of what is staged, unstaged or untracked, or (`kind` a commit's hash) of what that commit changed. */
   | { t: 'd'; root: string; path: string; kind: string; pre?: boolean }
 export interface Group { t: 'g'; id: string; tabs: View[]; active: number }
@@ -339,12 +368,14 @@ export const hidden = (p: Project | undefined): boolean => !!p?.shared && !p.own
 /** A computer of the account whose server was joined by link as well: that connection is the one used, and shows. */
 export const reachedTwice = (h: Host): boolean => !!h.cloud && !!h.pin && !!ws.hosts?.[h.pin] && !ws.hosts[h.pin].off
 /** A computer whose projects show: this one (`host` is '') or a server that is on. */
+/** Whether a project is what a person calls a workspace: no connector, no automation. */
+export const isWorkspace = (p: Project): boolean => !p.connector && !p.auto
 export interface Device { host: string; projects: Project[] }
 /** The computers whose projects show, each with its projects: this one first, then the servers that are on, by name.
  *  A server that runs on this computer shows this app's own projects, and a computer reached twice shows once. */
 export function devices(): Device[] {
   const hosts = ws.hosts ?? {}
-  const vis = ws.projects.filter(p => !p.connector && !hidden(p))
+  const vis = ws.projects.filter(p => isWorkspace(p) && !hidden(p))
   const where = (p: Project) => (p.shared && !p.own ? p.shared.host : '')
   const ids = new Set([...Object.values(hosts).filter(h => !h.off && !h.self && !reachedTwice(h)).map(h => h.id), ...vis.map(where).filter(Boolean)])
   const name = (id: string) => hosts[id]?.name ?? ''
@@ -353,7 +384,7 @@ export function devices(): Device[] {
   return boot.web && !here.length ? there : [{ host: '', projects: here }, ...there]
 }
 /** The projects that show, in the list's order: this Mac's, then those of each server that is on. */
-export const visibleProjects = (): Project[] => (ws.hosts ? devices().flatMap(d => d.projects) : ws.projects.filter(p => !p.connector))
+export const visibleProjects = (): Project[] => (ws.hosts ? devices().flatMap(d => d.projects) : ws.projects.filter(isWorkspace))
 /** The canvas to show when the one in front goes away. */
 export const fallbackCanvas = (): string | null => visibleProjects()[0]?.canvas ?? Object.values(ws.canvases).find(c => !c.project)?.id ?? null
 /** The servers that answer right now. */

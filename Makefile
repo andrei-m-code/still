@@ -79,6 +79,7 @@ check: node_modules/.ok
 	node scripts/check-below.mjs
 	node scripts/check-ask.mjs
 	node scripts/check-connectors.mjs
+	node scripts/check-auto.mjs
 
 # Talks to a copy started with STILL_DEBUG=1: `build/still-dbg eval <js>` and `build/still-dbg snap <png>`.
 build/still-dbg: scripts/dbg.swift
