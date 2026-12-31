@@ -129,15 +129,13 @@ function renderUsage(): void {
 const resetsOf = (who: Who, now: number) => ws.resets?.[who]?.list.filter(r => r.left > 0 && (!r.until || r.until > now)) ?? []
 /** Whether a reset is worth pointing at, with the dot on the agent's mark: using it now would give something
  *  back. What it clears is mostly used (from 70%, where Claude Code's own meter starts), or it runs out within
- *  a day with something to clear. One held for a limit that is barely touched waits in the details. */
+ *  a day with something to clear. One held for a limit that is barely touched waits in the details, and so does
+ *  one that clears a single model's limit (Fable's), not the week. */
 function worth(who: Who, r: LimitReset, now: number): boolean {
-  if (r.usable === false) return false
+  if (r.usable === false || r.whole === false) return false
   const u = who === 'claude' ? ws.usage : ws.codexUsage
   const pct = (w?: UsageWindow) => (w && w.resets > now ? w.pct : 0)
-  // A model's own limit: its latest reading this week, else what the list said.
-  const log = who === 'claude' ? ws.usageLog : undefined
-  const model = log?.model?.length && log.resets > now ? log.model[log.model.length - 1][1] : r.used ?? 0
-  const used = who === 'codex' || r.whole !== false ? Math.max(pct(u?.week), pct(u?.session)) : model
+  const used = Math.max(pct(u?.week), pct(u?.session))
   return used >= 70 || (!!r.until && r.until - now < 86400_000 && used >= 5)
 }
 /** How long is left, the way one would say it: 45 min, 2 hrs, 3 days, 2 months. Rounded down, so it never promises more. */
