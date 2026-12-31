@@ -28,10 +28,13 @@ interface Out { text: string; pictures: Held[]; bubble: Sent; /** Whatever stand
 const isPicture = (f: Held) => !f.dir && /\.(png|jpe?g|gif|webp)$/i.test(f.path)
 const picture = (f: Held) => h('img', { src: f.src ?? (boot.img ?? 'still-img://') + f.path.split('/').map(encodeURIComponent).join('/'), alt: '', draggable: 'false' })
 
-/** The mode an agent names under its prompt, but for the usual one: "auto mode on (shift+tab to cycle)" in Claude, "Plan mode
- *  (⇧tab to cycle)" in Codex, and "plan · Gemini Neon · high" at the right in Antigravity. */
+/** The mode an agent names under its prompt: "⏵⏵ auto mode on (shift+tab to cycle)" in Claude, and "⏸ manual mode on" with
+ *  no word of the key, "Plan mode (⇧tab to cycle)" in Codex, and "plan · Gemini Neon · high" at the right in Antigravity.
+ *  Those two name none in their usual one. */
 function modeOf(kind: Session['kind'], line: string): string {
   if (kind === 'agy') { const m = /\s{3}([a-z][a-z-]*) · [^·]+ · [\w-]+$/.exec(line); return m ? m[1].replace(/-/g, ' ') + ' mode' : '' }
+  const own = kind === 'claude' && /^\s*[⏵⏸]+\s*([a-z][\w -]*?) on\b/i.exec(line)
+  if (own) return own[1]
   const m = /([a-z][\w-]*(?: [\w-]+)*) \((?:shift\+|⇧)tab to cycle\)/i.exec(line)
   return m ? m[1][0].toLowerCase() + m[1].slice(1).replace(/ on$/, '') : ''
 }
@@ -357,7 +360,8 @@ export class Reader {
     }
     const kids: Node[] = []
     if (IMAGES.test(this.prompt ?? '') && !this.sending) kids.push(h('button', { title: tr('Remove'), 'data-is': 'image', onclick: () => this.type('\x15') }, icon('paperclip'), tr('Image attached'), icon('close')))
-    if (mode) kids.push(h('button', { title: tr('Next mode (Shift+Tab)'), 'data-is': mode, onclick: () => this.type('\x1b[Z') }, mode))
+    // It stays where no mode is named: gone, there would be nothing to press for the next one.
+    if (mode || typeof this.prompt === 'string') kids.push(h('button', { title: tr('Next mode (Shift+Tab)'), 'data-is': mode, onclick: () => this.type('\x1b[Z') }, mode || tr('Mode')))
     setKids(this.notes, kids as HTMLElement[])
     const s = sess(this.sid)!, effort = effortNow(s), what = [this.model = modelNow(s) || this.model || tr('Model'), effort && effortName(effort)].filter(Boolean).join(' · '), waits = rt(this.sid).pendingModel
     setKids(this.launcher, [canRun(s) ? h('button', { class: 'launch-chip', title: waits ? tr('It switches as soon as {agent} is at rest.', { agent: agentName(kind) }) : tr('Model and Effort'), 'data-is': `${what} ${waits ?? ''}`, onclick: () => this.launch() }, h('span', null, what), waits ? h('small', null, tr('after this turn')) : icon('chev'))

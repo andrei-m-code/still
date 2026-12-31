@@ -1201,6 +1201,7 @@ const table = {
   '{agent} shows something that only the terminal has.': ['{agent} muestra algo que solo se ve en la terminal.', '{agent} affiche quelque chose que seul le terminal montre.', '{agent} 正在显示只有终端中才能看到的内容。', '{agent} показывает то, что видно только в терминале.'],
   'Waits for {agent}': ['Espera a {agent}', 'En attente de {agent}', '正在等待 {agent}', 'Ждёт {agent}'],
   'Image attached': ['Imagen adjunta', 'Image jointe', '已附加图片', 'Изображение прикреплено'],
+  'Mode': ['Modo', 'Mode', '模式', 'Режим'],
   'Next mode (Shift+Tab)': ['Modo siguiente (Mayús+Tab)', 'Mode suivant (Maj+Tab)', '下一个模式 (Shift+Tab)', 'Следующий режим (Shift+Tab)'],
   '{n} {n#step|steps}': ['{n} {n#paso|pasos}', '{n} {n#étape|étapes}', '{n} 个步骤', '{n} {n#шаг|шага|шагов}'],
   '{name} and {other} are typing': ['{name} y {other} están escribiendo', '{name} et {other} écrivent', '{name} 和 {other} 正在输入', '{name} и {other} печатают'],

@@ -482,6 +482,9 @@ export class TermView {
     this.term.options.disableStdin = false
     this.clearEnd()
     if (!fresh) this.showVeil(tr('Reconnecting…'))
+    // One without a run takes no keys, so a session that was selected while it was stopped gets them now, unless they
+    // went elsewhere meanwhile.
+    if (!mobile && this.mounted && document.activeElement === document.body && this.el.closest('.group.focused, .win.focused')) this.focus()
   }
   private freshAttach = false
 

@@ -617,6 +617,7 @@ function grabWindow(e: PointerEvent, c: Canvas, board: HTMLElement, win: HTMLEle
     bar.removeEventListener('pointermove', move)
     bar.removeEventListener('pointerup', up)
     bar.removeEventListener('pointercancel', up)
+    afterRender(focusActive) // the bar took the press, and with it the keyboard
     if (!started) return
     document.body.classList.remove('dragging')
     const [col, row] = over(cells(board)), now = c.gridCustom!.by[sid]
@@ -699,6 +700,7 @@ function tabStrip(c: Canvas, front: Group): HTMLElement {
         if (v.t === 's') { rt(v.sid).unseen = false; wake(v.sid) }
         save()
         invalidate('canvas', 'toolbar', 'explorer', 'sidebar')
+        afterRender(focusActive)
       })
     })
     // Double-click keeps a preview tab open, as in VS Code.
