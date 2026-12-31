@@ -5,6 +5,8 @@ import {
 } from '../../../ui/src/actions'
 import { chat, told } from '../../../ui/src/chat'
 import { deviceOf, present, typist } from '../../../ui/src/connect'
+import { watchBelow } from '../../../ui/src/below'
+import { helperOf } from '../../../ui/src/tasks'
 import { Asking, menuCard, takesWords } from '../../../ui/src/menu'
 import { type Session, agentName, canRun, isInstalling, isLive, mine, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
 import { type TermView, termFor, terms } from '../../../ui/src/term'
@@ -13,6 +15,7 @@ import { docScreen } from './files'
 import { type Screen, bar, barButton, face, glyph, pop, push, redraw, say, screen, serverUp, top } from './nav'
 import { TALK } from '../../../ui/src/bridge'
 import { unsend } from '../../../ui/src/unsend'
+import { runsLine } from './runs'
 import { talkButton } from './talk'
 import { tr } from './words'
 
@@ -132,7 +135,7 @@ export function sessionScreen(sid: string): Screen {
   let reading = told(sess(sid)) && !ws.settings.phoneTerminal, older = false
   let taking = false // a message back from the agent, for which the prompt is needed
   const talk = chat(sid, why => { if (/doesn.t know/.test(why)) { older = true; read(false) } }, {
-    helper: (id, name) => { const k = sess(sid)?.kind; push(docScreen({ t: 'f', root: '/', path: id, name, chat: k === 'codex' || k === 'agy' ? k : true, of: sid })) },
+    helper: async (id, name) => { const v = await helperOf(sid, id, name); if (v) push(docScreen(v)) },
     cancel: async (one, all) => {
       if (!ready() || taking) return false
       taking = true
@@ -253,7 +256,8 @@ export function sessionScreen(sid: string): Screen {
   const foot = h('footer', { class: 'm-foot' }, keys, h('div', { class: 'm-write' }, compose, send))
   const stage = h('div', { class: 'm-stage' }, box, talk.el)
   const company = h('div', { class: 'm-with', hidden: true })
-  const el = screen(head, company, stage, foot)
+  const runs = h('div')
+  const el = screen(head, company, runs, stage, foot)
   // A flick glides on after the finger has gone: once the terminal is out of sight it scrolls nothing, and the
   // arrow keys that stand for it would go to the agent.
   touchScroll(box, () => { const t = view(); return t?.mounted && !reading ? t : undefined })
@@ -297,6 +301,7 @@ export function sessionScreen(sid: string): Screen {
     setKids(head, [bar(s.name, [proj(s.project)?.name, mine(s) ? '' : person(s.host, s.owner), say(s), modelWords(talk.model())].filter(Boolean).join(' · '),
       [...(switcher ? [switcher] : []), ...(TALK && s.host ? [talkButton(s.host, sid)] : []), barButton('more', tr('Session actions'), () => void sessionMenu(sid))])])
     drawCompany(s)
+    setKids(runs, live ? runsLine(s) : [])
     stage.classList.toggle('reading', reading)
     foot.classList.toggle('reading', reading)
     talk.foot(...(reading ? standing(s) : []))
@@ -321,6 +326,7 @@ export function sessionScreen(sid: string): Screen {
       if (serverUp(s.host)) follow(sid)
       rt(sid).unseen = false
       if (reading) talk.start()
+      watchBelow(sid)
       clearInterval(watching); watching = window.setInterval(watch, 400)
       redraw()
     },
@@ -336,6 +342,7 @@ export function sessionScreen(sid: string): Screen {
       // A teammate's run stops being streamed once you look away.
       if (!mine(s)) t?.detach()
     },
+    closed: () => watchBelow(null),
   }
   return self
 }

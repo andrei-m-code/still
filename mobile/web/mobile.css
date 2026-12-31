@@ -289,6 +289,10 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-with { flex: none; display: flex; align-items: center; gap: 9px; padding: 0 18px 8px; font-size: 13px; line-height: 20px; color: var(--text2); }
 .m-with[hidden] { display: none; }
 .m-with > span:last-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.m-runs { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 18px; border-bottom: 1px solid var(--sep); font-size: 14px; line-height: 20px; color: var(--text2); text-align: left; }
+.m-runs:active { background: var(--sel); }
+.m-runs > svg.i { flex: none; width: 16px; height: 16px; }
+.m-runs > span:not(.spinner) { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .m-with.typing { color: var(--accent); font-weight: 500; }
 .m-faces { flex: none; display: flex; }
 .m-faces .face + .face { margin-left: -5px; }
@@ -372,7 +376,7 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
   .m-bar, .m-scroll, .m-foot { padding-left: calc(8px + var(--col)); padding-right: calc(8px + var(--col)); }
   .m-grouped .m-scroll { padding-left: calc(14px + var(--col)); padding-right: calc(14px + var(--col)); }
   .m-screen .m-chat { padding-left: calc(20px + var(--col)); padding-right: calc(20px + var(--col)); }
-  .m-with { padding-left: calc(20px + var(--col)); padding-right: calc(20px + var(--col)); }
+  .m-with, .m-runs { padding-left: calc(20px + var(--col)); padding-right: calc(20px + var(--col)); }
 }
 
 /* A tablet: the first screen stays at the left, and the others open beside it (beside in nav.ts). */

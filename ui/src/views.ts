@@ -1,7 +1,7 @@
 // Documents: file previews, with plain editing in place, and Git diffs.
 
 import { goBack, focusActive } from './actions'
-import { boot, mod, rpc, pc } from './bridge'
+import { boot, mobile, mod, rpc, pc } from './bridge'
 import { doing } from './chat'
 import { esc, highlight } from './highlight'
 import { groups, vkey } from './layout'
@@ -119,7 +119,7 @@ abstract class Base implements DocView {
     if (!this.loaded) { this.loaded = true; void this.load() }
     clearInterval(this.poll)
     this.poll = window.setInterval(() => {
-      if (this.looking || !document.hasFocus()) return
+      if (this.looking || (mobile ? document.hidden : !document.hasFocus())) return
       this.looking = true
       void Promise.resolve(this.tick()).finally(() => { this.looking = false })
     }, 3000)

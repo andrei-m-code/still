@@ -3,7 +3,7 @@
 // the processes under the session's own (the `procs.below` rpc), so it holds for whatever starts whatever.
 
 import { mobile, rpc } from './bridge'
-import { type Agent, type BgTask, type Kind, type Session, invalidate, isAgent, isInstalling, isLive, isWorking, lastRun, rt, runningTasks, syncBadge, ws } from './store'
+import { type Agent, type BgTask, type Kind, type Session, invalidate, isAgent, isInstalling, isLive, isWorking, lastRun, online, rt, runningTasks, syncBadge, ws } from './store'
 
 export interface Proc { pid: number; up: number; /** It has a terminal to itself. */ own?: boolean; argv: string[] }
 export interface Found { pid: number; /** It, and what it runs as itself: an installed agent is often a small program that starts the real one. */ pids: number[]; up: number; kind: 'agent' | 'shell'; by?: Agent; label: string; detail: string }
@@ -152,7 +152,9 @@ async function look(): Promise<void> {
   for (const id in ws.sessions) {
     const s = ws.sessions[id], host = s.host ?? ''
     if (!isLive(id)) { for (const pid of since.get(id)?.keys() ?? []) read.delete(`${id} ${pid}`); since.delete(id); continue }
-    if (!worth(s) || (host && (document.hidden || (dumb.get(host) ?? 0) > Date.now()))) continue
+    // Its server may have started anew when it is back, and hands out only what it found since.
+    if (host && !online.has(host)) { for (const pid of since.get(id)?.keys() ?? []) read.delete(`${id} ${pid}`); continue }
+    if ((mobile && id !== only) || !worth(s) || (host && (document.hidden || (dumb.get(host) ?? 0) > Date.now()))) continue
     by.set(host, [...(by.get(host) ?? []), s])
   }
   if (!by.size) return
@@ -161,8 +163,8 @@ async function look(): Promise<void> {
   try {
     await Promise.all([...by].map(async ([host, list]) => {
       const pids = Object.fromEntries(list.map(s => [s.id, lastRun(s)!.child!]))
-      const got = await rpc<Record<string, Proc[]>>('procs.below', host ? { host, pids } : { pids }).catch(() => null)
-      if (!got) { if (host) dumb.set(host, Date.now() + 600_000); return }
+      const got = await rpc<Record<string, Proc[]>>('procs.below', host ? { host, pids } : { pids }).catch((e: any) => { if (host && /doesn.t know/.test(String(e?.said ?? e?.message))) dumb.set(host, Date.now() + 600_000); return null })
+      if (!got) return // out of reach for a moment: asked again at the next look
       for (const s of list) {
         if (lastRun(s)?.child !== pids[s.id]) continue
         const found = readBelow(s.kind, got[s.id] ?? [], rt(s.id).commands), had = since.get(s.id)
@@ -189,5 +191,16 @@ function note(s: Session, found: Found[]): boolean {
   return true
 }
 
-// A phone shows no list of what a session has running.
+/** A phone lists what the open session has running, and looks for no other. */
+let only: string | null = null, timer = 0
+export function watchBelow(sid: string | null): void {
+  if (only === sid) return
+  if (only) rt(only).below = undefined // nobody would say when it is over
+  only = sid
+  clearInterval(timer)
+  if (!sid) return
+  timer = window.setInterval(() => void look(), EVERY)
+  void look()
+}
+
 if (!mobile) setInterval(() => void look(), EVERY)
