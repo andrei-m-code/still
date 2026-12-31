@@ -3,7 +3,7 @@
 
 import { activate, openView, setAwake, setWindows, wake, windowSessions } from './actions'
 import { newAutomation as fillIn } from './autopage'
-import { type Automation, active, automation, automations, nextOf, open as openAuto, removeAuto, runNow, standsAs, stopRun, switchOn, turnOff } from './autos'
+import { type Automation, active, automation, everyAuto, placeOf as placeThere, nextOf, open as openAuto, removeAuto, runNow, standsAs, stopRun, switchOn, takesWords, turnOff } from './autos'
 import { type With, readWhen } from './auto'
 import { type Args, type Did, type Plan, Slip, type Tool, type Undo, teachTools } from './ask'
 import { boot, pc } from './bridge'
@@ -188,15 +188,24 @@ const LEADS = ['nextAttention', 'exportProjects', 'importProjects', 'checkUpdate
 const offered = (): string[] => COMMANDS.filter(id => commands.some(c => c.id === id))
 const away = (run: () => void) => async (): Promise<Did> => { run(); return { away: true } }
 
-if (!boot.web) teachTools({
+teachTools({
   new_automation: {
     takes: '{"words": what it should do, in the person’s own words and in full, with when, "when": {"every": 15, "unit": "minutes" | "hours"} or {"at": "07:30", "days": [1, 2, 3, 4, 5]} (0 is Sunday) or {"at": "07:30", "date": 1} (of the month), left out for on demand, "with": [{"workspace": id, "change": true only if it has to change files there}]}: opens the form for a new automation with that filled in. The person sets it up from there. Use it for whatever is to happen again and again, by itself, or at the press of a button.',
     plan(a) {
       const words = said(a.words, 4000), when = a.when === undefined || a.when === null ? undefined : readWhen(a.when, true)
       if (!words) throw new Slip('Say what it should do.')
       if (a.when && !when) throw new Slip('That is no time it can run at.')
-      const list = (Array.isArray(a.with) ? a.with : []).map((w): With => { const p = projectIn((w as Args)?.workspace); if (p.roots[0]?.host) throw new Slip(`Workspace ${p.id} is on another computer: an automation works with those of this one.`); return { workspace: p.id, change: (w as Args).change === true } })
-      return { says: tr('New Automation'), quote: words, mild: true, run: away(() => fillIn(words, { when, with: list })) }
+      const hosts = new Set<string>()
+      const list = (Array.isArray(a.with) ? a.with : []).map((w): With => {
+        const p = projectIn((w as Args)?.workspace), at = placeThere(p)
+        if (!at) throw new Slip(`Workspace ${p.id} is on a computer that isn’t the person’s own, or isn’t connected: no automation can be made there.`)
+        hosts.add(at.host ?? '')
+        return { workspace: at.id, change: (w as Args).change === true }
+      })
+      if (hosts.size > 1) throw new Slip('Those workspaces are on different computers. An automation runs on one, and works with what is there.')
+      const host = [...hosts][0] || undefined
+      if (!host && boot.web) throw new Slip('Name a workspace it works with: it says on which computer the automation is to run.')
+      return { says: tr('New Automation'), quote: words, mild: true, run: away(() => fillIn(words, { when, with: list, host })) }
     },
   },
   automation: {
@@ -204,10 +213,10 @@ if (!boot.web) teachTools({
     plan: automate,
   },
 }, () => {
-  const all = automations()
+  const all = everyAuto()
   return ['# Automations', ...(all.length ? all.map(a => {
     const last = a.state.runs.at(-1), next = nextOf(a), how = standsAs(a)
-    return `- automation ${a.id}: ${q(a.project.name)}, ${JSON.stringify(a.about?.when ?? 'on demand')}, ${how === 'setup' ? 'not set up yet' : how}${next ? `, next at ${new Date(next).toLocaleString('en')}` : ''}${active(a) ? ', RUNNING' : last ? `, last run ${last.stage === 'over' ? last.outcome : 'waits its turn'}` : ''}${a.about?.words ? `, needs words when run by hand: ${q(a.about.words)}` : ''}`
+    return `- automation ${a.id}: ${q(a.project.name)}${a.host ? ` on ${q(ws.hosts?.[a.host]?.name ?? '')}` : ''}, ${JSON.stringify(a.about?.when ?? 'on demand')}, ${how === 'setup' ? 'not set up yet' : how}${next ? `, next at ${new Date(next).toLocaleString('en')}` : ''}${active(a) ? ', RUNNING' : last ? `, last run ${last.stage === 'over' ? last.outcome : 'waits its turn'}` : ''}${a.about?.words ? `, needs words when run by hand: ${q(a.about.words)}` : ''}`
   }) : ['None yet.'])].join('\n')
 })
 
@@ -222,6 +231,7 @@ function automate(x: Args): Plan {
     case 'run':
       if (how === 'setup') throw new Slip('It isn’t set up yet: open it, and the person turns it on there.')
       if (a.about?.words && !words) throw new Slip(`It needs words with it. Ask the person: ${q(a.about.words)}`)
+      if (words && !takesWords(a)) throw new Slip('It runs a script that takes no words, so what was added would not reach it. Run it without, or have it changed on its page.')
       return { says: tr('Run “{name}” now', { name }), quote: words || undefined, run: async () => { runNow(a, words) } }
     case 'stop':
       if (!run) throw new Slip('It isn’t running.')

@@ -6,6 +6,7 @@ import { native, rpc } from '../../../ui/src/bridge'
 import { proj, rt, sess, ws } from '../../../ui/src/store'
 import { computerScreen } from './computer'
 import { aboutScreen, settingsScreen } from './home'
+import { autoScreen } from './auto'
 import { depth, onMove, pop, push, top, trail } from './nav'
 import { projectScreen } from './project'
 import { openSession } from './session'
@@ -87,6 +88,7 @@ function restore(): void {
     else if (what === 'o') push(settingsScreen(), true)
     else if (what === 'a') push(aboutScreen(), true)
     else if (what === 'c' && ws.hosts?.[id]) push(computerScreen(id), true)
+    else if (what === 'u') push(autoScreen(id), true)
     else return
   }
 }

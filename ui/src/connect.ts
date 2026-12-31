@@ -17,7 +17,7 @@ import { tr, type Constant } from './words'
 import { inviteDialog, type Contact } from './invite'
 
 interface SPerson { id: string; name: string; email?: string; avatar?: string; admin?: boolean }
-interface SProject { id: string; name: string; path: string; paused?: boolean }
+interface SProject { id: string; name: string; path: string; paused?: boolean; /** Where the conversations of that computer's automations are. */ auto?: boolean }
 interface SSession {
   id: string; project: string; owner: string; kind: Kind; name: string; cwd: string
   runs?: { id: string; by: string; started: number }[]; created: number; rev: number
@@ -28,6 +28,7 @@ interface SSession {
 interface StateMsg {
   rev: number
   asks?: boolean
+  autos?: boolean
   full?: { people: SPerson[]; projects: SProject[]; sessions: SSession[]; app?: string }
   changes?: { kind: 'person' | 'project' | 'session'; id: string; value: any }[]
 }
@@ -48,6 +49,9 @@ const writing = new Map<string, Map<string, number>>() // who writes in a sessio
 let told = ''
 /** What looks again when somebody has sent a session's agent a message: its conversation, where it shows. */
 export const onSaid = new Map<string, () => void>()
+/** What autos.ts does with the automations of one's computers: a server that tells of some answers (`there`), or this
+ *  computer's own does (`here`); the other says what it has (`heard`); and it asks for something of one here (`asked`). */
+export const autoLink = { there: (_host: string): void => {}, here: (_host: string): void => {}, heard: (_host: string, _shown: unknown): void => {}, asked: async (_q: unknown): Promise<unknown> => { throw new Error('This automation is gone.') } }
 
 /** Whether a server answers right now. */
 export const isOnline = (host: string | undefined): boolean => !!host && online.has(host)
@@ -792,13 +796,14 @@ async function sync(host: string): Promise<void> {
   if (!h) return
   // The first time since Still opened it is read whole: what the server holds stands over what was saved here.
   try {
-    const msg = await rpc<StateMsg>('state.sync', { host, rev: synced.has(host) ? h.rev ?? 0 : 0 })
+    const msg = await rpc<StateMsg>('state.sync', { host, rev: synced.has(host) ? h.rev ?? 0 : 0, autos: true })
     h.asks = msg.asks || undefined
+    h.autos = msg.autos || undefined
     apply(host, msg)
     synced.add(host)
   } catch { return /* it comes again when the server is back */ }
-  if (!h.self) return
-  void rpc('app.here', { host }).catch(() => {}) // this app does what its person asks of its sessions from elsewhere
+  if (!h.self) { if (h.autos) autoLink.there(host); return }
+  void rpc('app.here', { host }).then(() => { if (h.autos) autoLink.here(host) }, () => {}) // this app does what its person asks of its sessions from elsewhere
   for (const p of ws.projects) if (p.own && p.shared?.host === host) oneName(p)
 }
 
@@ -852,6 +857,7 @@ function drop(p: Project): void {
 }
 
 function putProject(h: Host, x: SProject): void {
+  if (x.auto && h.self) return // here they are projects of their own
   let p = local(h.id, x.id)
   // A server on this computer shares a folder that a project here already has: they are one project.
   if (!p && h.self) {
@@ -864,6 +870,7 @@ function putProject(h: Host, x: SProject): void {
     const cid = uid(), g = newGroup()
     p = { id: uid(), name: x.name, canvas: cid, sessions: [], open: true, shared: { host: h.id, id: x.id }, roots: [{ id: uid(), path: x.path, name: basename(x.path), host: h.id }] }
     p.paused = x.paused || undefined
+    if (x.auto) { p.autos = true; p.roots[0].git = null }
     // Opened on this computer from another one: it is this app's, as if it had been opened here.
     if (h.self) { p.own = true; p.shared!.name = x.name; delete p.roots[0].host }
     ws.projects.push(p)
@@ -921,15 +928,20 @@ function become(s: Session, want: Wants): void {
 }
 
 /** Another device of yours asks this app for something of a session it runs. */
-async function asked(host: string, a: Wants & { n: number; session: string; do: string }): Promise<void> {
+async function asked(host: string, a: Wants & { n: number; session: string; do: string; auto?: unknown }): Promise<void> {
   const s = sess(a.session)
-  let error = ''
+  let error = '', said: unknown
   try {
-    if (!hosts()[host]?.self || !s || s.host) throw new Error('This session is gone.')
-    await askedFor(s, a.do, a)
+    if (a.auto) {
+      if (!hosts()[host]?.self) throw new Error('This automation is gone.')
+      said = await autoLink.asked(a.auto)
+    } else {
+      if (!hosts()[host]?.self || !s || s.host) throw new Error('This session is gone.')
+      await askedFor(s, a.do, a)
+    }
     await save(true) // the server reads it from there
   } catch (e) { error = String((e as { said?: string }).said || (e as Error)?.message || e) }
-  void rpc('app.done', { host, n: a.n, error }).catch(() => {})
+  void rpc('app.done', { host, n: a.n, error, said }).catch(() => {})
 }
 
 /** The largest file that goes to another computer: it goes in one message. */
@@ -1082,6 +1094,7 @@ native.remote = (host, name, data) => {
       break
     case 'state': apply(host, data); break
     case 'ask': void asked(host, data); break
+    case 'autos': autoLink.heard(host, data?.shown); break
     case 'talk': talkEvent(host, data); break
     case 'presence':
       here.set(host, moved(host, data))

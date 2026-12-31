@@ -7,7 +7,7 @@ import { manage, showCloud, web } from './cloudpanel'
 import { cloudHere, cloudNow, cloudShared, cloudState, forgetServer, invite, isOnline, present, removeComputer, renameComputer, setServer, signIn, watch } from './connect'
 import { button, card, field, formSheet, note, picker, row } from './form'
 import { openSettings } from './settings'
-import { type Host, isAdmin, reachedTwice, ws } from './store'
+import { type Host, isAdmin, isWorkspace, reachedTwice, ws } from './store'
 import { type MenuItem, h, ibtn, menuAt, setKids } from './ui'
 import { tr } from './words'
 
@@ -79,7 +79,7 @@ export function says(x: Host): string {
     if (!x.cloud) return tr('Can’t reach {where}. Still keeps trying.', { where: x.addrs[0] ?? x.name })
     return a && !a.may ? tr('Offline') : cloudState(x).text // why, for an account that has to pay first, is said once above
   }
-  const n = ws.projects.filter(p => p.shared?.host === x.id).length
+  const n = ws.projects.filter(p => isWorkspace(p) && p.shared?.host === x.id).length
   return [cloudNow().computer(x.id)?.guest ? tr('shared with you') : x.cloud ? '' : x.addrs[0],
     n ? tr('{n} {n#workspace|workspaces}', { n }) : tr('no workspaces yet')].filter(Boolean).join(' · ')
 }

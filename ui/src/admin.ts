@@ -6,7 +6,7 @@ import { boot, mobile, rpc } from './bridge'
 import { invite, isOnline, stopSharing, watch } from './connect'
 import { bubble } from './faces'
 import { button, card, field, note, row } from './form'
-import { type Project, basename, isAdmin, ws } from './store'
+import { type Project, basename, isAdmin, isWorkspace, ws } from './store'
 import { type MenuItem, alert, h, ibtn, menuAt, prompt, toast } from './ui'
 import { tr } from './words'
 
@@ -94,7 +94,7 @@ export function projectsPage(host: string): HTMLElement {
     }),
     button(tr('Stop Sharing…'), () => void stopSharing(host, p.shared!.id, p.name))), 'folder')
   const paint = (): void => {
-    const all = ws.projects.filter(p => p.shared?.host === host)
+    const all = ws.projects.filter(p => isWorkspace(p) && p.shared?.host === host)
     page.replaceChildren(
       all.length ? card(tr('On this server'), ...all.map(one)) : note(tr('No workspaces yet. Add a folder on the server to make one.')),
       h('p', null, button(tr('Add Workspace…'), () => void addProject(host), true)),
@@ -110,12 +110,17 @@ export function projectsPage(host: string): HTMLElement {
 interface Dirs { path: string; parent: string; dirs: string[] }
 
 /** Picks a folder on the server and makes it a project. Answers its id, or nothing when called off. */
-export function addProject(host: string): Promise<string | undefined> {
+export const addProject = (host: string): Promise<string | undefined> => folderSheet(host, tr('Open a workspace on {name}', { name: ws.hosts?.[host]?.name || tr('Server') }), tr('Open This Workspace'),
+  async (path, name) => (await rpc<{ id: string }>('project.add', { host, path, name })).id)
+/** Picks a folder there. Answers its path. */
+export const pickFolder = (host: string, title: string, ok: string): Promise<string | undefined> => folderSheet(host, title, ok, async path => path, false)
+
+function folderSheet(host: string, title: string, ok: string, take: (path: string, name: string) => Promise<string>, naming = true): Promise<string | undefined> {
   return new Promise(resolve => {
     const overlay = document.getElementById('overlay')!
     const prev = document.activeElement as HTMLElement | null
     let cur: Dirs | undefined
-    const at = field(tr('Workspace on the server'), '', true), name = field(tr('Named after the workspace'))
+    const at = field(naming ? tr('Workspace on the server') : title, '', true), name = field(tr('Named after the workspace'))
     const list = h('div', { class: 'folders', role: 'listbox', 'aria-label': tr('Folders') })
     const item = (glyph: string, label: string, path: string) => h('button', { class: 'folder', role: 'option', onclick: () => void go(path) }, h('span', { class: 'glyph' }, glyph), h('span', { class: 'ell' }, label))
     const go = async (path: string) => {
@@ -130,22 +135,20 @@ export function addProject(host: string): Promise<string | undefined> {
       list.scrollTop = 0
     }
     const close = (id?: string) => { scrim.remove(); sheet.remove(); prev?.focus?.(); resolve(id) }
-    const add = button(tr('Open This Workspace'), async () => {
+    const add = button(ok, async () => {
       if (!cur) return
       add.disabled = true
       try {
-        const made = await rpc<{ id: string }>('project.add', { host, path: cur.path, name: name.value.trim() })
-        close(made.id)
+        close(await take(cur.path, name.value.trim()))
       } catch (e) { failed(e); add.disabled = false }
     }, true)
     at.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); void go(at.value.trim()) } })
     const scrim = h('div', { class: 'scrim', onclick: () => close() })
-    const title = tr('Open a workspace on {name}', { name: ws.hosts?.[host]?.name || tr('Server') })
     const sheet = h('div', { class: 'sheet folder-pick', role: 'dialog', 'aria-label': title },
       h('header', null, h('span', { class: 'grow' }, title), ibtn('close', tr('Cancel'), () => close())),
       h('div', { class: 'folder-at' }, at),
       list,
-      h('div', { class: 'folder-foot' }, name, button(tr('Cancel'), () => close()), add))
+      h('div', { class: 'folder-foot' }, naming ? name : h('span', { class: 'grow' }), button(tr('Cancel'), () => close()), add))
     sheet.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } })
     overlay.append(scrim, sheet)
     void go('').then(() => { if (!mobile) at.focus() }) // a phone's keyboard would cover the folders

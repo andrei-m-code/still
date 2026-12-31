@@ -29,6 +29,8 @@ export interface Project {
   connector?: { id: string; ok?: number }
   /** No workspace but an automation (autos.ts). */
   auto?: AutoState
+  /** No workspace but where the conversations of another computer's automations are (`Automation.host`). */
+  autos?: boolean
 }
 /** A server this Mac has joined. `id` is its key's pin, `rev` the number of the last change of its state seen here.
  *  Switched `off` (Settings › Connect), Still holds no connection to it and shows nothing of its projects. */
@@ -51,6 +53,8 @@ export interface AutoState {
   runs: AutoRun[]
   /** The conversation it was set up in. */
   setup?: string
+  /** The one in which an agent held it against its instructions last. */
+  review?: string
   agent?: 'claude' | 'codex'; model?: string; effort?: string
   /** If a run is still going when it is time again: one more waits, unless this says to leave it out. */
   meet?: 'skip'
@@ -69,6 +73,8 @@ export interface Host {
   cloud?: boolean; pin?: string
   /** Its server passes on to the app there what you ask for its own sessions (`session.ask`). */
   asks?: boolean
+  /** It tells of the automations there, to the person whose computer it is (`auto.list`, `auto.ask`). */
+  autos?: boolean
 }
 export interface RunRec {
   id: string; started: number; ended?: number; code?: number; sig?: number; lost?: boolean
@@ -369,7 +375,7 @@ export const hidden = (p: Project | undefined): boolean => !!p?.shared && !p.own
 export const reachedTwice = (h: Host): boolean => !!h.cloud && !!h.pin && !!ws.hosts?.[h.pin] && !ws.hosts[h.pin].off
 /** A computer whose projects show: this one (`host` is '') or a server that is on. */
 /** Whether a project is what a person calls a workspace: no connector, no automation. */
-export const isWorkspace = (p: Project): boolean => !p.connector && !p.auto
+export const isWorkspace = (p: Project): boolean => !p.connector && !p.auto && !p.autos
 export interface Device { host: string; projects: Project[] }
 /** The computers whose projects show, each with its projects: this one first, then the servers that are on, by name.
  *  A server that runs on this computer shows this app's own projects, and a computer reached twice shows once. */

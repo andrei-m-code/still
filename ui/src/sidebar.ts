@@ -14,7 +14,7 @@ import { type DragSide, dragFrom, sessionButton } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
 import { autoRows, newAutomation } from './autopage'
-import { automations, open as openAuto } from './autos'
+import { automations, farAutos, open as openAuto, placeOf, tells } from './autos'
 import { connectorMenu, connectors, lookAgain, newConnector, openConnector, standsAs } from './connectors'
 import { narrowActivity } from './activity'
 import { cardOpen, cloudLine, compIcon, renderCloud, showComputer, standing } from './cloudpanel'
@@ -834,7 +834,10 @@ function newMenu(p: Project): MenuItem[] {
 }
 
 /** What a computer's + offers. */
-const addMenu = (host: string): MenuItem[] => host ? [{ label: tr('Open Workspace…'), icon: 'folder', run: () => void addProjectHere(host) }] : [
+const addMenu = (host: string): MenuItem[] => host ? [
+  { label: tr('Open Workspace…'), icon: 'folder', run: () => void addProjectHere(host) },
+  ...(tells(host) ? [{ sep: true }, { label: tr('New Automation…'), icon: 'clock', run: () => newAutomation('', { host }) }] : []),
+] : [
   { label: tr('Open Workspace…'), icon: 'folder', key: keyLabel('openFolder'), run: () => void openFolder() },
   { sep: true },
   { label: tr('New Automation…'), icon: 'clock', key: keyLabel('newAutomation'), run: () => newAutomation() },
@@ -842,10 +845,12 @@ const addMenu = (host: string): MenuItem[] => host ? [{ label: tr('Open Workspac
 ]
 
 /** The automations that work with a workspace, and a new one for it. They are the computer's, so none is shown under it. */
-function automating(p: Project): MenuItem {
-  const add: MenuItem = { label: tr('Automate This Workspace…'), icon: 'clock', run: () => newAutomation('', { with: [{ workspace: p.id, change: false }] }) }
-  const all = automations().filter(a => a.about?.with.some(w => w.workspace === p.id || w.workspace === p.name))
-  return all.length ? { label: tr('Automations'), icon: 'clock', sub: [...all.map(a => ({ label: a.about?.icon ? `${a.about.icon} ${a.project.name}` : a.project.name, run: () => openAuto(a) })), { sep: true }, add] } : add
+function automating(p: Project): MenuItem[] {
+  const at = placeOf(p)
+  if (!at) return []
+  const add: MenuItem = { label: tr('Automate This Workspace…'), icon: 'clock', run: () => newAutomation('', { host: at.host, with: [{ workspace: at.id, change: false }] }) }
+  const all = (at.host ? farAutos(at.host) : automations()).filter(a => a.about?.with.some(w => w.workspace === at.id || w.workspace === p.name))
+  return [all.length ? { label: tr('Automations'), icon: 'clock', sub: [...all.map(a => ({ label: a.about?.icon ? `${a.about.icon} ${a.project.name}` : a.project.name, run: () => openAuto(a) })), { sep: true }, add] } : add, { sep: true }]
 }
 
 /** A computer over its projects: its name, how many sessions show under it, and how it stands, in the color of its icon
@@ -900,6 +905,7 @@ function projectMenu(p: Project): MenuItem[] {
     const sh = p.shared
     return [
       ...newMenu(p), { sep: true },
+      ...automating(p),
       ...sharingMenu(p),
       ...(isAdmin(sh.host) ? [{ sep: true }, { label: tr('Rename'), icon: 'pencil', run: () => beginProjectRename(p.id) },
         { label: tr('Stop Sharing…'), run: () => void stopSharing(sh.host, sh.id, p.name) }] : []),
@@ -908,7 +914,7 @@ function projectMenu(p: Project): MenuItem[] {
   return [
     ...newMenu(p), { sep: true },
     ...(p.shared ? [...sharingMenu(p), { sep: true }] : cloudHere() ? [{ label: tr('Share Through Still Cloud'), icon: 'cloud', run: () => void shareHere(p) }, { sep: true }] : []),
-    ...(boot.web ? [] : [automating(p), { sep: true }]),
+    ...automating(p),
     { label: tr('Rename'), icon: 'pencil', run: () => beginProjectRename(p.id) },
     { label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => root && rpc('reveal', { path: root.path }) },
     { label: tr('Open in Terminal'), icon: 'terminal', run: () => root && rpc('open.file', { path: root.path, app: 'com.apple.Terminal' }) },
@@ -1118,7 +1124,7 @@ function renderSessions(): void {
     }
     out.push(kids)
    }
-   if (!d.host) out.push(...autoRows(sel), ...connectorRows(sel)) // they run on this computer, with its agents and passwords
+   out.push(...autoRows(sel, d.host), ...(d.host ? [] : connectorRows(sel))) // they run on that computer, with its agents and passwords
   }
 
   const scroll = bodyEl.scrollTop

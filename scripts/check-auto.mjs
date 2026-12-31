@@ -38,6 +38,8 @@ assert.deepEqual(a.may, { run: ['./scripts/rename *'], use: ['telegram.send', 'g
 assert.deepEqual(a.with, [{ workspace: 'w1', change: false }, { folder: '~/Documents/Invoices', change: true }, { folder: '/x', change: false }])
 assert.equal(a.name, 'Invoices')
 assert.deepEqual(readAuto(writeAuto(a)), a)
+// One that says it has no agent never starts one, and an older file says nothing of it.
+for (const [o, want] of [[{ check: true, agent: false }, false], [{ check: false, agent: false }, false], [{ check: true }, true], [{ check: true, agent: 'no' }, true]]) { const x = readAuto(JSON.stringify({ name: 'x', ...o })); assert.equal(x.agent, want); assert.ok(x.agent || x.check) }
 for (const bad of ['', '{', '[]', 'null', '{"name":3}', null]) assert.equal(readAuto(bad), undefined)
 assert.deepEqual(readAuto('{"name":"x","may":7,"with":{}}').may, { run: [], use: [], web: [] })
 

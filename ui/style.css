@@ -1364,6 +1364,7 @@ button.au-chip:hover { background: var(--press); }
 .au-step { margin-top: 10px; }
 .au-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .au-link { color: var(--accent); font-weight: 500; }
+.au-link + .au-link { margin-left: 14px; }
 .au-told { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; user-select: text; -webkit-user-select: text; }
 .au-edit { display: block; width: 100%; min-height: 180px; padding: 10px 12px; border: 0; border-radius: 8px; resize: vertical; background: var(--seg-bg); outline: 0; line-height: 1.55; }
 .au-edit:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }

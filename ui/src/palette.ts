@@ -10,7 +10,7 @@ import { chatView } from './askview'
 import { boot, pc, rpc } from './bridge'
 import { current as inFront, tell } from './does'
 import { askToRun } from './autopage'
-import { automations, open as openAuto, standsAs } from './autos'
+import { type Automation, everyAuto, open as openAuto, standsAs } from './autos'
 import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
 import { type Reading, addressed, guess } from './guess'
@@ -28,6 +28,9 @@ import { tr } from './words'
 type Mode = 'sessions' | 'commands' | 'files'
 const CAP: Record<string, number> = { Sessions: 10, Projects: 5, Canvases: 5, Files: 8, Settings: 6, Themes: 12, Usage: 1, Commands: 6, Chats: 4 }
 interface Item { glyph: string; title: string; sub?: string; kbd?: string; score: number; idx: number[]; run: () => void; group?: string; /** It asks what is typed. */ asks?: boolean; /** It says it to the session of this name. */ says?: string; /** It leaves the panel open. */ stays?: boolean; chat?: AskChat; /** The agent that Tab takes into the field. */ to?: Session }
+
+/** What a row of an automation says it is: with its computer, where that is another one. */
+const whose = (a: Automation): string => (a.host ? `${tr('Automation')} · ${ws.hosts?.[a.host]?.name ?? ''}` : tr('Automation'))
 
 function fuzzy(q: string, s: string): { score: number; idx: number[] } | null {
   q = q.trim().toLowerCase()
@@ -187,8 +190,8 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
       }
     } else {
       for (const s of Object.values(ws.sessions)) {
-        if (s.run) continue // an automation's: they are in its history
         const p = proj(s.project)
+        if (s.run || p?.autos) continue // an automation's: they are in its history
         const f = fuzzy(q, s.name) ?? fuzzy(q, `${s.name} ${p?.name ?? ''}`)
         if (!f) continue
         const r = rt(s.id)
@@ -199,10 +202,10 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
         const f = fuzzy(q, p.name)
         if (f) out.push({ glyph: 'folder', title: p.name, sub: tr('Workspace'), ...f, score: f.score - 1, run: () => activate(p.canvas), group: tr('Workspaces') })
       }
-      if (!boot.web && q.trim()) for (const a of automations()) {
+      if (q.trim()) for (const a of everyAuto()) {
         const name = a.project.name, f = fuzzy(q, name), g = standsAs(a) === 'setup' ? null : fuzzy(q, tr('Run “{name}” now', { name }))
-        if (f) out.push({ glyph: 'clock', title: name, sub: tr('Automation'), ...f, score: f.score - 1, run: () => openAuto(a), group: tr('Automations') })
-        if (g) out.push({ glyph: 'play', title: tr('Run “{name}” now', { name }), sub: tr('Automation'), ...g, score: g.score - 2, run: () => void askToRun(a), group: tr('Automations') })
+        if (f) out.push({ glyph: 'clock', title: name, sub: whose(a), ...f, score: f.score - 1, run: () => openAuto(a), group: tr('Automations') })
+        if (g) out.push({ glyph: 'play', title: tr('Run “{name}” now', { name }), sub: whose(a), ...g, score: g.score - 2, run: () => void askToRun(a), group: tr('Automations') })
       }
       for (const c of Object.values(ws.canvases)) {
         if (c.project) continue

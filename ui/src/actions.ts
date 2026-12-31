@@ -831,7 +831,7 @@ function defaultName(kind: Kind, p: Project): string {
   return `${base} ${n}`
 }
 
-export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean; /** What its agent is told as it starts. */ first?: string }
+export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean; /** Nothing on the screen changes: it was asked for from another computer. */ behind?: boolean; /** What its agent is told as it starts. */ first?: string }
 
 /** Set by the sidebar: shows an inline name field for a session. False means it was cancelled. */
 let askName: ((sid: string) => Promise<boolean>) | null = null
@@ -863,8 +863,8 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   ws.sessions[s.id] = s
   project.sessions.push(s.id)
   project.open = true
-  let c = cv()
-  if (!c || (c.project && c.project !== project.id)) { activate(project.canvas); c = cv() }
+  let c = o.behind ? undefined : cv()
+  if (!o.behind && (!c || (c.project && c.project !== project.id))) { activate(project.canvas); c = cv() }
   if (c?.grid) c.gridFocus = s.id
   if (c) {
     checkpoint(c)
@@ -873,7 +873,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
     else insert(c, o.gid ?? c.focus, view)
   }
   invalidate('canvas', 'sidebar', 'toolbar')
-  await new Promise<void>(r => afterRender(r))
+  if (!o.behind) await new Promise<void>(r => afterRender(r)) // a window out of sight draws nothing
   // A new agent asks for its name first, so it starts with the right one.
   // Escape cancels the new session, as Escape on a new file's name does in a code editor.
   if (isAgent(kind) && !o.name && !o.quiet && askName && sidebarShows() && ws.sidebar.mode === 'sessions' && !await askName(s.id)) {

@@ -424,7 +424,7 @@ function cardOf(host: string): HTMLElement {
 /** The card of another computer of yours: what you share from it, and with whom. That is yours to change from any
  *  device you are signed in on. Who may come in is kept at Still Cloud, so it holds while the computer is off too. */
 function otherOne(c: CloudComputer, host: string): HTMLElement {
-  const projects = ws.projects.filter(p => p.shared?.host === host && !p.own), up = isOnline(host), may = up && isAdmin(host)
+  const projects = ws.projects.filter(p => isWorkspace(p) && p.shared?.host === host && !p.own), up = isOnline(host), may = up && isAdmin(host)
   return h('div', { class: 'cl-card' },
     compHead(host, c, moreOf(c, host)),
     cloudNow().account!.may ? null : asksFor(payFirst()),

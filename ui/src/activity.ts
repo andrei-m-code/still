@@ -4,7 +4,7 @@ import { chooseHost, failed } from './account'
 import { rpc } from './bridge'
 import { bubble } from './faces'
 import { button, card, note, picker, row } from './form'
-import { ws } from './store'
+import { isWorkspace, ws } from './store'
 import { h, setKids } from './ui'
 import { locale } from './lang'
 import { tr } from './words'
@@ -116,7 +116,7 @@ export function activityPage(host: string): HTMLElement {
   }
 
   const filter = () => {
-    const all = ws.projects.filter(p => p.shared?.host === host)
+    const all = ws.projects.filter(p => isWorkspace(p) && p.shared?.host === host)
     const named = all.find(p => p.shared!.id === project)?.name ?? tr('All workspaces')
     const pick = (id: string) => () => {
       project = id

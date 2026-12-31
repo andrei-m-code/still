@@ -6,11 +6,12 @@ import { settle } from '../../../ui/src/actions'
 import { boot, rpc, send } from '../../../ui/src/bridge'
 import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, isOnline, isSynced, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
 import { LANGS, type Lang, speak } from '../../../ui/src/lang'
-import { type Host, type Project, attention, invalidate, isAgent, proj, save, sess, ws } from '../../../ui/src/store'
+import { type Host, type Project, attention, invalidate, isAgent, isWorkspace, proj, save, sess, ws } from '../../../ui/src/store'
 import { terms } from '../../../ui/src/term'
 import { h, icon, popup, setKids } from '../../../ui/src/ui'
 import { versionShown } from '../../../ui/src/update'
 import { askButton, askSettings } from './ask'
+import { autoGroup } from './auto'
 import { computerScreen, mayOpen, openWorkspace } from './computer'
 import { refreshLook, usageFoot } from './look'
 import { followGlances } from './glance'
@@ -109,7 +110,7 @@ export function homeScreen(): Screen {
 
   const server = (host: Host, only: boolean): HTMLElement[] => {
     const up = isOnline(host.id)
-    const projects = ws.projects.filter(p => p.shared?.host === host.id)
+    const projects = ws.projects.filter(p => isWorkspace(p) && p.shared?.host === host.id)
     const through = host.cloud && !up ? cloudState(host) : null
     // Over projects the heading says in a word why they are out of reach; with none, the line under it says it whole.
     const word = host.off ? tr('Off') : up ? '' : through ? (projects.length ? (through.wait ? tr('Connecting…') : tr('Offline')) : '') : tr('Connecting…')
@@ -117,11 +118,11 @@ export function homeScreen(): Screen {
     const led = h('span', { class: 'm-led' + (host.off ? '' : up ? ' on' : through && !through.wait ? '' : ' wait') }), name = host.name || tr('Server')
     const title = h('h3', { class: 'm-head' }, h('button', { class: 'm-comp', 'data-id': 'comp:' + host.id, onclick: () => push(computerScreen(host.id)) }, led, h('span', null, name), word ? h('small', null, word) : null, icon('info')))
     if (host.off) return [title, h('button', { class: 'm-row', 'data-id': 'off:' + host.id, onclick: () => setServer(host.id, true) }, h('span', { class: 'm-text' }, h('small', null, tr('Switched off. Tap to connect again.'))))]
-    if (!projects.length && isSynced(host.id) && mayOpen(host.id)) return [title, h('div', { class: 'm-card' }, h('button', { class: 'm-row tight', 'data-id': 'open:' + host.id, onclick: () => void openWorkspace(host.id) },
+    if (!projects.length && isSynced(host.id) && mayOpen(host.id)) return [title, ...autoGroup(host.id), h('div', { class: 'm-card' }, h('button', { class: 'm-row tight', 'data-id': 'open:' + host.id, onclick: () => void openWorkspace(host.id) },
       h('span', { class: 'glyph' }, icon('plus')), h('span', { class: 'm-text' }, h('b', null, tr('Open Workspace…')))))]
     if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? isSynced(host.id) ? tr('No workspaces yet. The owner adds them, from a computer.') : tr('Connecting…') : through ? through.text : tr('Still keeps trying.'))]
     // A server's own page is about one server, and has nothing to look after of it.
-    return [...(only && !host.cloud && boot.web ? [] : [title]), ...projects.map(project)]
+    return [...(only && !host.cloud && boot.web ? [] : [title]), ...projects.map(project), ...autoGroup(host.id)]
   }
 
   const draw = () => {

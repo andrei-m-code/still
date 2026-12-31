@@ -15,6 +15,8 @@ export interface Auto {
   when?: When
   /** A script in its folder says first whether there is anything to do. */
   check: boolean
+  /** Whether an agent does the work. Without one the script is all of it, and a run costs no tokens. */
+  agent: boolean
   /** What to ask for when it is run by hand, if it needs to be told something. */
   words?: string
   /** Commands, abilities of connectors (`telegram.send`, `gmail.private.read`) and websites. */
@@ -45,9 +47,9 @@ export function readAuto(text: string | null | undefined): Auto | undefined {
   try { o = JSON.parse(text ?? '') } catch { return }
   const name = line(o?.name, 60)
   if (!name) return
-  const check = o.check === true, may = o.may && typeof o.may === 'object' ? o.may : {}
+  const agent = o.agent !== false, check = o.check === true || !agent, may = o.may && typeof o.may === 'object' ? o.may : {}
   return {
-    name, icon: [...line(o.icon, 16)].length <= 8 ? line(o.icon, 16) : '', check, when: readWhen(o.when, check), words: line(o.words, 80) || undefined, ready: o.ready === true,
+    name, icon: [...line(o.icon, 16)].length <= 8 ? line(o.icon, 16) : '', check, agent, when: readWhen(o.when, check), words: line(o.words, 80) || undefined, ready: o.ready === true,
     may: { run: lines(may.run, 300, /^[\w.\/~][^*]/), use: lines(may.use, 120, /^[a-z0-9-]+(\.[a-z0-9-]+){1,2}$/), web: lines(may.web, 200, /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/) },
     with: (Array.isArray(o.with) ? o.with : []).slice(0, 20).flatMap((w: any): With[] => {
       const workspace = line(w?.workspace, 80), folder = line(w?.folder, 1000)
@@ -143,12 +145,29 @@ export function readResult(text: string | null | undefined): { outcome: Outcome;
 
 // ------------------------------------------------------------ setting one up
 
+/** What the agent is told that holds what an automation does against its instructions. */
+export const REVIEW = 'review this automation, and change nothing yet. Hold what it really does (automation.json, the check, scripts/, and what its last runs left in runs/ and state/) against instructions.md: what the instructions ask for and it doesn’t do, what it does and they don’t say, what fails or is overlooked without a word, and what it may do and never needs. Look also whether an agent does something that a script could. Run nothing that sends, changes or deletes. Then tell me in a few short lines whether it does what the instructions say, and what you would change. Change it only once I say so.'
+/** And after a person has changed the instructions of one that is a script. */
+export const FOLLOW = 'I have changed instructions.md, and the scripts don’t follow by themselves. Bring the check, scripts/ and automation.json in line with it, change nothing else, and tell me in a sentence or two what is different now.'
+
 /** The note in an automation's folder, for the agent that sets it up. */
 export const setupNote = (id: string, windows: boolean, tool: string, connectors: string): string => `# Setting up the automation \`${id}\`
 
 You are in the folder of an automation of Still, an app that runs coding agents. An automation is work that an agent
 does by itself, on a schedule or when its person presses Run Now. Your task here is to make this one ready, together with
 the person you talk to, who may not be a programmer. Speak their language, plainly. You set it up; you don't do its work.
+
+## As few tokens as can be
+
+A run by an agent costs its person tokens each time, a script none. So build as much of it as you can as a script, and at best all of it. In this order:
+
+1. **No agent at all**, when every step can be written down as a rule: fetching, comparing, filtering, moving, renaming, filling in a template, sending what has a fixed form. The check does the work, and \`"agent": false\` says that this is all.
+2. **A script first, an agent for what is left**, when only a part takes judgment or writing. The check does all the rest and prints only that part, as short as it can be: the three mails that fit no rule, not the mailbox.
+3. **An agent for the whole of it**, only when it is judgment from start to end.
+
+Don't call a model from a script. Should the person's wish need an agent only because of a small thing (a nicer wording, a guess), say so and offer the way without one. Building it may take you longer: that is paid once. Be sparing in this conversation too: read what you need, not everything.
+
+\`instructions.md\` says what it is for and what it has to do, also where no agent reads it at a run: your scripts are held against it later, so keep the two alike.
 
 It has to be little effort for them. Ask what isn't clear before you build, two or three short questions at most, and find
 out, try or decide the rest yourself.
@@ -168,6 +187,7 @@ out, try or decide the rest yourself.
   "icon": "📰",
   "when": { "at": "07:30", "days": [1, 2, 3, 4, 5] },
   "check": false,
+  "agent": true,
   "may": { "run": ["./scripts/collect *"], "use": ["gmail.private.read", "telegram.send"], "web": ["example.com"] },
   "with": [{ "folder": "~/Documents/Reports", "change": true }],
   "ready": false
@@ -193,7 +213,11 @@ If you need one that isn't here, name it in \`use\` all the same, with the abili
 
 ## The check
 
-${windows ? '`check.ps1` is a PowerShell script' : '`check` is an executable script'} in this folder that runs before the agent, with no model, and costs nothing. Set \`"check": true\` for it. It prints what there is to do, and the agent starts with that; if it prints nothing, there is nothing to do and no agent starts. Any exit code but 0 is a failure. It has a minute, and calls connectors as \`still-session use …\`. The folders under \`with\` are in its environment, in their order: \`STILL_WITH_1\`, \`STILL_WITH_2\` and so on. What it has seen it keeps in \`state/\`. Write one whenever it runs more than once an hour. If the run after it fails, Still puts \`state/\` back, so the same is found again: make a second time harmless.
+${windows ? '`check.ps1` is a PowerShell script' : '`check` is an executable script'} in this folder that runs before the agent, with no model, and costs nothing. Set \`"check": true\` for it. It prints what there is to do, and the agent starts with that; if it prints nothing, there is nothing to do and no agent starts. Any exit code but 0 is a failure. It has a minute, and calls connectors as \`still-session use …\`. The folders under \`with\` are in its environment, in their order: \`STILL_WITH_1\`, \`STILL_WITH_2\` and so on. What it has seen it keeps in \`state/\`. Write one whenever it runs more than once an hour.
+
+With \`"agent": false\` (and \`"check": true\`, as the check is what runs) it is the whole automation: it does the work, and what it prints, one or two plain sentences, is what the person reads of that run in the history. Printing nothing still means that there was nothing to do. It has ten minutes then. What the person adds when they run it by hand is in \`STILL_WORDS\`, and they are asked for it only if \`words\` in automation.json says what for. In a test \`STILL_TEST\` is 1: then it sends, changes, moves and deletes nothing outside its own folder, and prints what it would have done. Have it fail with a clear last line on stderr rather than go on with half of what it needs.
+
+ If the run after it fails, Still puts \`state/\` back, so the same is found again: make a second time harmless.
 
 ## Take care
 
