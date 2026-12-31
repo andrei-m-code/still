@@ -48,7 +48,7 @@ export function managing(host: string): MenuItem[] {
     ...(up ? [{ label: tr('Activity…'), icon: 'clock.arrow.circlepath', run: () => { narrowActivity(host); openSettings('activity') } }] : []),
     ...(invites(host) ? [{ label: tr('Invite Someone…'), icon: 'person.2', run: () => void invite(host) }] : []),
     ...peopleOf(host),
-    ...(pages && up && admin ? [{ label: tr('Projects…'), run: to('projects') }] : []),
+    ...(pages && up && admin ? [{ label: tr('Workspaces…'), run: to('projects') }] : []),
     ...(pages && up && !x.cloud ? [{ label: tr('Account…'), run: to('account') }] : []),
   ]
   const own: MenuItem[] = yours ? [

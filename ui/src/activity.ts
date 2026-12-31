@@ -23,7 +23,7 @@ export function narrowActivity(host: string, project = ''): void {
 
 /** What an entry says happened, as a sentence with `who` and the thing it is about in their places. */
 function said(e: Entry, who: Node): (Node | string)[] {
-  const session = e.sessionName || tr('a session'), project = e.projectName || tr('a project'), detail = e.detail ?? ''
+  const session = e.sessionName || tr('a session'), project = e.projectName || tr('a workspace'), detail = e.detail ?? ''
   const v = { who: '\u0001', what: '\u0002' }
   const [text, what] = ((): [string, string] => {
     switch (e.action) {
@@ -32,8 +32,8 @@ function said(e: Entry, who: Node): (Node | string)[] {
       case 'user.add': return [tr('{who} added the account {what}', v), detail]
       case 'user.update': return [tr('{who} changed the account {what}', v), detail]
       case 'user.remove': return [tr('{who} removed the account {what}', v), detail]
-      case 'project.add': return [tr('{who} added the project {what}', v), project]
-      case 'project.rename': return [tr('{who} renamed a project to {what}', v), project]
+      case 'project.add': return [tr('{who} added the workspace {what}', v), project]
+      case 'project.rename': return [tr('{who} renamed a workspace to {what}', v), project]
       case 'project.pause': return [tr('{who} paused {what} for others', v), project]
       case 'project.resume': return [tr('{who} shared {what} with others again', v), project]
       case 'project.remove': return [tr('{who} stopped sharing {what}', v), project]
@@ -117,7 +117,7 @@ export function activityPage(host: string): HTMLElement {
 
   const filter = () => {
     const all = ws.projects.filter(p => p.shared?.host === host)
-    const named = all.find(p => p.shared!.id === project)?.name ?? tr('All projects')
+    const named = all.find(p => p.shared!.id === project)?.name ?? tr('All workspaces')
     const pick = (id: string) => () => {
       project = id
       entries = []
@@ -127,7 +127,7 @@ export function activityPage(host: string): HTMLElement {
       void load()
     }
     head.replaceChildren(card(null, row(tr('Show~filter'), null, picker(named, () => [
-      { label: tr('All projects'), checked: !project, run: pick('') },
+      { label: tr('All workspaces'), checked: !project, run: pick('') },
       { sep: true },
       ...all.map(p => ({ label: p.name, checked: p.shared!.id === project, run: pick(p.shared!.id) })),
     ]))))

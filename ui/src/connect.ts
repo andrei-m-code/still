@@ -208,7 +208,7 @@ export function whereabouts(p: Project): { id: string; name: string; what: strin
     const away = !!t.away, left = s?.name ?? (t.file ? basename(t.file) : '')
     const what = away ? (left ? tr('away, with {name} open', { name: left }) : tr('away'))
       : s ? (writers(s.id).includes(t.person) ? tr('typing in {name}', { name: s.name }) : tr('in {name}', { name: s.name }))
-      : t.file ? (t.diff ? tr('looking at changes to {file}', { file: basename(t.file) }) : tr('reading {file}', { file: basename(t.file) })) : tr('in the project')
+      : t.file ? (t.diff ? tr('looking at changes to {file}', { file: basename(t.file) }) : tr('reading {file}', { file: basename(t.file) })) : tr('in the workspace')
     // Of several devices, the one with something in front speaks for them.
     const rank = s ? 2 : t.file ? 1 : 0
     if (rank >= (out.get(t.person)?.rank ?? 0)) out.set(t.person, { id: t.person, name: t.other ? (t.on === 'phone' ? tr('Your phone') : tr('Your computer')) : person(sh.host, t.person), what, sid: s?.id, rank })
@@ -301,7 +301,7 @@ async function adopt(res: Joined): Promise<void> {
   void loadTalk(h.id) // the server said it was up before this computer knew of it
   const p = ws.projects.find(x => x.shared?.host === h.id && (!res.project || x.shared.id === res.project))
   if (p) activate(p.canvas)
-  else toast(tr('You’re in. {name} has no projects for you yet.', { name: h.name }))
+  else toast(tr('You’re in. {name} has no workspaces for you yet.', { name: h.name }))
   changed()
 }
 
@@ -343,7 +343,7 @@ export function setServer(host: string, on: boolean): void {
 export async function forgetServer(host: string, ask = true): Promise<void> {
   const h = hosts()[host]
   if (!h) return
-  if (ask && await alert(h.name ? tr('Forget {name}?', { name: h.name }) : tr('Forget this server?'), sentences(tr('It and its projects go from this Still. They stay on the server for everyone else, and what you run there runs on.'),
+  if (ask && await alert(h.name ? tr('Forget {name}?', { name: h.name }) : tr('Forget this server?'), sentences(tr('It and its workspaces go from this Still. They stay on the server for everyone else, and what you run there runs on.'),
     mobile ? tr('To come back you need a new invite.') : pc ? tr('To come back, sign in with your login again.') : tr('Still on a Mac can’t come back to it.')), [tr('Forget'), tr('Cancel')], 0) !== 0) return
   for (const p of ws.projects.filter(x => x.shared?.host === host)) drop(p)
   delete ws.hosts?.[host]
@@ -503,7 +503,7 @@ export function renameHere(to: string): void {
 
 /** Takes a project off the server it is shared from, for everyone. Its folder stays as it is. */
 export async function stopSharing(host: string, id: string, name: string): Promise<void> {
-  if (await alert(tr('Stop sharing “{name}”?', { name }), tr('Everyone loses it, and what runs in it is stopped. Its workspace stays as it is.'), [tr('Stop Sharing'), tr('Cancel')], 0) !== 0) return
+  if (await alert(tr('Stop sharing “{name}”?', { name }), tr('Everyone loses it, and what runs in it is stopped. Its folder stays as it is.'), [tr('Stop Sharing'), tr('Cancel')], 0) !== 0) return
   try { await rpc('project.remove', { host, id }) } catch (e) { toast(String((e as Error).message), true) }
 }
 
@@ -773,7 +773,7 @@ export const cloudCallOff = (): void => { void rpc('cloud.calloff').catch(() => 
 /** Signs this app out of Still Cloud. The account's computers go from it, with their projects; nothing stops
  *  running on them. */
 export async function cloudSignOut(ask = true): Promise<void> {
-  if (ask && await alert(tr('Sign out of Still Cloud?'), tr('Your computers and their projects go from this {computer}. Nothing stops running on them.'), [tr('Sign Out'), tr('Cancel')]) !== 0) return
+  if (ask && await alert(tr('Sign out of Still Cloud?'), tr('Your computers and their workspaces go from this {computer}. Nothing stops running on them.'), [tr('Sign Out'), tr('Cancel')]) !== 0) return
   if (boot.web) { await rpc('web.signout').catch(() => {}); return } // the page itself goes
   await rpc('cloud.signout').catch(() => {})
   cloud = undefined

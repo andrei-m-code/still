@@ -61,7 +61,7 @@ async function start(): Promise<void> {
   // A computer linked to Still Cloud is opened there, by whoever's account it is on.
   else if (cloud) gate({
     title: hello.name || 'Still', error: hear(said()),
-    note: tr('This computer is linked to Still Cloud. Its projects and sessions open there, for the account it is linked to.'),
+    note: tr('This computer is linked to Still Cloud. Its workspaces and sessions open there, for the account it is linked to.'),
     ok: tr('Open Still Cloud'), submit: async () => { location.href = cloud + '/app/' },
     other: { label: tr('I have an invite link'), go: () => join() },
   })
@@ -83,7 +83,7 @@ async function enter(k: Known): Promise<void> {
 function setup(): void {
   gate({
     title: tr('Set up Still'),
-    note: tr('Create the owner’s account. It can add people and projects, and see everything.'),
+    note: tr('Create the owner’s account. It can add people and workspaces, and see everything.'),
     ok: tr('Create Account'),
     fields: [
       { name: 'name', label: tr('Your name'), autocomplete: 'name' },
@@ -101,7 +101,7 @@ function setup(): void {
 
 function signIn(error = ''): void {
   gate({
-    title: link.hello.name || 'Still', note: tr('Sign in to your team’s projects.'), ok: tr('Sign In'), error,
+    title: link.hello.name || 'Still', note: tr('Sign in to your team’s workspaces.'), ok: tr('Sign In'), error,
     fields: [
       { name: 'login', label: tr('Login'), autocomplete: 'username' },
       { name: 'password', label: tr('Password'), type: 'password', autocomplete: 'current-password' },

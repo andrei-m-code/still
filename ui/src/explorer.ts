@@ -227,7 +227,7 @@ class Explorer {
     st.sel = path
     if (e.d) {
       if (e.out) {
-        const r = await alert(tr('This link points outside the workspace'), tr('“{file}” leads to a location outside {folder}. Still doesn’t browse it from here. Open it as its own project to explore it.', { file: e.n, folder: rootName(this.shown!) }), ['OK'])
+        const r = await alert(tr('This link points outside the workspace'), tr('“{file}” leads to a location outside {folder}. Still doesn’t browse it from here. Open it as its own workspace to explore it.', { file: e.n, folder: rootName(this.shown!) }), ['OK'])
         void r
         return
       }

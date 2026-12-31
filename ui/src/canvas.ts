@@ -267,7 +267,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     ensureHistory(id)
     renderEnd(id)
   })
-  if (!list.length) board.append(h('div', { class: 'board-empty' }, tr('No running sessions in this project.')))
+  if (!list.length) board.append(h('div', { class: 'board-empty' }, tr('No running sessions in this workspace.')))
   if (one) return h('div', { class: 'board-wrap' }, board)
   const n = Math.max(1, list.length)
   const lay = (w: number, hgt: number) => {
@@ -740,10 +740,10 @@ function webStart(): HTMLElement {
   const start = (kind: Kind, label: string, primary = false) =>
     h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: () => void newSession(kind, { rootId: root }) }, icon(kindIcon(kind)), label)
   const [title, text, acts] = p
-    ? [tr('Start a session'), tr('Claude, Codex, Antigravity or a shell, running on the server in this project’s workspace. It runs on when you close the browser.'), [start('claude', tr('New Claude'), true), start('codex', tr('New Codex')), start('agy', tr('New Antigravity')), start('shell', tr('New Shell'))]]
+    ? [tr('Start a session'), tr('Claude, Codex, Antigravity or a shell, running on the server in this workspace. It runs on when you close the browser.'), [start('claude', tr('New Claude'), true), start('codex', tr('New Codex')), start('agy', tr('New Antigravity')), start('shell', tr('New Shell'))]]
     : mayAdd()
       ? [tr('Start from a workspace'), tr('Open a workspace to start agents, shells and processes in it.'), [h('button', { class: 'btn primary', onclick: () => void openFolder() }, tr('Open Workspace…'))]]
-      : [tr('No projects yet'), tr('The owner adds them. They show up here as soon as that happens.'), []]
+      : [tr('No workspaces yet'), tr('The owner adds them. They show up here as soon as that happens.'), []]
   return h('div', { class: 'empty' }, h('div', { class: 'start' },
     h('img', { src: 'icon.png', alt: '', draggable: 'false' }), h('h2', null, title as string), h('p', null, text as string),
     h('div', { class: 'start-acts' }, ...acts as HTMLElement[])))
@@ -755,7 +755,7 @@ function startScreen(): HTMLElement {
   return h('div', { class: 'empty' }, h('div', { class: 'start' },
     h('img', { src: 'icon.png', alt: '', draggable: 'false' }),
     h('h2', null, tr('Start from a workspace')),
-    h('p', null, tr('Open a workspace to make it a project, with its own Claude, Codex and Antigravity sessions, shells, files and changes. A session keeps running when you close its view, and is back where it was when you open Still again.')),
+    h('p', null, tr('A workspace is a folder with its own Claude, Codex and Antigravity sessions, shells, files and changes. A session keeps running when you close its view, and is back where it was when you open Still again.')),
     h('button', { class: 'btn primary open', onclick: () => openFolder() }, tr('Open Workspace…'), h('kbd', null, keyLabel('openFolder'))),
     h('div', { class: 'hint' }, tr('or drop one onto this window')),
   ))

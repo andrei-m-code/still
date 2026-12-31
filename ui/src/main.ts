@@ -48,7 +48,7 @@ function renderToolbar(): void {
   // Keep Awake stays where it is while the rest is drawn anew: put in again, it would light up from nothing.
   place(tb, [
     ibtn('sidebar', `${sidebarShows() ? tr('Hide Sidebar') : tr('Show Sidebar')}  ${keyLabel('toggleSidebar')}`, () => showSidebar(!sidebarShows())),
-    c ? h('button', { class: 'title tbtn', title: (r ? tildify(r.path) + '\n' : '') + tr('Switch project or canvas'), onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
+    c ? h('button', { class: 'title tbtn', title: (r ? tildify(r.path) + '\n' : '') + tr('Switch workspace or canvas'), onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, switcher()) },
       h('b', null, c.name), sub ? h('span', null, sub) : null, r?.git?.branch ? h('span', null, r.git.branch) : null, icon('updown', 'dim')) : h('span'),
     h('div', { class: 'drag', 'data-drag': '1' }),
     p?.shared ? peopleStack(p) : '',
@@ -244,7 +244,7 @@ native.focus = on => {
 async function askStartOver(): Promise<void> {
   for (;;) {
     const r = await alert(tr('Still couldn’t read what it had saved'),
-      tr('What it kept of your projects, sessions and layout is damaged, or a newer Still wrote it. It is left as it is, and nothing is saved until you start over, which replaces it.'),
+      tr('What it kept of your workspaces, sessions and layout is damaged, or a newer Still wrote it. It is left as it is, and nothing is saved until you start over, which replaces it.'),
       bootInfo.web ? [tr('Start Over'), tr('Cancel')] : [tr('Start Over'), tr('Show in {fileManager}'), tr('Cancel')], 0)
     if (r === 0) store.startOver()
     if (r !== 1 || bootInfo.web) return

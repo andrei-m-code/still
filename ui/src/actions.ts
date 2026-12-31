@@ -1150,7 +1150,7 @@ async function resumeOnce(sid: string, quiet: boolean, found: boolean): Promise<
   const where = await rpc<any>('fs.stat', { path: s.cwd, ...at(s) }).catch(() => null)
   if (s.host && !where) { toast(tr('Not connected to {name}.', { name: ws.hosts?.[s.host]?.name || tr('Server') }), true); return }
   if (!where?.exists) {
-    toast(tr('The workspace {path} no longer exists. Change Workspace in the project’s menu points it to the new place.', { path: tildify(s.cwd) }), true)
+    toast(tr('The workspace {path} no longer exists. Change Workspace in its menu points it to the new place.', { path: tildify(s.cwd) }), true)
     return
   }
   if (await lacks(s)) { showLack(sid); return }

@@ -120,7 +120,7 @@ export function runCommand(id: string): void {
       break
     }
     case 'newCanvas':
-      prompt(tr('New canvas'), tr('A canvas arranges sessions from any project.'), [{ placeholder: tr('Checkout') }], tr('Create')).then(v => { if (v?.[0].trim()) newCanvas(v[0].trim()) })
+      prompt(tr('New canvas'), tr('A canvas arranges sessions from any workspace.'), [{ placeholder: tr('Checkout') }], tr('Create')).then(v => { if (v?.[0].trim()) newCanvas(v[0].trim()) })
       break
   }
 }

@@ -20,7 +20,7 @@ export function inviteDialog(contacts: (email?: string) => Promise<Contact[]>, s
   const cancel = h('button', { class: 'btn', type: 'button', onclick: close }, tr('Cancel'))
   const sheet = h('form', { class: 'sheet invite-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Invite someone') },
     h('header', null, tr('Invite someone'), h('span', { class: 'grow' }), ibtn('close', tr('Close'), close)),
-    h('div', { class: 'invite-body' }, h('p', { class: 'foot' }, tr('They can open the projects you share on this computer and type in their sessions. It’s free for them.')),
+    h('div', { class: 'invite-body' }, h('p', { class: 'foot' }, tr('They can open the workspaces you share on this computer and type in their sessions. It’s free for them.')),
       h('div', { class: 'invite-risk', role: 'note' }, icon('warn'), h('div', null, h('b', null, tr('This is close to giving them your whole computer')),
         h('p', null, tr('They can run any command on it as you: read, change and delete files far beyond what you share, and use the accounts it’s signed in to. Invite only people you’d hand this computer to.')))),
       email, known, suggestions, error),

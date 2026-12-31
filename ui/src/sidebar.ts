@@ -906,8 +906,8 @@ async function removeProject(p: Project): Promise<void> {
   const n = live.length, sh = p.own ? p.shared : undefined
   const unshares = sh ? tr('It stops being shared: others lose it, and what they started in it is stopped.') : ''
   const r = n
-    ? await alert(tr('Stop {n} running {n#session|sessions} and remove “{name}”?', { n, name: p.name }), sentences(tr('The running sessions are stopped first, which cuts off their work. Project files and saved terminal history on disk are not touched.'), unshares), [tr('Stop and Remove'), tr('Cancel')], 0)
-    : await alert(tr('Remove “{name}” from Still?', { name: p.name }), sentences(tr('Its saved layout and session list are removed. Project files and saved terminal history on disk are not touched.'), unshares), [tr('Remove'), tr('Cancel')], 0)
+    ? await alert(tr('Stop {n} running {n#session|sessions} and remove “{name}”?', { n, name: p.name }), sentences(tr('The running sessions are stopped first, which cuts off their work. Your files and saved terminal history on disk are not touched.'), unshares), [tr('Stop and Remove'), tr('Cancel')], 0)
+    : await alert(tr('Remove “{name}” from Still?', { name: p.name }), sentences(tr('Its saved layout and session list are removed. Your files and saved terminal history on disk are not touched.'), unshares), [tr('Remove'), tr('Cancel')], 0)
   if (r !== 0) return
   // Left shared, it would come back from the server with the next change.
   if (sh) {
@@ -993,7 +993,7 @@ function renderSessions(): void {
   // Each computer is a row over its projects, this one also when it is alone: what there is to look after of it is
   // there, linking it included. Only a server's own page, which has nothing of that, does without.
   const devs = devices(), grouped = !boot.web || devs.length > 1 || !!ws.hosts?.[devs[0]?.host]?.cloud
-  const none = () => h('div', { class: 'empty-side' }, h('b', null, `${tr('No projects yet.')} `), mayAdd() ? tr('Open a workspace to start agents, shells and processes in it.')
+  const none = () => h('div', { class: 'empty-side' }, h('b', null, `${tr('No workspaces yet.')} `), mayAdd() ? tr('Open a workspace to start agents, shells and processes in it.')
     : tr('The owner can let you into one. It shows up here as soon as they do.'))
   if (!grouped && !devs[0]?.projects.length) out.push(none())
 
@@ -1010,7 +1010,7 @@ function renderSessions(): void {
    if (grouped) {
      out.push(deviceRow(d, d.projects.reduce((n, p) => n + parts(p).active.length, 0)))
      if (ws.sidebar.folded?.includes(d.host)) continue
-     if (!d.projects.length) out.push(devs.length > 1 ? h('div', { class: 'dev-none' }, tr('No projects yet.')) : none())
+     if (!d.projects.length) out.push(devs.length > 1 ? h('div', { class: 'dev-none' }, tr('No workspaces yet.')) : none())
    }
    for (const p of d.projects) {
     const root = p.roots[0]
@@ -1084,7 +1084,7 @@ function renderSessions(): void {
 let showArchived = false
 
 async function promptCanvas(): Promise<void> {
-  const v = await prompt(tr('New canvas'), tr('A canvas arranges sessions from any project. Sessions stay owned by their project.'), [{ placeholder: tr('Checkout') }], tr('Create'))
+  const v = await prompt(tr('New canvas'), tr('A canvas arranges sessions from any workspace. Each stays in its own.'), [{ placeholder: tr('Checkout') }], tr('Create'))
   if (v?.[0].trim()) newCanvas(v[0].trim())
 }
 

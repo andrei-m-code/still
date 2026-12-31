@@ -119,7 +119,7 @@ export function homeScreen(): Screen {
     if (host.off) return [title, h('button', { class: 'm-row', 'data-id': 'off:' + host.id, onclick: () => setServer(host.id, true) }, h('span', { class: 'm-text' }, h('small', null, tr('Switched off. Tap to connect again.'))))]
     if (!projects.length && isSynced(host.id) && mayOpen(host.id)) return [title, h('div', { class: 'm-card' }, h('button', { class: 'm-row tight', 'data-id': 'open:' + host.id, onclick: () => void openWorkspace(host.id) },
       h('span', { class: 'glyph' }, icon('plus')), h('span', { class: 'm-text' }, h('b', null, tr('Open Workspace…')))))]
-    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? isSynced(host.id) ? tr('No projects yet. The owner adds them, from a computer.') : tr('Connecting…') : through ? through.text : tr('Still keeps trying.'))]
+    if (!projects.length) return [title, h('p', { class: 'm-note' }, up ? isSynced(host.id) ? tr('No workspaces yet. The owner adds them, from a computer.') : tr('Connecting…') : through ? through.text : tr('Still keeps trying.'))]
     // A server's own page is about one server, and has nothing to look after of it.
     return [...(only && !host.cloud && boot.web ? [] : [title]), ...projects.map(project)]
   }
@@ -138,11 +138,11 @@ export function homeScreen(): Screen {
         h('img', { src: 'icon.png', alt: '', width: '76', height: '76' }),
         ...(account ? [
           h('h1', null, tr('No computers yet')),
-          h('p', null, tr('Link a computer to your Still Cloud account, and its projects and sessions come here. Your account page says how.')),
+          h('p', null, tr('Link a computer to your Still Cloud account, and its workspaces and sessions come here. Your account page says how.')),
           h('button', { class: 'm-choice', onclick: () => void rpc('open.url', { url: `${cloudNow().url}/account` }) }, tr('Open Your Account')),
         ] : [
           h('h1', null, 'Still'),
-          h('p', null, tr('The projects and sessions on your computers, from your phone.')),
+          h('p', null, tr('The workspaces and sessions on your computers, from your phone.')),
           h('button', { class: 'm-choice', onclick: () => push(cloudScreen()) }, tr('Sign In to Still Cloud')),
           h('button', { class: 'm-choice quiet', onclick: () => push(joinScreen()) }, tr('Join with an Invite Link')),
         ]))])
@@ -198,7 +198,7 @@ export function joinScreen(offered = ''): Screen {
   })
   const el = screen(bar(tr('Join a server'), ''), h('div', { class: 'm-scroll m-form' },
     h('label', null, h('span', { class: 'm-label' }, tr('Invite link'), paste), link),
-    h('p', { class: 'm-note' }, tr('From whoever shares their projects with you. It works once.')),
+    h('p', { class: 'm-note' }, tr('From whoever shares their workspaces with you. It works once.')),
     h('label', null, tr('Your name'), name),
     h('label', null, tr('Email'), email),
     h('p', { class: 'm-note' }, tr('Your email goes on the commits you make there. This {computer} gets a key of its own for the server. With a login there, you get your link in a browser, on your profile page.')),
@@ -228,7 +228,7 @@ export function cloudScreen(): Screen {
     ...(CLOUD ? [] : [h('label', null, tr('Address'), addr)]),
     h('label', null, tr('Email'), email),
     h('label', null, tr('Password'), password),
-    h('p', { class: 'm-note' }, tr('The computers linked to your account come here, each with its projects and sessions, while it is on.')),
+    h('p', { class: 'm-note' }, tr('The computers linked to your account come here, each with its workspaces and sessions, while it is on.')),
     go))
   return { el, draw: () => {} }
 }

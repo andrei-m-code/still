@@ -213,7 +213,7 @@ function offer(): HTMLElement[] {
   // Signed in, with no answer from Still Cloud since Still opened: nothing of the account is known, but for the way out.
   if (cloudNow().down) return [h('div', { class: 'upop-head' }, h('span', null, 'Still Cloud')), h('span', { class: 'cl-none' }, tr('Still Cloud can’t be reached. Still keeps trying.')), foot()]
   if (signing === 'browser') return waiting()
-  if (signing) return [h('div', { class: 'cl-title' }, h('b', null, tr('Sign in to Still Cloud')), h('span', null, tr('Your computers show in the list, with their projects and sessions.'))), form()]
+  if (signing) return [h('div', { class: 'cl-title' }, h('b', null, tr('Sign in to Still Cloud')), h('span', null, tr('Your computers show in the list, with their workspaces and sessions.'))), form()]
   const start = button(terms.free ? tr('Create Account') : tr('Start Free Trial'), web('/signup'), true)
   const have = button(tr('Sign In'), browser)
   return [
@@ -239,7 +239,7 @@ function howItWorks(): HTMLElement[] {
     h('div', { class: 'cl-points' },
       point('computer', tr('Open them on any computer'), tr('Live terminals, files and Git, in a browser or in Still.')),
       point('people', tr('Work with others'), tr('Invite someone into the same sessions, and remove them at any time.')),
-      point('disk', tr('Your work stays on your computer'), tr('Your agents run there, and only the projects you share show up elsewhere.'),
+      point('disk', tr('Your work stays on your computer'), tr('Your agents run there, and only the workspaces you share show up elsewhere.'),
         h('button', { class: 'cl-link', onclick: web('/privacy') }, tr('Privacy Policy')))),
   ]
 }

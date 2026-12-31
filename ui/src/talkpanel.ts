@@ -311,7 +311,7 @@ function refChip(ref: Ref): HTMLElement {
 
 function goTo(at: string, ref: Ref): void {
   const p = ws.projects.find(x => x.shared?.host === at && x.shared.id === ref.project)
-  if (!p) { toast(tr('That project isn’t here any more.')); return }
+  if (!p) { toast(tr('That workspace isn’t here any more.')); return }
   if (cv()?.id !== p.canvas) activate(p.canvas)
   const root = p.roots[0].id
   if (ref.diff) openView({ t: 'd', root, path: ref.file, kind: 'unstaged' })

@@ -109,7 +109,7 @@ export function projectScreen(pid: string): Screen {
       { label: tr('People'), run: () => push(ownComputer(host) ? computerScreen(host) : peopleScreen(pid)) },
       admin && isOnline(host) && { label: tr('Pause for Others'), checked: !!p.paused, run: () => void pauseProject(p) },
       admin && { label: tr('Rename…'), run: async () => {
-        const v = await prompt(tr('Rename project'), '', [{ value: p.name }], tr('Rename'))
+        const v = await prompt(tr('Rename workspace'), '', [{ value: p.name }], tr('Rename'))
         if (v?.[0].trim()) await rpc('project.update', { host, id, name: v[0].trim() }).catch(e => toast(String((e as Error).message), true))
       } },
       admin && { label: tr('Stop Sharing…'), run: () => void stopSharing(host, id, p.name) },
@@ -149,7 +149,7 @@ export function projectScreen(pid: string): Screen {
     const sub = [hostName(sh.host), isOnline(sh.host) ? '' : tr('unreachable'), here.length === 1 ? tr('{name} is here', { name: person(sh.host, here[0]) }) : here.length ? tr('{n} {n#person|people} here', { n: here.length }) : ''].filter(Boolean).join(' · ')
     setKids(head, [bar(p.name, sub, [
       barButton('plus', tr('New session'), () => void addSession(pid), 'm-add'),
-      barButton('more', tr('Project actions'), more),
+      barButton('more', tr('Workspace actions'), more),
     ])])
     setKids(seg, ([['sessions', tr('Sessions')], ['files', tr('Files')], ['changes', tr('Changes')]] as const).map(([id, label]) =>
       h('button', { class: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), 'data-id': id, onclick: () => show(id) }, label)))

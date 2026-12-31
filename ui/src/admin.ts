@@ -89,16 +89,16 @@ export function projectsPage(host: string): HTMLElement {
   const page = h('div')
   const one = (p: Project): HTMLElement => row(p.name, p.roots[0]?.path ?? '', h('span', { class: 'set-acts' },
     button(tr('Rename…'), async () => {
-      const v = await prompt(tr('Rename project'), '', [{ value: p.name }], tr('Rename'))
+      const v = await prompt(tr('Rename workspace'), '', [{ value: p.name }], tr('Rename'))
       if (v?.[0].trim()) await rpc('project.update', { host, id: p.shared!.id, name: v[0].trim() }).catch(failed)
     }),
     button(tr('Stop Sharing…'), () => void stopSharing(host, p.shared!.id, p.name))), 'folder')
   const paint = (): void => {
     const all = ws.projects.filter(p => p.shared?.host === host)
     page.replaceChildren(
-      all.length ? card(tr('On this server'), ...all.map(one)) : note(tr('No projects yet. Add a workspace on the server to make one.')),
-      h('p', null, button(tr('Add Project…'), () => void addProject(host), true)),
-      note(tr('Everyone with an account here has every project.')))
+      all.length ? card(tr('On this server'), ...all.map(one)) : note(tr('No workspaces yet. Add a folder on the server to make one.')),
+      h('p', null, button(tr('Add Workspace…'), () => void addProject(host), true)),
+      note(tr('Everyone with an account here has every workspace.')))
   }
   watch(() => { if (page.isConnected) paint() })
   paint()
@@ -162,7 +162,7 @@ export async function addProjectHere(on?: string): Promise<Project | undefined> 
     if (i < 0 || i >= able.length) return
     host = able[i].id
   }
-  if (!host || !isAdmin(host)) { toast(tr('Only the owner adds projects. Ask them to add yours.'), true); return }
+  if (!host || !isAdmin(host)) { toast(tr('Only the owner adds workspaces. Ask them to add yours.'), true); return }
   const id = await addProject(host)
   if (!id) return
   // The server tells of it in a moment.

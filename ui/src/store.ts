@@ -294,7 +294,7 @@ function write(): Promise<unknown> {
   return rpc('ws.save', { json: JSON.stringify(ws) }).then(() => { unsaved = false }, e => {
     // It didn't reach the disk (a full one, say), so what changed is in memory only. That is said once, and the
     // save is tried again every few seconds until it lands: nothing else may change meanwhile to try it.
-    if (!unsaved) toast(tr('Still couldn’t save your projects and layout: {why}', { why: String((e as Error)?.message ?? e) }), true)
+    if (!unsaved) toast(tr('Still couldn’t save your workspaces and layout: {why}', { why: String((e as Error)?.message ?? e) }), true)
     unsaved = true
     if (!saveTimer) saveTimer = window.setTimeout(write, 5000)
   })

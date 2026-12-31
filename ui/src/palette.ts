@@ -196,7 +196,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
       }
       for (const p of visibleProjects()) {
         const f = fuzzy(q, p.name)
-        if (f) out.push({ glyph: 'folder', title: p.name, sub: tr('Project'), ...f, score: f.score - 1, run: () => activate(p.canvas), group: tr('Projects') })
+        if (f) out.push({ glyph: 'folder', title: p.name, sub: tr('Workspace'), ...f, score: f.score - 1, run: () => activate(p.canvas), group: tr('Workspaces') })
       }
       for (const c of Object.values(ws.canvases)) {
         if (c.project) continue
