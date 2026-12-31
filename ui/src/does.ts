@@ -33,7 +33,7 @@ export function current(): Session | undefined {
   return v?.t === 's' ? sess(v.sid) : undefined
 }
 
-const stateOf = (s: Session): string => {
+export const stateOf = (s: Session): string => {
   const r = rt(s.id)
   if (r.state === 'unreachable') return 'out of reach'
   if (r.attn && !r.attn.acked) return r.attn.kind === 'failed' ? 'failed' : r.attn.kind === 'question' ? 'asks the person a question' : 'waits for the person' // not in its words, which may be anybody's
@@ -42,7 +42,7 @@ const stateOf = (s: Session): string => {
   if (!isAgent(s.kind)) return 'running'
   return isWorking(s.id) ? 'working' : isIdle(s.id) ? (r.unseen ? 'idle, finished and not looked at yet' : 'idle') : r.agent === 'needs' ? 'waits for the person' : 'running'
 }
-const usedAt = (s: Session): number => { const r = lastRun(s); return r?.ended ?? r?.started ?? s.created }
+export const usedAt = (s: Session): number => { const r = lastRun(s); return r?.ended ?? r?.started ?? s.created }
 
 function limits(who: string, u: Pick<Usage, 'session' | 'week'> | undefined): string {
   const one = (name: string, w?: { pct: number; resets: number }) => w ? `${name} ${Math.round(w.resets && w.resets < Date.now() ? 0 : w.pct)}% used${w.resets > Date.now() ? `, resets ${new Date(w.resets).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}` : ''
@@ -147,7 +147,7 @@ async function once(sid: string, words: string): Promise<string> {
     r.turn = true
     return ''
   } catch (e) { if (!/doesn.t know/.test(String((e as { said?: string }).said))) throw e }
-  t.term.paste(words)
+  t.give(words)
   await sleep(150)
   t.term.input('\r', true)
   const on = s.host ? undefined : sharedOn(s)

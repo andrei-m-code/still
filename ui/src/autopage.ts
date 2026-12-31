@@ -78,35 +78,45 @@ function withChips(list: With[], set: (l: With[]) => void, host?: string): HTMLE
 // ------------------------------------------------------------ a new one
 
 /** `host` is another computer of one's own that is to have it. */
-export function newAutomation(words = '', o: { when?: When; with?: With[]; host?: string } = {}): void {
+export function newAutomation(words = '', o: { when?: When; with?: With[]; host?: string; route?: string } = {}): void {
   const { host } = o
   if (host ? !isOnline(host) || !tells(host) : boot.web) return
-  let when = o.when, list = o.with ?? []
+  let when = o.when, list = o.with ?? [], routes = o.route !== undefined
   const use = new Set<string>()
   const text = h('textarea', { rows: 4, spellcheck: 'true', placeholder: tr('Every morning, tell me on Telegram what changed in my projects'), 'aria-label': tr('What should it do?') })
   text.value = words
   const at = h('button', { type: 'button', class: 'btn pick', onclick: () => void menuAt(at, whenMenu(when, w => { when = w; draw() })) })
+  const then = h('button', { type: 'button', class: 'btn pick', onclick: () => void menuAt(then, [
+    { label: tr('What I Said'), checked: !routes, run: () => { routes = false; draw() } },
+    { label: tr('Automatic Routing'), note: tr('Each message goes to the agent it is for'), checked: routes, run: () => { routes = true; draw(); how.focus() } }]) })
+  const how = h('textarea', { rows: 3, spellcheck: 'true', placeholder: tr('Invoices go to books. Ask me back if it isn’t clear.'), 'aria-label': tr('Routing details') })
+  how.value = o.route ?? ''
   const dirs = h('div', { class: 'au-chips' }), ways = h('div', { class: 'au-chips' })
   const asIs = h('button', { class: 'btn', type: 'button', title: tr('For what needs no scripts: your words are its instructions'), onclick: () => go(true) }, tr('Use As Is'))
   const ok = h('button', { class: 'btn primary', type: 'submit' }, tr('Set Up'))
   const draw = () => {
     at.replaceChildren(h('span', null, when ? whenSaid(when) : tr('As I said, or on demand')), icon('chev'))
+    then.replaceChildren(h('span', null, routes ? tr('Automatic Routing') : tr('What I Said')), icon('chev'))
+    details.hidden = !routes
+    text.placeholder = routes ? tr('Look for new messages from me on Telegram') : tr('Every morning, tell me on Telegram what changed in my projects')
     dirs.replaceChildren(...withChips(list, l => { list = l; draw() }, host))
-    ways.replaceChildren(...waysOf(host).filter(c => c.can).map(c => {
+    ways.replaceChildren(...waysOf(host).filter(c => c.can && !(routes && c.id === 'still')).map(c => {
       const b: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip' + (use.has(c.id) ? ' on' : ''), 'aria-pressed': String(use.has(c.id)), onclick: () => { if (!use.delete(c.id)) use.add(c.id); draw() } }, h('span', { class: 'conn-icon' }, c.icon || icon('plug')), h('span', null, c.name))
       return b
     }), host ? '' : h('button', { type: 'button', class: 'au-chip add', onclick: () => { close(); newConnector() } }, icon('plus'), h('span', null, tr('Connector'))))
-    ok.disabled = asIs.disabled = !text.value.trim()
+    ok.disabled = !text.value.trim()
+    asIs.disabled = ok.disabled || routes // that takes a script that looks for messages
   }
   const go = (plain: boolean) => {
     const said = text.value.trim()
     if (!said) return
     close()
     const all = waysOf(host).filter(c => use.has(c.id)).flatMap(c => Object.keys(c.can!).map(w => `${c.id}.${w}`))
-    void make({ host, words: said, when, with: list, use: plain ? all : [...new Set(all)], asIs: plain }).catch(e => toast(String((e as Error)?.message ?? e), true))
+    void make({ host, words: said, when, with: list, use: plain ? all : [...new Set(all)], asIs: plain, route: routes ? how.value.trim() : undefined }).catch(e => toast(String((e as Error)?.message ?? e), true))
   }
   const line = (label: string, el: HTMLElement) => h('div', { class: 'au-line' }, h('label', null, label), el)
-  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [h('p', { class: 'conn-ask' }, tr('What should it do?')), text, line(tr('When'), at), line(tr('Works with'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
+  const details = line(tr('Routing details'), how)
+  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [h('p', { class: 'conn-ask' }, tr('What should it do?')), text, line(tr('When'), at), line(tr('Then'), then), details, line(tr('Works with'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
     h('p', { class: 'foot' }, tr('An agent sets it up with you and asks what isn’t clear. Nothing runs until you turn it on.'))], [asIs, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => close() }, tr('Cancel')), ok])
   sheet.classList.add('au-new')
   sheet.addEventListener('submit', e => { e.preventDefault(); go(false) })
@@ -116,6 +126,16 @@ export function newAutomation(words = '', o: { when?: When; with?: With[]; host?
   draw()
   text.focus()
 }
+
+/** Asks for some lines of text. */
+const words = (title: string, was: string, hint: string): Promise<string | null> => new Promise(done => {
+  const text = h('textarea', { rows: 6, spellcheck: 'true', placeholder: hint, 'aria-label': title })
+  text.value = was
+  const { sheet, close } = dialog(title, [text], [h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => { close(); done(null) } }, tr('Cancel')), h('button', { class: 'btn primary', type: 'submit' }, tr('Save'))])
+  sheet.classList.add('au-new')
+  sheet.addEventListener('submit', e => { e.preventDefault(); close(); done(text.value.trim()) })
+  text.focus()
+})
 
 // ------------------------------------------------------------ running, and what there is to do with one
 
@@ -135,6 +155,7 @@ export function autoMenu(a: Automation): MenuItem[] {
     ...(run ? [{ label: tr('Stop'), icon: 'stop', run: () => void stopRun(a, run) }] : []),
     ...(how === 'on' ? [{ label: tr('Turn Off'), run: () => turnOff(a) }] : []),
     { sep: true },
+    ...(a.about ? [{ label: tr('Automatic Routing'), checked: a.about.route !== undefined, run: () => void change(a, { ...a.about!, route: a.about!.route === undefined ? '' : undefined }) }] : []),
     { label: tr('Change…'), icon: 'pencil', run: () => void setUp(a) },
     ...(a.host ? [] : [{ label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => void rpc('reveal', { path: a.path }) }]),
     { sep: true },
@@ -266,7 +287,7 @@ export class AutoPage implements DocView {
       how === 'on' && about?.when && about.agent && (a.host ? a.spare : spare(agent)) && tr('Waiting: the last 20% of {agent}’s limits are left for you', { agent: agentName(agent) }),
     ].filter((x): x is string => !!x).map(x => h('span', null, x)))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
-    setKids(this.body, [top, sub, ...(off ? [off] : this.standing(a)), this.told(a), this.works(a, set), this.by(a), this.past(a)])
+    setKids(this.body, [top, sub, ...(off ? [off] : this.standing(a)), this.told(a), ...this.routes(a), this.works(a, set), this.by(a), this.past(a)])
   }
 
   /** What it takes yet to turn it on, or why it was paused. */
@@ -287,7 +308,7 @@ export class AutoPage implements DocView {
     const out = [item('clock', whenSaid(a.about?.when))]
     if (a.about && !a.about.agent) out.push(item('shell', tr('Runs its script, with no agent and no tokens')))
     for (const w of a.about?.with ?? []) out.push(item('folder', w.change ? tr('Reads and changes {name}', { name: nameOf(w, a.host) }) : tr('Reads {name}', { name: nameOf(w, a.host) })))
-    for (const u of may?.use ?? []) { const p = u.split('.'), c = all.find(x => x.id === p[0]); out.push(item('plug', `${c?.name ?? p[0]}${p.length === 3 ? ` (${p[1]})` : ''}: ${c?.can?.[p.at(-1)!] ?? p.at(-1)}`)) }
+    for (const u of may?.use ?? []) { const p = u.split('.'), c = all.find(x => x.id === p[0]); out.push(item('plug', `${c?.name ?? p[0]}${p.length === 3 ? ` (${p[1]})` : ''}: ${hear(c?.can?.[p.at(-1)!] ?? p.at(-1)!)}`)) }
     for (const r of may?.run ?? []) out.push(item('shell', r, true))
     if (may?.web.length) out.push(item('globe', may.web.join(', ')))
     return [h('ul', { class: 'au-list' }, ...out)]
@@ -297,6 +318,17 @@ export class AutoPage implements DocView {
       this.area || (a.host && !isOnline(a.host)) ? null : h('button', { class: 'au-link', onclick: () => this.edit() }, tr('Edit')))
     return h('section', null, head, this.area ?? h('div', { class: 'au-told' }, a.instructions.trim()),
       this.area ? h('div', { class: 'au-acts' }, h('button', { class: 'btn', onclick: () => this.leave() }, tr('Cancel')), h('button', { class: 'btn primary', onclick: () => this.keep() }, tr('Save'))) : null)
+  }
+  /** How it routes, in the person's words: its agent reads them at each run, so they count from the next one on. */
+  private routes(a: Automation): HTMLElement[] {
+    const r = a.about?.route
+    if (r === undefined) return []
+    const edit = async () => {
+      const x = automation(this.id), t = x?.about && await words(tr('Routing details'), x.about.route ?? '', tr('Invoices go to books. Ask me back if it isn’t clear.')), y = automation(this.id)
+      if (typeof t === 'string' && y?.about) void change(y, { ...y.about, route: t })
+    }
+    return [h('section', null, h('h4', null, tr('Automatic Routing'), h('span', { class: 'grow' }), a.host && !isOnline(a.host) ? null : h('button', { class: 'au-link', onclick: () => void edit() }, tr('Edit'))),
+      h('div', { class: 'au-told' + (r ? '' : ' none') }, r || tr('Each message goes to the agent it is for. Add details to say how.')))]
   }
   private works(a: Automation, set: (f: (x: Auto) => void) => void): HTMLElement {
     const used = [...new Set((a.about?.may.use ?? []).map(u => u.split('.')[0]))].map(id => { const c = waysOf(a.host).find(x => x.id === id); return h('span', { class: 'au-chip still' }, h('span', { class: 'conn-icon' }, c?.icon || icon('plug')), h('span', null, c?.name ?? id)) })

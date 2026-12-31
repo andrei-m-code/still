@@ -8,6 +8,7 @@ import { dropProject, envInfo, lacking, newSession, onAsked, openView, raise, st
 import { boot, rpc, send, windows } from './bridge'
 import { type About, caller, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
 import { tell } from './does'
+import { CAN, READS, STILL, asItself } from './itself'
 import { currentView, newGroup } from './layout'
 import { alert, h, ibtn, icon, kindIcon, menuAt, type MenuItem, toast } from './ui'
 import { tr } from './words'
@@ -82,7 +83,7 @@ export function newConnector(words = ''): void {
 /** Makes the folder and starts the conversation in it. */
 export async function begin(words: string, agent: Agent): Promise<string | undefined> {
   const has = await rpc<There[]>('connector.list')
-  const id = wordFor(words, [...has.map(x => x.id), ...projects().map(p => p.connector!.id)])
+  const id = wordFor(words, [...has.map(x => x.id), ...projects().map(p => p.connector!.id), STILL])
   const { path } = await rpc<{ path: string }>('connector.make', { id, note: note(id, windows, caller(boot.worker)) })
   const g = newGroup(), name = id.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')
   const p: Project = { id: uid(), name, canvas: uid(), sessions: [], open: true, connector: { id }, roots: [{ id: uid(), path, name: basename(path), git: null }] }
@@ -170,18 +171,28 @@ onAsked((sid, run, ev) => {
   }
 })
 
+const notAgreed = (what: string): string => `Not agreed to for this automation: ${what}\n`
+const onlyTest = (id: string, word: string): string => `This is a test, so Still did not do it: ${id} ${word}. Go on as if it had worked, and don’t try another way. Say in your summary that it was a test and what this would have done.\n`
+const onlyReads = (id: string, word: string): string => `A test does only what a connector marks as reading, and ${id} doesn’t mark ${word}.\n`
 /** A connector that an automation uses: only the abilities and the accounts that were agreed to for it. */
 async function useIn(may: May, run: string, ask: string, id: string, args: string[]): Promise<void> {
+  if (id === STILL) {
+    const word = args[0] ?? '', ok = may(id, ME, word)
+    if (!Object.hasOwn(CAN, word)) return answer(run, ask, 1, '', `Still can’t do ${word || 'nothing'}. It can: ${Object.keys(CAN).join(', ')}\n`)
+    if (!ok) return answer(run, ask, 1, '', notAgreed(`${id} ${word}`))
+    if (ok !== true && !READS.includes(word)) return ok === 'test' ? answer(run, ask, 0, onlyTest(id, word)) : answer(run, ask, 1, '', onlyReads(id, word))
+    try { answer(run, ask, 0, await asItself(word, args.slice(1)) + '\n') } catch (e) { answer(run, ask, 1, '', String((e as { said?: string }).said ?? (e as Error)?.message ?? e) + '\n') }
+    return
+  }
   await readConnectors()
   const c = connectors().find(x => x.id === id)
   if (!c) return answer(run, ask, 1, '', `There is no connector ${id} yet.\n`)
   const account = args.length > 1 && args[0] in c.has ? args.shift()! : ME, word = args[0] ?? ''
   const ok = may(id, account, word)
-  if (!ok) return answer(run, ask, 1, '', `Not agreed to for this automation: ${id}${account === ME ? '' : ' ' + account} ${word}\n`)
+  if (!ok) return answer(run, ask, 1, '', notAgreed(`${id}${account === ME ? '' : ' ' + account} ${word}`))
   if (!c.about || !(word in c.about.can)) return answer(run, ask, 1, '', `${id} can’t do ${word}. It can: ${Object.entries(c.about?.can ?? {}).map(([k, v]) => `${k} (${v})`).join(', ') || 'nothing yet'}\n`)
   // Not left to the agent: told not to send in a test, one sent all the same.
-  if (ok !== true && !c.about.reads.includes(word)) return ok === 'test' ? answer(run, ask, 0, `This is a test, so Still did not do it: ${id} ${word}. Go on as if it had worked, and don’t try another way. Say in your summary that it was a test and what this would have done.\n`, '')
-    : answer(run, ask, 1, '', `A test does only what a connector marks as reading, and ${id} doesn’t mark ${word}.\n`)
+  if (ok !== true && !c.about.reads.includes(word)) return ok === 'test' ? answer(run, ask, 0, onlyTest(id, word)) : answer(run, ask, 1, '', onlyReads(id, word))
   try {
     const r = await rpc<{ code: number; out: string; err: string }>('connector.use', { id, account, args })
     answer(run, ask, r.code, r.out, r.err)

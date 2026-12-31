@@ -301,6 +301,13 @@ export class TermView {
   focus(): void { if (this.front?.on) this.front.focus(); else if (this.opened) this.term.focus() }
 
   /** Puts words where one writes in this session, as a file dropped on it does with its path. */
+  /** Pastes into it, also where it hasn't been on the screen yet: xterm types the words then, and fails on the field it
+   *  doesn't have, so that no Return would follow. */
+  give(text: string): void {
+    if (this.term.textarea) { this.term.paste(text); return }
+    const t = text.replace(/\r?\n/g, '\r')
+    this.term.input(this.term.modes.bracketedPasteMode ? `\x1b[200~${t.replace(/\x1b/g, '')}\x1b[201~` : t, true)
+  }
   insert(text: string): void { if (this.front?.on) this.front.insert(text); else { this.term.paste(text); this.term.focus() } }
   /** Takes files that were dropped here: with the next message to an agent, else as their paths. */
   take(files: (Held | File)[]): void {

@@ -190,7 +190,7 @@ const away = (run: () => void) => async (): Promise<Did> => { run(); return { aw
 
 teachTools({
   new_automation: {
-    takes: '{"words": what it should do, in the person’s own words and in full, with when, "when": {"every": 15, "unit": "minutes" | "hours"} or {"at": "07:30", "days": [1, 2, 3, 4, 5]} (0 is Sunday) or {"at": "07:30", "date": 1} (of the month), left out for on demand, "with": [{"workspace": id, "change": true only if it has to change files there}]}: opens the form for a new automation with that filled in. The person sets it up from there. Use it for whatever is to happen again and again, by itself, or at the press of a button.',
+    takes: '{"words": what it should do, in the person’s own words and in full, with when, "when": {"every": 15, "unit": "minutes" | "hours"} or {"at": "07:30", "days": [1, 2, 3, 4, 5]} (0 is Sunday) or {"at": "07:30", "date": 1} (of the month), left out for on demand, "with": [{"workspace": id, "change": true only if it has to change files there}]}: opens the form for a new automation with that filled in. With "route": text, new messages (from a bot, a mailbox) are handed to the agents they are for: it says how, "" if the person didn’t. The person sets it up from there. Use it for whatever is to happen again and again, by itself, or at the press of a button.',
     plan(a) {
       const words = said(a.words, 4000), when = a.when === undefined || a.when === null ? undefined : readWhen(a.when, true)
       if (!words) throw new Slip('Say what it should do.')
@@ -205,7 +205,7 @@ teachTools({
       if (hosts.size > 1) throw new Slip('Those workspaces are on different computers. An automation runs on one, and works with what is there.')
       const host = [...hosts][0] || undefined
       if (!host && boot.web) throw new Slip('Name a workspace it works with: it says on which computer the automation is to run.')
-      return { says: tr('New Automation'), quote: words, mild: true, run: away(() => fillIn(words, { when, with: list, host })) }
+      return { says: tr('New Automation'), quote: words, mild: true, run: away(() => fillIn(words, { when, with: list, host, route: typeof a.route === 'string' ? said(a.route, 4000) : undefined })) }
     },
   },
   automation: {

@@ -13,6 +13,7 @@ import { boot, rpc, windows } from './bridge'
 import { autoLink } from './connect'
 import { caller, wordFor } from './connector'
 import { connectors, readConnectors, setUses } from './connectors'
+import { CAN, README, STILL } from './itself'
 import { groups, newGroup, removeKey, vkey } from './layout'
 import { readMenu } from './menu'
 import { terms } from './term'
@@ -68,7 +69,7 @@ export const lookAgain = (): void => { if (Date.now() - read > 3000) void readAu
 
 /** A connector, as far as an automation goes: `can` is missing while there is nothing in its folder yet. */
 export interface Way { id: string; name: string; icon?: string; can?: Record<string, string>; ok: boolean }
-export const waysOf = (host?: string): Way[] => (host ? far.get(host)?.ways ?? [] : connectors().map(c => ({ id: c.id, name: c.project.name, icon: c.about?.icon, can: c.about?.can, ok: !!c.project.connector!.ok })))
+export const waysOf = (host?: string): Way[] => (host ? far.get(host)?.ways ?? [] : [{ id: STILL, name: 'Still', can: CAN, ok: true }, ...connectors().map(c => ({ id: c.id, name: c.project.name, icon: c.about?.icon, can: c.about?.can, ok: !!c.project.connector!.ok }))])
 /** The workspaces an automation can work with. Another computer names those that are shared, and those it uses already. */
 export const placesOf = (host?: string): { id: string; name: string; shared?: string }[] => (host ? far.get(host)?.places ?? [] : visibleProjects().filter(p => p.roots[0] && !p.roots[0].host).map(p => ({ id: p.id, name: p.name, shared: p.shared?.id })))
 
@@ -147,9 +148,9 @@ async function goTo(sid: string): Promise<void> {
 /** Does here what another device of its person asks for. Nobody may be here to see it, so the window stays as it is. */
 async function askedFor(q: any): Promise<unknown> {
   if (q?.do === 'make') {
-    const w = q.wish ?? {}, about = readAuto(JSON.stringify({ v: 1, name: 'x', when: w.when, with: w.with ?? [], may: { run: [], use: w.use ?? [], web: [] } }))
+    const w = q.wish ?? {}, about = readAuto(JSON.stringify({ v: 1, name: 'x', route: w.route, when: w.when, with: w.with ?? [], may: { run: [], use: w.use ?? [], web: [] } }))
     if (typeof w.words !== 'string' || !w.words.trim() || !about) throw new Error('The request wasn’t understood.')
-    const a = await make({ words: w.words, when: about.when, with: about.with, use: about.may.use, agent: w.agent === 'codex' || w.agent === 'claude' ? w.agent : undefined, asIs: w.asIs === true }, true)
+    const a = await make({ words: w.words, when: about.when, with: about.with, use: about.may.use, route: about.route, agent: w.agent === 'codex' || w.agent === 'claude' ? w.agent : undefined, asIs: w.asIs === true }, true)
     return { id: a.id, sid: a.state.setup }
   }
   await readAutos()
@@ -256,7 +257,7 @@ setUses((sid, run) => {
 // ------------------------------------------------------------ a new one
 
 /** `host` is another computer that is to have it. */
-export interface Wish { host?: string; words: string; when?: When; with?: With[]; use?: string[]; agent?: 'claude' | 'codex'; asIs?: boolean }
+export interface Wish { host?: string; words: string; when?: When; with?: With[]; use?: string[]; agent?: 'claude' | 'codex'; asIs?: boolean; /** Automatic routing, and how. */ route?: string }
 /** What it is called until its agent names it: the first words of what was said. */
 const titled = (words: string): string => {
   const first = words.trim().split(/\n|[.!?;:](?=\s|$)/)[0].trim(), s = first.length <= 40 ? first : first.slice(0, 41).replace(/\s+\S*$/, '').replace(/[\s,–-]+$/, '') + '…'
@@ -275,7 +276,7 @@ export async function make(w: Wish, behind = false): Promise<Automation> {
   }
   const has = await rpc<There[]>('auto.list')
   const id = wordFor(w.words, [...has.map(x => x.id), ...projects().map(p => p.auto!.id), 'connectors', 'accounts', 'connector'])
-  const about: Auto = { name: titled(w.words), icon: '', when: w.when, check: false, agent: true, may: { run: [], use: w.use ?? [], web: [] }, with: w.with ?? [], ready: !!w.asIs }
+  const about: Auto = { name: titled(w.words), icon: '', when: w.when, check: false, agent: true, route: w.route, may: { run: [], use: w.use ?? [], web: [] }, with: w.with ?? [], ready: !!w.asIs }
   const { path } = await rpc<{ path: string }>('auto.make', { id, note: noteFor(id) })
   await rpc('auto.write', { id, name: 'automation.json', text: writeAuto(about) })
   await rpc('auto.write', { id, name: 'instructions.md', text: w.words.trim() + '\n' })
@@ -285,11 +286,11 @@ export async function make(w: Wish, behind = false): Promise<Automation> {
   save()
   await readAutos()
   const a = automation(id)!
-  if (!w.asIs) await setUp(a, `set up this automation together with me. What I want: ${w.words}`, behind)
+  if (!w.asIs) await setUp(a, `set up this automation together with me. What I want: ${w.words}${w.route === undefined ? '' : `\n\nWith automatic routing, which automation.json has already: SETUP.md says what that is.${w.route ? ` How I want it routed: ${w.route}` : ''}`}`, behind)
   else if (!behind) open(a)
   return a
 }
-const noteFor = (id: string): string => setupNote(id, windows, caller(boot.worker), connectors().filter(c => c.about).map(c => {
+const noteFor = (id: string): string => setupNote(id, windows, caller(boot.worker), README, connectors().filter(c => c.about).map(c => {
   const more = Object.keys(c.has).filter(x => x !== 'me')
   return `- ${c.id}: ${c.about!.name}${more.length ? ` (accounts: ${more.join(', ')})` : ''}. ${Object.entries(c.about!.can).map(([k, v]) => `\`${k}\`: ${v}`).join('; ')}`
 }).join('\n'))
@@ -491,18 +492,20 @@ async function begin(id: string, runId: string): Promise<void> {
   }
   await rpc('auto.state', { id })
   await rpc('auto.begin', { id, run: runId, input: '' })
-  let found = ''
+  let found = '', did = ''
   if (a.about.check) {
     const file = `${a.path}/runs/${runId}/found.txt`
     const argv = windows
       ? ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', '$ErrorActionPreference="Stop"; $LASTEXITCODE=0; & ./check.ps1 | Out-File -Encoding utf8 $env:STILL_FOUND; exit $LASTEXITCODE']
       : ['/bin/sh', '-c', 'exec ./check > "$STILL_FOUND" 2> "$STILL_FOUND.err"']
-    const code = await runAlone(argv, a.path, { STILL_FOUND: file, STILL_WORDS: run.words ?? '', STILL_TEST: run.by === 'test' ? '1' : '', ...Object.fromEntries(dirs.map((d, i) => [`STILL_WITH_${i + 1}`, d.path])) }, a.about.agent ? CHECK : WORK, at => { checks.set(at, id) })
+    const code = await runAlone(argv, a.path, { STILL_FOUND: file, STILL_DID: `${a.path}/runs/${runId}/did.txt`, STILL_WORDS: run.words ?? '', STILL_TEST: run.by === 'test' ? '1' : '', ...Object.fromEntries(dirs.map((d, i) => [`STILL_WITH_${i + 1}`, d.path])) }, a.about.agent ? CHECK : WORK, at => { checks.set(at, id) })
     const text = async (p: string) => (await rpc<{ text?: string }>('fs.read', { path: p, max: 200_000 }).catch(() => null))?.text?.replace(/^\uFEFF/, '').trim() ?? ''
     found = await text(file)
+    did = (await text(`${a.path}/runs/${runId}/did.txt`)).replace(/\s+/g, ' ').slice(0, 400)
     a.state.checked = Date.now()
     if ((run.stage as string) === 'over') return // stopped meanwhile
     if (code) throw new Error(code === 124 ? (a.about.agent ? 'Its check took longer than a minute.' : 'Its script took longer than 10 minutes.') : (await text(file + '.err')).split('\n').pop() || (a.about.agent ? 'Its check failed.' : 'Its script failed.'))
+    if (!found && did && a.about.agent) { over(a, run, 'done', did); return } // the script did it all this time
     if (!found && run.by === 'time') { // nothing to do: no run, and no row in the history
       a.state.runs = a.state.runs.filter(r => r !== run)
       a.state.failed = undefined
@@ -513,6 +516,7 @@ async function begin(id: string, runId: string): Promise<void> {
     if (!found && run.by === 'hand' && !run.words) { over(a, run, 'nothing', tr('There was nothing to do.')); return }
   }
   const ways = await Promise.all(a.about.may.use.map(async use => {
+    if (use.startsWith(STILL + '.')) return { use, what: CAN[use.split('.').at(-1)!], readme: README }
     const c = connectors().find(c => c.id === use.split('.')[0])
     return { use, what: c?.about?.can[use.split('.').at(-1)!], readme: c && (await rpc<{ text?: string }>('fs.read', { path: `${c.project.roots[0].path}/README.md`, max: 6000 }).catch(() => null))?.text }
   }))

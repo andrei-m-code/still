@@ -51,6 +51,28 @@ export function readAsked(words: unknown): Asked {
   return { what: 'nothing', why: 'Still doesn’t know what that asks for.' }
 }
 
+export interface Space { id: string; name: string; sessions: { id: string; name: string; used: number; live?: boolean }[] }
+/** Which agent is meant by `workspace`, `workspace/session` or a session's id; with `space`, which workspace. One that
+ *  fits nothing or several is refused with what there is, for whoever asked to choose from. */
+export function whichSession(where: string, all: Space[], space = false): { space: string; session: string } {
+  const like = (s: string) => s.trim().toLowerCase(), names = (l: { name: string }[]) => l.map(x => JSON.stringify(x.name)).join(', ') || 'none'
+  const byId = !space && all.flatMap(p => p.sessions.map(s => ({ p, s }))).find(x => x.s.id === where)
+  if (byId) return { space: byId.p.id, session: byId.s.id }
+  const pick = (word: string) => all.filter(p => like(p.name) === like(word))
+  let found = pick(where), one = ''
+  // A workspace's name may have a slash in it, and so may a session's.
+  for (let i = where.indexOf('/'); !space && !found.length && i > 0; i = where.indexOf('/', i + 1)) { found = pick(where.slice(0, i)); one = where.slice(i + 1) }
+  if (!found.length) throw new Error(`There is no workspace ${JSON.stringify(where)}. There are: ${names(all)}`)
+  if (found.length > 1) throw new Error(space ? `There are several workspaces ${JSON.stringify(where)}.` : `There are several workspaces ${JSON.stringify(where)}. Name the session by its id: ${found.flatMap(p => p.sessions).map(s => `${s.id} (${JSON.stringify(s.name)})`).join(', ') || 'none'}`)
+  const [p] = found
+  if (space) return { space: p.id, session: '' }
+  const called = p.sessions.filter(s => like(s.name) === like(one)), on = called.filter(s => s.live)
+  const fit = one ? (on.length === 1 ? on : called) : [...p.sessions].sort((a, b) => b.used - a.used).slice(0, 1)
+  if (fit.length === 1) return { space: p.id, session: fit[0].id }
+  if (fit.length) throw new Error(`Several sessions of ${p.name} are called ${JSON.stringify(one)}. Name one by its id: ${fit.map(s => s.id).join(', ')}`)
+  throw new Error(one ? `${p.name} has no session ${JSON.stringify(one)}. It has: ${names(p.sessions)}` : `${p.name} has no agent yet. One can be started there.`)
+}
+
 /** A secret's name as a person reads it: TELEGRAM_BOT_TOKEN, Telegram bot token. */
 export const spoken = (name: string): string => { const s = name.toLowerCase().replace(/_+/g, ' ').trim(); return s[0].toUpperCase() + s.slice(1).replace(/\b(id|api|url|imap|smtp)\b/g, x => x.toUpperCase()) }
 
@@ -134,3 +156,26 @@ Run it through Still, which gives it its secrets:
 Run by itself it has no secrets, and will fail. If you work in a sandbox, \`still-session\` has to run outside of it.
 Words that aren't in \`can\` work here too, for setting up: \`use ${id} find-chat\`.
 `
+
+/** Where a message says itself that it goes, before its first colon: `still: …`, `still/Indexer: …`, `still new: …`.
+ *  Undefined for one that names none ("note: call Anna"), and an error where several fit. */
+export function named(text: string, all: Space[]): { session?: string; space?: string; text: string } | undefined {
+  const at = /^\s*([^:\n]{1,120}):\s*(\S[\s\S]*)$/.exec(text)
+  if (!at || /^\/\//.test(at[2])) return
+  const where = at[1].trim(), rest = at[2].trim(), like = (s: string) => s.trim().toLowerCase(), is = (s: string) => all.some(p => like(p.name) === like(s))
+  const fresh = /^(.+)\s+new$/i.exec(where)
+  if (is(where)) { // with no agent there yet, one is started
+    const p = whichSession(where, all, true)
+    return all.find(x => x.id === p.space)!.sessions.length ? { session: whichSession(where, all).session, text: rest } : { space: p.space, text: rest }
+  }
+  if (fresh && is(fresh[1])) return { space: whichSession(fresh[1], all, true).space, text: rest }
+  if (all.some(p => like(where).startsWith(like(p.name) + '/'))) return { session: whichSession(where, all).session, text: rest }
+}
+
+/** What an agent was asked last and what it said to that. Messages it read together have one answer. */
+export function answered(said: { r: string; t?: string }[]): { asked: string[]; answer: string } {
+  const end = said.findLastIndex(e => e.r === 'u') + 1
+  let from = end
+  while (from > 0 && said[from - 1].r === 'u') from--
+  return { asked: said.slice(from, end).map(e => e.t ?? ''), answer: said.slice(end).filter(e => e.r === 'a').map(e => e.t ?? '').join('\n\n').slice(-20_000) }
+}
