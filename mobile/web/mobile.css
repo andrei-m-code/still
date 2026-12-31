@@ -444,7 +444,7 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .au-page .au-top .grow { display: none; }
 .au-page .au-top .btn { margin-left: auto; }
 .au-page .au-top .ibtn { width: 44px; height: 44px; }
-.au-page .au-icon { width: 44px; height: 44px; }
+.au-page .own-tile { width: 44px; height: 44px; }
 .au-page h4 { font-size: 13px; }
 .au-page .btn, .au-new .btn { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 15px; }
 .au-page .au-acts { flex-wrap: wrap; }

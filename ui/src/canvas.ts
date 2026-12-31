@@ -38,7 +38,7 @@ export function viewLabel(v: View): { label: string; glyph: string; title: strin
   const r = rootById(v.root)?.root
   const rel = v.path
   const title = `${rel}${r ? ' · ' + r.name : ''}`
-  if (v.t === 'f' && v.auto) return { label: (v.auto.includes('/') ? '' : rootById(v.root)?.project.name) || (v.name ?? ''), glyph: 'clock', title: tr('Automation') }
+  if (v.t === 'f' && v.auto) return { label: (v.auto.includes('/') ? '' : rootById(v.root)?.project.name) || (v.name ?? ''), glyph: v.auto.startsWith('connector:') ? 'plug' : 'clock', title: v.auto.startsWith('connector:') ? tr('Connector') : tr('Automation') }
   if (v.t === 'f' && v.name) return { label: v.name, glyph: v.chat ? kindIcon(typeof v.chat === 'string' ? v.chat : (v.of && sess(v.of)?.kind) || 'claude') : 'shell', title: typeof v.chat === 'string' ? v.name : '/' + rel }
   if (v.t === 'f') return { label: basename(rel), glyph: 'file', title }
   return { label: basename(rel), glyph: 'diff', title: `${title} · ${/^[0-9a-f]{12,}$/.test(v.kind) ? v.kind.slice(0, 7) : v.kind}` }

@@ -9,6 +9,7 @@ import { type Session, isAgent, isInstalling, isLive, isWorking, lastRun, person
 import { terms } from './term'
 import { h, icon, kindIcon, place, setKids, xbtn } from './ui'
 import { type ChatEntry } from './views'
+import { LOOKS, OPENING } from './connector'
 import { startsIn } from './below'
 import { copy, markdown, task } from './markdown'
 import { type Given, handsBack } from './unsend'
@@ -315,7 +316,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     const s = sess(sid), host = sharedOn(s), me = ws.hosts?.[host ?? '']?.person, by = e.by ?? was?.by, pics = was?.pictures?.length ? h('span', { class: 'm-pics' }, ...was.pictures) : null
     const own = !host || (by ? by === me : !!was?.own || !s?.host || s.owner === me)
     // Pictures that were sent from here show; of others only the agent's word for them is known.
-    const text = bare(e.t ?? ''), n = pics ? 1 : untagged(e.t ?? '').match(PICTURE)?.length ?? 0
+    const text = bare(e.t ?? '').replace(OPENING, '').replace(LOOKS, () => tr('Review')), n = pics ? 1 : untagged(e.t ?? '').match(PICTURE)?.length ?? 0
     const what = n ? [pics ?? h('span', { class: 'm-pics' }, h('span', { class: 'm-pic' }, tr('{n} {n#picture|pictures}', { n }))), text] : [text]
     const said = n ? { 'data-said': text } : {}, whose = own ? 'me' : by ?? '', next = (before as HTMLElement | null)?.dataset.by === whose ? ' next' : ''
     if (own) return h('div', { class: 'm-say' + next, 'data-by': whose, ...said }, ...what)

@@ -74,7 +74,7 @@ export function whichSession(where: string, all: Space[], space = false): { spac
 }
 
 /** A secret's name as a person reads it: TELEGRAM_BOT_TOKEN, Telegram bot token. */
-export const spoken = (name: string): string => { const s = name.toLowerCase().replace(/_+/g, ' ').trim(); return s[0].toUpperCase() + s.slice(1).replace(/\b(id|api|url|imap|smtp)\b/g, x => x.toUpperCase()) }
+export const spoken = (name: string): string => { const s = name.toLowerCase().replace(/_+/g, ' ').trim(); return s[0].toUpperCase() + s.slice(1).replace(/\b(id|api|url|pin|imap|smtp)\b/g, x => x.toUpperCase()) }
 
 /** A text taken apart at its web addresses. */
 export const linked = (text: string): { text: string; url?: string }[] =>
@@ -84,14 +84,28 @@ export const linked = (text: string): { text: string; url?: string }[] =>
  *  that of its session. */
 export const caller = (worker: string): string => (/^[\w@%+=:,./-]+$/.test(worker) ? worker : `"${worker}"`)
 
+/** How Still opens the conversation that sets up a connector or an automation: of that the person's own words show. */
+export const OPENING = /^Read (?:CONNECTOR|SETUP)\.md in this folder, then [\s\S]*?What I want(?: to connect)?: /
+
+/** And one that looks something over, which shows by its name alone. */
+export const LOOKS = /^Read (?:CONNECTOR|SETUP)\.md in this folder, which says[^.]*\. Then review this [\s\S]*$/
+
+/** What an agent is asked that looks one over. */
+export const REVIEW = 'review this connector, and change nothing yet. Hold what the program, connector.json and README.md really do against what I want it for: what is missing, what it does beyond that, and what fails without a word. See that `reads` names what only looks, and nothing that sends, changes or deletes. Try it through Still with one of the abilities under `reads`, if there is one, to see whether it still gets in, and with none of the others. Then tell me in a few short lines whether it works and does what I want, and what you would change. Change it only once I say so.'
+/** And after a person has changed what they want it for. */
+export const FOLLOW = 'I have changed what I want this connector for, as it says there. Bring the program, connector.json and README.md in line with it, change nothing else, try it through Still, and tell me in a sentence or two what is different now.'
+
 /** The note in a connector's folder, for the agent that builds it. */
-export const note = (id: string, windows: boolean, tool: string): string => `# Building the connector \`${id}\`
+export const note = (id: string, windows: boolean, tool: string, name = '', words = ''): string => `# Building the connector \`${id}\`
 
 You are in the folder of a connector of Still, an app that runs coding agents. A connector is a small program that gets
 into one service (a mailbox, a messenger, an accounting site) for its person. Automations will use it later, so it has
 to be small, dependable and careful. Your one task here is to build this one together with the person you talk to, who
 may not be a programmer. Speak their language, plainly, and go one step at a time.
+${name || words ? `
+## What they want
 
+${name ? `They call it ${JSON.stringify(name)}: use that as its name.\n` : ''}${words ? `${name ? '\n' : ''}In their words:\n\n${words.split('\n').map(l => ('> ' + l).trimEnd()).join('\n')}\n` : ''}` : ''}
 ## How to go about it
 
 1. Find out what they want to do with the service, if it isn't clear. Ask one or two short questions at most.

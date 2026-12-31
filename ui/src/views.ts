@@ -28,13 +28,17 @@ export interface DocView {
 
 const docs = new Map<string, DocView>()
 /** Set by autopage.ts, which a phone has none of. */
-let autoPage: ((id: string, key: string) => DocView) | undefined
-export const setAutoPage = (f: typeof autoPage): void => { autoPage = f }
+type Maker = (id: string, key: string) => DocView
+let autoPage: Maker | undefined, connectorPage: Maker | undefined
+export const setAutoPage = (f: Maker): void => { autoPage = f }
+/** Set by connpage.ts: a connector's page is an own one as well, by `connector:<id>`. */
+export const setConnectorPage = (f: Maker): void => { connectorPage = f }
+const ownPage = (id: string): Maker | undefined => (id.startsWith('connector:') ? connectorPage : autoPage)
 
 export function docFor(v: Exclude<View, { t: 's' }>): DocView {
   const key = vkey(v)
   let d = docs.get(key)
-  if (!d) docs.set(key, (d = v.t === 'f' ? (v.auto && autoPage ? autoPage(v.auto, key) : v.chat ? new ChatView(v.path, v.name ?? tr('Conversation'), v.chat, v.of) : new FileView(v.root, v.path, v.of)) : new DiffView(v.root, v.path, v.kind)))
+  if (!d) docs.set(key, (d = v.t === 'f' ? (v.auto && ownPage(v.auto) ? ownPage(v.auto)!(v.auto, key) : v.chat ? new ChatView(v.path, v.name ?? tr('Conversation'), v.chat, v.of) : new FileView(v.root, v.path, v.of)) : new DiffView(v.root, v.path, v.kind)))
   return d
 }
 

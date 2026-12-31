@@ -4,15 +4,16 @@
 import { type Auto, type When, type With } from './auto'
 import { type Automation, type By, active, agentOf, automation, automations, change, dirsOf, farAutos, look, lookAgain, make, missing, nextOf, open, placesOf, removeAuto, review, runNow, setBy, setUp, shows, spare, standsAs, stopRun, switchOn, takesWords, tells, tooWide, turnOff, turnOn, waysOf } from './autos'
 import { boot, rpc } from './bridge'
+import { OwnPage, nameRow } from './ownpage'
 import { pickFolder } from './admin'
 import { isOnline } from './connect'
-import { connectors, dialog, newConnector } from './connectors'
+import { connectors, dialog, newConnector, renames } from './connectors'
 import { currentView } from './layout'
 import { locale } from './lang'
 import { type AutoRun, type Session, agentName, invalidate, isLive, on, rt, save, sess, tildify, ws } from './store'
 import { effortName, effortNow, envInfo, lacking, modelNow, models, openView } from './actions'
-import { alert, clock, h, ibtn, icon, kindIcon, menuAt, type MenuItem, popup, prompt, setKids, toast } from './ui'
-import { type DocView, setAutoPage } from './views'
+import { alert, clock, h, ibtn, icon, kindIcon, menuAt, type MenuItem, popup, prompt, toast } from './ui'
+import { setAutoPage } from './views'
 import { hear } from './lang'
 import { tr } from './words'
 
@@ -22,7 +23,7 @@ const hour = (at: string): string => { const [a, b] = at.split(':').map(Number);
 const day = (d: number, style: 'short' | 'long' = 'short'): string => new Date(2026, 0, 4 + d).toLocaleDateString(locale(), { weekday: style }) // 4 January 2026 is a Sunday
 export function whenSaid(w: When | undefined): string {
   if (!w) return tr('On demand')
-  if ('every' in w) return w.unit === 'hours' ? tr('Every {n#hour|hours}', { n: w.every }) : tr('Every {n#minute|minutes}', { n: w.every })
+  if ('every' in w) return w.unit === 'hours' ? (w.every === 1 ? tr('Every hour') : tr('Every {n} {n#hour|hours}', { n: w.every })) : w.every === 1 ? tr('Every minute') : tr('Every {n} {n#minute|minutes}', { n: w.every })
   const time = hour(w.at)
   if ('date' in w) return tr('Monthly on the {date}, at {time}', { date: w.date, time })
   if (!w.days) return tr('Every day at {time}', { time })
@@ -112,11 +113,12 @@ export function newAutomation(words = '', o: { when?: When; with?: With[]; host?
     if (!said) return
     close()
     const all = waysOf(host).filter(c => use.has(c.id)).flatMap(c => Object.keys(c.can!).map(w => `${c.id}.${w}`))
-    void make({ host, words: said, when, with: list, use: plain ? all : [...new Set(all)], asIs: plain, route: routes ? how.value.trim() : undefined }).catch(e => toast(String((e as Error)?.message ?? e), true))
+    void make({ host, words: said, name: head.name.value, icon: head.icon(), when, with: list, use: plain ? all : [...new Set(all)], asIs: plain, route: routes ? how.value.trim() : undefined }).catch(e => toast(String((e as Error)?.message ?? e), true))
   }
   const line = (label: string, el: HTMLElement) => h('div', { class: 'au-line' }, h('label', null, label), el)
   const details = line(tr('Routing details'), how)
-  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [h('p', { class: 'conn-ask' }, tr('What should it do?')), text, line(tr('When'), at), line(tr('Then'), then), details, line(tr('Works with'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
+  const head = nameRow('clock', tr('Morning brief'))
+  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), text, line(tr('When'), at), line(tr('Then'), then), details, line(tr('Works with'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
     h('p', { class: 'foot' }, tr('An agent sets it up with you and asks what isn’t clear. Nothing runs until you turn it on.'))], [asIs, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => close() }, tr('Cancel')), ok])
   sheet.classList.add('au-new')
   sheet.addEventListener('submit', e => { e.preventDefault(); go(false) })
@@ -147,6 +149,13 @@ export async function askToRun(a: Automation): Promise<void> {
   if (a.about?.words && !r[0].trim()) { toast(a.about.words, true); return }
   runNow(a, r[0])
 }
+/** Its name, written over in the list where there is one. */
+async function nameAuto(a: Automation): Promise<void> {
+  if (renames.begin) { renames.begin('auto:' + a.id); return }
+  const r = await prompt(tr('Rename'), '', [{ value: a.project.name }], tr('Rename'))
+  if (r) callIt(a, r[0])
+}
+export const callIt = (a: Automation, name: string): void => { const x = name.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 60); if (a.about && x && x !== a.project.name) void change(a, { ...a.about, name: x }) }
 export function autoMenu(a: Automation): MenuItem[] {
   const how = standsAs(a), run = active(a)
   return [
@@ -156,7 +165,8 @@ export function autoMenu(a: Automation): MenuItem[] {
     ...(how === 'on' ? [{ label: tr('Turn Off'), run: () => turnOff(a) }] : []),
     { sep: true },
     ...(a.about ? [{ label: tr('Automatic Routing'), checked: a.about.route !== undefined, run: () => void change(a, { ...a.about!, route: a.about!.route === undefined ? '' : undefined }) }] : []),
-    { label: tr('Change…'), icon: 'pencil', run: () => void setUp(a) },
+    ...(a.about ? [{ label: tr('Rename…'), icon: 'pencil', run: () => void nameAuto(a) }] : []),
+    { label: tr('Change…'), icon: 'gear', run: () => void setUp(a) },
     ...(a.host ? [] : [{ label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => void rpc('reveal', { path: a.path }) }]),
     { sep: true },
     { label: tr('Remove…'), icon: 'trash', run: async () => {
@@ -190,7 +200,7 @@ export function autoRows(sel: string | undefined, host = ''): HTMLElement[] {
     save()
     invalidate('sidebar')
   } },
-  h('span', { class: 'glyph', title: unfolded ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')), icon('clock'), h('span', { class: 'name' }, tr('Automations')),
+  h('span', { class: 'glyph', title: unfolded ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')), h('span', { class: 'name' }, tr('Automations')),
   off ? null : h('span', { class: 'acts' }, ibtn('plus', tr('New Automation'), () => newAutomation('', { host: host || undefined }))))
   if (!unfolded) return [head]
   const kids = h('div', { class: 'kids' }), v = ws.active && ws.canvases[ws.active] ? currentView(ws.canvases[ws.active]) : undefined
@@ -211,74 +221,35 @@ export function autoRows(sel: string | undefined, host = ''): HTMLElement[] {
 
 const OUT: Record<NonNullable<AutoRun['outcome']>, string> = { done: 'check', nothing: 'check', failed: 'warn', stopped: 'stop' }
 
-export class AutoPage implements DocView {
-  el: HTMLElement
-  private body = h('div', { class: 'au-page' })
-  private area?: HTMLTextAreaElement
-  private poll = 0
+export class AutoPage extends OwnPage {
   private name = ''
-  dirty = false
-  constructor(private readonly id: string, readonly key: string) {
-    this.el = h('div', { class: 'doc au', tabindex: '-1' }, this.body)
-    pages.add(this)
-  }
+  constructor(private readonly id: string, key: string) { super(key); pages.add(this) }
   label(): string { return automation(this.id)?.project.name ?? (this.name || tr('Automation')) }
-  mount(parent: HTMLElement): void {
-    if (this.el.parentElement !== parent) parent.append(this.el)
-    look(automation(this.id))
-    this.draw()
-    clearInterval(this.poll)
-    this.poll = window.setInterval(() => { if (document.hasFocus() && !this.id.includes('/')) lookAgain(); this.draw() }, 5000)
-  }
-  unmount(): void { clearInterval(this.poll); this.el.remove() }
-  focus(): void { this.el.focus({ preventScroll: true }) }
-  dispose(): void { pages.delete(this); this.unmount() }
-  openFind(): void {}
-  refresh(): void { look(automation(this.id)) }
-
-  edit(): void {
-    const a = automation(this.id)
-    if (!a || this.area) return
-    this.area = h('textarea', { class: 'au-edit', spellcheck: 'true', 'aria-label': tr('Instructions') })
-    this.area.value = a.instructions.trim()
-    this.area.addEventListener('input', () => { this.dirty = true })
-    this.area.addEventListener('keydown', e => {
-      e.stopPropagation()
-      if (e.key === 'Escape') { e.preventDefault(); this.leave() }
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.keep() }
-    })
-    this.draw()
-    this.area.focus()
-  }
-  private leave(): void { this.area = undefined; this.dirty = false; this.draw() }
-  private keep(): void { const a = automation(this.id), t = this.area?.value ?? ''; this.leave(); if (a && t.trim()) void this.rewrite(a, t) }
+  dispose(): void { pages.delete(this); super.dispose() }
+  protected read(now: boolean): void { if (now) look(automation(this.id)); else if (!this.id.includes('/')) lookAgain() }
+  protected words(): string { return automation(this.id)?.instructions.trim() ?? '' }
+  protected rewrite(t: string): void { const a = automation(this.id); if (a) void this.instruct(a, t) }
   /** A script does what it did, whatever its instructions say now. */
-  private async rewrite(a: Automation, t: string): Promise<void> {
+  private async instruct(a: Automation, t: string): Promise<void> {
     const other = t.trim() !== a.instructions.trim()
     await change(a, null, t)
     if (!other || !a.about?.check || a.about.agent) return
     if (await alert(tr('Change its script as well?'), tr('It runs as a script, with no agent, so new instructions change nothing by themselves. An agent can bring the script in line with them. You turn it on again afterwards.'), [tr('Change Script'), tr('Not Now')]) === 0) void review(automation(this.id) ?? a, true)
   }
 
-  draw(): void {
+  protected show(): (HTMLElement | null)[] {
     const a = automation(this.id)
-    if (!this.el.isConnected) return
     if (!a) {
       const host = this.id.includes('/') ? this.id.slice(0, this.id.lastIndexOf('/')) : ''
-      setKids(this.body, [h('p', { class: 'foot' }, host && !tells(host) ? tr('Its computer isn’t connected.') : tr('This automation is gone.'))])
-      return
+      return [h('p', { class: 'foot' }, host && !tells(host) ? tr('Its computer isn’t connected.') : tr('This automation is gone.'))]
     }
     this.name = a.project.name
     const about = a.about, how = standsAs(a), now = () => automation(this.id) ?? a
     const set = (f: (x: Auto) => void) => { const x = now(); if (!x.about) return; const copy = structuredClone(x.about); f(copy); void change(x, copy) }
     const more: HTMLButtonElement = ibtn('more', tr('More'), () => void menuAt(more, autoMenu(now())))
     const next = nextOf(a), agent = agentOf(a)
-    const face: HTMLButtonElement = h('button', { class: 'au-icon', title: tr('Change the icon'), onclick: async () => {
-      const r = await prompt(tr('Icon'), tr('One emoji.'), [{ value: now().about?.icon ?? '' }], tr('Save'))
-      if (r) set(x => { x.icon = r[0].trim() })
-    } }, about?.icon || icon('clock'))
-    const away = !!a.host && !isOnline(a.host), top = h('header', { class: 'au-top' }, face,
-      h('h1', null, a.project.name), h('span', { class: 'grow' }),
+    const away = !!a.host && !isOnline(a.host), top = h('header', { class: 'au-top' }, this.face(about?.icon ?? '', 'clock', x => set(y => { y.icon = x })),
+      about && !away ? this.title(a.project.name, x => set(y => { y.name = x })) : h('h1', null, a.project.name), h('span', { class: 'grow' }),
       how === 'setup' || !about?.when ? null : h('button', { class: 'toggle' + (how === 'on' ? ' on' : ''), role: 'switch', disabled: away, 'aria-checked': String(how === 'on'), title: how === 'on' ? tr('On') : tr('Off'), onclick: () => { const x = now(); if (standsAs(x) === 'on') turnOff(x); else switchOn(x) } }),
       how === 'setup' ? null : h('button', { class: 'btn', disabled: away, onclick: () => void askToRun(now()) }, takesWords(a) ? tr('Run Now…') : tr('Run Now')), more)
     const at: HTMLButtonElement = h('button', { class: 'au-when', onclick: () => void menuAt(at, whenMenu(now().about?.when, w => set(x => { x.when = w }))) }, whenSaid(about?.when), icon('updown'))
@@ -287,7 +258,8 @@ export class AutoPage implements DocView {
       how === 'on' && about?.when && about.agent && (a.host ? a.spare : spare(agent)) && tr('Waiting: the last 20% of {agent}’s limits are left for you', { agent: agentName(agent) }),
     ].filter((x): x is string => !!x).map(x => h('span', null, x)))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
-    setKids(this.body, [top, sub, ...(off ? [off] : this.standing(a)), this.told(a), ...this.routes(a), this.works(a, set), this.by(a), this.past(a)])
+    const look = { hint: tr('An agent compares what it does with these instructions, and tells you what differs'), run: () => void review(now()) }
+    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Instructions'), '', look, !away), ...this.routes(a), this.works(a, set), this.by(a), this.past(a)]
   }
 
   /** What it takes yet to turn it on, or why it was paused. */
@@ -312,12 +284,6 @@ export class AutoPage implements DocView {
     for (const r of may?.run ?? []) out.push(item('shell', r, true))
     if (may?.web.length) out.push(item('globe', may.web.join(', ')))
     return [h('ul', { class: 'au-list' }, ...out)]
-  }
-  private told(a: Automation): HTMLElement {
-    const head = h('h4', null, tr('Instructions'), h('span', { class: 'grow' }), this.area || (a.host && !isOnline(a.host)) ? null : h('button', { class: 'au-link', title: tr('An agent compares what it does with these instructions, and tells you what differs'), onclick: () => void review(automation(this.id) ?? a) }, tr('Review')),
-      this.area || (a.host && !isOnline(a.host)) ? null : h('button', { class: 'au-link', onclick: () => this.edit() }, tr('Edit')))
-    return h('section', null, head, this.area ?? h('div', { class: 'au-told' }, a.instructions.trim()),
-      this.area ? h('div', { class: 'au-acts' }, h('button', { class: 'btn', onclick: () => this.leave() }, tr('Cancel')), h('button', { class: 'btn primary', onclick: () => this.keep() }, tr('Save'))) : null)
   }
   /** How it routes, in the person's words: its agent reads them at each run, so they count from the next one on. */
   private routes(a: Automation): HTMLElement[] {

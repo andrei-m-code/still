@@ -26,7 +26,7 @@ export interface Project {
   paused?: boolean
   /** No workspace but a connector (connectors.ts): the name of its folder, and when it last did what it is for. The
    *  lists of workspaces leave it out. */
-  connector?: { id: string; ok?: number }
+  connector?: { id: string; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** What they want it for. */ words?: string; /** The conversation that looks it over. */ review?: string }
   /** No workspace but an automation (autos.ts). */
   auto?: AutoState
   /** No workspace but where the conversations of another computer's automations are (`Automation.host`). */

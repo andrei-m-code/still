@@ -13,9 +13,9 @@ import { bubble, ownFace, placed, sessionFaces, stack, whose } from './faces'
 import { type DragSide, dragFrom, sessionButton } from './canvas'
 import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
-import { autoRows, newAutomation } from './autopage'
-import { automations, farAutos, open as openAuto, placeOf, tells } from './autos'
-import { connectorMenu, connectors, lookAgain, newConnector, openConnector, standsAs } from './connectors'
+import { autoRows, callIt, newAutomation } from './autopage'
+import { automation, automations, farAutos, open as openAuto, placeOf, tells } from './autos'
+import { type Connector, callConnector, connectorMenu, connectors, lookAgain, newConnector, openConnector, renames, standsAs } from './connectors'
 import { narrowActivity } from './activity'
 import { accountButton, cardOpen, cloudLine, compIcon, renderCloud, showComputer, standing } from './cloudpanel'
 import { invites, peopleOf } from './computers'
@@ -631,7 +631,7 @@ function takeRow(sid: string): void {
 export function clickedRow(at: Element): boolean {
   const row = at.closest<HTMLElement>('.row.sess, .row.task')
   if (!row || at.closest('.acts, .tchip, .tmark, input')) return false
-  if (row.dataset.sid) takeRow(row.dataset.sid)
+  if (row.dataset.sid && sess(row.dataset.sid)) takeRow(row.dataset.sid)
   else row.click()
   return true
 }
@@ -990,6 +990,34 @@ function moveSessions(): void {
   folding = false
 }
 
+/** Automations and connectors are renamed in the list as sessions are: by a double-click, or from their menu. */
+let renamingOwn: string | null = null
+renames.begin = key => {
+  if (ws.sidebar.mode !== 'sessions') setMode('sessions')
+  renamingOwn = key
+  renderSessions()
+  sessionsEl.querySelector(`[data-sid="${key}"]`)?.scrollIntoView({ block: 'nearest' })
+}
+function nameable(els: HTMLElement[]): HTMLElement[] {
+  for (const row of els.flatMap(el => [...el.querySelectorAll<HTMLElement>('.row.conn')])) {
+    const key = row.dataset.sid!, c = connectors().find(c => 'connector:' + c.id === key), a = c ? undefined : automation(key.slice(5))
+    if (!c && !a?.about) continue
+    row.addEventListener('dblclick', () => renames.begin!(key))
+    if (renamingOwn === key) row.querySelector('.name')!.replaceWith(nameField((c ?? a)!.project.name, v => {
+      renamingOwn = null
+      if (v?.trim()) { if (c) callConnector(c, v); else callIt(a!, v) }
+      renderSessions()
+    }))
+  }
+  return els
+}
+
+/** The conversation of a connector that its row speaks of: one that asks, else one at work, else one that has news. */
+function speaks(c: Connector): Session | undefined {
+  const all = c.project.sessions.map(sess).filter((s): s is Session => !!s && (isLive(s.id) || !!rt(s.id).attn) && !!statusText(s))
+  const rank = (s: Session) => (rt(s.id).attn && !rt(s.id).attn!.acked ? 0 : isWorking(s.id) ? 1 : 2)
+  return all.sort((a, b) => rank(a) - rank(b))[0]
+}
 /** The connectors, under the workspaces: each is its conversation, with how it stands. */
 function connectorRows(sel: string | undefined): HTMLElement[] {
   const all = connectors()
@@ -1002,20 +1030,20 @@ function connectorRows(sel: string | undefined): HTMLElement[] {
     save()
     fold()
   } },
-    h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')), icon('plug'), h('span', { class: 'name' }, tr('Connectors')),
+    h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')), h('span', { class: 'name' }, tr('Connectors')),
     h('span', { class: 'acts' }, ibtn('plus', tr('New Connector'), () => newConnector())))
   if (!open) return [head]
   const kids = h('div', { class: 'kids' })
   for (const c of all) {
-    const sid = c.project.sessions.at(-1), s = sid ? sess(sid) : undefined, how = standsAs(c)
-    const st = s && (isLive(s.id) || rt(s.id).attn) ? statusText(s) : null
+    const here = ws.active === c.project.canvas && !(sel && sess(sel)?.project !== c.project.id), how = standsAs(c)
+    const at = speaks(c), st = at && statusText(at)
     const says = how === 'ready' ? tr('Connected') : how === 'locked' ? tr('Needs a password') : tr('Not finished')
-    const row = h('div', { class: 'row sess conn' + (sid && sid === sel ? ' sel' : ''), role: 'option', 'data-sid': sid ?? c.id, 'aria-selected': String(!!sid && sid === sel),
+    const row = h('div', { class: 'row sess conn' + (here ? ' sel' : ''), role: 'option', 'data-sid': 'connector:' + c.id, 'aria-selected': String(here),
       title: [`${c.project.name} · ${says}`, ...Object.values(c.about?.can ?? {})].join('\n') },
-      h('span', { class: 'conn-icon' }, c.about?.icon || icon('plug')), h('span', { class: 'name' }, c.project.name),
+      h('span', { class: 'conn-icon' }, c.icon || icon('plug')), h('span', { class: 'name' }, c.project.name),
       h('span', { class: 'meta' }, st ?? (how === 'ready' ? null : h('span', { class: 'st dead' }, says))))
     const now = () => connectors().find(x => x.id === c.id) ?? c // a row that looks the same is kept
-    row.addEventListener('click', () => { const x = now(), at = x.project.sessions.at(-1); if (at && sess(at)) takeRow(at); else void openConnector(x) })
+    row.addEventListener('click', () => { const x = now(), s = speaks(x); if (s && !isWorking(s.id)) { activate(x.project.canvas); takeRow(s.id) } else openConnector(x) })
     row.addEventListener('contextmenu', e => { e.preventDefault(); void popup(connectorMenu(now()), e.clientX, e.clientY) })
     kids.append(row)
   }
@@ -1124,7 +1152,7 @@ function renderSessions(): void {
     }
     out.push(kids)
    }
-   out.push(...autoRows(sel, d.host), ...(d.host ? [] : connectorRows(sel))) // they run on that computer, with its agents and passwords
+   out.push(...nameable([...autoRows(sel, d.host), ...(d.host ? [] : connectorRows(sel))])) // they run on that computer, with its agents and passwords
   }
 
   const scroll = bodyEl.scrollTop

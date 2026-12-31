@@ -7,12 +7,12 @@
 // what it has each time that changes (`publish`), and what is done to one here is asked of it (`tell`, `askedFor`).
 
 import { uuid, type AutoRun, type AutoState, type Agent, type Project, type Session, invalidate, isIdle, isLive, isAdmin, isWorking, lastRun, online, rt, save, sess, uid, visibleProjects, ws } from './store'
-import { activate, dropProject, forget, lacking, newSession, openView, raise, runAlone, setLeave, start, stop } from './actions'
+import { activate, dropProject, forget, lacking, newSession, openView, raise, runAlone, setLeave, start } from './actions'
 import { type Auto, type Dir, type When, type With, FOLLOW, REVIEW, claudeRules, codexProfile, isDue, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, writeAuto } from './auto'
 import { boot, rpc, windows } from './bridge'
 import { autoLink } from './connect'
 import { caller, wordFor } from './connector'
-import { connectors, readConnectors, setUses } from './connectors'
+import { connectors, gone, readConnectors, setUses } from './connectors'
 import { CAN, README, STILL } from './itself'
 import { groups, newGroup, removeKey, vkey } from './layout'
 import { readMenu } from './menu'
@@ -69,7 +69,7 @@ export const lookAgain = (): void => { if (Date.now() - read > 3000) void readAu
 
 /** A connector, as far as an automation goes: `can` is missing while there is nothing in its folder yet. */
 export interface Way { id: string; name: string; icon?: string; can?: Record<string, string>; ok: boolean }
-export const waysOf = (host?: string): Way[] => (host ? far.get(host)?.ways ?? [] : [{ id: STILL, name: 'Still', can: CAN, ok: true }, ...connectors().map(c => ({ id: c.id, name: c.project.name, icon: c.about?.icon, can: c.about?.can, ok: !!c.project.connector!.ok }))])
+export const waysOf = (host?: string): Way[] => (host ? far.get(host)?.ways ?? [] : [{ id: STILL, name: 'Still', can: CAN, ok: true }, ...connectors().map(c => ({ id: c.id, name: c.project.name, icon: c.icon, can: c.about?.can, ok: !!c.project.connector!.ok }))])
 /** The workspaces an automation can work with. Another computer names those that are shared, and those it uses already. */
 export const placesOf = (host?: string): { id: string; name: string; shared?: string }[] => (host ? far.get(host)?.places ?? [] : visibleProjects().filter(p => p.roots[0] && !p.roots[0].host).map(p => ({ id: p.id, name: p.name, shared: p.shared?.id })))
 
@@ -148,9 +148,9 @@ async function goTo(sid: string): Promise<void> {
 /** Does here what another device of its person asks for. Nobody may be here to see it, so the window stays as it is. */
 async function askedFor(q: any): Promise<unknown> {
   if (q?.do === 'make') {
-    const w = q.wish ?? {}, about = readAuto(JSON.stringify({ v: 1, name: 'x', route: w.route, when: w.when, with: w.with ?? [], may: { run: [], use: w.use ?? [], web: [] } }))
+    const w = q.wish ?? {}, about = readAuto(JSON.stringify({ v: 1, name: typeof w.name === 'string' && w.name.trim() ? w.name : 'x', icon: w.icon, route: w.route, when: w.when, with: w.with ?? [], may: { run: [], use: w.use ?? [], web: [] } }))
     if (typeof w.words !== 'string' || !w.words.trim() || !about) throw new Error('The request wasn’t understood.')
-    const a = await make({ words: w.words, when: about.when, with: about.with, use: about.may.use, route: about.route, agent: w.agent === 'codex' || w.agent === 'claude' ? w.agent : undefined, asIs: w.asIs === true }, true)
+    const a = await make({ words: w.words, name: about.name === 'x' ? '' : about.name, icon: about.icon, when: about.when, with: about.with, use: about.may.use, route: about.route, agent: w.agent === 'codex' || w.agent === 'claude' ? w.agent : undefined, asIs: w.asIs === true }, true)
     return { id: a.id, sid: a.state.setup }
   }
   await readAutos()
@@ -257,7 +257,7 @@ setUses((sid, run) => {
 // ------------------------------------------------------------ a new one
 
 /** `host` is another computer that is to have it. */
-export interface Wish { host?: string; words: string; when?: When; with?: With[]; use?: string[]; agent?: 'claude' | 'codex'; asIs?: boolean; /** Automatic routing, and how. */ route?: string }
+export interface Wish { host?: string; words: string; name?: string; icon?: string; when?: When; with?: With[]; use?: string[]; agent?: 'claude' | 'codex'; asIs?: boolean; /** Automatic routing, and how. */ route?: string }
 /** What it is called until its agent names it: the first words of what was said. */
 const titled = (words: string): string => {
   const first = words.trim().split(/\n|[.!?;:](?=\s|$)/)[0].trim(), s = first.length <= 40 ? first : first.slice(0, 41).replace(/\s+\S*$/, '').replace(/[\s,–-]+$/, '') + '…'
@@ -276,7 +276,7 @@ export async function make(w: Wish, behind = false): Promise<Automation> {
   }
   const has = await rpc<There[]>('auto.list')
   const id = wordFor(w.words, [...has.map(x => x.id), ...projects().map(p => p.auto!.id), 'connectors', 'accounts', 'connector'])
-  const about: Auto = { name: titled(w.words), icon: '', when: w.when, check: false, agent: true, route: w.route, may: { run: [], use: w.use ?? [], web: [] }, with: w.with ?? [], ready: !!w.asIs }
+  const about: Auto = { name: w.name?.trim() || titled(w.words), icon: w.icon ?? '', when: w.when, check: false, agent: true, route: w.route, may: { run: [], use: w.use ?? [], web: [] }, with: w.with ?? [], ready: !!w.asIs }
   const { path } = await rpc<{ path: string }>('auto.make', { id, note: noteFor(id) })
   await rpc('auto.write', { id, name: 'automation.json', text: writeAuto(about) })
   await rpc('auto.write', { id, name: 'instructions.md', text: w.words.trim() + '\n' })
@@ -286,13 +286,13 @@ export async function make(w: Wish, behind = false): Promise<Automation> {
   save()
   await readAutos()
   const a = automation(id)!
-  if (!w.asIs) await setUp(a, `set up this automation together with me. What I want: ${w.words}${w.route === undefined ? '' : `\n\nWith automatic routing, which automation.json has already: SETUP.md says what that is.${w.route ? ` How I want it routed: ${w.route}` : ''}`}`, behind)
+  if (!w.asIs) await setUp(a, `set up this automation together with me. ${w.name?.trim() || w.icon ? 'Its name and icon in automation.json, as far as I chose them, stay as they are. ' : ''}What I want: ${w.words}${w.route === undefined ? '' : `\n\nWith automatic routing, which automation.json has already: SETUP.md says what that is.${w.route ? ` How I want it routed: ${w.route}` : ''}`}`, behind)
   else if (!behind) open(a)
   return a
 }
 const noteFor = (id: string): string => setupNote(id, windows, caller(boot.worker), README, connectors().filter(c => c.about).map(c => {
   const more = Object.keys(c.has).filter(x => x !== 'me')
-  return `- ${c.id}: ${c.about!.name}${more.length ? ` (accounts: ${more.join(', ')})` : ''}. ${Object.entries(c.about!.can).map(([k, v]) => `\`${k}\`: ${v}`).join('; ')}`
+  return `- ${c.id}: ${c.project.name}${more.length ? ` (accounts: ${more.join(', ')})` : ''}. ${Object.entries(c.about!.can).map(([k, v]) => `\`${k}\`: ${v}`).join('; ')}`
 }).join('\n'))
 
 /** Opens the conversation it is set up in, with something to say where that is new. */
@@ -409,12 +409,6 @@ async function takeAway(a: Automation): Promise<void> {
   void readAutos()
   publish()
 }
-async function gone(live: string[]): Promise<void> {
-  await Promise.all(live.map(sid => stop(sid)))
-  for (let i = 0; i < 40 && live.some(isLive); i++) await new Promise(done => setTimeout(done, 100))
-  await Promise.all(live.filter(isLive).map(sid => stop(sid, true)))
-}
-
 // ------------------------------------------------------------ runs
 
 /** Runs it by hand, or as a test, with a few words more if there are any. */
