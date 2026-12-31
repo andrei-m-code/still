@@ -1359,6 +1359,8 @@ const table = {
   'Use As Is': ['Usar tal cual', 'Utiliser tel quel', '直接使用', 'Взять как есть'],
   'As I said, or on demand': ['Como he dicho, o bajo demanda', 'Comme indiqué, ou à la demande', '按我所说，或按需', 'Как я написал, или по запросу'],
   'New Automation': ['Nueva automatización', 'Nouvelle automatisation', '新建自动化', 'Новая автоматизация'],
+  'Automate This Workspace…': ['Automatizar este espacio de trabajo…', 'Automatiser cet espace de travail…', '自动化此工作区…', 'Автоматизировать эту рабочую область…'],
+  'New Connector…': ['Nuevo conector…', 'Nouveau connecteur…', '新建连接器…', 'Новый коннектор…'],
   'New Automation…': ['Nueva automatización…', 'Nouvelle automatisation…', '新建自动化…', 'Новая автоматизация…'],
   'When': ['Cuándo', 'Quand', '时间', 'Когда'],
   'Works with': ['Trabaja con', 'Travaille avec', '使用', 'Работает с'],
