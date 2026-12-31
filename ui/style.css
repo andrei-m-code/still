@@ -737,7 +737,7 @@ body.sb-hidden:not(.fullscreen) #toolbar { padding-left: 84px; }
 #toolbar[data-tight="2"] .view-switch button { padding: 0 9px; }
 #toolbar[data-tight="2"] .title b { flex: 0 1 auto; min-width: 0; }
 #toolbar[data-tight="2"] .title span { display: none; }
-.search-pill { height: 32px; min-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; background: var(--seg-bg); color: var(--text3); margin-left: 6px; }
+.search-pill { height: 32px; min-width: 200px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 8px; background: var(--seg-bg); color: var(--text3); margin-left: 6px; }
 .search-pill:hover { color: var(--text2); }
 /* Keep Awake: a coffee cup that stays pressed while it's on, and when it holds. It steams while the Mac is kept awake:
    still steam, since anything that moves inside an SVG is restyled and repainted by the page on every frame. */
@@ -982,7 +982,7 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 /* In the toolbar. */
 .search-pill { position: relative; }
 .search-pill .sp-rim, .search-pill .sp-star, .search-pill .sp-sheen, .search-pill .sp-dot { display: none; }
-.search-pill.ai { border-radius: 16px; padding: 0 11px 0 9px; color: var(--text2); background: var(--seg-bg); transition: color var(--move); }
+.search-pill.ai { color: var(--text2); background: var(--seg-bg); transition: color var(--move); }
 .search-pill.ai:hover { color: var(--text); }
 .search-pill.ai .sp-glyph > svg { display: none; }
 .search-pill.ai .sp-star { display: block; width: 15px; height: 15px; transition: transform .35s var(--ease); }
@@ -1019,7 +1019,7 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 .spot.asking .sp-glyph > .sp-star { opacity: 1; transform: none; }
 .spot.asking .sp-glyph > svg { opacity: 0; transform: rotate(50deg) scale(.4); }
 /* Search or Ask: both words stand on top of each other, and one is up. */
-.sp-chip { flex: none; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 10px; border-radius: 12px; background: var(--seg-bg); color: var(--text2); font-size: 11.5px; font-weight: 600; transition: background .25s, color .25s; }
+.sp-chip { flex: none; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 10px; border-radius: 7px; background: var(--seg-bg); color: var(--text2); font-size: 11.5px; font-weight: 600; transition: background .25s, color .25s; }
 .sp-chip span { display: grid; justify-items: center; overflow: hidden; }
 .sp-chip i { grid-area: 1 / 1; font-style: normal; transition: opacity .2s, transform .28s var(--ease); }
 .sp-chip i:last-child, .asking .sp-chip i:first-child { opacity: 0; }
