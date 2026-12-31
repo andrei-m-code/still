@@ -78,7 +78,7 @@ function dialog(lines: string[], kind: string, cols: number): Menu | null {
       else if (from >= 5 && t !== 'Next' && t !== 'Submit') o.note = o.note ? joined(o.note, t) : t
     }
   }
-  if (!options.length) return plainMenu(block)
+  if (!options.length) return plainMenu(block, cols)
   // A tenth choice has no key of its own: such a dialog is answered in the terminal.
   if (options.length < 2 || options.length > 9 || !at || !keys) return null
   if (codex) for (const o of options) o.label = o.label.replace(/ \((?:[a-z]|esc)\)$/, '')
@@ -135,22 +135,35 @@ function said(lines: string[], kind: string, cols: number): Said[] {
   return out
 }
 
-/** Antigravity's plainer dialogs, such as whether it may work in a folder: a choice a line, without numbers. The
- *  arrows go to one, and Return takes it. */
-function plainMenu(block: string[]): Menu | null {
-  let end = block.findLastIndex(l => /↑\/↓ Navigate.*enter (confirm|select)/i.test(l))
+/** The plainer dialogs, such as whether an agent may work in a folder: a choice a line, without numbers. The arrows go
+ *  to one, and Return takes it, or Space ticks it, with a line under them that goes on. Antigravity marks the line it is
+ *  on with >, Claude with ❯. */
+function plainMenu(block: string[], cols: number): Menu | null {
+  let end = block.findLastIndex(l => /↑\/↓ Navigate.*enter (confirm|select)|^\s*(enter to confirm|space to select)\b.*\besc\b/i.test(l))
   if (end < 0) return null
   while (end && !block[end - 1].trim()) end--
+  const on = block.slice(0, end).findLastIndex(l => /^ {0,3}[>❯] +\S/.test(l)), from = on < 0 ? 0 : block[on].search(/\S/)
   let first = end
-  while (first && /^(> | {2})\S/.test(block[first - 1])) first--
-  const lines = block.slice(first, end), at = lines.findIndex(l => l[0] === '>') + 1
-  if (lines.length < 2 || lines.length > 9 || !at) return null
-  const above = block.slice(0, first).map(l => l.trim()).filter(Boolean), ask = above.findLastIndex(l => l.endsWith('?'))
-  const title = ask < 0 ? above.pop() ?? '' : above.splice(ask, 1)[0]
-  return {
-    head: '', title, body: above.map(t => ({ t })), options: lines.map((l, i) => ({ n: i + 1, label: l.slice(2).trim(), note: '' })), at, steps: [], next: '\r',
-    keys: lines.map((_, i) => (i + 1 > at ? '\x1b[B' : '\x1b[A').repeat(Math.abs(i + 1 - at)) + '\r'),
-  }
+  while (first && /^[>❯ ] {1,4}\S/.test(block[first - 1].slice(from)) && !block[first - 1].slice(0, from).trim()) first--
+  const lines = block.slice(first, end).map(l => l.slice(from + 1).trim()), at = on - first + 1
+  if (lines.length < 2 || lines.length > 9 || at < 1) return null
+  const go = (n: number, key: string) => (n > at ? '\x1b[B' : '\x1b[A').repeat(Math.abs(n - at)) + key
+  const ticks = lines.map(l => /^\[([ xX✔✓])\]\s*(.+)$/.exec(l)), multi = ticks.some(Boolean)
+  if (multi && (ticks[lines.length - 1] || !ticks.slice(0, -1).every(Boolean))) return null
+  const options = multi ? ticks.slice(0, -1).map((m, i) => ({ n: i + 1, label: m![2], note: '', checked: m![1] !== ' ' })) : lines.map((label, i) => ({ n: i + 1, label, note: '' }))
+
+  // Where it is narrow, Claude has a bar beside a long path, and breaks it wherever the line ends.
+  const above: string[] = []
+  let full = false
+  block.slice(0, first).forEach((l, i) => {
+    const t = /^\s*│ (.*)$/.exec(l)?.[1]
+    if (t !== undefined && /^\s*│ /.test(block[i - 1] ?? '')) above[above.length - 1] += (full ? '' : ' ') + t
+    else above.push(t ?? l)
+    full = l.length >= cols - 2
+  })
+  const body = said(above, '', cols), ask = body.findLastIndex(p => p.t.endsWith('?'))
+  const title = ask < 0 ? '' : body.splice(ask, 1)[0].t, head = ask < 0 ? body.shift()?.t ?? '' : ''
+  return { head, title, body, options, at, steps: [], next: go(lines.length, '\r'), keys: options.map(o => go(o.n, multi ? ' ' : '\r')) }
 }
 
 /** What a tool of a subagent's is called, in words: McpChromeDevtoolsNewPage. */
@@ -198,13 +211,15 @@ const FREE = /^type something|tell claude|^other\b|^write-in/i
 /** A no that ends the turn and leaves the prompt to say what instead. */
 const INSTEAD = /what to do differently$/i
 
-export const takesWords = (m: Menu): boolean => FREE.test(m.options[m.at - 1]?.label ?? '')
+export const takesWords = (m: Menu): boolean => !m.keys && FREE.test(m.options[m.at - 1]?.label ?? '')
 
 /** Whether two readings are of one dialog: what it asks and offers, whatever is ticked or under the cursor. */
 export function sameMenu(a: Menu | null, b: Menu | null): boolean {
   const said = (m: Menu) => JSON.stringify([m.head, m.title, m.body, m.options.map(o => [o.n, o.label])])
   return !!a && !!b && said(a) === said(b)
 }
+
+const same = (a: Menu | null, b: Menu | null): boolean => a === b || sameMenu(a, b)
 
 /** A command as it is; of a change, whose every line has its number, what goes and what comes in their colors. */
 function code(t: string): (Node | string)[] {
@@ -223,7 +238,7 @@ const about = (view: Menu, block: Menu): boolean => {
 export function menuCard(m: Menu, answer?: Answer, sent = false): HTMLElement {
   const multi = m.options.some(o => o.checked !== undefined)
   const option = (o: Menu['options'][number]) => {
-    const free = FREE.test(o.label)
+    const free = !m.keys && FREE.test(o.label)
     return h('button', {
       class: ['m-option', o.checked ? 'on' : '', /^no\b|^cancel/i.test(o.label) ? 'no' : ''].filter(Boolean).join(' '),
       disabled: !answer,
@@ -257,11 +272,22 @@ export class Asking {
   /** A choice for a subagent that is taken in its view: opened for it, and left again after. */
   private going: { menu: Menu; n: number; at: number; taken: boolean } | null = null
   private soon = 0
+  /** What the screen says this moment, and since when it has said other than the card. */
+  private read: Menu | null = null
+  private other: { menu: Menu | null; at: number } | null = null
   constructor(private readonly sid: string, private readonly type: (keys: string) => boolean, private readonly watch: () => void) {}
 
   look(): void {
     const t = terms.get(this.sid)
-    this.menu = t && isLive(this.sid) && t.live && !t.replaying ? readMenu(t.term, sess(this.sid)?.kind ?? '') : null
+    const there = !!t && isLive(this.sid) && t.live && !t.replaying
+    this.read = there ? readMenu(t.term, sess(this.sid)?.kind ?? '') : null
+    // An agent may be in the middle of drawing: a card goes, or says something else, once the screen has said so twice.
+    if (there && this.menu && !this.going && !this.waits() && !same(this.menu, this.read)) {
+      if (!this.other || !same(this.other.menu, this.read)) this.other = { menu: this.read, at: Date.now() }
+      if (Date.now() - this.other.at < 150) { clearTimeout(this.soon); this.soon = window.setTimeout(this.watch, 160); return }
+    }
+    this.other = null
+    this.menu = this.read
     const g = this.going, b = t?.term.buffer.active
     if (!g || !b) return
     let inside = false
@@ -292,9 +318,9 @@ export class Asking {
     const shown = this.menu
     this.watch()
     const m = this.menu
-    if (!shown || !m || !sameMenu(m, shown)) { toast(tr('The terminal has moved on. Look again.')); return }
+    if (!shown || !m || !sameMenu(m, shown) || !this.going && !sameMenu(m, this.read)) { toast(tr('The terminal has moved on. Look again.')); return }
     // The keys of a choice are those that take it now: a card that looks the same stays as it was drawn.
-    if (this.waits() || !this.type(m.keys?.[n - 1] ?? keys) || !closes) return
+    if (this.waits() || !this.type(n ? m.keys?.[n - 1] ?? keys : keys === '\x1b' ? keys : m.next) || !closes) return
     this.pressed = { menu: m, at: Date.now() }
     if (m.place === 'view' || (m.place && n === 2)) this.going = { menu: m, n, at: Date.now(), taken: m.place === 'view' }
     this.watch()

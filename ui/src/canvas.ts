@@ -93,6 +93,7 @@ export function renderCanvas(): void {
   // A terminal or an editor that moves into the new tree loses the keyboard on the way: it gets it back.
   const had = document.activeElement
   const held = had instanceof HTMLElement && root.contains(had) ? had : undefined
+  const readers = [...root.querySelectorAll('.reader')] // before the new tree takes them
   let content: HTMLElement
   boardSize?.disconnect() // the board it watched goes with this redraw
   boardSize = undefined
@@ -103,6 +104,8 @@ export function renderCanvas(): void {
   else if (c.grid && c.project && !(slim() && !windowSessions(c.project).length && !c.gridViews?.length)) content = renderWindows(c, visible, root)
   else content = renderNode(c, folded ? focusedGroup(c) : c.tree, visible)
   root.replaceChildren(content)
+  // What is taken out and put in again plays its entrance anew: a conversation that stays has had it.
+  for (const r of readers) if (r.isConnected) for (const a of r.getAnimations({ subtree: true })) if (Number(a.effect?.getComputedTiming().endTime) < Infinity) a.finish()
   if (top) content.querySelector('.board')?.scrollTo({ top }) // none, when it has just left the tiles view
   for (const [k, inst] of mounted) if (!visible.has(k)) { inst.unmount(); mounted.delete(k) }
   if (held?.isConnected && document.activeElement !== held) held.focus({ preventScroll: true })

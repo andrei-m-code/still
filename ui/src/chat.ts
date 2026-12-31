@@ -597,7 +597,13 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
         drop: gone,
       }
     },
-    foot: (...nodes) => { setKids(now, nodes); end.settle() },
+    foot: (...nodes) => {
+      // A question stays the card it was, whatever changes on it: a new one would rise again under the pointer.
+      const isAsk = (n?: Node | null): n is Element => n instanceof Element && n.classList.contains('m-ask'), was = now.firstElementChild
+      if (isAsk(was) && isAsk(nodes[0])) was.className = nodes[0].className
+      setKids(now, nodes, isAsk)
+      end.settle()
+    },
     at,
     toEnd: end.toEnd,
     back: words => {

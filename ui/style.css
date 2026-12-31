@@ -1551,6 +1551,8 @@ button.talk-ref:hover { background: var(--press); }
 }
 /* A dialog the terminal holds open, as a card of choices. */
 .m-ask { margin-top: 16px; padding: 14px 12px 8px; border-radius: 16px; background: color-mix(in srgb, var(--warn) 9%, var(--bg-raised)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent); }
+.m-ask > .btn { margin: 0 4px 6px; }
+.m-ask > .btn + .btn { margin-left: 4px; }
 .m-ask.sent { opacity: .55; pointer-events: none; }
 .m-ask-head { display: block; padding: 0 4px; font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--warn); }
 .m-ask > b { display: block; margin: 4px 4px 10px; font-weight: 600; font-size: 15.5px; line-height: 21px; }
@@ -1560,6 +1562,7 @@ button.talk-ref:hover { background: var(--press); }
 .m-ask > pre .add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .m-ask > pre .del { background: color-mix(in srgb, var(--danger) 13%, transparent); }
 .m-ask > :is(p, pre) + b { margin-top: 12px; }
+.m-ask > :is(p, pre) + .m-option { margin-top: 12px; }
 .m-option { display: flex; align-items: flex-start; gap: 11px; width: 100%; margin-top: 6px; padding: 11px 12px; border-radius: 12px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--sep-strong); text-align: left; }
 .m-option:active { background: var(--sel); }
 .m-option:disabled { opacity: .8; }
@@ -1699,9 +1702,12 @@ button.talk-ref:hover { background: var(--press); }
 .reader .m-ask { margin-top: 20px; padding: 16px 16px 10px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 38%, var(--sep)), 0 6px 24px rgba(0, 0, 0, .06); animation: m-rise .28s var(--ease); }
 .reader .m-ask-head { padding: 0; font-size: 11.5px; letter-spacing: 0; text-transform: none; }
 .reader .m-ask > b { margin: 3px 0 12px; font-size: 14.5px; line-height: 21px; letter-spacing: -.008em; }
+.reader .m-ask > .btn { margin-left: 0; }
+.reader .m-ask > .btn + .btn { margin-left: 4px; }
 .reader .m-ask > :is(p, pre) { margin-left: 0; margin-right: 0; }
 .reader .m-ask > :is(p, pre) + b { margin-top: 14px; }
 .reader .m-option { width: calc(100% + 16px); margin: 0 -8px; padding: 8px; border-radius: 9px; background: none; box-shadow: none; transition: background .12s; }
+.reader .m-ask > :is(p, pre) + .m-option { margin-top: 8px; }
 .reader .m-option:hover:not(:disabled) { background: var(--hover); }
 .reader .m-option:active:not(:disabled) { background: var(--press); }
 .reader .m-option.on { box-shadow: none; }

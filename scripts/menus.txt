@@ -288,3 +288,99 @@ Run this command?
   3. No, cancel
 
   ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command · ctrl+r Review
+
+=== claude 138
+["","Trust this folder?",["/private/tmp/still-shots/demo/acme-web","Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions"],["No, exit","Yes, I trust this folder"],1]
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Trust this folder?
+
+ /private/tmp/still-shots/demo/acme-web
+
+ Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel
+
+=== claude 60
+["","Trust this folder?",["/private/tmp/still-shots/demo/with-a-longer-name/acme-web","Files here can run code without asking. Learn more"],["No, exit","Yes, I trust this folder"],1]
+────────────────────────────────────────────────────────────
+ Trust this folder?
+
+ │ /private/tmp/still-shots/demo/with-a-longer-name/acme-we
+ │ b
+
+ Files here can run code without asking. Learn more
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel
+
+=== claude 80
+["2 new MCP servers found in this project","",["Select any you wish to enable.","MCP servers may execute code or access system resources. All tool calls require approval. Learn more in the MCP documentation."],["demo","other"],1]
+────────────────────────────────────────────────────────────────────────────────
+  2 new MCP servers found in this project
+  Select any you wish to enable.
+
+  MCP servers may execute code or access system resources. All tool calls
+  require approval. Learn more in the MCP documentation.
+
+  ❯ [✔] demo
+    [✔] other
+       Enable selected
+
+  space to select · esc to reject all
+
+=== claude 80
+["New MCP server found in this project: demo","",["MCP servers may execute code or access system resources. All tool calls require approval. Learn more in the MCP documentation."],["Use this MCP server","Use this and all future MCP servers in this project","Continue without using this MCP server"],3]
+────────────────────────────────────────────────────────────────────────────────
+  New MCP server found in this project: demo
+
+  MCP servers may execute code or access system resources. All tool calls
+  require approval. Learn more in the MCP documentation.
+
+    Use this MCP server
+    Use this and all future MCP servers in this project
+  ❯ Continue without using this MCP server
+
+  enter to confirm · esc to reject
+
+=== claude 60
+["WARNING: Claude Code running in Bypass Permissions mode","",["In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.","This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged.","By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.","https://code.claude.com/docs/en/security"],["No, exit","Yes, I accept"],1]
+────────────────────────────────────────────────────────────
+  WARNING: Claude Code running in Bypass Permissions mode
+
+  In Bypass Permissions mode, Claude Code will not ask for
+  your approval before running potentially dangerous
+  commands.
+  This mode should only be used in a sandboxed
+  container/VM that has restricted internet access and can
+  easily be restored if damaged.
+
+  By proceeding, you accept all responsibility for actions
+  taken while running in Bypass Permissions mode.
+
+  https://code.claude.com/docs/en/security
+
+  ❯ No, exit
+    Yes, I accept
+
+  enter to confirm · esc to cancel
+
+=== claude 80
+["Login","Select login method:",["Claude Code can be used with your Claude subscription or billed based on API usage through your Console account."],["Claude account with subscription · Individual, Team, or Enterprise","Anthropic Console account · API usage billing","3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI"],1]
+────────────────────────────────────────────────────────────────────────────────
+  Login
+
+  Claude Code can be used with your Claude subscription or billed based on API
+  usage through your Console account.
+
+  Select login method:
+
+  ❯ 1. Claude account with subscription · Individual, Team, or Enterprise
+    2. Anthropic Console account · API usage billing
+    3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI
+
+  esc to cancel
