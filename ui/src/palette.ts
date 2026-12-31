@@ -4,6 +4,7 @@
 // into the field instead, as one names somebody in a chat, and what is written then goes there. ⇧⌘P (or ">") runs a
 // command, ⌘P opens a file.
 
+import { connectors, openConnector, openPage, standsAs as standsAsConnector } from './connectors'
 import { activate, openView, resume, wake } from './actions'
 import { answer, answers, ask, askAgent, asks, cancel, chatById, chats, dropChat, isAsking, lastChat, lastTurn, onAsk, seen, waits } from './ask'
 import { chatView } from './askview'
@@ -206,6 +207,11 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
         const name = a.project.name, f = fuzzy(q, name), g = standsAs(a) === 'setup' ? null : fuzzy(q, tr('Run “{name}” now', { name }))
         if (f) out.push({ glyph: 'clock', title: name, sub: whose(a), ...f, score: f.score - 1, run: () => openAuto(a), group: tr('Automations') })
         if (g) out.push({ glyph: 'play', title: tr('Run “{name}” now', { name }), sub: whose(a), ...g, score: g.score - 2, run: () => void askToRun(a), group: tr('Automations') })
+      }
+      if (q.trim()) for (const c of connectors()) {
+        const name = c.project.name, f = fuzzy(q, name), g = standsAsConnector(c) === 'ready' ? fuzzy(q, tr('Chat with “{name}”', { name })) : null
+        if (f) out.push({ glyph: 'plug', title: name, sub: tr('Connector'), ...f, score: f.score - 1, run: () => openConnector(c), group: tr('Connectors') })
+        if (g) out.push({ glyph: 'chat', title: tr('Chat with “{name}”', { name }), sub: tr('Connector'), ...g, score: g.score - 2, run: () => openPage(c, true), group: tr('Connectors') })
       }
       for (const c of Object.values(ws.canvases)) {
         if (c.project) continue

@@ -240,3 +240,62 @@ func TestSecretsMoveIn(t *testing.T) {
 		t.Error("a secret counts as a change to the connector")
 	}
 }
+
+// Its folder and its program get another name, with what they keep, and whoever runs it by the old one finds it by the new.
+func TestRenameConnector(t *testing.T) {
+	h := &host{data: t.TempDir(), env: runs.NewEnv()}
+	call := func(m string, a map[string]any) any {
+		v, err := said(t, h, m, a)
+		if err != nil {
+			t.Fatal(m, err)
+		}
+		return v
+	}
+	for _, id := range []string{"i-got-mail", "other"} {
+		call("connector.make", map[string]any{"id": id, "note": "# Note"})
+	}
+	call("connector.keep", map[string]any{"id": "i-got-mail", "set": map[string]string{"KEY": "connectors/i-got-mail"}})
+	program(t, h, "i-got-mail", `echo "$KEY"`, "echo %KEY%")
+	at := func(parts ...string) string { return h.connectorDir(parts...) }
+	put := func(text string, parts ...string) {
+		os.MkdirAll(filepath.Dir(at(parts...)), 0o700)
+		if err := os.WriteFile(at(parts...), []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("Run `still-session use i-got-mail new`, `i-got-mail` or `… use i-got-mail send`. I got mail; i-got-mail is what it was.", "connectors", "i-got-mail", "README.md")
+	put("#!"+at("connectors", "i-got-mail", "env", "bin", "python")+"\n", "connectors", "i-got-mail", "env", "bin", "tool")
+	put("\x00connectors/i-got-mail", "connectors", "i-got-mail", "blob")
+	put(`{"name":"i-got-mail","may":{"use":["i-got-mail.new","i-got-mail-2.new"]}}`, "brief", "automation.json")
+	put("\"/A b/still-session\" use i-got-mail new\nstill-session use i-got-mail-2 new\n", "brief", "check")
+	put("still-session use i-got-mail new", "brief", "state", "seen")
+
+	for _, to := range []string{"other", "auth", "i-got-mail", "blob", "../x", ""} {
+		if _, err := said(t, h, "connector.rename", map[string]any{"id": "i-got-mail", "to": to}); err == nil {
+			t.Fatalf("it is called %q now", to)
+		}
+	}
+	call("connector.rename", map[string]any{"id": "i-got-mail", "to": "mailbox"})
+	for want, parts := range map[string][]string{
+		"Run `still-session use mailbox new`, `mailbox` or `… use mailbox send`. I got mail; i-got-mail is what it was.": {"connectors", "mailbox", "README.md"},
+		"#!" + at("connectors", "mailbox", "env", "bin", "python") + "\n":                                                {"connectors", "mailbox", "env", "bin", "tool"},
+		"\x00connectors/i-got-mail": {"connectors", "mailbox", "blob"},
+		`{"name":"i-got-mail","may":{"use":["mailbox.new","i-got-mail-2.new"]}}`:       {"brief", "automation.json"},
+		"\"/A b/still-session\" use mailbox new\nstill-session use i-got-mail-2 new\n": {"brief", "check"},
+		"still-session use i-got-mail new":                                             {"brief", "state", "seen"},
+		"KEY=connectors/i-got-mail\n":                                                  {"connectors", "mailbox", "secrets.env"},
+	} {
+		if raw, _ := os.ReadFile(at(parts...)); string(raw) != want {
+			t.Errorf("%v says %q", parts, raw)
+		}
+	}
+	if st, err := os.Stat(at("brief", "check")); err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 {
+		t.Error("the check can’t be run any more")
+	}
+	if _, err := os.Stat(at("connectors", "i-got-mail")); err == nil {
+		t.Error("the old folder is still there")
+	}
+	if r := call("connector.use", map[string]any{"id": "mailbox", "args": []string{"new"}}).(map[string]any); r["code"] != 0 || strings.TrimSpace(r["out"].(string)) != "•••" {
+		t.Errorf("it doesn’t run any more: %v", r)
+	}
+}

@@ -491,6 +491,7 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
    264 points with names, faces and status). */
 .row.sess { padding-left: 22px; gap: 6px; border-radius: 7px; }
 .row.sess.nest { padding-left: 27px; }
+.sess-list .kids > .row.sess.conn ~ .row.sess.nest { padding-left: 42px; } /* a conversation, under what it is about */
 /* What a session is, before its name (Session icons in Settings). It never moves: the ring at the right does. */
 .row.sess > svg.kind { width: 14px; height: 14px; color: var(--text2); }
 .row.sess.off > svg.kind { opacity: .5; }
@@ -1361,13 +1362,31 @@ button.au-chip:hover { background: var(--press); }
 .own-name.big { flex: 0 1 340px; height: 32px; font-size: 20px; font-weight: 600; }
 .own-name:focus, .own-any:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
 .sheet.own-new { width: 520px; }
-.own-kinds { margin-top: 10px; }
+.own-ask { display: flex; align-items: flex-end; gap: 6px; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--seg-bg); }
+.own-ask:focus-within { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
+.own-ask textarea { flex: 1; min-width: 0; min-height: 40px; padding: 2px 0; border: 0; background: none; outline: 0; resize: none; line-height: 1.5; }
+.own-ask .ibtn:not(:disabled) { color: var(--accent); }
+.conn-body .own-words { min-height: 150px; max-height: 300px; field-sizing: content; padding: 10px 12px; resize: vertical; line-height: 1.55; }
+textarea.busy { opacity: .55; }
+.own-ai { display: flex; align-items: center; gap: 14px; min-height: 22px; }
+.conn-body .own-ai { margin-top: 8px; }
+.own-write { display: inline-flex; align-items: center; gap: 5px; }
+.own-write svg { width: 13px; height: 13px; }
+.own-kinds { margin: 8px 0 0; }
 .own-steps { margin: 18px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--hover); list-style: none; }
 .own-steps li { display: flex; align-items: baseline; gap: 10px; font-size: 12px; line-height: 1.5; color: var(--text2); }
 .own-steps li + li { margin-top: 7px; }
 .own-steps svg { flex: none; align-self: flex-start; width: 14px; height: 14px; margin-top: 2px; color: var(--text2); }
 .own-steps b { margin-right: 4px; font-weight: 600; color: var(--text); }
-.upop.own-icons { z-index: 95; width: 292px; padding: 10px; gap: 8px; }
+.upop.own-icons { z-index: 110; width: 322px; padding: 10px 0 0; gap: 6px; overflow: hidden; } /* over the form it is opened from */
+.own-icons > .own-foot, .own-tabs { padding: 0 10px; }
+.own-tabs { display: grid; grid-template-columns: repeat(9, 1fr); }
+.own-tabs button { height: 26px; border-radius: 6px; font-size: 14px; line-height: 1; filter: grayscale(1); opacity: .65; }
+.own-tabs button:hover { background: var(--hover); filter: none; opacity: 1; }
+.own-list { position: relative; height: 270px; padding: 0 10px 10px; overflow-y: auto; border-top: .5px solid var(--sep); }
+.own-list section { content-visibility: auto; contain-intrinsic-height: auto calc(27px + var(--rows) * 34px); }
+.own-list h5 { margin: 0; padding: 8px 2px 4px; font-size: 11px; font-weight: 600; line-height: 15px; color: var(--text2); }
+.own-list > .own-grid, .own-list > .foot { margin-top: 10px; }
 .own-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
 .own-grid button { height: 32px; border-radius: 7px; font-size: 19px; line-height: 1; }
 .own-grid button:hover, .own-grid button:focus-visible { background: var(--hover); outline: 0; }
@@ -1376,6 +1395,9 @@ button.au-chip:hover { background: var(--press); }
 .own-any { flex: 1; min-width: 0; height: 26px; padding: 0 9px; border: 0; border-radius: 7px; background: var(--seg-bg); outline: 0; }
 .own-state { display: inline-flex; align-items: center; gap: 6px; }
 .own-state i { width: 7px; height: 7px; border-radius: 50%; background: var(--text3); }
+.own-at { display: inline-flex; align-items: center; gap: 5px; color: var(--text2); }
+.own-at svg { width: 13px; height: 13px; }
+.own-at:hover { color: var(--accent); }
 .own-state.ready i { background: var(--ok); }
 .own-state.locked i { background: var(--warn); }
 .own-can small { flex: none; font-size: 12px; color: var(--text3); }

@@ -26,7 +26,7 @@ export interface Project {
   paused?: boolean
   /** No workspace but a connector (connectors.ts): the name of its folder, and when it last did what it is for. The
    *  lists of workspaces leave it out. */
-  connector?: { id: string; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** What they want it for. */ words?: string; /** The conversation that looks it over. */ review?: string }
+  connector?: { id: string; /** What its folder was called before, the first first. */ was?: string[]; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** What they want it for. */ words?: string; /** The conversation that looks it over. */ review?: string }
   /** No workspace but an automation (autos.ts). */
   auto?: AutoState
   /** No workspace but where the conversations of another computer's automations are (`Automation.host`). */
@@ -92,6 +92,8 @@ export interface Session {
   id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number
   command?: string; claudeId?: string; claudeIds?: string[]; bg?: string; runs: RunRec[]
   pinned?: boolean; named?: boolean
+  /** A chat with a connector: it uses it and doesn't build it. */
+  uses?: boolean
   /** Its agent hasn't been told the name chosen here, and goes by the one before. */
   untold?: boolean
   /** The model and effort chosen for this session. Unset follows Settings. */

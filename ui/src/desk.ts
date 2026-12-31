@@ -3,6 +3,7 @@
 
 import { activate, openView, setAwake, setWindows, wake, windowSessions } from './actions'
 import { newAutomation as fillIn } from './autopage'
+import { type Connector, askConnector, connectorBy, connectors, openConnector, standsAs as connectorStands } from './connectors'
 import { type Automation, active, automation, everyAuto, placeOf as placeThere, nextOf, open as openAuto, removeAuto, runNow, standsAs, stopRun, switchOn, takesWords, turnOff } from './autos'
 import { type With, readWhen } from './auto'
 import { type Args, type Did, type Plan, Slip, type Tool, type Undo, teachTools } from './ask'
@@ -219,6 +220,26 @@ teachTools({
     return `- automation ${a.id}: ${q(a.project.name)}${a.host ? ` on ${q(ws.hosts?.[a.host]?.name ?? '')}` : ''}, ${JSON.stringify(a.about?.when ?? 'on demand')}, ${how === 'setup' ? 'not set up yet' : how}${next ? `, next at ${new Date(next).toLocaleString('en')}` : ''}${active(a) ? ', RUNNING' : last ? `, last run ${last.stage === 'over' ? last.outcome : 'waits its turn'}` : ''}${a.about?.words ? `, needs words when run by hand: ${q(a.about.words)}` : ''}`
   }) : ['None yet.'])].join('\n')
 })
+
+teachTools({
+  connector: {
+    takes: '{"connector": id, "do": "ask" | "open", "words": with "ask", what to find out or do, in the person’s own words and in full}: starts a chat in which an agent uses that connector and answers there (it asks before it sends or changes anything), or shows its page.',
+    plan(a) {
+      const c = connectorBy(String(a.connector)), words = said(a.words, 4000)
+      if (!c) throw new Slip(`There is no connector ${q(a.connector)}.`)
+      const name = c.project.name
+      if (a.do === 'open') return { says: tr('Open {name}', { name }), looks: true, run: away(() => openConnector(c)) }
+      if (a.do !== 'ask') throw new Slip('That can’t be done with a connector.')
+      if (hasLeft(c)) throw new Slip('It isn’t ready yet: open it, and the person goes on there.')
+      if (!words) throw new Slip('Say what to ask it.')
+      return { says: tr('Chat with “{name}”', { name }), quote: words, run: async () => { if (!await askConnector(c, words)) throw new Error(tr('It didn’t start.')); return { away: true } } }
+    },
+  },
+}, () => {
+  const all = connectors()
+  return all.length ? ['# Connectors: ways into the person’s own services', ...all.map(c => `- connector ${c.id}: ${q(c.project.name)}${hasLeft(c) ? ', not ready yet' : `, can ${Object.values(c.about?.can ?? {}).join('; ')}`}`)].join('\n') : ''
+})
+const hasLeft = (c: Connector): boolean => connectorStands(c) !== 'ready'
 
 const said = (v: unknown, most: number): string => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\t\n]/gu, '').trim().slice(0, most) : '')
 function automate(x: Args): Plan {

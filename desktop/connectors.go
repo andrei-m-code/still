@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/andrei-m-code/still/shared/proc"
 	"github.com/andrei-m-code/still/shared/runs"
@@ -41,6 +42,7 @@ type connectorArgs struct {
 	ID      string            `json:"id"`
 	Account string            `json:"account"`
 	Note    string            `json:"note"`
+	To      string            `json:"to"`
 	Set     map[string]string `json:"set"`
 	Args    []string          `json:"args"`
 }
@@ -73,6 +75,8 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 		err = h.keepSecrets(a.ID, a.Account, a.Set)
 	case "connector.use":
 		v, err = h.useConnector(a.ID, a.Account, a.Args)
+	case "connector.rename":
+		v, err = h.renameConnector(a.ID, a.To)
 	case "connector.remove":
 		err = errors.Join(os.RemoveAll(h.connectorDir("accounts", a.ID)), os.RemoveAll(h.connectorDir("connectors", a.ID)))
 	default:
@@ -127,6 +131,85 @@ func (h *host) moveIn(id string) {
 	}
 	os.Remove(was)
 	os.Remove(h.connectorDir("accounts"))
+}
+
+// renameConnector gives a connector's folder and its program another name. Where its own files and those of automations
+// say the old one to run it, or as a path, they say the new one. What else still says the old one, the page understands.
+func (h *host) renameConnector(id, to string) (any, error) {
+	if !plainName.MatchString(to) {
+		return nil, errBad
+	}
+	keepingSecrets.Lock()
+	defer keepingSecrets.Unlock()
+	from, dir := h.connectorDir("connectors", id), h.connectorDir("connectors", to)
+	there := func(p string) bool { _, err := os.Lstat(p); return err == nil }
+	taken := id == to || slices.Contains(connectorOwn, to) || there(dir)
+	for _, end := range []string{"", ".exe", ".cmd", ".bat"} {
+		taken = taken || there(filepath.Join(from, to+end))
+	}
+	if taken {
+		return nil, errors.New("There is something by that name already.")
+	}
+	if err := os.Rename(from, dir); err != nil {
+		return nil, err
+	}
+	for _, end := range []string{"", ".exe", ".cmd", ".bat"} {
+		was := filepath.Join(dir, id+end)
+		if st, err := os.Lstat(was); err != nil || st.IsDir() {
+			continue
+		}
+		if err := os.Rename(was, filepath.Join(dir, to+end)); err != nil {
+			for _, end := range []string{"", ".exe", ".cmd", ".bat"} { // those that have it already
+				os.Rename(filepath.Join(dir, to+end), filepath.Join(dir, id+end))
+			}
+			return nil, errors.Join(err, os.Rename(dir, from))
+		}
+	}
+	followName(dir, id, to, "secrets.env", "secrets.new")
+	all, _ := os.ReadDir(h.connectorDir())
+	for _, e := range all {
+		if plainName.MatchString(e.Name()) && e.Name() != "connectors" && e.Name() != "accounts" {
+			followName(h.connectorDir(e.Name()), id, to, "state", "state.before", "out", "runs")
+		}
+	}
+	return map[string]string{"path": web(dir)}, nil
+}
+
+// followName goes through texts alone, and writes each in place, so that a program can still be run.
+func followName(dir, id, to string, leaving ...string) {
+	calls := regexp.MustCompile(`(still-session(?:\.exe)?["']?\s+use\s+|connectors[/\\]+)` + id + `([^A-Za-z0-9-]|$)`)
+	uses := regexp.MustCompile(`(")` + id + `(\.[a-z0-9-])`)
+	told := regexp.MustCompile("(\\buse\\s+|`)" + id + `([^A-Za-z0-9-]|$)`) // how its README names it to agents
+	filepath.WalkDir(dir, func(p string, e os.DirEntry, err error) error {
+		if err != nil || p == dir {
+			return nil
+		}
+		if n := e.Name(); n == "node_modules" || n == ".git" || filepath.Dir(p) == dir && slices.Contains(leaving, n) {
+			if e.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		st, err := e.Info()
+		if err != nil || !st.Mode().IsRegular() || st.Size() > 1<<20 {
+			return nil
+		}
+		was, err := os.ReadFile(p)
+		if err != nil || bytes.IndexByte(was, 0) >= 0 || !utf8.Valid(was) {
+			return nil
+		}
+		now := calls.ReplaceAll(was, []byte("${1}"+to+"${2}"))
+		if e.Name() == "README.md" {
+			now = told.ReplaceAll(now, []byte("${1}"+to+"${2}"))
+		}
+		if e.Name() == "automation.json" {
+			now = uses.ReplaceAll(now, []byte("${1}"+to+"${2}"))
+		}
+		if !bytes.Equal(now, was) {
+			os.WriteFile(p, now, st.Mode().Perm())
+		}
+		return nil
+	})
 }
 
 // connectorProgram is a connector's program, if it is there and can be run.

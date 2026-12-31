@@ -566,6 +566,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "connector.list": bg { Connectors.list() }
     case "connector.keep": let set = a["set"] as? [String: String] ?? [:]; bg { try Connectors.keep(s("id"), s("account"), set) }
     case "connector.use": let args = a["args"] as? [String] ?? []; Env.shared.whenReady { net { try Connectors.use(s("id"), s("account"), args) } }
+    case "connector.rename": bg { try Connectors.rename(s("id"), s("to")) }
     case "connector.remove": bg { try Connectors.remove(s("id")) }
     case "auto.make": bg { try Automations.make(s("id"), note: s("note")) }
     case "auto.list": bg { Automations.list() }

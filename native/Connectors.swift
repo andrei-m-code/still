@@ -85,7 +85,7 @@ enum Connectors {
     try? FileManager.default.removeItem(at: next)
     // For this user alone from its first byte on.
     guard FileManager.default.createFile(atPath: next.path, contents: Data(all.map { "\($0.0)=\($0.1)\n" }.joined().utf8), attributes: [.posixPermissions: 0o600]),
-          rename(next.path, file.path) == 0 else { throw Fail("Couldn’t save it on this computer.") }
+          Darwin.rename(next.path, file.path) == 0 else { throw Fail("Couldn’t save it on this computer.") }
     return true
   }
 
@@ -107,6 +107,44 @@ enum Connectors {
     let late = Date().timeIntervalSince(began) >= limit
     return ["code": late ? 124 : r.code < 0 ? 126 : Int(r.code), "out": clean(String(decoding: r.out.prefix(most), as: UTF8.self)),
             "err": clean(String(r.err.prefix(64 << 10))) + (late ? "\nStopped after \(Int(limit)) seconds.\n" : "")]
+  }
+
+  /// Gives a connector's folder and its program another name. Where its own files and those of automations say the old
+  /// one to run it, or as a path, they say the new one. What else still says the old one, the page understands.
+  static func rename(_ id: String, _ to: String) throws -> [String: Any] {
+    try checked(id, to)
+    moveIn(id)
+    writing.lock(); defer { writing.unlock() }
+    let fm = FileManager.default, from = folder("connectors", id), dir = folder("connectors", to)
+    if id == to || own.contains(to) || fm.fileExists(atPath: dir.path) || fm.fileExists(atPath: from.appendingPathComponent(to).path) { throw Fail("There is something by that name already.") }
+    try fm.moveItem(at: from, to: dir)
+    var isDir: ObjCBool = false
+    if fm.fileExists(atPath: dir.appendingPathComponent(id).path, isDirectory: &isDir), !isDir.boolValue {
+      do { try fm.moveItem(at: dir.appendingPathComponent(id), to: dir.appendingPathComponent(to)) } catch { try? fm.moveItem(at: dir, to: from); throw error }
+    }
+    follow(dir, id, to, leaving: ["secrets.env", "secrets.new"])
+    for a in (try? fm.contentsOfDirectory(atPath: folder().path)) ?? [] where plain(a) && a != "connectors" && a != "accounts" {
+      follow(folder(a), id, to, leaving: ["state", "state.before", "out", "runs"])
+    }
+    return ["path": dir.path]
+  }
+
+  /// Texts alone, and each written in place, so that a program can still be run.
+  private static func follow(_ dir: URL, _ id: String, _ to: String, leaving: Set<String>) {
+    let calls = try! NSRegularExpression(pattern: "(still-session(?:\\.exe)?[\"']?\\s+use\\s+|connectors[/\\\\]+)\(id)([^A-Za-z0-9-]|$)")
+    let uses = try! NSRegularExpression(pattern: "(\")\(id)(\\.[a-z0-9-])")
+    let told = try! NSRegularExpression(pattern: "(\\buse\\s+|`)\(id)([^A-Za-z0-9-]|$)") // how its README names it to agents
+    guard let all = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) else { return }
+    for case let f as URL in all {
+      if (all.level == 1 && leaving.contains(f.lastPathComponent)) || ["node_modules", ".git"].contains(f.lastPathComponent) { all.skipDescendants(); continue }
+      guard let v = try? f.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), v.isRegularFile == true, (v.fileSize ?? 0) <= 1 << 20,
+            let d = try? Data(contentsOf: f), !d.contains(0), let was = String(data: d, encoding: .utf8) else { continue }
+      var now = was
+      for r in f.lastPathComponent == "automation.json" ? [calls, uses] : f.lastPathComponent == "README.md" ? [calls, told] : [calls] {
+        now = r.stringByReplacingMatches(in: now, range: NSRange(now.startIndex..., in: now), withTemplate: "$1\(to)$2")
+      }
+      if now != was { try? Data(now.utf8).write(to: f) }
+    }
   }
 
   /// Takes a connector away, its secrets with it.

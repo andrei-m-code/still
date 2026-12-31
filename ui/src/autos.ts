@@ -12,7 +12,7 @@ import { type Auto, type Dir, type When, type With, FOLLOW, REVIEW, claudeRules,
 import { boot, rpc, windows } from './bridge'
 import { autoLink } from './connect'
 import { caller, wordFor } from './connector'
-import { connectors, gone, readConnectors, setUses } from './connectors'
+import { connectors, gone, readConnectors, setAround, setUses } from './connectors'
 import { CAN, README, STILL } from './itself'
 import { groups, newGroup, removeKey, vkey } from './layout'
 import { readMenu } from './menu'
@@ -342,6 +342,17 @@ export const shows = {
 
 const print = (a: Automation): Promise<string> => rpc<string>('auto.print', { id: a.id, use: [...new Set((a.about?.may.use ?? []).map(u => u.split('.')[0]))] })
 const complain = (e: unknown): void => toast(hear(said(e)), true)
+
+// A connector that is called something else is the same one: who agreed to it as it was has agreed to it.
+setAround(async (id, move) => {
+  const same: Automation[] = []
+  for (const a of automations()) if (a.state.agreed && a.about?.may.use.some(u => u.split('.')[0] === id) && await print(a).catch(() => '') === a.state.agreed) same.push(a)
+  const paused = same.map(a => a.state.paused)
+  await move()
+  await readAutos()
+  for (const [i, was] of same.entries()) { const a = automation(was.id); if (a) { a.state.agreed = await print(a); a.state.paused = paused[i] } }
+  save(true)
+})
 
 /** Agrees to it as it stands, and switches it on. */
 export async function turnOn(a: Automation): Promise<void> {

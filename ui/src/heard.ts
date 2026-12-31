@@ -145,6 +145,7 @@ export const HEARD: Record<string, Row> = {
   'This server doesn’t know sessions of that kind. It may be older than your Still.': ['Este servidor no conoce ese tipo de sesiones. Puede que sea más antiguo que tu Still.', 'Ce serveur ne connaît pas ce type de session. Il est peut-être plus ancien que votre Still.', '此服务器不支持该类会话。其版本可能比你的 Still 旧。', 'Этот сервер не знает сессий такого вида. Возможно, он старее вашего Still.'],
   'Someone changed this session a moment ago.': ['Alguien modificó esta sesión hace un momento.', 'Quelqu’un a modifié cette session il y a un instant.', '刚才有人更改了此会话。', 'Эту сессию только что изменил кто-то другой.'],
   'That id is in use.': ['Ese identificador está en uso.', 'Cet identifiant interne est déjà utilisé.', '该 ID 已被使用。', 'Этот идентификатор уже занят.'],
+  'There is something by that name already.': ['Ya hay algo con ese nombre.', 'Il y a déjà quelque chose de ce nom.', '已有同名的项目。', 'Что-то с таким именем уже есть.'],
   'This session is running already.': ['Esta sesión ya está en ejecución.', 'Cette session est déjà en cours.', '此会话已在运行。', 'Эта сессия уже запущена.'],
   'This session is starting already.': ['Esta sesión ya se está iniciando.', 'Cette session démarre déjà.', '此会话已在启动。', 'Эта сессия уже запускается.'],
   'Only the owner can do that.': ['Solo el propietario puede hacer eso.', 'Seul le propriétaire peut faire cela.', '只有所有者可以执行此操作。', 'Это может только владелец.'],

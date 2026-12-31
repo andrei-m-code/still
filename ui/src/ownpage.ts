@@ -1,31 +1,65 @@
 // What the pages and the forms of automations and connectors have in common: an icon that is picked, a name that is
 // written over in place, and words of the person's that are edited there.
 
+import { EMOJI } from './emoji'
 import { h, icon, setKids } from './ui'
 import type { DocView } from './views'
-import { tr } from './words'
+import { type Constant, tr } from './words'
+import { writer } from './write'
 
 const ICONS = [...new Intl.Segmenter().segment('✉️💬✈️📨📣🔔📅⏰📰📝📚🔖🧾💳💰📈📊🛒📦🚚📁🗂️📎🖼️🎵🎬📷🎙️🏠💡🌡️🌦️🔒🔑🛡️🐞🚀⚙️🛠️🧪🤖🧠🐙🐘🐳☁️🌐🔗🎯✅⭐❤️🔥🌱☕🐱')].map(s => s.segment)
+/** What one looks for some of them by, where Unicode calls them something else. */
+const ALSO: Record<string, string> = { '✉️': 'mail email letter message', '💬': 'chat message talk', '✈️': 'plane telegram send travel', '📨': 'mail email inbox', '📣': 'announce news', '🔔': 'notification alert', '📅': 'date', '⏰': 'time reminder', '📰': 'news brief', '📝': 'notes write', '📚': 'library read', '🧾': 'invoice bill expense', '💳': 'payment bank card', '💰': 'cash bank', '📈': 'stocks growth', '📊': 'statistics data report', '🛒': 'shop buy order', '📦': 'parcel delivery box', '🚚': 'delivery shipping', '📁': 'files', '🖼️': 'image photo', '🎵': 'music song', '📷': 'photo picture', '🎙️': 'podcast record', '💡': 'idea', '🌦️': 'weather', '🔒': 'security private', '🔑': 'password', '🛡️': 'security protect', '🐞': 'bug', '🚀': 'deploy launch ship', '⚙️': 'settings', '🛠️': 'tools build', '🧪': 'test lab', '🤖': 'ai bot', '🧠': 'ai think', '🐙': 'github', '🐳': 'docker', '☁️': 'server', '🌐': 'web internet site', '🎯': 'goal', '✅': 'done task todo', '⭐': 'favorite' }
 let shut: (() => void) | undefined
 
-/** The icons to choose from, by `at`. Any other emoji can be typed or pasted there. */
+const first = (s: string): string => [...new Intl.Segmenter().segment(s)][0]?.segment ?? ''
+const GROUPS: [Constant, string][] = [['Smileys', '😀'], ['People~emoji', '👋'], ['Nature', '🐱'], ['Food', '🍎'], ['Travel', '✈️'], ['Activities', '⚽'], ['Objects', '💡'], ['Symbols', '❤️'], ['Flags', '🏁']]
+let every: [face: string, name: string][][] | undefined
+/** All there are, by group. One that this system is too old to know would show as an empty box, and is left out. */
+function emoji(): [string, string][][] {
+  if (every) return every
+  let known = (_: string) => true
+  try { const r = new RegExp('^\\p{RGI_Emoji}$', 'v'); known = x => r.test(x) } catch { /* older than that */ }
+  return every = EMOJI.map(([, all]) => all.split('|').map((x): [string, string] => { const f = first(x); return [f, x.slice(f.length)] }).filter(x => known(x[0])))
+}
+
+/** The icons to choose from, by `at`: every emoji, found by its name or by its group. One can be typed or pasted too. */
 export function pickIcon(at: HTMLElement, now: string, set: (icon: string) => void): void {
   if (shut) { shut(); return }
-  const r = at.getBoundingClientRect(), up = innerHeight - r.bottom < 330 && r.top > innerHeight - r.bottom
-  const field = h('input', { class: 'own-any', maxlength: '16', placeholder: tr('Any emoji'), 'aria-label': tr('Any emoji'), value: ICONS.includes(now) ? '' : now })
+  const r = at.getBoundingClientRect(), up = innerHeight - r.bottom < 410 && r.top > innerHeight - r.bottom
+  const field = h('input', { class: 'own-any', maxlength: '40', spellcheck: 'false', placeholder: tr('Search, or paste an emoji'), 'aria-label': tr('Search, or paste an emoji') })
   const choose = (x: string) => { close(); set(x) }
+  const names = new Map(emoji().flat())
+  const grid = (list: string[]) => h('div', { class: 'own-grid' }, ...list.map(x => h('button', { type: 'button', class: x === now ? 'on' : '', 'aria-pressed': String(x === now), title: names.get(x) ?? '', onclick: () => choose(x) }, x)))
+  const part = (title: string, list: string[]) => h('section', { style: `--rows: ${Math.ceil(list.length / 8)}` }, h('h5', null, title), grid(list))
+  const all = [part(tr('Suggested'), ICONS), ...emoji().map((l, i) => part(tr(GROUPS[i][0]), l.map(x => x[0])))]
+  const list = h('div', { class: 'own-list' }, ...all)
+  const tabs = h('div', { class: 'own-tabs' }, ...GROUPS.map(([name, face], i) => h('button', { type: 'button', title: tr(name), 'aria-label': tr(name), onclick: () => { field.value = ''; look(); list.scrollTop = all[i + 1].offsetTop - list.offsetTop } }, face)))
+  const look = () => {
+    const words = field.value.trim().toLowerCase().split(/\s+/).filter(Boolean), typed = first(field.value.trim())
+    if (!words.length) { list.replaceChildren(...all); return }
+    if (/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(typed)) { list.replaceChildren(grid([typed])); return }
+    const found = emoji().flat().filter(([face, name]) => { const n = ' ' + `${name} ${ALSO[face] ?? ''}`.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' '); return words.every(w => n.includes(' ' + w)) }).map(x => x[0])
+    list.replaceChildren(found.length ? grid(found) : h('p', { class: 'foot' }, tr('No results')))
+    list.scrollTop = 0
+  }
+  field.addEventListener('input', look)
   const pop = h('div', { class: 'upop own-icons', role: 'dialog', 'aria-label': tr('Icon') },
-    h('div', { class: 'own-grid' }, ...ICONS.map(x => h('button', { type: 'button', class: x === now ? 'on' : '', 'aria-pressed': String(x === now), onclick: () => choose(x) }, x))),
-    h('div', { class: 'own-foot' }, field, now ? h('button', { type: 'button', class: 'btn', onclick: () => choose('') }, tr('No Icon')) : null))
-  Object.assign(pop.style, { left: `${Math.max(8, Math.min(r.left, innerWidth - 300))}px`, transformOrigin: up ? 'bottom left' : 'top left' }, up ? { bottom: `${innerHeight - r.top + 6}px` } : { top: `${r.bottom + 6}px` })
+    h('div', { class: 'own-foot' }, field, now ? h('button', { type: 'button', class: 'btn', onclick: () => choose('') }, tr('No Icon')) : null), tabs, list)
+  Object.assign(pop.style, { left: `${Math.max(8, Math.min(r.left, innerWidth - 330))}px`, transformOrigin: up ? 'bottom left' : 'top left' }, up ? { bottom: `${innerHeight - r.top + 6}px` } : { top: `${r.bottom + 6}px` })
   const outside = (e: Event) => { if (!pop.contains(e.target as Node) && !at.contains(e.target as Node)) close() }
   const keys = (e: KeyboardEvent) => {
-    const all = [...pop.querySelectorAll<HTMLElement>('.own-grid button')], on = all.indexOf(document.activeElement as HTMLElement)
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 8, ArrowUp: -8 }[e.key]
+    const on = document.activeElement as HTMLElement, cells = [...list.querySelectorAll<HTMLElement>('button')], i = cells.indexOf(on)
+    const side = { ArrowRight: 1, ArrowLeft: -1 }[e.key], down = { ArrowDown: 1, ArrowUp: -1 }[e.key]
     if (e.key === 'Escape') close()
-    else if (e.key === 'Enter' && document.activeElement === field) { const x = [...new Intl.Segmenter().segment(field.value.trim())][0]?.segment; if (x) choose(x) }
-    else if (step && on >= 0) all[on + step]?.focus()
-    else { if (pop.contains(document.activeElement)) e.stopPropagation(); return }
+    else if (e.key === 'Enter' && on === field) { if (field.value.trim()) cells[0]?.click() }
+    else if (on === field && down === 1) cells[0]?.focus()
+    else if (i >= 0 && side) cells[i + side]?.focus()
+    else if (i >= 0 && down) { // the nearest one in the next row, which may be another group's
+      const row = (down > 0 ? cells.slice(i + 1) : cells.slice(0, i).reverse()).filter(c => c.offsetTop !== on.offsetTop), top = row[0]?.offsetTop
+      const next = row.filter(c => c.offsetTop === top).sort((a, b) => Math.abs(a.offsetLeft - on.offsetLeft) - Math.abs(b.offsetLeft - on.offsetLeft))[0]
+      ;(next ?? (down < 0 ? field : on)).focus()
+    } else { if (pop.contains(on)) e.stopPropagation(); return }
     e.preventDefault()
     e.stopPropagation()
   }
@@ -42,7 +76,7 @@ export function pickIcon(at: HTMLElement, now: string, set: (icon: string) => vo
   document.addEventListener('mousedown', outside, true)
   document.addEventListener('keydown', keys, true)
   window.addEventListener('resize', close)
-  ;(pop.querySelector<HTMLElement>('.on') ?? pop.querySelector<HTMLElement>('button'))!.focus()
+  field.focus()
 }
 
 /** The top of a form for a new one: its icon, and its name beside it. */
@@ -63,6 +97,7 @@ export abstract class OwnPage implements DocView {
   dirty = false
   protected readonly body = h('div', { class: 'au-page' })
   private area?: HTMLTextAreaElement
+  private ai?: HTMLElement
   private field?: HTMLInputElement
   private poll = 0
   constructor(readonly key: string) { this.el = h('div', { class: 'doc au', tabindex: '-1' }, this.body) }
@@ -70,6 +105,7 @@ export abstract class OwnPage implements DocView {
   /** Has what it shows read again: `now` for a person who came to look, else once in a while. */
   protected abstract read(now: boolean): void
   protected abstract show(): (HTMLElement | null)[]
+  protected abstract readonly what: 'automation' | 'connector'
   protected abstract words(): string
   protected abstract rewrite(text: string): void
 
@@ -85,7 +121,12 @@ export abstract class OwnPage implements DocView {
   dispose(): void { this.unmount() }
   openFind(): void {}
   refresh(): void { this.read(true) }
-  draw(): void { if (this.el.isConnected) setKids(this.body, this.show().filter(x => !!x)) }
+  draw(): void {
+    if (!this.el.isConnected) return
+    const on = document.activeElement
+    setKids(this.body, this.show().filter(x => !!x))
+    if (on instanceof HTMLElement && on !== document.activeElement && this.body.contains(on)) on.focus({ preventScroll: true }) // a field that was put in again
+  }
 
   protected face(now: string, fallback: string, set: (icon: string) => void): HTMLElement {
     const b: HTMLButtonElement = h('button', { class: 'own-tile', title: tr('Change the icon'), onclick: () => pickIcon(b, now, set) }, now || icon(fallback))
@@ -114,6 +155,7 @@ export abstract class OwnPage implements DocView {
     if (this.area) return
     const a = this.area = h('textarea', { class: 'au-edit', spellcheck: 'true', 'aria-label': tr('Instructions') })
     a.value = this.words()
+    this.ai = writer(a, this.what, () => this.label())
     a.addEventListener('input', () => { this.dirty = true })
     a.addEventListener('keydown', e => {
       e.stopPropagation()
@@ -130,6 +172,6 @@ export abstract class OwnPage implements DocView {
     const text = this.words(), open = can && !this.area
     return h('section', null, h('h4', null, title, h('span', { class: 'grow' }), open && review ? h('button', { class: 'au-link', title: review.hint, onclick: review.run }, tr('Review')) : null, open ? h('button', { class: 'au-link', onclick: () => this.edit() }, tr('Edit')) : null),
       this.area ?? h('div', { class: 'au-told' + (text ? '' : ' none') }, text || none),
-      this.area ? h('div', { class: 'au-acts' }, h('button', { class: 'btn', onclick: () => this.leave() }, tr('Cancel')), h('button', { class: 'btn primary', onclick: () => this.keep() }, tr('Save'))) : null)
+      this.area ? h('div', { class: 'au-acts' }, this.ai!, h('span', { class: 'grow' }), h('button', { class: 'btn', onclick: () => this.leave() }, tr('Cancel')), h('button', { class: 'btn primary', onclick: () => this.keep() }, tr('Save'))) : null)
   }
 }

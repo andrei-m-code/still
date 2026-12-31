@@ -5,6 +5,7 @@ import { type Auto, type When, type With } from './auto'
 import { type Automation, type By, active, agentOf, automation, automations, change, dirsOf, farAutos, look, lookAgain, make, missing, nextOf, open, placesOf, removeAuto, review, runNow, setBy, setUp, shows, spare, standsAs, stopRun, switchOn, takesWords, tells, tooWide, turnOff, turnOn, waysOf } from './autos'
 import { boot, rpc } from './bridge'
 import { OwnPage, nameRow } from './ownpage'
+import { writer } from './write'
 import { pickFolder } from './admin'
 import { isOnline } from './connect'
 import { connectors, dialog, newConnector, renames } from './connectors'
@@ -84,7 +85,7 @@ export function newAutomation(words = '', o: { when?: When; with?: With[]; host?
   if (host ? !isOnline(host) || !tells(host) : boot.web) return
   let when = o.when, list = o.with ?? [], routes = o.route !== undefined
   const use = new Set<string>()
-  const text = h('textarea', { rows: 4, spellcheck: 'true', placeholder: tr('Every morning, tell me on Telegram what changed in my projects'), 'aria-label': tr('What should it do?') })
+  const text = h('textarea', { class: 'own-words', rows: 7, spellcheck: 'true', placeholder: tr('Every morning, tell me on Telegram what changed in my projects'), 'aria-label': tr('What should it do?') })
   text.value = words
   const at = h('button', { type: 'button', class: 'btn pick', onclick: () => void menuAt(at, whenMenu(when, w => { when = w; draw() })) })
   const then = h('button', { type: 'button', class: 'btn pick', onclick: () => void menuAt(then, [
@@ -117,13 +118,14 @@ export function newAutomation(words = '', o: { when?: When; with?: With[]; host?
   }
   const line = (label: string, el: HTMLElement) => h('div', { class: 'au-line' }, h('label', null, label), el)
   const details = line(tr('Routing details'), how)
-  const head = nameRow('clock', tr('Morning brief'))
-  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), text, line(tr('When'), at), line(tr('Then'), then), details, line(tr('Works with'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
+  const head = nameRow('clock', tr('Morning brief')), ai = writer(text, 'automation', () => head.name.value)
+  head.name.addEventListener('input', () => ai.redraw())
+  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), text, ai, line(tr('When'), at), line(tr('Then'), then), details, line(tr('Works with'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
     h('p', { class: 'foot' }, tr('An agent sets it up with you and asks what isn’t clear. Nothing runs until you turn it on.'))], [asIs, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => close() }, tr('Cancel')), ok])
   sheet.classList.add('au-new')
   sheet.addEventListener('submit', e => { e.preventDefault(); go(false) })
   text.addEventListener('input', draw)
-  text.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sheet.requestSubmit() } })
+  text.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sheet.requestSubmit() } })
   void envInfo(host).catch(() => {})
   draw()
   text.focus()
@@ -189,7 +191,8 @@ export function says(a: Automation): { text: string; cls?: string; ring?: boolea
 }
 
 /** The automations of a computer under its row: this one's, or those of another of one's own. */
-export function autoRows(sel: string | undefined, host = ''): HTMLElement[] {
+/** `talks`: the rows of conversations, as far as they show. */
+export function autoRows(sel: string | undefined, host: string, talks: (ids: (string | undefined)[]) => HTMLElement[]): HTMLElement[] {
   const all = host ? farAutos(host) : automations(), off = !!host && !isOnline(host)
   if (!all.length) return []
   if (!host) lookAgain()
@@ -207,12 +210,13 @@ export function autoRows(sel: string | undefined, host = ''): HTMLElement[] {
   for (const a of all) {
     // Those of another computer share one canvas: there it is the page or the conversation in front that says which.
     const here = host ? (v?.t === 'f' ? v.auto === a.id : !!sel && (a.state.setup === sel || a.state.review === sel || a.state.runs.some(r => r.sid === sel))) : ws.active === a.project.canvas && !(sel && sess(sel)?.project !== a.project.id), s = says(a), now = () => automation(a.id) ?? a
-    const row = h('div', { class: 'row sess conn' + (here ? ' sel' : '') + (off ? ' off' : ''), role: 'option', 'data-sid': 'auto:' + a.id, 'aria-selected': String(here), title: `${a.project.name} · ${whenSaid(a.about?.when)}` },
+    const under = talks([a.state.setup, a.state.review]), own = under.some(r => r.dataset.sid === sel)
+    const row = h('div', { class: 'row sess conn' + (here && !own ? ' sel' : '') + (off ? ' off' : ''), role: 'option', 'data-sid': 'auto:' + a.id, 'aria-selected': String(here && !own), title: `${a.project.name} · ${whenSaid(a.about?.when)}` },
       iconOf(a), h('span', { class: 'name' }, a.project.name),
       h('span', { class: 'meta' }, s.ring ? h('span', { class: 'st working', title: s.text }, h('i', { class: 'spinner' })) : s.text ? h('span', { class: 'st ' + (s.cls ?? 'dead') }, s.text) : null))
     row.addEventListener('click', () => open(now()))
     row.addEventListener('contextmenu', e => { e.preventDefault(); void popup(autoMenu(now()), e.clientX, e.clientY) })
-    kids.append(row)
+    kids.append(row, ...under)
   }
   return [head, kids]
 }
@@ -227,6 +231,7 @@ export class AutoPage extends OwnPage {
   label(): string { return automation(this.id)?.project.name ?? (this.name || tr('Automation')) }
   dispose(): void { pages.delete(this); super.dispose() }
   protected read(now: boolean): void { if (now) look(automation(this.id)); else if (!this.id.includes('/')) lookAgain() }
+  protected readonly what = 'automation'
   protected words(): string { return automation(this.id)?.instructions.trim() ?? '' }
   protected rewrite(t: string): void { const a = automation(this.id); if (a) void this.instruct(a, t) }
   /** A script does what it did, whatever its instructions say now. */

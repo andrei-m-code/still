@@ -3,15 +3,16 @@
 // desktop/connectors.go), so the agent that asks for either never has the secret. Each connector is a project that the
 // lists of workspaces leave out (`Project.connector`), and its conversation is a session as any other.
 
-import { agentName, basename, invalidate, isAgent, isIdle, isLive, cv, lastRun, proj, rt, save, sess, uid, ws, type Agent, type Project } from './store'
-import { activate, dropProject, envInfo, forget, lacking, newSession, onAsked, openView, raise, stop, wake } from './actions'
+import { agentName, basename, invalidate, isAgent, isIdle, isLive, cv, lastRun, proj, rt, runningTasks, save, sess, uid, ws, type Agent, type Project, type Session } from './store'
+import { activate, cutsOff, dropProject, envInfo, forget, lacking, newSession, onAsked, openView, raise, resume, setConnectorRules, start, stop, wake } from './actions'
 import { boot, rpc, send, windows } from './bridge'
-import { type About, FOLLOW, OPENING, REVIEW, caller, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
+import { type About, FOLLOW, OPENING, REVIEW, USING, caller, fits, folderFor, free, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
 import { tell } from './does'
 import { CAN, READS, STILL, asItself } from './itself'
 import { currentView, newGroup } from './layout'
 import { alert, h, ibtn, icon, kindIcon, menuAt, type MenuItem, prompt, toast } from './ui'
 import { nameRow } from './ownpage'
+import { writer } from './write'
 import { type Constant, tr } from './words'
 
 interface There { id: string; path: string; about: string | null; has: Record<string, string[]>; runs: boolean }
@@ -24,12 +25,19 @@ export const connectors = (): Connector[] => projects().map(project => {
   const id = project.connector!.id, x = there.find(t => t.id === id), about = readAbout(x?.about)
   return { id, project, about, has: x?.has ?? {}, runs: !!x?.runs, icon: project.connector!.icon ?? about?.icon ?? '' }
 })
+/** One by its folder's name, or by one it had before: what was written down with that goes on working. */
+export const connectorBy = (word: string): Connector | undefined => { const all = connectors(); return all.find(c => c.id === word) ?? all.find(c => c.project.connector!.was?.includes(word)) }
+/** What its page and its row are known by, whatever its folder is called later. */
+export const keyOf = (c: Connector): string => 'connector:' + (c.project.connector!.was?.[0] ?? c.id)
 
 /** Reads the connectors' folders again, and takes over what they are called. */
 export async function readConnectors(): Promise<void> {
   if (boot.web || !projects().length) return
   asked = Date.now()
+  if (moving) return
   const now = await rpc<There[]>('connector.list').catch(() => null)
+  if (moving) return
+  if (now) void follow()
   if (!now || JSON.stringify(now) === JSON.stringify(there)) return
   there = now
   for (const c of connectors()) if (c.about && !c.project.connector!.name) called(c, c.about.name)
@@ -50,6 +58,50 @@ export function callConnector(c: Connector, name: string): void {
   c.project.connector!.name = name
   called(c, name)
   changed()
+  void follow()
+}
+
+// Its folder goes by the name its person gives it, and so does its program, once nothing is cut off by that.
+const running = new Map<string, number>(), stuck = new Set<string>()
+let moving: Promise<void> | undefined
+/** Set by autos.ts: moves a connector, and keeps the yes of the automations that use it. */
+let around: (id: string, move: () => Promise<void>) => Promise<void> = (_, move) => move()
+export const setAround = (f: typeof around): void => { around = f }
+const taken = (): string[] => [...there.map(x => x.id), ...projects().flatMap(p => [p.connector!.id, ...p.connector!.was ?? []]), STILL, 'auth', 'accounts']
+
+async function follow(): Promise<void> {
+  for (const c of connectors()) {
+    const word = folderFor(c.project.connector!.name ?? '')
+    if (moving || !word || fits(c.id, word) || stuck.has(c.id + ' ' + word) || !there.some(x => x.id === c.id)) continue
+    moving = move(c, word).catch(e => { stuck.add(c.id + ' ' + word); toast(String((e as Error)?.message ?? e), true) })
+    await moving
+    moving = undefined
+  }
+}
+async function move(c: Connector, word: string): Promise<void> {
+  const own = c.project.connector!, all = c.project.sessions.map(sess).filter((s): s is Session => !!s), live = all.filter(s => isLive(s.id))
+  const busy = () => !!running.get(c.id) || [...wanted.values()].some(w => w.connector === c.id)
+  if (busy()) return
+  for (const s of live) if (runningTasks(s).length || (rt(s.id).attn && !rt(s.id).attn!.acked) || await cutsOff(s)) return
+  const to = own.was?.includes(word) ? word : free(word, taken()) // one it had before is its own
+  if (to === c.id) return
+  await gone(live.map(s => s.id))
+  try {
+    if (!busy()) await around(c.id, async () => {
+      const r = c.project.roots[0], old = r.path, { path } = await rpc<{ path: string }>('connector.rename', { id: c.id, to })
+      const x = there.find(x => x.id === c.id)
+      if (x) Object.assign(x, { id: to, path })
+      own.was = [...new Set([...own.was ?? [], c.id])]
+      own.id = to
+      Object.assign(r, { path, name: basename(path) })
+      for (const s of all) if (s.cwd === old || s.cwd.startsWith(old + '/')) s.cwd = path + s.cwd.slice(old.length)
+      save(true)
+      await renote({ ...c, id: to })
+    })
+  } finally {
+    for (const s of live) if (sess(s.id)) void (s.kind === 'shell' ? start(s.id) : resume(s.id, true))
+    changed()
+  }
 }
 export function giveIcon(c: Connector, icon: string): void { c.project.connector!.icon = icon || undefined; changed() }
 const changed = (): void => { save(); invalidate('sidebar', 'toolbar', 'headers') }
@@ -77,10 +129,11 @@ const KINDS: [string, Constant, Constant][] = [
 
 export function newConnector(words = ''): void {
   if (boot.web) return
-  const head = nameRow('plug', tr('Telegram')), text = h('textarea', { rows: 3, spellcheck: 'true', placeholder: tr('Send me messages, and read what I write back'), 'aria-label': tr('What should it do?') })
+  const head = nameRow('plug', 'Gmail'), text = h('textarea', { class: 'own-words', rows: 7, spellcheck: 'true', placeholder: tr('Read my new mail, and move messages between folders'), 'aria-label': tr('What should it do?') })
   text.value = words
   const agents: Agent[] = ['claude', 'codex', 'agy']
   let agent: Agent = ws.settings.connectorAgent ?? 'claude', kind = ''
+  const ai = writer(text, 'connector', () => [head.name.value, kind && tr(kind as Constant)].filter(Boolean).join(', '))
   const kinds = h('div', { class: 'au-chips own-kinds' }), begun = () => !text.value.trim() || KINDS.some(k => tr(k[2]) === text.value)
   const by = h('button', { type: 'button', class: 'conn-by', title: tr('The agent that builds it'), onclick: () => void menuAt(by, agents.map(a => ({
     label: agentName(a), mark: kindIcon(a), checked: a === agent, note: lacking(a) ? tr('Not installed') : undefined, run: () => { ws.settings.connectorAgent = agent = a; save(); draw() } }))) })
@@ -95,10 +148,11 @@ export function newConnector(words = ''): void {
       draw()
       ;(head.name.value.trim() ? text : head.name).focus()
     } }, h('span', { class: 'conn-icon' }, face), h('span', null, tr(name)))))
+    ai.redraw()
     go.disabled = !head.name.value.trim() && begun() // a kind alone doesn't say which service
   }
   const step = (glyph: string, title: string, more: string) => h('li', null, icon(glyph), h('span', null, h('b', null, title), more))
-  const { sheet, close } = dialog(tr('New Connector'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), text, kinds,
+  const { sheet, close } = dialog(tr('New Connector'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), kinds, text, ai,
     h('ol', { class: 'own-steps' },
       step('chat', tr('An agent finds the way in'), tr('and leads you through it, one step at a time.')),
       step('key', tr('You paste a password or token'), tr('into Still’s own window, not into the conversation.')),
@@ -113,7 +167,7 @@ export function newConnector(words = ''): void {
   })
   text.addEventListener('input', draw)
   head.name.addEventListener('input', draw)
-  text.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sheet.requestSubmit() } })
+  text.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sheet.requestSubmit() } })
   void envInfo().then(() => { // the first that is there, unless one was chosen
     if (!ws.settings.connectorAgent && lacking(agent)) agent = agents.find(a => !lacking(a)) ?? agent
     draw()
@@ -128,8 +182,8 @@ const renote = (c: Connector): Promise<{ path: string }> => writeNote(c.id, c.pr
 
 /** Makes the folder and starts the conversation in it. */
 export async function begin(w: { words: string; name?: string; icon?: string }, agent: Agent): Promise<string | undefined> {
-  const has = await rpc<There[]>('connector.list')
-  const id = wordFor(w.name || w.words, [...has.map(x => x.id), ...projects().map(p => p.connector!.id), STILL, 'auth', 'accounts'])
+  there = await rpc<There[]>('connector.list')
+  const id = free(folderFor(w.name ?? '') || wordFor(w.words, []), taken())
   const { path } = await writeNote(id, w.name ?? '', w.words)
   const g = newGroup(), name = w.name || id.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')
   const p: Project = { id: uid(), name, canvas: uid(), sessions: [], open: true, connector: { id, name: w.name || undefined, icon: w.icon || undefined, words: w.words || undefined }, roots: [{ id: uid(), path, name: basename(path), git: null }] }
@@ -141,12 +195,27 @@ export async function begin(w: { words: string; name?: string; icon?: string }, 
 }
 
 /** Its page, in the canvas of its own. */
-export function openPage(c: Connector): void {
+export function openPage(c: Connector, ask = false): void {
+  if (ask) { asking.key = keyOf(c); setTimeout(() => { asking.key = '' }, 1000) }
   activate(c.project.canvas)
-  openView({ t: 'f', root: c.project.roots[0].id, path: 'connector.json', name: c.project.name, auto: 'connector:' + c.id })
+  openView({ t: 'f', root: c.project.roots[0].id, path: 'connector.json', name: c.project.name, auto: keyOf(c) })
+  if (ask) invalidate('sidebar') // its page draws itself with that, also one that was open
 }
-/** The conversation that built it, but for the one that looks it over. */
-export const builtIn = (c: Connector): string | undefined => c.project.sessions.filter(sid => sid !== c.project.connector!.review && sess(sid)).at(-1)
+/** The page whose box is to have the keyboard, once it is there. */
+export const asking = { key: '' }
+/** A chat with it, in a conversation of its own: an agent uses it for its person. */
+export async function askConnector(c: Connector, words: string): Promise<string | undefined> {
+  return newSession(ws.settings.connectorAgent ?? 'claude', { rootId: c.project.roots[0].id, name: words.replace(/\s+/g, ' ').slice(0, 48).trim(), uses: true, first: USING(c.id, caller(boot.worker), words) })
+}
+setConnectorRules((s, tool): Record<string, string[]> => {
+  const deny = ['Read(./secrets.env)', 'Read(./accounts/**)'], c = connectors().find(c => c.project.id === s.project)
+  if (!s.uses || !c) return { allow: [`Bash(${tool} secret:*)`], deny } // that only opens a window
+  // It looks things up unasked, and asks for the rest whatever its person allows elsewhere.
+  const words = (looks: boolean) => Object.keys(c.about?.can ?? {}).filter(w => c.about!.reads.includes(w) === looks).map(w => `Bash(${tool} use ${c.id} ${w}:*)`)
+  return { allow: words(true), ask: words(false), deny: [...deny, 'Edit(./**)'] }
+})
+/** The conversation that built it: not the one that looks it over, nor one that uses it. */
+export const builtIn = (c: Connector): string | undefined => c.project.sessions.filter(sid => sid !== c.project.connector!.review && sess(sid) && !sess(sid)!.uses).at(-1)
 /** While it is being built what matters is the conversation, and later its page. */
 export function openConnector(c: Connector): void { if (standsAs(c) === 'building' && builtIn(c)) void talkTo(c); else openPage(c) }
 
@@ -190,7 +259,7 @@ export async function wantFor(c: Connector, words: string): Promise<void> {
 }
 /** Its name, written over in the list. */
 async function nameConnector(c: Connector): Promise<void> {
-  if (renames.begin) { renames.begin('connector:' + c.id); return }
+  if (renames.begin) { renames.begin(keyOf(c)); return }
   const r = await prompt(tr('Rename'), '', [{ value: c.project.name }], tr('Rename'))
   if (r) callConnector(c, r[0])
 }
@@ -199,7 +268,8 @@ export function connectorMenu(c: Connector): MenuItem[] {
   const needs = c.about?.needs.map(n => n.secret) ?? [], names = needs.length ? needs : c.has[ME] ?? []
   return [
     { label: tr('Open'), run: () => openPage(c) },
-    { label: tr('Conversation'), icon: 'chat', run: () => void talkTo(c) },
+    ...(standsAs(c) === 'ready' ? [{ label: tr('New Chat'), icon: 'chat', run: () => openPage(c, true) }] : []),
+    { label: c.about ? tr('Change Connector') : tr('Go On'), icon: 'gear', run: () => void talkTo(c) },
     { label: tr('Rename…'), icon: 'pencil', run: () => void nameConnector(c) },
     ...(c.about ? [{ label: tr('Review'), icon: 'check', run: () => void reviewConnector(c) }] : []),
     { sep: true },
@@ -287,9 +357,11 @@ async function useIn(may: May, run: string, ask: string, id: string, args: strin
     try { answer(run, ask, 0, await asItself(word, args.slice(1)) + '\n') } catch (e) { answer(run, ask, 1, '', String((e as { said?: string }).said ?? (e as Error)?.message ?? e) + '\n') }
     return
   }
+  await moving
   await readConnectors()
-  const c = connectors().find(x => x.id === id)
+  const c = connectorBy(id)
   if (!c) return answer(run, ask, 1, '', `There is no connector ${id} yet.\n`)
+  id = c.id
   const account = args.length > 1 && args[0] in c.has ? args.shift()! : ME, word = args[0] ?? ''
   const ok = may(id, account, word)
   if (!ok) return answer(run, ask, 1, '', notAgreed(`${id}${account === ME ? '' : ' ' + account} ${word}`))
@@ -297,16 +369,24 @@ async function useIn(may: May, run: string, ask: string, id: string, args: strin
   // Not left to the agent: told not to send in a test, one sent all the same.
   if (ok !== true && !c.about.reads.includes(word)) return ok === 'test' ? answer(run, ask, 0, onlyTest(id, word)) : answer(run, ask, 1, '', onlyReads(id, word))
   try {
-    const r = await rpc<{ code: number; out: string; err: string }>('connector.use', { id, account, args })
+    const r = await call(id, account, args)
     answer(run, ask, r.code, r.out, r.err)
   } catch (e) { answer(run, ask, 126, '', String((e as { said?: string }).said ?? e) + '\n') }
 }
 
+type Said = { code: number; out: string; err: string }
+/** Runs its program. Its folder stays where it is meanwhile. */
+async function call(id: string, account: string, args: string[]): Promise<Said> {
+  running.set(id, (running.get(id) ?? 0) + 1)
+  try { return await rpc<Said>('connector.use', { id, account, args }) } finally { running.set(id, running.get(id)! - 1) }
+}
 async function use(c: Connector, run: string, ask: string, id: string, args: string[]): Promise<void> {
-  if (id !== c.id) return answer(run, ask, 1, '', `This conversation is for the connector ${c.id} alone.\n`)
+  await moving
+  if (connectorBy(id)?.project !== c.project) return answer(run, ask, 1, '', `This conversation is for the connector ${c.id} alone.\n`)
+  id = c.project.connector!.id
   const account = args.length > 1 && args[0] !== ME && args[0] in c.has ? args.shift()! : ME
   try {
-    const r = await rpc<{ code: number; out: string; err: string }>('connector.use', { id, account, args })
+    const r = await call(id, account, args)
     answer(run, ask, r.code, r.out, r.err)
     await readConnectors()
     const now = connectors().find(x => x.id === id)

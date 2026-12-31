@@ -118,6 +118,10 @@ export interface Leave { rules?: Record<string, string[]>; dirs: string[]; profi
 let leaveOf: (s: Session) => Leave | undefined = () => undefined
 export const setLeave = (f: typeof leaveOf): void => { leaveOf = f }
 
+/** What an agent in a connector's folder may do unasked (connectors.ts). */
+let connectorRules: (s: Session, tool: string) => Record<string, string[]> = () => ({})
+export const setConnectorRules = (f: typeof connectorRules): void => { connectorRules = f }
+
 function claudeSettings(s: Session, userTheme: string | null | undefined, own: StatusLine | null, worker = boot.worker): string[] {
   const cfg: Record<string, unknown> = {}
   if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme, s)
@@ -125,7 +129,7 @@ function claudeSettings(s: Session, userTheme: string | null | undefined, own: S
   // Folders never go by --add-dir: that asks at each start whether they are trusted, and loads their skills and commands.
   const leave = leaveOf(s), rules = leave?.rules ?? (leave?.dirs.length ? { additionalDirectories: leave.dirs } : undefined)
   if (rules) cfg.permissions = rules
-  else if (proj(s.project)?.connector && asksStill(s)) cfg.permissions = { allow: [`Bash(${caller(worker)} secret:*)`], deny: ['Read(./secrets.env)', 'Read(./accounts/**)'] } // that only opens a window
+  else if (proj(s.project)?.connector && asksStill(s)) cfg.permissions = connectorRules(s, caller(worker))
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
   // Not on a server: the account there is the server's, and its limits aren't this sidebar's to show.
   if (usageOn('claude') && !s.host) {
@@ -831,7 +835,7 @@ function defaultName(kind: Kind, p: Project): string {
   return `${base} ${n}`
 }
 
-export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean; /** Nothing on the screen changes: it was asked for from another computer. */ behind?: boolean; /** What its agent is told as it starts. */ first?: string }
+export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean; /** Nothing on the screen changes: it was asked for from another computer. */ behind?: boolean; /** What its agent is told as it starts. */ first?: string; /** It is a chat with a connector. */ uses?: boolean }
 
 /** Set by the sidebar: shows an inline name field for a session. False means it was cancelled. */
 let askName: ((sid: string) => Promise<boolean>) | null = null
@@ -854,7 +858,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   }
   const s: Session = {
     id: uid(), project: project.id, root: root.id, kind, name: o.name || defaultName(kind, project), cwd: o.cwd ?? root.path,
-    created: Date.now(), runs: [], command: o.command, claudeId: kind === 'claude' ? uuid() : undefined, named: !!o.name,
+    created: Date.now(), runs: [], command: o.command, claudeId: kind === 'claude' ? uuid() : undefined, named: !!o.name, uses: o.uses,
   }
   if (root.host) {
     s.host = root.host
@@ -1227,7 +1231,7 @@ function countDown(sid: string): void {
 }
 
 /** Whether stopping a live session would cut something off: a turn, a program, words not sent yet, or a teammate. */
-async function cutsOff(s: Session): Promise<boolean> {
+export async function cutsOff(s: Session): Promise<boolean> {
   const r = rt(s.id), child = lastRun(s)?.child
   if (r.state !== 'live' || r.draft || !mine(s)) return true
   if (isAgent(s.kind)) return !isIdle(s.id)
