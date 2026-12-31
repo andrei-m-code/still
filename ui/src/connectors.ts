@@ -129,7 +129,7 @@ const renote = (c: Connector): Promise<{ path: string }> => writeNote(c.id, c.pr
 /** Makes the folder and starts the conversation in it. */
 export async function begin(w: { words: string; name?: string; icon?: string }, agent: Agent): Promise<string | undefined> {
   const has = await rpc<There[]>('connector.list')
-  const id = wordFor(w.name || w.words, [...has.map(x => x.id), ...projects().map(p => p.connector!.id), STILL])
+  const id = wordFor(w.name || w.words, [...has.map(x => x.id), ...projects().map(p => p.connector!.id), STILL, 'auth', 'accounts'])
   const { path } = await writeNote(id, w.name ?? '', w.words)
   const g = newGroup(), name = w.name || id.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')
   const p: Project = { id: uid(), name, canvas: uid(), sessions: [], open: true, connector: { id, name: w.name || undefined, icon: w.icon || undefined, words: w.words || undefined }, roots: [{ id: uid(), path, name: basename(path), git: null }] }

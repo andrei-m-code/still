@@ -120,7 +120,8 @@ ${name ? `They call it ${JSON.stringify(name)}: use that as its name.\n` : ''}${
 ## Secrets
 
 Never ask for a password, token or key in the conversation, never write one into a file, and never look for one: you
-don't need to know it. When one is needed, run
+don't need to know it. Still keeps them in this folder, in \`secrets.env\` (and in \`accounts/\` where there are several
+accounts), and gives them to the program. Never open, print or change those files, and leave them out when you search the folder. When one is needed, run
 
     ${tool} secret TELEGRAM_BOT_TOKEN --why "In Telegram, open @BotFather, send /newbot and copy the token it answers with."
 

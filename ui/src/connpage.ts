@@ -58,10 +58,10 @@ class ConnectorPage extends OwnPage {
         h('button', { class: 'au-link', onclick: () => replace(this.now() ?? c, [name], a) }, there ? tr('Replace…') : tr('Enter…')))
     }))
     if (!rows.length) return null
-    const kept = accounts.find(a => c.has[a]?.length), file = kept && c.project.roots[0].path.replace(/([\\/])connectors([\\/][^\\/]+)[\\/]?$/, `$1accounts$2$1${kept}$1secrets.env`)
+    const kept = accounts.find(a => c.has[a]?.length), file = kept && `${c.project.roots[0].path}/${kept === ME ? '' : `accounts/${kept}/`}secrets.env`
     return h('section', null, h('h4', null, tr('Passwords and tokens'), h('span', { class: 'grow' }), file ? h('button', { class: 'au-link', onclick: () => void rpc('reveal', { path: file }) }, tr('Reveal in {fileManager}')) : null),
       h('ul', { class: 'au-list own-can' }, ...rows),
-      h('p', { class: 'foot' }, tr('Still keeps them on this {computer}, apart from the connector’s own folder, so that no agent working there comes across them. It hands them to the connector whenever it runs.')))
+      h('p', { class: 'foot' }, tr('Still keeps them in secrets.env in the connector’s folder, for your account alone, and hands them to the connector whenever it runs. Agents that work on it are told not to read that file.')))
   }
 
   private users(c: Connector): HTMLElement {

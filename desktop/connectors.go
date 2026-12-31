@@ -33,6 +33,8 @@ var (
 	secretName     = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 	keepingSecrets sync.Mutex
 	errBad         = errors.New("Bad request")
+	// What in a connector's folder is its accounts': none of it says what the connector does.
+	connectorOwn = []string{"secrets.env", "secrets.new", "auth", "accounts"}
 )
 
 type connectorArgs struct {
@@ -57,6 +59,7 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 	if !plainName.MatchString(a.ID) || !plainName.MatchString(a.Account) {
 		return nil, true, errBad
 	}
+	h.moveIn(a.ID)
 	var v any = true
 	var err error
 	switch m {
@@ -80,6 +83,50 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 
 func (h *host) connectorDir(parts ...string) string {
 	return filepath.Join(append([]string{h.data, "automations"}, parts...)...)
+}
+
+// connectorHome is where an account's secrets lie, and what its program remembers for it.
+func (h *host) connectorHome(id, account string) string {
+	if account == "me" {
+		return h.connectorDir("connectors", id)
+	}
+	return h.connectorDir("connectors", id, "accounts", account)
+}
+
+// moveIn brings the secrets into the connector's folder: before January 2027 they lay in automations/accounts/<id>/<account>.
+// Nothing is written over.
+func (h *host) moveIn(id string) {
+	was := h.connectorDir("accounts", id)
+	all, err := os.ReadDir(was)
+	if err != nil {
+		return
+	}
+	if _, err := os.Stat(h.connectorDir("connectors", id)); err != nil {
+		return
+	}
+	keepingSecrets.Lock()
+	defer keepingSecrets.Unlock()
+	for _, e := range all {
+		if !plainName.MatchString(e.Name()) {
+			continue
+		}
+		from, to := filepath.Join(was, e.Name()), h.connectorHome(id, e.Name())
+		if os.MkdirAll(to, 0o700) != nil {
+			continue
+		}
+		for _, n := range []string{"secrets.env", "auth"} {
+			next := filepath.Join(to, n)
+			if st, err := os.Stat(next); err == nil && st.IsDir() {
+				os.Remove(next) // an empty one is in the way
+			}
+			if _, err := os.Lstat(next); errors.Is(err, os.ErrNotExist) {
+				os.Rename(filepath.Join(from, n), next)
+			}
+		}
+		os.Remove(from) // only where it is empty, as those below
+	}
+	os.Remove(was)
+	os.Remove(h.connectorDir("accounts"))
 }
 
 // connectorProgram is a connector's program, if it is there and can be run.
@@ -107,17 +154,19 @@ func (h *host) connectors() []map[string]any {
 		if !plainName.MatchString(id) {
 			continue
 		}
-		dir, has := h.connectorDir("connectors", id), map[string][]string{}
-		accounts, _ := os.ReadDir(h.connectorDir("accounts", id))
+		h.moveIn(id)
+		dir, has, accounts := h.connectorDir("connectors", id), map[string][]string{}, []string{"me"}
+		others, _ := os.ReadDir(filepath.Join(dir, "accounts"))
+		for _, a := range others {
+			if plainName.MatchString(a.Name()) {
+				accounts = append(accounts, a.Name())
+			}
+		}
 		for _, a := range accounts {
-			if !plainName.MatchString(a.Name()) {
-				continue
+			has[a] = []string{}
+			for _, s := range h.secrets(id, a) {
+				has[a] = append(has[a], s.name)
 			}
-			names := []string{}
-			for _, s := range h.secrets(id, a.Name()) {
-				names = append(names, s.name)
-			}
-			has[a.Name()] = names
 		}
 		var about any
 		if raw, err := os.ReadFile(filepath.Join(dir, "connector.json")); err == nil && len(raw) <= 256<<10 {
@@ -129,7 +178,7 @@ func (h *host) connectors() []map[string]any {
 }
 
 func (h *host) secrets(id, account string) []secret {
-	raw, _ := os.ReadFile(filepath.Join(h.connectorDir("accounts", id, account), "secrets.env"))
+	raw, _ := os.ReadFile(filepath.Join(h.connectorHome(id, account), "secrets.env"))
 	out := []secret{}
 	for _, l := range strings.Split(string(raw), "\n") {
 		if k, v, ok := strings.Cut(l, "="); ok {
@@ -147,7 +196,7 @@ func (h *host) keepSecrets(id, account string, set map[string]string) error {
 	}
 	keepingSecrets.Lock()
 	defer keepingSecrets.Unlock()
-	dir := h.connectorDir("accounts", id, account)
+	dir := h.connectorHome(id, account)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -182,7 +231,7 @@ func (c *capped) Write(p []byte) (int, error) {
 }
 
 func (h *host) useConnector(id, account string, args []string) (any, error) {
-	exe, auth := h.connectorProgram(id), filepath.Join(h.connectorDir("accounts", id, account), "auth")
+	exe, auth := h.connectorProgram(id), filepath.Join(h.connectorHome(id, account), "auth")
 	if exe == "" {
 		return nil, fmt.Errorf("There is no program %s to run in the connector’s folder.", id)
 	}

@@ -118,7 +118,7 @@ func (h *host) autoPrint(id string, use []string) (string, error) {
 		if !plainName.MatchString(c) {
 			return "", errBad
 		}
-		if err := addFiles(sum, h.connectorDir("connectors", c), "connector "+c, "CONNECTOR.md"); err != nil {
+		if err := addFiles(sum, h.connectorDir("connectors", c), "connector "+c, append([]string{"CONNECTOR.md"}, connectorOwn...)...); err != nil {
 			return "", err
 		}
 	}

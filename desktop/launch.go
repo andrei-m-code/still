@@ -351,7 +351,7 @@ func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 			cfg["hooks"] = claudeHooks(worker)
 		}
 		if asksStill(ws, s) {
-			cfg["permissions"] = map[string]any{"allow": []any{"Bash(" + callerOf(worker) + " secret:*)"}}
+			cfg["permissions"] = map[string]any{"allow": []any{"Bash(" + callerOf(worker) + " secret:*)"}, "deny": []any{"Read(./secrets.env)", "Read(./accounts/**)"}}
 		}
 		if usageShown(set, "claude") { // its status line carries the account's limits; the person's own runs under it
 			line := map[string]any{"type": "command", "command": shq(worker) + " statusline"}

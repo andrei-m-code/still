@@ -125,7 +125,7 @@ function claudeSettings(s: Session, userTheme: string | null | undefined, own: S
   // Folders never go by --add-dir: that asks at each start whether they are trusted, and loads their skills and commands.
   const leave = leaveOf(s), rules = leave?.rules ?? (leave?.dirs.length ? { additionalDirectories: leave.dirs } : undefined)
   if (rules) cfg.permissions = rules
-  else if (proj(s.project)?.connector && asksStill(s)) cfg.permissions = { allow: [`Bash(${caller(worker)} secret:*)`] } // it only opens a window
+  else if (proj(s.project)?.connector && asksStill(s)) cfg.permissions = { allow: [`Bash(${caller(worker)} secret:*)`], deny: ['Read(./secrets.env)', 'Read(./accounts/**)'] } // that only opens a window
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
   // Not on a server: the account there is the server's, and its limits aren't this sidebar's to show.
   if (usageOn('claude') && !s.host) {

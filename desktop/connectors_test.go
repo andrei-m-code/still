@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,7 +65,7 @@ func TestConnector(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	file := filepath.Join(h.connectorDir("accounts", "mail", "me"), "secrets.env")
+	file := filepath.Join(h.connectorDir("connectors", "mail"), "secrets.env")
 	if raw, _ := os.ReadFile(file); string(raw) != "KEY=abc=def==\nTOKEN=se cret-$HOME\n" {
 		t.Fatalf("kept %q", raw)
 	}
@@ -188,5 +189,54 @@ func TestAskingFromASession(t *testing.T) {
 	}
 	if b := answered("x", 7, "ab", "c"); string(b[:2]) != "x\n" || binary.LittleEndian.Uint32(b[2:]) != 7 || string(b[10:]) != "abc" {
 		t.Errorf("%q", b)
+	}
+}
+
+// What lay beside the connectors moves into them, once and over nothing, and is no part of what an automation agreed to.
+func TestSecretsMoveIn(t *testing.T) {
+	h := &host{data: t.TempDir(), env: runs.NewEnv()}
+	for _, id := range []string{"mail", "chat"} {
+		if _, err := said(t, h, "connector.make", map[string]any{"id": id, "note": "# Note"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	print := func() string {
+		s, err := h.autoPrint("x", []string{"mail", "chat"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	put := func(text string, at ...string) {
+		t.Helper()
+		p := h.connectorDir(at...)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := print()
+	put("KEY=old\n", "accounts", "mail", "me", "secrets.env")
+	put("7", "accounts", "mail", "me", "auth", "chat-id")
+	put("KEY=work\n", "accounts", "mail", "work", "secrets.env")
+	put("KEY=old\n", "accounts", "chat", "me", "secrets.env")
+	put("KEY=new\n", "connectors", "chat", "secrets.env")
+	os.MkdirAll(h.connectorDir("connectors", "mail", "auth"), 0o700)
+	list, _ := said(t, h, "connector.list", nil)
+	if got, _ := json.Marshal(list.([]map[string]any)[1]["has"]); string(got) != `{"me":["KEY"],"work":["KEY"]}` {
+		t.Errorf("has %s", got)
+	}
+	for want, at := range map[string][]string{"KEY=old\n": {"mail", "secrets.env"}, "7": {"mail", "auth", "chat-id"}, "KEY=work\n": {"mail", "accounts", "work", "secrets.env"}, "KEY=new\n": {"chat", "secrets.env"}} {
+		if raw, _ := os.ReadFile(h.connectorDir(append([]string{"connectors"}, at...)...)); string(raw) != want {
+			t.Errorf("%v has %q", at, raw)
+		}
+	}
+	if _, err := os.Stat(h.connectorDir("accounts", "mail")); err == nil {
+		t.Error("the old folder is still there")
+	}
+	if raw, _ := os.ReadFile(h.connectorDir("accounts", "chat", "me", "secrets.env")); string(raw) != "KEY=old\n" {
+		t.Error("what couldn't move is gone")
+	}
+	if print() != before {
+		t.Error("a secret counts as a change to the connector")
 	}
 }

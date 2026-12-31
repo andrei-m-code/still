@@ -98,12 +98,13 @@ export const mayUse = (use: string[], id: string, account: string, word: string)
 const rooted = (path: string): string => '//' + path.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase()).replace(/^\/+/, '').replace(/\/+$/, '')
 
 /** Claude's permission rules for a run. What is on no list it asks for. */
-export function claudeRules(a: Auto, dirs: Dir[], tool: string): { allow: string[]; deny: string[]; additionalDirectories: string[] } {
+/** `never` holds what no run may read, whatever it works with. */
+export function claudeRules(a: Auto, dirs: Dir[], tool: string, never: string[] = []): { allow: string[]; deny: string[]; additionalDirectories: string[] } {
   return {
     additionalDirectories: dirs.map(d => d.path),
     allow: ['Edit(state/**)', 'Edit(out/**)', 'Edit(runs/**)', ...dirs.flatMap(d => [`Read(${rooted(d.path)}/**)`, ...(d.change ? [`Edit(${rooted(d.path)}/**)`] : [])]),
       ...a.may.run.map(c => `Bash(${c})`), ...a.may.use.map(u => { const p = u.split('.'); return `Bash(${tool} use ${p.join(' ')}:*)` }), ...a.may.web.map(w => `WebFetch(domain:${w})`)],
-    deny: dirs.filter(d => !d.change).map(d => `Edit(${rooted(d.path)}/**)`),
+    deny: [...dirs.filter(d => !d.change).map(d => `Edit(${rooted(d.path)}/**)`), ...never.flatMap(p => [`Read(${rooted(p)}/**)`, `Edit(${rooted(p)}/**)`])],
   }
 }
 

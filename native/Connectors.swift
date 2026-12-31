@@ -1,11 +1,12 @@
 import Foundation
 
-/// The connectors on this Mac (ui/src/connectors.ts): the folder of each, where an agent builds it, and beside those, out
-/// of that agent's way, what is secret of its accounts. Still runs a connector's program itself and gives it the
-/// secrets, so no agent has them. desktop/connectors.go does the same: a change to one goes into both.
+/// The connectors on this Mac (ui/src/connectors.ts): the folder of each, where an agent builds it, with all that is its
+/// own in there, its secrets too. Still runs a connector's program itself and gives it the secrets, so no agent needs
+/// them. desktop/connectors.go does the same: a change to one goes into both.
 ///
-///     automations/connectors/<id>/          connector.json, CONNECTOR.md, the program (named <id>)
-///     automations/accounts/<id>/<account>/  secrets.env, auth/
+///     automations/connectors/<id>/                     connector.json, CONNECTOR.md, the program (named <id>)
+///     automations/connectors/<id>/                     secrets.env, auth/ of the account "me"
+///     automations/connectors/<id>/accounts/<account>/  secrets.env, auth/ of any other
 enum Connectors {
   static let limit: TimeInterval = 90 // less than who asked waits for (ASK_WAIT in worker.c)
   private static let most = 2 << 20
@@ -18,6 +19,29 @@ enum Connectors {
   private static func folder(_ parts: String...) -> URL { parts.reduce(Paths.support.appendingPathComponent("automations")) { $0.appendingPathComponent($1) } }
   private static func made(_ u: URL) throws { try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) }
   private static func checked(_ id: String, _ account: String = "me") throws { if !plain(id) || !plain(account) { throw Fail("Bad request") } }
+
+  /// Where an account's secrets lie, and what its program remembers for it.
+  private static func home(_ id: String, _ account: String) -> URL { account == "me" ? folder("connectors", id) : folder("connectors", id, "accounts", account) }
+  /// What in a connector's folder is its accounts': none of it says what the connector does.
+  static let own: Set<String> = ["secrets.env", "secrets.new", "auth", "accounts"]
+
+  /// Before January 2027 the secrets lay in `automations/accounts/<id>/<account>`: they move in. Nothing is written over.
+  private static func moveIn(_ id: String) {
+    let fm = FileManager.default, was = folder("accounts", id)
+    guard fm.fileExists(atPath: was.path), fm.fileExists(atPath: folder("connectors", id).path) else { return }
+    writing.lock(); defer { writing.unlock() }
+    for a in (try? fm.contentsOfDirectory(atPath: was.path)) ?? [] where plain(a) {
+      let from = was.appendingPathComponent(a), to = home(id, a)
+      guard (try? made(to)) != nil else { continue }
+      for n in ["secrets.env", "auth"] {
+        rmdir(to.appendingPathComponent(n).path) // an empty one is in the way
+        if !fm.fileExists(atPath: to.appendingPathComponent(n).path) { try? fm.moveItem(at: from.appendingPathComponent(n), to: to.appendingPathComponent(n)) }
+      }
+      rmdir(from.path)
+    }
+    rmdir(was.path)
+    rmdir(folder("accounts").path)
+  }
 
   /// Makes a connector's folder, with the note for the agent that builds it, or writes that note anew.
   static func make(_ id: String, note: String) throws -> [String: Any] {
@@ -33,16 +57,17 @@ enum Connectors {
   static func list() -> [[String: Any]] {
     let fm = FileManager.default
     return ((try? fm.contentsOfDirectory(atPath: folder("connectors").path)) ?? []).filter(plain).sorted().map { id in
+      moveIn(id)
       let dir = folder("connectors", id)
-      var has: [String: [String]] = [:]
-      for a in (try? fm.contentsOfDirectory(atPath: folder("accounts", id).path)) ?? [] where plain(a) { has[a] = secrets(id, a).map(\.0) }
+      var has = ["me": secrets(id, "me").map(\.0)]
+      for a in (try? fm.contentsOfDirectory(atPath: dir.appendingPathComponent("accounts").path)) ?? [] where plain(a) { has[a] = secrets(id, a).map(\.0) }
       let about = (try? Data(contentsOf: dir.appendingPathComponent("connector.json"))).flatMap { $0.count <= 256 << 10 ? String(decoding: $0, as: UTF8.self) : nil }
       return ["id": id, "path": dir.path, "about": about ?? NSNull() as Any, "has": has, "runs": fm.isExecutableFile(atPath: dir.appendingPathComponent(id).path)]
     }
   }
 
   private static func secrets(_ id: String, _ account: String) -> [(String, String)] {
-    guard let d = try? Data(contentsOf: folder("accounts", id, account, "secrets.env")) else { return [] }
+    guard let d = try? Data(contentsOf: home(id, account).appendingPathComponent("secrets.env")) else { return [] }
     return String(decoding: d, as: UTF8.self).split(separator: "\n").compactMap { l in
       l.firstIndex(of: "=").map { (String(l[..<$0]), String(l[$0...].dropFirst())) }
     }
@@ -52,8 +77,9 @@ enum Connectors {
   static func keep(_ id: String, _ account: String, _ set: [String: String]) throws -> Bool {
     try checked(id, account)
     for (k, v) in set where !variable(k) || v.isEmpty || v.contains(where: { $0.isNewline || $0 == "\0" }) { throw Fail("Bad request") }
+    moveIn(id)
     writing.lock(); defer { writing.unlock() }
-    let dir = folder("accounts", id, account), file = dir.appendingPathComponent("secrets.env"), next = dir.appendingPathComponent("secrets.new")
+    let dir = home(id, account), file = dir.appendingPathComponent("secrets.env"), next = dir.appendingPathComponent("secrets.new")
     try made(dir)
     let all = secrets(id, account).filter { set[$0.0] == nil } + set.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     try? FileManager.default.removeItem(at: next)
@@ -67,7 +93,8 @@ enum Connectors {
   /// taken out: that keeps one from an agent's record by accident, not from a program made to give it away.
   static func use(_ id: String, _ account: String, _ args: [String]) throws -> [String: Any] {
     try checked(id, account)
-    let dir = folder("connectors", id), exe = dir.appendingPathComponent(id).path, auth = folder("accounts", id, account, "auth")
+    moveIn(id)
+    let dir = folder("connectors", id), exe = dir.appendingPathComponent(id).path, auth = home(id, account).appendingPathComponent("auth")
     guard FileManager.default.isExecutableFile(atPath: exe) else { throw Fail("There is no program \(id) to run in the connector’s folder.") }
     try made(auth)
     let has = secrets(id, account)

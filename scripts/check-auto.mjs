@@ -57,7 +57,8 @@ for (const [id, account, word, want] of [['telegram', 'me', 'send', true], ['tel
 
 const dirs = [{ path: '/Users/a b/still', change: false, name: 'still' }, { path: 'C:\\Users\\a\\Invoices\\', change: true, name: 'Invoices' }]
 const rules = claudeRules(a, dirs, '/S/still-session')
-assert.deepEqual(rules.deny, ['Edit(///Users/a b/still/**)'.replace('///', '//')])
+assert.deepEqual(rules.deny, ['Edit(//Users/a b/still/**)'])
+assert.ok(claudeRules(a, dirs, '/S/still-session', ['/S/automations/connectors']).deny.includes('Read(//S/automations/connectors/**)'))
 for (const r of ['Read(//Users/a b/still/**)', 'Edit(//c/Users/a/Invoices/**)', 'Bash(/S/still-session use gmail private read:*)', 'WebFetch(domain:example.com)']) assert.ok(rules.allow.includes(r), r)
 assert.ok(!rules.allow.some(r => r.startsWith('Edit(//Users')))
 

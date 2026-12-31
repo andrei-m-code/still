@@ -241,10 +241,10 @@ setLeave(s => {
   if (!x?.a.about) return
   const { dirs } = dirsOf(x.a.about.with), ok = dirs.filter(d => !tooWide(d.path)).map(d => x.run?.by === 'test' ? { ...d, change: false } : d)
   if (!s.run) return { dirs: ok.map(d => d.path) }
-  const about = x.a.about
+  const about = x.a.about, never = [`${ownFolder()}/automations/connectors`] // where the passwords are
   return {
-    dirs: [], rules: claudeRules(about, ok, caller(boot.worker)),
-    profile: s.kind === 'codex' ? socket => codexProfile(about, ok, [`${ownFolder()}/automations/accounts`, `${ownFolder()}/automations/connectors`], socket) : undefined,
+    dirs: [], rules: claudeRules(about, ok, caller(boot.worker), never),
+    profile: s.kind === 'codex' ? socket => codexProfile(about, ok, never, socket) : undefined,
   }
 })
 const checks = new Map<string, string>() // a check's program, by its run at the worker: whose it is
