@@ -40,7 +40,7 @@ const settings: Record<string, Setting> = {
     updates: { label: () => tr('Update automatically'), is: 'of Still itself', ...onOff(() => st.updates !== false, v => { st.updates = v ? undefined : false }) },
     keep_awake: { label: () => tr('Keep {computer} awake'), is: 'holds off sleep', ...oneOf(['never', 'working', 'always'], () => st.awake ? st.awakeWhen ?? 'working' : 'never', v => setAwake(v !== 'never', v === 'never' ? undefined : v === 'always')), show: v => v === 'never' ? tr('Never') : v === 'always' ? tr('Always') : tr('While Working') },
     screen_stays_on: { label: () => tr('Screen Stays On'), is: 'while kept awake', ...onOff(() => !!st.awakeDisplay, v => { st.awakeDisplay = v || undefined }) },
-    ...(pc ? {} : { runs_with_lid_closed: { label: () => tr('Keep Running with the Lid Closed'), is: 'on power', ...onOff(() => !!st.awakeLid, v => { st.awakeLid = v || undefined }) },
+    ...(pc ? {} : { runs_with_lid_closed: { label: () => tr('Keep Running with the Lid Closed'), is: 'while kept awake and on power; on battery a closed lid still means sleep', ...onOff(() => !!st.awakeLid, v => { st.awakeLid = v || undefined }) },
       focus_what_you_click: { label: () => tr('Focus what you click'), is: 'when a click brings Still forward', ...onOff(() => st.clickFocus !== false, v => { st.clickFocus = v ? undefined : false }) } }),
     keep_awake_button: hides(() => tr('Show Keep Awake in toolbar'), 'the coffee cup', 'btn.awake'),
     agents_open_as: { label: () => tr('Agents'), is: 'what a session shows as at first', ...oneOf(['conversation', 'terminal'], () => st.agentView ?? 'conversation', v => { st.agentView = v === 'terminal' ? 'terminal' : undefined }), show: v => v === 'terminal' ? tr('Terminal') : tr('Conversation') },

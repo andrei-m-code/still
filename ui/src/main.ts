@@ -110,9 +110,9 @@ function awakeControl(): HTMLElement {
       h('button', { class: 'awake-sw', onclick: () => actions.setAwake(!ws.settings.awake) }, cup),
       h('button', { class: 'awake-when', onclick: (e: MouseEvent) => menuAt(e.currentTarget as Element, [
         { label: tr('Keep the {computer} Awake'), header: true },
-        when(tr('While Working'), tr('Only while an agent is on a turn'), false),
+        when(tr('While Working'), tr('While an agent works, not while it waits for you'), false),
         when(tr('Always'), tr('The whole time Still is open'), true),
-        ...(pc ? [] : [{ sep: true }, { label: tr('Keep Running with the Lid Closed'), note: tr('On power; on battery the Mac sleeps'), checked: !!ws.settings.awakeLid,
+        ...(pc ? [] : [{ sep: true }, { label: tr('Keep Running with the Lid Closed'), note: tr('On power only: on battery, a closed lid means sleep'), checked: !!ws.settings.awakeLid,
           run: () => { ws.settings.awakeLid = !ws.settings.awakeLid || undefined; store.save(); store.syncBadge(); store.invalidate('toolbar') } }]),
         { sep: true },
         { label: tr('Keep Awake Settings…'), run: () => openSettings('general', tr('Keep {computer} awake')) },
