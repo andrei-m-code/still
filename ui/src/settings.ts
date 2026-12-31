@@ -10,6 +10,7 @@ import { ASK_EFFORT, ASK_MODEL, askAgent, askHost, askHosts, dropChat } from './
 import { activityPage } from './activity'
 import { button, card, fact, note, picker, row } from './form'
 import { refreshTermThemes, terms } from './term'
+import { fade } from './motion'
 import { type MenuItem, h, ibtn, icon, menuAt, toast } from './ui'
 import { fmtSize } from './views'
 import { exportProjects, importProjects } from './transfer'
@@ -54,15 +55,16 @@ export function applyLanguage(): void {
 }
 
 export type Section = 'general' | 'appearance' | 'spotlight' | 'sidebar' | 'terminal' | 'claude' | 'codex' | 'agy' | 'connect' | 'account' | 'users' | 'projects' | 'activity' | 'shortcuts'
-const SECTIONS: { id: Section; label: Constant; icon: string }[] = [
+/** Those of a `group` stand together under a heading that folds. */
+const SECTIONS: { id: Section; label: Constant; icon: string; group?: Constant }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'appearance', label: 'Appearance', icon: 'appearance' },
   { id: 'spotlight', label: 'Spotlight', icon: 'spark' },
   { id: 'sidebar', label: 'Sidebar', icon: 'sidebar' },
   { id: 'terminal', label: 'Terminal', icon: 'shell' },
-  { id: 'claude', label: 'Claude Code', icon: 'agent' },
-  { id: 'codex', label: 'Codex', icon: 'codex' },
-  { id: 'agy', label: 'Antigravity', icon: 'agy' },
+  { id: 'claude', label: 'Claude Code', icon: 'agent', group: 'Agents' },
+  { id: 'codex', label: 'Codex', icon: 'codex', group: 'Agents' },
+  { id: 'agy', label: 'Antigravity', icon: 'agy', group: 'Agents' },
   { id: 'connect', label: 'Connect', icon: 'computer' },
   { id: 'account', label: 'Account', icon: 'person' },
   { id: 'users', label: 'Users', icon: 'people' },
@@ -72,10 +74,11 @@ const SECTIONS: { id: Section; label: Constant; icon: string }[] = [
 ]
 const OF_A_SERVER: Section[] = ['account', 'users', 'projects', 'activity']
 let lastSection: Section = boot.web ? 'account' : 'general'
+const folded = new Set<string>() // the groups folded since Still opened: at first all of it shows
 
 /** The sections there is something to show in. A browser and the Windows and Linux apps have an account's pages,
  *  and the owner's; what was done on a server is there for every app signed in to one. A browser has these first. */
-export function settingSections(): { id: Section; label: string; icon: string }[] {
+export function settingSections(): { id: Section; label: string; icon: string; group?: string }[] {
   const host = accountHost()
   const account = boot.web || pc ? host : undefined
   const admin = isAdmin(account)
@@ -83,7 +86,7 @@ export function settingSections(): { id: Section; label: string; icon: string }[
   const own = !!account && !ws.hosts?.[account]?.cloud
   const has = (id: Section): boolean => id === 'account' ? own : id === 'users' ? admin && own : id === 'projects' ? admin
     : id === 'activity' ? !!host : id !== 'connect' || !boot.web || !!account && !own // one reached by a login has its own pages
-  const list = SECTIONS.filter(x => has(x.id)).map(x => ({ ...x, label: tr(x.label) }))
+  const list = SECTIONS.filter(x => has(x.id)).map(x => ({ ...x, label: tr(x.label), group: x.group && tr(x.group) }))
   return boot.web ? list.sort((a, b) => Number(OF_A_SERVER.includes(b.id)) - Number(OF_A_SERVER.includes(a.id))) : list
 }
 
@@ -437,19 +440,47 @@ export function openSettings(section: Section = lastSection, focus?: string): vo
   if (!sections.some(x => x.id === section)) section = sections[0].id
   const show = (id: Section) => {
     lastSection = id
-    nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.id === id))
+    nav.querySelectorAll<HTMLElement>('[role=tab]').forEach(b => { b.classList.toggle('on', b.dataset.id === id); b.setAttribute('aria-selected', String(b.dataset.id === id)) })
+    const group = sections.find(x => x.id === id)?.group
+    for (const g of groups) { g.head.classList.toggle('has', g.name === group); if (g.name === group) g.fold(false) }
     title.textContent = tr(SECTIONS.find(x => x.id === id)!.label)
     pane.replaceChildren(build[id]())
     pane.scrollTop = 0
   }
-  nav.append(...sections.map(x => h('button', { 'data-id': x.id, role: 'tab', onclick: () => show(x.id) }, icon(x.icon), x.label)))
+  const tab = (x: (typeof sections)[number]) => h('button', { 'data-id': x.id, role: 'tab', onclick: () => show(x.id) }, icon(x.icon), x.label)
+  const groups: { name: string; head: HTMLElement; fold: (shut: boolean) => void }[] = []
+  const grouped = (name: string) => {
+    const kids = h('div', { class: 'set-kids', role: 'group', 'aria-label': name }, ...sections.filter(x => x.group === name).map(tab))
+    const fold = (shut: boolean) => {
+      const opens = kids.hidden && !shut
+      if (shut) folded.add(name)
+      else folded.delete(name)
+      kids.hidden = shut
+      head.setAttribute('aria-expanded', String(!shut))
+      if (opens) fade(kids)
+    }
+    const head = h('button', { class: 'set-group', onclick: () => fold(!kids.hidden) }, icon('chev'), name)
+    fold(folded.has(name))
+    groups.push({ name, head, fold })
+    return [head, kids]
+  }
+  nav.append(...sections.flatMap((x, i) => !x.group ? [tab(x)] : sections[i - 1]?.group === x.group ? [] : grouped(x.group)))
   nav.addEventListener('keydown', e => {
+    const at = document.activeElement as HTMLElement
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { // as in a list with arrows in Finder
+      const g = groups.find(g => g.head === at || g.head.nextElementSibling!.contains(at))
+      if (!g) return
+      e.preventDefault()
+      g.fold(e.key === 'ArrowLeft')
+      if (e.key === 'ArrowLeft') g.head.focus()
+      return
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const i = sections.findIndex(x => x.id === lastSection) + (e.key === 'ArrowDown' ? 1 : -1)
-    const next = sections[(i + sections.length) % sections.length].id
-    show(next)
-    ;(nav.querySelector(`[data-id="${next}"]`) as HTMLElement).focus()
+    const all = [...nav.querySelectorAll('button')].filter(b => b.offsetParent) // what is folded away is passed by
+    const next = all[(all.indexOf(at as HTMLButtonElement) + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]
+    if (next.dataset.id) show(next.dataset.id as Section)
+    next.focus()
   })
 
   const sheet = h('div', { class: 'sheet settings', role: 'dialog', 'aria-label': tr('Settings') },

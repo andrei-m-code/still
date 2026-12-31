@@ -232,8 +232,8 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
       if (close(f) || inHint) out.push({ glyph: 'gear', title: r.label, sub: tr('Settings · {section}', { section: r.sectionLabel }), score: close(f) ? f!.score : 0, idx: close(f) ? f!.idx : [], run: () => openSettings(r.section, r.label), group: tr('Settings') })
     }
     for (const x of settingSections()) {
-      const f = fuzzy(q, x.label)
-      if (close(f) || /^settings?|prefer/i.test(q.trim()) || tr('Settings').toLowerCase() === q.trim().toLowerCase()) out.push({ glyph: 'gear', title: x.label, sub: tr('Settings'), score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => openSettings(x.id), group: tr('Settings') })
+      const f = fuzzy(q, x.label), inGroup = !!x.group && words.every(w => `${x.group} ${x.label}`.toLowerCase().includes(w))
+      if (close(f) || inGroup || /^settings?|prefer/i.test(q.trim()) || tr('Settings').toLowerCase() === q.trim().toLowerCase()) out.push({ glyph: 'gear', title: x.label, sub: x.group ? tr('Settings · {section}', { section: x.group }) : tr('Settings'), score: f?.score ?? 0, idx: close(f) ? f!.idx : [], run: () => openSettings(x.id), group: tr('Settings') })
     }
     for (const t of themeChoices()) {
       const f = fuzzy(q, tr('{label} theme', { label: t.label }))
