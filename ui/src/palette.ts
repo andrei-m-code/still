@@ -314,9 +314,9 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   const tools = h('div', { class: 'sp-tools' })
   const foot = h('div', { class: 'sp-foot' })
   const glyph = ai ? h('span', { class: 'sp-glyph' }, icon('search'), h('i', { class: 'sp-star' })) : icon(mode === 'commands' ? 'chev' : 'search')
-  const palette = h('div', { class: 'palette', role: 'dialog', 'aria-label': ai ? 'Spotlight' : tr('Command palette') }, ai ? h('i', { class: 'sp-rim' }, h('i')) : null,
+  const palette = h('div', { class: 'palette', role: 'dialog', 'aria-label': ai ? 'Spotlight' : tr('Command palette') },
     h('div', { class: 'field' }, glyph, input, ai && canListen ? mic.el : null, ai ? chip : null, ai ? tools : null), talk, list, ai ? foot : null)
-  const spot = h('div', { class: 'spot' + (ai ? ' ai' : '') }, ai ? h('i', { class: 'sp-aura' }, h('i')) : null, palette)
+  const spot = h('div', { class: 'spot' + (ai ? ' ai' : '') }, ai ? h('i', { class: 'sp-aura' }, h('i')) : null, palette, ai ? h('i', { class: 'sp-rim' }, h('i')) : null)
   let fresh = true, who = '', last: Reading = 'search', moving: Animation | undefined
 
   /** The panel grows and shrinks to what it shows, from where it stands. */
