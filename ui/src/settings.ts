@@ -210,8 +210,8 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     const size = h('span', { class: 'dim num' }, '…')
     rpc<number>('run.bytes').then(n => { size.textContent = fmtSize(n) }).catch(() => { size.textContent = '' })
     return card(tr('Data'),
-      row(tr('Export projects'), tr('Workspaces, sessions and their layout in one file. Code and conversations stay where they are.'), h('button', { class: 'btn', onclick: exportProjects }, tr('Export…'))),
-      row(tr('Import projects'), tr('Adds projects from a file. Nothing you have is changed, and nothing is started.'), h('button', { class: 'btn', onclick: () => void importProjects() }, tr('Import…'))),
+      row(tr('Export workspaces'), tr('All your workspaces, sessions, their layout and settings in one file. Saved commands go in as written.'), h('button', { class: 'btn', onclick: () => void exportProjects() }, tr('Export…'))),
+      row(tr('Import workspaces'), tr('Adds the workspaces in a file to yours. Nothing is started.'), h('button', { class: 'btn', onclick: () => void importProjects() }, tr('Import…'))),
       row(tr('Saved terminal history'), tr('Kept on this {computer}, readable only by your user, not encrypted. Deleting a session’s history removes it.'), size),
       row(tr('Data folder'), null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, tr('Show in {fileManager}'))))
   }

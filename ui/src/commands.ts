@@ -46,7 +46,7 @@ export function runCommand(id: string): void {
     case 'forward': goForward(); break
     case 'settings': openSettings(); break
     case 'toggleTalk': talkShortcut(); break
-    case 'exportProjects': exportProjects(); break
+    case 'exportProjects': void exportProjects(); break
     case 'importProjects': void importProjects(); break
     case 'about': openAbout(); break
     case 'checkUpdates': openAbout(true); break

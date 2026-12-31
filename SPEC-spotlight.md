@@ -146,7 +146,7 @@ and can be taken back at once goes on without: a layout, a setting, a session's 
   new one; in between, it goes on, so "and the other two as well" works.
 - The clock lists them, newest first. Search finds them by name. Each can be opened, gone on with, and deleted.
 - The last 30 are kept with the workspace, on this device. Settings › Spotlight clears them.
-- They are left out of an export of projects.
+- They are left out of an export.
 
 ## Settings › Spotlight
 

@@ -1,5 +1,5 @@
-// Export and import of projects: their folders, sessions and windows in one file. The file may come from someone
-// else, so what it says is checked field by field, and nothing it brings is started.
+// Export and import: every workspace with its sessions and windows, and the settings, in one file. No conversations,
+// no terminal output and no sign-in (the user's choice). The file may come from someone else, so what it says is checked field by field, and nothing it brings is started.
 
 import { conversationCall, removingSince } from './actions'
 import { boot, rpc, windows } from './bridge'
@@ -20,9 +20,9 @@ type Rec = Record<string, unknown>
 type FileView = { t: 's'; sid: string } | { t: 'f'; root: string; path: string }
 interface PackedSession {
   id: string; root: string; kind: Kind; name: string; cwd: string; created: number; command?: string; conversation?: string
-  model?: string; effort?: string; theme?: string; named?: boolean; pinned?: boolean; muted?: boolean; archived?: number
+  model?: string; effort?: string; theme?: string; named?: boolean; pinned?: boolean; muted?: boolean; archived?: number; terminal?: boolean
 }
-interface PackedProject { id: string; name: string; roots: { id: string; path: string }[]; sessions: PackedSession[]; canvas?: Rec }
+interface PackedProject { id: string; name: string; roots: { id: string; path: string }[]; sessions: PackedSession[]; canvas?: Rec; open?: boolean; historyOpen?: boolean }
 export interface Pack { projects: PackedProject[]; canvases: Rec[]; settings?: Rec; skipped: number }
 
 /** Never in a file, and never taken from one: arguments can turn off an agent's permission prompts, and the editor
@@ -45,16 +45,19 @@ function packCanvas(c: Canvas): Rec {
 const inside = (path: string, dir: string): string | undefined =>
   path === dir ? '.' : path.startsWith(dir + '/') ? path.slice(dir.length + 1) : undefined
 
-export function pack(ids: string[], o: { archived?: boolean; settings?: boolean } = {}): string {
-  const chosen = ws.projects.filter(p => ids.includes(p.id))
+/** This computer's own: a workspace on a server isn't its to pack, one joins it with an invite. */
+const mine = (): Project[] => ws.projects.filter(p => !p.shared || p.own)
+
+export function pack(): string {
+  const chosen = mine()
   const projects = chosen.map(p => ({
-    id: p.id, name: p.name,
+    id: p.id, name: p.name, open: p.open, historyOpen: p.historyOpen,
     roots: p.roots.map(r => ({ id: r.id, path: tildify(r.path) })),
-    sessions: p.sessions.map(sess).filter((s): s is Session => !!s && !s.host && (o.archived || !s.archived) && !removingSince(s.id)).map(s => ({
+    sessions: p.sessions.map(sess).filter((s): s is Session => !!s && !s.host && !removingSince(s.id)).map(s => ({
       id: s.id, root: s.root, kind: s.kind, name: s.name,
       cwd: inside(s.cwd, p.roots.find(r => r.id === s.root)?.path ?? '\0') ?? tildify(s.cwd),
       created: s.created, command: s.command, conversation: s.claudeId, model: s.model, effort: s.effort, theme: s.theme,
-      named: s.named, pinned: s.pinned, muted: s.muted, archived: s.archived,
+      named: s.named, pinned: s.pinned, muted: s.muted, archived: s.archived, terminal: s.asTerminal,
     })),
     canvas: ws.canvases[p.canvas] && packCanvas(ws.canvases[p.canvas]),
   }))
@@ -63,7 +66,7 @@ export function pack(ids: string[], o: { archived?: boolean; settings?: boolean 
     const views = groups(c.tree).flatMap(g => g.tabs).filter(kept)
     return !c.project && views.length && views.every(v => chosen.some(p => v.t === 's' ? p.id === sess(v.sid)?.project : p.roots.some(r => r.id === v.root)))
   }).map(packCanvas)
-  const settings = o.settings ? Object.fromEntries(Object.entries(ws.settings).filter(([k]) => !PRIVATE.includes(k))) : undefined
+  const settings = Object.fromEntries(Object.entries(ws.settings).filter(([k]) => !PRIVATE.includes(k)))
   return JSON.stringify({ still: 'projects', v: 1, exported: Date.now(), app: boot.version, projects, canvases, settings }, null, 2)
 }
 
@@ -110,11 +113,12 @@ export function readPack(text: string): Pack {
         conversation: isAgent(kind) && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(str(s.conversation)) ? str(s.conversation) : undefined,
         model: word(s.model), effort: word(s.effort), theme: theme(s.theme),
         named: s.named === true || undefined, pinned: s.pinned === true || undefined, muted: s.muted === true || undefined, archived: time(s.archived),
+        terminal: typeof s.terminal === 'boolean' ? s.terminal : undefined,
       })
     }
-    projects.push({ id: ident(p.id), name: line(p.name) || basename(roots[0].path), roots, sessions, canvas: isRec(p.canvas) ? p.canvas : undefined })
+    projects.push({ id: ident(p.id), name: line(p.name) || basename(roots[0].path), roots, sessions, canvas: isRec(p.canvas) ? p.canvas : undefined, open: p.open !== false, historyOpen: p.historyOpen === true || undefined })
   }
-  if (!projects.length) throw new Error(tr('There are no projects in this file.'))
+  if (!projects.length) throw new Error(tr('There are no workspaces in this file.'))
   return { projects, canvases: recs(f.canvases), settings: isRec(f.settings) ? f.settings : undefined, skipped }
 }
 
@@ -134,6 +138,7 @@ function readSettings(f: Rec): Partial<Settings> {
   if (f.snap === 'fine' || f.snap === 'coarse') out.snap = f.snap
   if (f.closeSide === 'left') out.closeSide = 'left'
   if (f.projects === 'cards') out.projects = 'cards'
+  if (f.updates === false) out.updates = false
   if (f.ask === false) out.ask = false
   if (f.askWhen === 'tab') out.askWhen = 'tab'
   if (f.askAgent === 'claude' || f.askAgent === 'codex') out.askAgent = f.askAgent
@@ -247,7 +252,7 @@ export function addPacked(f: Pack, items: Item[], settings = false): { projects:
     const main = it.at[it.src.roots[0].id]
     if (!it.on || !main) continue
     const into = ws.projects.find(p => (!p.shared || p.own) && p.roots.some(r => r.path === main))
-    const p: Project = into ?? { id: uid(), name: it.src.name, canvas: '', sessions: [], open: true, roots: [] }
+    const p: Project = into ?? { id: uid(), name: it.src.name, canvas: '', sessions: [], open: it.src.open !== false, historyOpen: it.src.historyOpen, roots: [] }
     for (const r of it.src.roots) {
       const at = it.at[r.id]
       if (!at) continue
@@ -260,9 +265,9 @@ export function addPacked(f: Pack, items: Item[], settings = false): { projects:
       const old = already(s)
       if (old) { sids.set(s.id, old.id); continue }
       const id = uid()
-      const { conversation, id: _, ...rest } = s
+      const { conversation, terminal, id: _, ...rest } = s
       ws.sessions[id] = {
-        ...rest, id, project: p.id, root: roots.get(s.root) ?? base, cwd: it.cwd[s.id] ?? main, runs: [],
+        ...rest, id, project: p.id, root: roots.get(s.root) ?? base, cwd: it.cwd[s.id] ?? main, runs: [], asTerminal: terminal,
         claudeId: conversation && it.found.has(conversation) ? conversation : undefined,
       }
       p.sessions.push(id)
@@ -370,34 +375,16 @@ function sheet(title: string, ok: string, run: () => void): { body: HTMLElement;
   return { body, go, close }
 }
 
-export function exportProjects(): void {
-  // A project on a server isn't this Mac's to pack: one joins it with an invite.
-  const own = ws.projects.filter(p => !p.shared || p.own)
-  if (!own.length) { toast(tr('There are no projects to export.')); return }
-  const on = new Set(own.map(p => p.id))
-  const o = { archived: false, settings: false }
-  const s = sheet(tr('Export projects'), tr('Export…'), async () => {
-    const d = new Date(), day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
-    const r = await rpc<{ path?: string; error?: string } | null>('dialog.save', { name: `Still Projects ${day}.stillprojects`, text: pack([...on], o) }).catch((e: Error) => ({ error: e.message, path: undefined }))
-    if (!r) return
-    if (r.error || !r.path) { toast(sentences(tr('Still couldn’t save the file.'), r.error), true); return }
-    const at = r.path
-    s.close()
-    toast(tr('Exported {n} {n#project|projects}.', { n: on.size }), false, { label: tr('Show in {fileManager}'), run: () => void rpc('reveal', { path: at }) })
-  })
-  const paint = () => {
-    const count = (p: Project) => p.sessions.map(sess).filter(x => x && (o.archived || !x.archived))
-    const commands = own.some(p => on.has(p.id) && count(p).some(x => x!.command))
-    s.go.disabled = !on.size
-    s.body.replaceChildren(
-      card(null, ...own.map(p => check(p.name, `${tildify(p.roots[0]?.path ?? '')} · ${tr('{n} {n#session|sessions}', { n: count(p).length })}`, on.has(p.id), v => { v ? on.add(p.id) : on.delete(p.id); paint() }))),
-      card(tr('Include'),
-        check(tr('Archived sessions'), null, o.archived, v => { o.archived = v; paint() }),
-        check(tr('Settings and shortcuts'), tr('Without extra arguments and the external editor.'), o.settings, v => { o.settings = v })),
-      h('p', { class: 'foot' }, sentences(tr('The file holds workspaces, sessions and their layout. Your code, conversations and terminal output stay where they are.'),
-        commands ? tr('Commands are saved as written: check them for passwords or keys before sharing the file.') : '')))
-  }
-  paint()
+/** Everything at once, with nothing to pick (the user's choice): only where the file goes is asked. */
+export async function exportProjects(): Promise<void> {
+  const n = mine().length
+  if (!n) { toast(tr('There are no workspaces to export.')); return }
+  const d = new Date(), day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-')
+  const r = await rpc<{ path?: string; error?: string } | null>('dialog.save', { name: `Still ${day}.stillprojects`, text: pack() }).catch((e: Error) => ({ error: e.message, path: undefined }))
+  if (!r) return
+  if (r.error || !r.path) { toast(sentences(tr('Still couldn’t save the file.'), r.error), true); return }
+  const at = r.path
+  toast(tr('Exported {n} {n#workspace|workspaces}.', { n }), false, { label: tr('Show in {fileManager}'), run: () => void rpc('reveal', { path: at }) })
 }
 
 export async function importProjects(): Promise<void> {
@@ -411,19 +398,19 @@ export async function importProjects(): Promise<void> {
 
 export async function showImport(f: Pack): Promise<void> {
   const items = await Promise.all(f.projects.map(p => locateItem(p)))
-  let settings = false
-  const s = sheet(tr('Import projects'), tr('Import'), () => {
+  let settings = !!f.settings
+  const s = sheet(tr('Import workspaces'), tr('Import'), () => {
     const r = addPacked(f, items, settings)
     s.close()
     const n = r.projects, m = r.sessions
-    const what = n && m ? tr('Added {n} {n#project|projects} and {m} {m#session|sessions}.', { n, m }) : n ? tr('Added {n} {n#project|projects}.', { n }) : m ? tr('Added {n} {n#session|sessions}.', { n: m }) : ''
+    const what = n && m ? tr('Added {n} {n#workspace|workspaces} and {m} {m#session|sessions}.', { n, m }) : n ? tr('Added {n} {n#workspace|workspaces}.', { n }) : m ? tr('Added {n} {n#session|sessions}.', { n: m }) : ''
     toast(what || tr('Settings imported.'), false, { label: tr('Undo'), run: () => { if (!r.undo()) toast(tr('An imported session has started, so nothing was removed.'), true) } })
   })
   const choose = async (i: number) => {
     const it = items[i], old = full(it.src.roots[0].path)
     const p = await rpc<string | null>('dialog.folder', { message: tr('Choose the workspace for “{name}”', { name: it.src.name }), dir: dirname(old), ok: tr('Choose') })
     if (!p) return
-    if (items.some((x, j) => j !== i && x.at[x.src.roots[0].id] === p)) { toast(tr('Another project in this file already uses that workspace.'), true); return }
+    if (items.some((x, j) => j !== i && x.at[x.src.roots[0].id] === p)) { toast(tr('Another workspace in this file already uses that folder.'), true); return }
     items[i] = await locateItem(it.src, p)
     items[i].on = !items[i].into || !!missing(items[i]).length
     paint()
@@ -445,7 +432,7 @@ export async function showImport(f: Pack): Promise<void> {
       })),
       ...(runs.length ? [card(tr('Commands in this file'), ...runs.map(x => h('div', { class: 'set col transfer-cmd' }, h('label', null, icon(kindIcon(x.kind)), x.name), h('pre', null, visible(x.command!)))))] : []),
       ...(f.settings ? [card(tr('Include'), check(tr('Settings and shortcuts'), tr('Replaces yours with the file’s.'), settings, v => { settings = v; paint() }))] : []),
-      h('p', { class: 'foot' }, sentences(tr('Nothing is started, and what you have stays as it is.'),
+      h('p', { class: 'foot' }, sentences(settings ? tr('Nothing is started.') : tr('Nothing is started, and what you have stays as it is.'),
         fresh ? tr('{n} {n#session|sessions} will start fresh, since {n#its conversation isn’t|their conversations aren’t} on this {computer}.', { n: fresh }) : '',
         f.skipped ? tr('{n} {n#session|sessions} couldn’t be read and {n#is|are} left out.', { n: f.skipped }) : '')))
     s.go.textContent = news.length ? tr('Import {n} {n#Session|Sessions}', { n: news.length }) : tr('Import')

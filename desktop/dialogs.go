@@ -1,4 +1,4 @@
-// The panels projects are exported to and imported from, as the Mac app's dialog.save and dialog.open.
+// The panels workspaces are exported to and imported from, as the Mac app's dialog.save and dialog.open.
 package main
 
 import (
@@ -18,7 +18,7 @@ func (h *host) dialogSave(ui shell, raw json.RawMessage) any {
 	}
 	a := arg[struct{ Name, Text string }](raw)
 	path, err := ui.app.Dialog.SaveFile().AttachToWindow(ui.win).SetFilename(a.Name).
-		AddFilter("Still projects", "*.stillprojects").PromptForSingleSelection()
+		AddFilter("Still workspaces", "*.stillprojects").PromptForSingleSelection()
 	if err != nil || path == "" { // cancelled
 		return nil
 	}
@@ -34,7 +34,7 @@ func (h *host) dialogOpen(ui shell, raw json.RawMessage) any {
 	}
 	d := ui.app.Dialog.OpenFile().CanChooseDirectories(false).CanChooseFiles(true).AttachToWindow(ui.win)
 	d.SetTitle(arg[struct{ Message string }](raw).Message)
-	path, err := d.AddFilter("Still projects", "*.stillprojects;*.json").PromptForSingleSelection()
+	path, err := d.AddFilter("Still workspaces", "*.stillprojects;*.json").PromptForSingleSelection()
 	if err != nil || path == "" {
 		return nil
 	}
