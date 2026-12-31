@@ -853,7 +853,8 @@ enum Codex {
     return out.sorted { $0[0] < $1[0] }
   }
 
-  /// The account's limits, as the conversation written to last recorded them after its latest turn.
+  /// The account's limits, as the conversation written to last recorded them after its latest turn. With a limit used
+  /// up, Codex adds a record that names neither: the one before it counts.
   static func usage() -> Any {
     let fm = FileManager.default
     let newest = rollouts(["sessions"]).filter { $0.hasSuffix(".jsonl") }
@@ -877,6 +878,7 @@ enum Codex {
               let mins = w["window_minutes"] as? Double, let r = w["resets_at"] as? Double else { continue }
         out[mins <= 24 * 60 ? "session" : "week"] = ["pct": pct, "resets": r * 1000]
       }
+      if out["session"] is NSNull, out["week"] is NSNull { continue }
       return out
     }
     return NSNull()

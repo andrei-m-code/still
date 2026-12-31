@@ -150,7 +150,8 @@ func (h *host) codexHistory() any {
 	return out
 }
 
-// codexUsage is the account's limits, as the conversation written to last recorded them after its latest turn.
+// codexUsage is the account's limits, as the conversation written to last recorded them after its latest turn. With a
+// limit used up, Codex adds a record that names neither: the one before it counts.
 func (h *host) codexUsage() any {
 	var path string
 	var mtime time.Time
@@ -183,7 +184,9 @@ func (h *host) codexUsage() any {
 		if !dated {
 			at = float64(mtime.UnixMilli())
 		}
-		return limits(at, rl, "used_percent", "window_minutes", "resets_at")
+		if out := limits(at, rl, "used_percent", "window_minutes", "resets_at"); out["session"] != nil || out["week"] != nil {
+			return out
+		}
 	}
 	return nil
 }

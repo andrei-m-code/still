@@ -576,9 +576,11 @@ export async function refreshCodexUsage(ask = false): Promise<void> {
   if (ask) codexAsked = Date.now()
   const told = ask ? await rpc<(Usage & { resets?: LimitReset[] }) | null>('codex.account').catch(() => null) : null
   if (told?.resets) setResets('codex', told.at, told.resets)
-  const c = told ?? await rpc<Usage | null>('codex.usage').catch(() => null)
-  const prev = ws.codexUsage
-  if (!c || (prev && prev.at >= c.at)) return
+  // With a limit used up, Codex may name neither. That is no reading, and one saved as such gives way to any other.
+  const says = (u?: Usage | null) => !!(u?.session || u?.week)
+  const c = says(told) ? told : await rpc<Usage | null>('codex.usage').catch(() => null)
+  const prev = says(ws.codexUsage) ? ws.codexUsage : undefined
+  if (!c || !says(c) || (prev && prev.at >= c.at)) return
   ws.codexUsage = { at: c.at, session: c.session ?? undefined, week: c.week ?? undefined }
   // Codex's readings carry their time, so a clear fall within the week is a limit reset.
   const was = prev?.week && c.week && Math.abs(prev.week.resets - c.week.resets) < 3600_000 ? prev.week.pct : 0

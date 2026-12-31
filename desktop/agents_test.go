@@ -82,7 +82,9 @@ func TestCodexFiles(t *testing.T) {
 		".codex/sessions/2026/01/02/rollout-2026-01-02T00-00-00-" + id + ".jsonl": line("1970-01-01T00:00:02.000Z", `{"primary":{"used_percent":1,"window_minutes":300,"resets_at":7},"secondary":{"used_percent":2,"window_minutes":10080,"resets_at":8}}`) +
 			line("1970-01-01T00:00:01.000Z", `{"secondary":{"used_percent":3,"window_minutes":10080,"resets_at":9}}`) +
 			line("1970-01-01T00:00:04.000Z", `{"secondary":{"used_percent":5,"window_minutes":10080,"resets_at":11}},"long":"`+strings.Repeat("x", 50_000)+`"`) + // too long to be a reading: passed over
-			line("1970-01-01T00:00:03.000Z", `{"primary":{"used_percent":4,"window_minutes":300,"resets_at":10}}`) + "{\"type\":\"other\"}\r\n",
+			line("1970-01-01T00:00:03.000Z", `{"primary":{"used_percent":4,"window_minutes":300,"resets_at":10}}`) +
+			line("1970-01-01T00:00:03.500Z", `{"limit_id":"premium","primary":null,"secondary":null}`) + // what follows a limit used up: no reading
+			"{\"type\":\"other\"}\r\n",
 		".codex/models_cache.json": `{"models":[{"slug":"m1","visibility":"list","display_name":"One","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},{"slug":"m2","visibility":"hide"}]}`,
 		".codex/config.toml":       "model = \"m1\"\r\nmodel_reasoning_effort=\"high\"\r\n[profiles.x]\r\nmodel = \"other\"\r\n",
 	})
