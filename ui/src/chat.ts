@@ -18,7 +18,7 @@ import { tr } from './words'
 
 /** With when it was written, and for a call that changes a file what it took out and put in, or what it
  *  asks: questions, a plan, a list of tasks. */
-type Entry = ChatEntry & {
+export type Entry = ChatEntry & {
   at?: number; was?: string; is?: string; id?: string
   /** Who sent it, where the server knows: a message written under a conversation. */
   by?: string

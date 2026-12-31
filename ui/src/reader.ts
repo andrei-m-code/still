@@ -6,7 +6,7 @@
 
 import { awaitsHelpers, effortName, effortNow, installer, modelNow, openView, promptText, resume, start, suggested } from './actions'
 import { boot, type Held, rpc, typed } from './bridge'
-import { type Chat, type Sent, asText, chat, told } from './chat'
+import { type Chat, type Entry, type Sent, asText, chat, told } from './chat'
 import { carry, isOnline, sharedOn, through, typist, whyAway, write } from './connect'
 import { writing } from './faces'
 import { chooseLaunch } from './launch'
@@ -36,6 +36,24 @@ function modeOf(kind: Session['kind'], line: string): string {
 }
 /** Pictures alone on the prompt line: they go with the next message. */
 const IMAGES = /^(\[Image[^\]]*\]\s*)+$/
+
+/** Opens a subagent's own conversation. Claude keeps those in a folder beside the session's, of the same name. */
+export async function showHelper(sid: string, id: string, name: string): Promise<void> {
+  const s = sess(sid), kind = s?.kind
+  if (kind === 'codex' || kind === 'agy' || s?.host) return openView({ t: 'f', root: '/', path: id, name, chat: kind === 'codex' || kind === 'agy' ? kind : true, of: s?.host && s.id })
+  const path = await rpc<string | null>('claude.transcript', { id: s?.claudeId }).catch(() => null)
+  if (path) openView({ t: 'f', root: '/', path: `${path.replace(/^\/+|\.jsonl$/g, '')}/subagents/agent-${id}.jsonl`, name, chat: true })
+}
+
+/** Which conversation is that of a subagent Antigravity lists. Its list has no ids: a task's is its place among those
+ *  of the same name, and that name, which is what the conversation says it was made for. */
+export async function agyHelper(s: Session, t: { id: string; label: string }): Promise<string | undefined> {
+  const r = await rpc<{ entries?: Entry[] }>('session.chat', { host: s.host, session: s.id, kind: s.kind, id: s.claudeId, from: 0, tail: 8 << 20 }).catch(() => null)
+  const name = (x = '') => x.replace(/…$/, '').trim(), want = name(t.label.split('\n')[0]), all = r?.entries ?? []
+  const calls = all.filter(e => e.r === 'tool' && e.n === 'Agent' && want && name(e.a).startsWith(want))
+  const ids = calls.flatMap(c => all.filter(e => e.r === 'res' && e.id === c.id && e.agent?.id).map(e => e.agent!.id)), nth = Number(t.id.split(' ')[0]) || 0
+  return ids[nth] ?? ids.at(-1)
+}
 
 export class Reader {
   private body?: HTMLElement
@@ -107,20 +125,11 @@ export class Reader {
   private said: string[] = []
   private past = 0
 
-  /** A subagent's own conversation. Claude keeps those in a folder beside the session's, of the same name. */
-  private async helper(id: string, name: string): Promise<void> {
-    const s = sess(this.sid), kind = s?.kind
-    if (s?.host) return openView({ t: 'f', root: '/', path: id, name, chat: kind === 'codex' || kind === 'agy' ? kind : true, of: s.id })
-    if (kind === 'codex' || kind === 'agy') return openView({ t: 'f', root: '/', path: id, name, chat: kind })
-    const path = await rpc<string | null>('claude.transcript', { id: sess(this.sid)?.claudeId }).catch(() => null)
-    if (path) openView({ t: 'f', root: '/', path: `${path.replace(/^\/+|\.jsonl$/g, '')}/subagents/agent-${id}.jsonl`, name, chat: true })
-  }
-
   constructor(private readonly sid: string, private readonly t: TermView) {
     const s = sess(sid), agent = this.agent = told(s)
     const away = (on: boolean, news: boolean) => { this.latest.classList.toggle('on', on); this.latest.classList.toggle('news', news && agent) }
     this.talk = agent
-      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, brief: true, queue: (rows, given) => this.next(rows, given), cancel: (one, all) => this.cancel(one, all), helper: (id, name) => void this.helper(id, name) })
+      ? chat(sid, why => { if (/doesn.t know/.test(why)) { this.old = true; this.paint() } }, { empty: this.greeting, away, brief: true, queue: (rows, given) => this.next(rows, given), cancel: (one, all) => this.cancel(one, all), helper: (id, name) => void showHelper(this.sid, id, name) })
       : lines(t, { away }, () => this.turn(true))
     const show = (glyph: string, name: string, title: string, terminal: boolean) => h('button', { title, 'aria-label': name, onclick: () => this.turn(terminal) }, icon(glyph))
     this.flip = h('div', { class: 'seg reader-flip' },

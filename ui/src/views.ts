@@ -6,7 +6,7 @@ import { doing } from './chat'
 import { esc, highlight } from './highlight'
 import { groups, vkey } from './layout'
 import { isOnline } from './connect'
-import { type Canvas, type View, basename, hostOf, rootById, sess, ws } from './store'
+import { type Agent, type Canvas, type View, basename, hostOf, rootById, sess, ws } from './store'
 import { alert, h, icon, toast } from './ui'
 import { tr } from './words'
 
@@ -355,7 +355,7 @@ class ChatView extends Base {
   private first = true
   private reading = false
   /** `sid` is the session it belongs to when that is on another computer, which finds the conversation by its id. */
-  constructor(path: string, private readonly name: string, private readonly of: true | 'codex' | 'agy', private readonly sid?: string) {
+  constructor(path: string, private readonly name: string, private readonly of: true | Agent, private readonly sid?: string) {
     super(vkey({ t: 'f', root: '/', path }), '/', path)
     this.body.className = 'talk'
   }
@@ -370,7 +370,7 @@ class ChatView extends Base {
     if (this.sid && !isOnline(host)) { if (!this.count) this.note(tr('Offline')); return }
     let old = false
     const r = await rpc<{ entries: ChatEntry[]; next: number; reset: boolean; error?: string }>(host ? 'session.helper' : this.of === true ? 'claude.chat' : 'session.chat',
-      { ...(host ? { host, session: this.sid, id: this.path } : this.of === true ? { path: '/' + this.path } : { kind: this.of, id: this.path }), from: this.next }).catch((e: any) => { old = /doesn.t know/.test(String(e?.said ?? e?.message)); return null })
+      { ...(host ? { host, session: this.sid, id: this.path, kind: this.of === true ? undefined : this.of } : this.of === true ? { path: '/' + this.path } : { kind: this.of, id: this.path }), from: this.next }).catch((e: any) => { old = /doesn.t know/.test(String(e?.said ?? e?.message)); return null })
     if (old) { this.note(tr('{name} needs a newer Still for this. It gets it when Still opens there.', { name: ws.hosts?.[host!]?.name ?? tr('Server') })); return }
     if (!r || r.error) { if (!this.count) this.note(tr('This conversation isn’t on disk yet. It appears once the subagent starts writing.')); return }
     const follow = !this.count || this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 12

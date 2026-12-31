@@ -30,7 +30,10 @@ const cases = [
   ['named by a version, or by a kind of computer', 'agy', 0, [[1, 0, 'agy'], [2, 1, '/u/.local/share/claude/versions/2.1.358', '-p', 'one two'], [3, 1, 'node', '--no-warnings', '/n/@anthropic-ai/claude-code/cli.js', '-p', 'three four'], [4, 1, '/n/codex-aarch64-apple-darwin', 'exec', 'five six'], [5, 1, '/x/2.1.358', 'a b']], ['2<0 claude: one two', '3<0 claude: three four', '4<0 codex: five six']],
   ['gone', 'claude', 0, [], []],
 ]
+// What an agent runs as itself: its conversation is told by any of these.
+const chain = readBelow('claude', [[1, 0, 'claude'], [3, 1, 'node', '/n/codex.js', 'exec', 'do it all'], [4, 3, '/bin/sh', 'x'], [5, 4, '/v/codex', 'exec', 'do it all'], [6, 5, 'claude', '-p', 'read the docs']].map(([pid, up, ...argv]) => ({ pid, up, argv }))).map(f => f.pids.join(' ')).join(', ')
 let bad = 0
+if (chain !== '3 5, 6') { bad++; console.error(`what an agent runs as itself\n  read ${chain}`) }
 for (const [name, kind, commands, list, want] of cases) {
   const got = readBelow(kind, list.map(([pid, up, first, ...rest]) => ({ pid, up, own: first[0] === '*', argv: [first.replace(/^\*/, ''), ...rest] })), commands).map(f => `${f.pid}<${f.up} ${f.by ? f.by + ':' : '$'} ${f.label}`)
   if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.error(`${name}\n  read ${JSON.stringify(got)}\n  not  ${JSON.stringify(want)}`) }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -57,3 +58,36 @@ func argv(pid int) []string {
 	}
 	return out
 }
+
+// procInfo asks the system about a process, as libproc does.
+func procInfo(call, pid, flavor, arg int, buf []byte) int {
+	n, _, err := syscall.Syscall6(syscall.SYS_PROC_INFO, uintptr(call), uintptr(pid), uintptr(flavor), uintptr(arg), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if err != 0 {
+		return 0
+	}
+	return int(n)
+}
+
+func held(pid int) map[int]string {
+	const list, one = 2, 3               // PROC_INFO_CALL_PIDINFO, PROC_INFO_CALL_PIDFDINFO
+	const all, withPath = 1, 2           // PROC_PIDLISTFDS, PROC_PIDFDVNODEPATHINFO
+	const size, pathAt, file = 8, 176, 1 // of struct proc_fdinfo; in struct vnode_fdinfowithpath; PROX_FDTYPE_VNODE
+	fds, out := make([]byte, 4096*size), map[int]string{}
+	n := procInfo(list, pid, all, 0, fds)
+	for fds = fds[:n-n%size]; len(fds) > 0; fds = fds[size:] {
+		fd := int(int32(binary.LittleEndian.Uint32(fds)))
+		if binary.LittleEndian.Uint32(fds[4:]) != file {
+			continue
+		}
+		info := make([]byte, pathAt+1024)
+		if procInfo(one, pid, withPath, fd, info) < len(info) {
+			continue
+		}
+		if path, _, _ := bytes.Cut(info[pathAt:], []byte{0}); len(path) > 0 {
+			out[fd] = string(path)
+		}
+	}
+	return out
+}
+
+func began(int) time.Time { return time.Time{} }

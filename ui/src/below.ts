@@ -6,7 +6,7 @@ import { mobile, rpc } from './bridge'
 import { type Agent, type BgTask, type Kind, type Session, invalidate, isAgent, isInstalling, isLive, isWorking, lastRun, rt, runningTasks, syncBadge, ws } from './store'
 
 export interface Proc { pid: number; up: number; /** It has a terminal to itself. */ own?: boolean; argv: string[] }
-export interface Found { pid: number; up: number; kind: 'agent' | 'shell'; by?: Agent; label: string; detail: string }
+export interface Found { pid: number; /** It, and what it runs as itself: an installed agent is often a small program that starts the real one. */ pids: number[]; up: number; kind: 'agent' | 'shell'; by?: Agent; label: string; detail: string }
 
 const base = (p = ''): string => (p.split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|ps1|[cm]?js)$/i, '').toLowerCase()
 const RUNS = /^(sh|bash|zsh|dash)$/, JS = /^(node|bun|deno)$/
@@ -83,15 +83,17 @@ export function readBelow(kind: Kind, list: Proc[], commands = 0): Found[] {
   for (const p of list.slice(1)) kids.set(p.up, [...(kids.get(p.up) ?? []), p])
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
   let self = agentIn(root.argv), top = root.pid
-  const agents = (pid: number, up: number, of: typeof self): void => {
+  const agents = (pid: number, up: number, of: typeof self, found?: Found): void => {
     for (const p of kids.get(pid) ?? []) {
       const a = agentIn(p.argv)
       // An installed agent is often a small program that starts the real one with the same words.
       if (a && up === 0 && !self && a.by === kind) { self = a; top = p.pid; agents(p.pid, 0, a); continue }
-      if (!a || (of && a.by === of.by && same(a.args, of.args))) { agents(p.pid, up, of); continue }
-      if (ASIDE.test(role(a.by, a.args))) { agents(p.pid, up, of); continue } // what runs in Codex's sandbox may be one
-      out.push({ pid: p.pid, up, kind: 'agent', by: a.by, label: line(asked(a.args)), detail: line([a.by, ...a.args].join(' '), 400) })
-      agents(p.pid, p.pid, a)
+      const it = !!a && !!of && a.by === of.by && same(a.args, of.args)
+      if (it) found?.pids.push(p.pid)
+      if (!a || it || ASIDE.test(role(a.by, a.args))) { agents(p.pid, up, of, found); continue } // what runs in Codex's sandbox may be one
+      const f: Found = { pid: p.pid, pids: [p.pid], up, kind: 'agent', by: a.by, label: line(asked(a.args)), detail: line([a.by, ...a.args].join(' '), 400) }
+      out.push(f)
+      agents(p.pid, p.pid, a, f)
     }
   }
   agents(root.pid, 0, self)
@@ -103,7 +105,7 @@ export function readBelow(kind: Kind, list: Proc[], commands = 0): Found[] {
     for (const p of own.length ? own.slice(0, commands) : all.slice(-commands)) {
       if (out.some(f => f.pid === p.pid) || has(p.pid)) continue // the agent that it runs says it all
       const c = command(p.argv)
-      out.push({ pid: p.pid, up: 0, kind: 'shell', label: line(c), detail: line(c, 400) })
+      out.push({ pid: p.pid, pids: [p.pid], up: 0, kind: 'shell', label: line(c), detail: line(c, 400) })
     }
   }
   return out
@@ -116,7 +118,14 @@ const EVERY = 3000
 const dumb = new Map<string, number>()
 /** When each process was first seen: an agent that is gone by the next look (asked for its version) never shows. */
 const since = new Map<string, Map<number, number>>()
+/** What can be read of each agent found, by the session and its process: its conversation, or where it keeps none, the
+ *  file it prints to. */
+const read = new Map<string, { talk?: string; out?: string; tries: number }>()
+/** Agents write their conversation down a moment after they start, and one that was told to keep none never does. */
+const TRIES = 40
 let asking = false
+/** Computers whose Still is from before it could be asked whose conversation is whose. */
+export const cantTell = new Set<string>()
 
 /** Only an agent that is at something, or has something under it, can have started anything. */
 const worth = (s: Session): boolean => {
@@ -124,12 +133,25 @@ const worth = (s: Session): boolean => {
   return isAgent(s.kind) && isLive(s.id) && !isInstalling(s.id) && !!lastRun(s)?.child && ((since.get(s.id)?.size ?? 1) > 0 || r.agent === 'working' || isWorking(s.id) || !!r.commands || runningTasks(s).length > 0)
 }
 
+/** Asks whose conversation the agent at a process has. That one of `s` is there already says so by `had`. */
+async function whose(s: Session, f: Found): Promise<void> {
+  const key = `${s.id} ${f.pid}`, r = read.get(key) ?? { tries: 0 }
+  if (r.talk || r.tries >= TRIES) return
+  r.tries++
+  read.set(key, r)
+  const got = await rpc<{ id?: string; out?: string }>('procs.talk', { ...(s.host ? { host: s.host } : {}), session: s.id, pid: lastRun(s)?.child, kind: f.by, pids: f.pids }).catch((e: any) => { if (s.host && /doesn.t know/.test(String(e?.said ?? e?.message))) cantTell.add(s.host); return null })
+  if (!got) return
+  if (s.host) cantTell.delete(s.host)
+  r.talk = got.id
+  r.out = got.out
+}
+
 async function look(): Promise<void> {
   if (asking) return
   const by = new Map<string, Session[]>()
   for (const id in ws.sessions) {
     const s = ws.sessions[id], host = s.host ?? ''
-    if (!isLive(id)) { since.delete(id); continue }
+    if (!isLive(id)) { for (const pid of since.get(id)?.keys() ?? []) read.delete(`${id} ${pid}`); since.delete(id); continue }
     if (!worth(s) || (host && (document.hidden || (dumb.get(host) ?? 0) > Date.now()))) continue
     by.set(host, [...(by.get(host) ?? []), s])
   }
@@ -141,19 +163,25 @@ async function look(): Promise<void> {
       const pids = Object.fromEntries(list.map(s => [s.id, lastRun(s)!.child!]))
       const got = await rpc<Record<string, Proc[]>>('procs.below', host ? { host, pids } : { pids }).catch(() => null)
       if (!got) { if (host) dumb.set(host, Date.now() + 600_000); return }
-      for (const s of list) if (lastRun(s)?.child === pids[s.id] && note(s, got[s.id] ?? [])) changed = true
+      for (const s of list) {
+        if (lastRun(s)?.child !== pids[s.id]) continue
+        const found = readBelow(s.kind, got[s.id] ?? [], rt(s.id).commands), had = since.get(s.id)
+        await Promise.all(found.filter(f => f.kind === 'agent' && had?.has(f.pid)).map(f => whose(s, f)))
+        if (note(s, found)) changed = true
+      }
     }))
   } finally { asking = false }
   if (changed) { invalidate('sidebar', 'headers'); syncBadge() }
 }
 
-function note(s: Session, list: Proc[]): boolean {
+function note(s: Session, found: Found[]): boolean {
   const r = rt(s.id), had = since.get(s.id) ?? new Map<number, number>(), seen = new Map<number, number>(), now = Date.now()
-  const found = readBelow(s.kind, list, r.commands)
   for (const f of found) seen.set(f.pid, had.get(f.pid) ?? now)
   since.set(s.id, seen)
+  for (const pid of had.keys()) if (!seen.has(pid)) read.delete(`${s.id} ${pid}`)
   const tasks: BgTask[] = found.filter(f => f.kind === 'shell' || had.has(f.pid)).map(f => ({
     id: `p${f.pid}`, up: f.up ? `p${f.up}` : undefined, kind: f.kind, by: f.by, label: f.label, detail: f.detail, state: 'running', started: seen.get(f.pid)!,
+    talk: read.get(`${s.id} ${f.pid}`)?.talk, out: read.get(`${s.id} ${f.pid}`)?.out,
   }))
   const was = JSON.stringify(r.below ?? []), is = JSON.stringify(tasks)
   if (is === was) return false

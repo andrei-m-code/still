@@ -79,6 +79,14 @@ func (h *host) agentCall(m string, raw json.RawMessage) (result any, ok bool, er
 		return procsBelow(arg[struct {
 			PIDs map[string]int `json:"pids"`
 		}](raw).PIDs), true, nil
+	case "procs.talk": // what can be read of an agent that one of them started
+		a := arg[struct {
+			Kind string
+			PIDs []int `json:"pids"`
+		}](raw)
+		t := chat.Homes{Claude: filepath.Join(h.home, ".claude"), Codex: h.codexHome(), Antigravity: filepath.Join(h.home, ".gemini", "antigravity-cli")}.Whose(a.Kind, a.PIDs)
+		t.Out = web(t.Out)
+		return t, true, nil
 	case "ports":
 		a := arg[struct {
 			PIDs     map[string]int `json:"pids"`

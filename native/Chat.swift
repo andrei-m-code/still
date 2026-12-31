@@ -40,6 +40,46 @@ enum Chat {
     return (try? FileManager.default.contentsOfDirectory(atPath: dir))?.lazy.map { "\(dir)/\($0)/\(id).jsonl" }.first { FileManager.default.fileExists(atPath: $0) }
   }
 
+  // MARK: whose
+
+  private static let uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  private static func first(_ pattern: String, in text: String) -> String? {
+    guard let m = try? NSRegularExpression(pattern: pattern).firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), let r = Range(m.range(at: 1), in: text) else { return nil }
+    return String(text[r])
+  }
+  private static func start(_ path: String, _ most: Int) -> String {
+    guard let h = FileHandle(forReadingAtPath: path) else { return "" }
+    defer { try? h.close() }
+    return String(decoding: (try? h.read(upToCount: most)) ?? Data(), as: UTF8.self)
+  }
+
+  /// What can be read of the agent of that kind that runs as these processes (the one that was started, and those it
+  /// runs as itself): the `id` of its conversation, or where that isn't kept or isn't there yet, the file it prints to
+  /// (`out`). Nobody tells whose conversation is whose, but each agent leaves a trace of its own (`Whose` in shared/chat).
+  static func whose(_ kind: String, _ pids: [Int]) -> Record {
+    var out: Record = [:]
+    let agy = "\(Paths.home)/.gemini/antigravity-cli"
+    for pid in pids {
+      let held = Procs.files(pid)
+      var id: String?
+      switch kind {
+      case "claude": // it keeps a small file for each of its processes
+        if let d = FileManager.default.contents(atPath: "\(NSHomeDirectory())/.claude/sessions/\(pid).json"), let o = try? JSONSerialization.jsonObject(with: d) as? Record { id = o["sessionId"] as? String }
+      case "codex": // it keeps its conversation open, and that of a subagent, which is younger: ids begin with the time
+        id = held.values.compactMap { first("^rollout-.*-(\(uuid))\\.jsonl$", in: ($0 as NSString).lastPathComponent) }.min()
+      case "agy": // it begins a log with the id of its process, and names there the conversation it sends to
+        let logs = ((try? FileManager.default.contentsOfDirectory(atPath: agy + "/log")) ?? []).filter { $0.hasPrefix("cli-") }.sorted().reversed()
+        if let log = logs.prefix(60).first(where: { first("process with pid (\\d+)\\b", in: start("\(agy)/log/\($0)", 1 << 10)) == String(pid) }) {
+          id = first("(?:Print mode: conversation=|Created conversation |Resuming conversation )(\(uuid))", in: start("\(agy)/log/\(log)", 1 << 20))
+        }
+      default: break
+      }
+      if out["out"] == nil, let to = [1, 2].lazy.compactMap({ held[$0] }).first(where: { kind != "agy" || !$0.hasPrefix(agy + "/log/") }) { out["out"] = to }
+      if let id, UUID(uuidString: id) != nil, file(kind, id) != nil { out["id"] = id; break } // it is there once something is written
+    }
+    return out
+  }
+
   // MARK: reading
 
   /// The conversation from byte offset `from`: prompts, replies, tool calls (with what an edit took out and put in, the

@@ -2,6 +2,7 @@ package proc
 
 import (
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -53,4 +54,20 @@ func argv(pid int) []string {
 		out = append(out, syscall.UTF16ToString(args[i][:]))
 	}
 	return out
+}
+
+func held(int) map[int]string { return nil }
+
+func began(pid int) time.Time {
+	const limited = 0x1000
+	p, err := syscall.OpenProcess(limited, false, uint32(pid))
+	if err != nil {
+		return time.Time{}
+	}
+	defer syscall.CloseHandle(p)
+	var made, ended, kernel, user syscall.Filetime
+	if syscall.GetProcessTimes(p, &made, &ended, &kernel, &user) != nil {
+		return time.Time{}
+	}
+	return time.Unix(0, made.Nanoseconds())
 }

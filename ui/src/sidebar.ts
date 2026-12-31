@@ -24,13 +24,13 @@ import { keyLabel } from './keymap'
 import { SESSION, WEEK, clampPct, heat, lower, passed, resetsText, usageBar, usageRing, usageRow, weekTime } from './usage'
 import { asText } from './chat'
 import { activeView, focusedGroup, locate } from './layout'
-import { turnSession } from './reader'
+import { agyHelper, showHelper, turnSession } from './reader'
 import { GROUPS, nearest } from './agy'
 import {
   type Agent, type BgTask, type Device, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, agentName, cv, devices, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, runningTasks, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
   isAdmin,
 } from './store'
-import { startsIn } from './below'
+import { cantTell, startsIn } from './below'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, morph, popup, prompt, setKids, timeAgo, toast } from './ui'
 import { openSettings } from './settings'
 import { dropDocs } from './views'
@@ -713,7 +713,7 @@ function tasksOf(s: Session): BgTask[] {
   let out = runningTasks(s)
   for (const sh of out.filter(t => t.kind === 'shell' && !t.by && t.detail)) {
     const by = startsIn(sh.detail!), in_ = out.filter(t => t.by && !t.up && !t.out && by.includes(t.by))
-    if (in_.length === 1 && by.length === 1) out = out.filter(t => t !== sh).map(t => t === in_[0] ? { ...t, label: t.label || sh.label, detail: sh.detail, out: sh.out, started: sh.started } : t)
+    if (in_.length === 1 && by.length === 1) out = out.filter(t => t !== sh).map(t => t === in_[0] ? { ...t, label: t.label || sh.label, detail: sh.detail, out: sh.out ?? t.out, started: sh.started } : t)
     else if (in_.length) out = out.map(t => in_.includes(t) ? { ...t, up: sh.id } : t)
   }
   return out
@@ -721,7 +721,7 @@ function tasksOf(s: Session): BgTask[] {
 
 function taskRow(s: Session, t: BgTask, deep = 0): HTMLElement {
   const by = t.by ?? (t.kind === 'agent' && isAgent(s.kind) ? s.kind : undefined) // whose it is always shows: a session's own subagents are its agent's
-  const chat = t.kind === 'agent' && !t.by // a subagent, whose conversation can be read; of another agent there is what it prints
+  const chat = t.kind === 'agent' && !t.by // a subagent of its own
   const busy = t.kind === 'agent' // it has the ring; a shell is listed only while it runs, and needs no word for it
   const when = new Date(t.started).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
   const title = [
@@ -729,16 +729,31 @@ function taskRow(s: Session, t: BgTask, deep = 0): HTMLElement {
     `${[by && agentName(by), t.by ? '' : chat ? tr('Subagent') : tr('Background shell')].filter(Boolean).join(' · ')} · ${tr('started {when}', { when })}`,
   ].filter(Boolean).join('\n')
   const showOutput = () => {
-    if (s.host && chat && t.out) openView({ t: 'f', root: '/', path: t.id, name: t.label, chat: true, of: s.id })
-    else if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat: chat || undefined, of: s.host && s.id })
+    if (t.out) openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label || (by && agentName(by)), of: s.host && s.id })
+  }
+  // What an agent says and does: that of another by the conversation it was found to have, of a subagent by its own.
+  const showTalk = async (): Promise<void> => {
+    if (t.by) return openView({ t: 'f', root: '/', path: t.talk!, name: t.label || agentName(t.by), chat: t.by, of: s.host && s.id })
+    if (t.out && !s.host) return openView({ t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat: true })
+    const id = s.kind === 'agy' ? await agyHelper(s, t) : t.id
+    if (id) void showHelper(s.id, id, t.label)
+    else openFromList(s.id)
+  }
+  const talks = chat || !!t.talk
+  // One that has nothing to read yet, or keeps nothing, says so rather than doing nothing.
+  const nothing = () => {
+    openFromList(s.id)
+    if (s.host && cantTell.has(s.host)) toast(tr('{name} needs a newer Still for this. It gets it when Still opens there.', { name: ws.hosts?.[s.host]?.name ?? tr('Server') }))
+    else if (t.by) toast(tr('There is nothing to read of this {agent} yet. It may have been told to keep no conversation.', { agent: agentName(t.by) }))
   }
   const row = h('div', { class: 'row task', title, style: deep ? `--deep: ${Math.min(deep, 5)}` : undefined },
     icon('elbow'), by ? icon(kindIcon(by), 'kind') : null, h('span', { class: 'name' }, t.label || (by ? agentName(by) : '')), busy ? h('span', { class: 'meta' }, h('span', { class: 'spinner', title: tr('Working') })) : null)
-  row.addEventListener('click', () => { if (t.out) showOutput(); else openFromList(s.id) })
+  row.addEventListener('click', () => { if (talks) void showTalk(); else if (t.out) showOutput(); else nothing() })
   row.addEventListener('contextmenu', e => {
     e.preventDefault()
     const items: MenuItem[] = []
-    if (t.out) items.push({ label: chat ? tr('Show Conversation') : tr('Show Output'), run: showOutput })
+    if (talks) items.push({ label: tr('Show Conversation'), run: () => void showTalk() })
+    if (t.out && !chat) items.push({ label: tr('Show Output'), run: showOutput })
     if (t.out && !s.host) items.push({ label: tr('Reveal in {fileManager}'), run: () => void rpc('reveal', { path: t.out }) })
     if ((t.kind === 'shell' || t.by) && t.detail) items.push({ label: tr('Copy Command'), run: () => void rpc('clip.write', { text: t.detail }) })
     if (items.length) void popup(items, e.clientX, e.clientY)

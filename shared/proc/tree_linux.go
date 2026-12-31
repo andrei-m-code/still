@@ -4,6 +4,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func entries() (all []entry) {
@@ -35,3 +36,19 @@ func argv(pid int) []string {
 	}
 	return strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
 }
+
+func held(pid int) map[int]string {
+	dir := "/proc/" + strconv.Itoa(pid) + "/fd"
+	list, _ := os.ReadDir(dir)
+	out := map[int]string{}
+	for _, d := range list {
+		if fd, err := strconv.Atoi(d.Name()); err == nil {
+			if path, err := os.Readlink(dir + "/" + d.Name()); err == nil && strings.HasPrefix(path, "/") {
+				out[fd] = path
+			}
+		}
+	}
+	return out
+}
+
+func began(int) time.Time { return time.Time{} }

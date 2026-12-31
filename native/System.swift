@@ -517,6 +517,21 @@ enum Procs {
     return out
   }
 
+  /// The ordinary files a process has open, by their number: 1 is what it prints.
+  static func files(_ pid: Int) -> [Int: String] {
+    let row = MemoryLayout<proc_fdinfo>.stride, size = proc_pidinfo(Int32(pid), PROC_PIDLISTFDS, 0, nil, 0)
+    guard size > 0 else { return [:] }
+    var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / row + 16), out: [Int: String] = [:]
+    let n = Int(proc_pidinfo(Int32(pid), PROC_PIDLISTFDS, 0, &fds, Int32(fds.count * row))) / row
+    for f in fds.prefix(max(n, 0)) where f.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) {
+      var v = vnode_fdinfowithpath()
+      guard proc_pidfdinfo(Int32(pid), f.proc_fd, PROC_PIDFDVNODEPATHINFO, &v, Int32(MemoryLayout<vnode_fdinfowithpath>.size)) > 0,
+            v.pvip.vip_vi.vi_stat.vst_mode & S_IFMT == S_IFREG else { continue }
+      out[Int(f.proc_fd)] = withUnsafeBytes(of: &v.pvip.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }
+    return out
+  }
+
   /// Each session's program and all that runs below it, itself first and each after the one that started it. `own`
   /// says that it has a terminal to itself, not that of the one that started it.
   static func below(_ pids: [String: Int]) -> [String: Any] {

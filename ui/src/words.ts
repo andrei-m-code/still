@@ -959,6 +959,7 @@ const table = {
   'Background shell': ['Shell en segundo plano', 'Shell en arrière-plan', '后台 Shell', 'Фоновый shell'],
   'started {when}': ['inicio: {when}', 'démarrage : {when}', '{when} 启动', 'запущен в {when}'],
   'Show Conversation': ['Mostrar conversación', 'Afficher la conversation', '显示对话', 'Показать разговор'],
+  'There is nothing to read of this {agent} yet. It may have been told to keep no conversation.': ['Todavía no hay nada que leer de este {agent}. Quizá se le pidió que no guarde la conversación.', 'Il n’y a encore rien à lire de ce {agent}. On lui a peut-être demandé de ne pas garder la conversation.', '这个 {agent} 还没有可读的内容。它可能被要求不保存对话。', 'У этого {agent} пока нечего прочитать. Возможно, ему велели не сохранять разговор.'],
   'Show Output': ['Mostrar salida', 'Afficher la sortie', '显示输出', 'Показать вывод'],
   'Copy Command': ['Copiar comando', 'Copier la commande', '拷贝命令', 'Скопировать команду'],
   'Shared from this computer': ['Compartido desde este equipo', 'Partagé depuis cet ordinateur', '由此电脑共享', 'Общий, с этого компьютера'],
