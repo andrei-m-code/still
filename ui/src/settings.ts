@@ -210,7 +210,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
     const size = h('span', { class: 'dim num' }, '…')
     rpc<number>('run.bytes').then(n => { size.textContent = fmtSize(n) }).catch(() => { size.textContent = '' })
     return card(tr('Data'),
-      row(tr('Export workspaces'), tr('All your workspaces, sessions, their layout and settings in one file. Saved commands go in as written.'), h('button', { class: 'btn', onclick: () => void exportProjects() }, tr('Export…'))),
+      row(tr('Export workspaces'), tr('All your workspaces, sessions, their layout and settings in one file, with the latest part of open Claude conversations. Commands and conversations go in as written, so mind who gets it.'), h('button', { class: 'btn', onclick: () => void exportProjects() }, tr('Export…'))),
       row(tr('Import workspaces'), tr('Adds the workspaces in a file to yours. Nothing is started.'), h('button', { class: 'btn', onclick: () => void importProjects() }, tr('Import…'))),
       row(tr('Saved terminal history'), tr('Kept on this {computer}, readable only by your user, not encrypted. Deleting a session’s history removes it.'), size),
       row(tr('Data folder'), null, h('button', { class: 'btn', onclick: () => rpc('reveal', { path: boot.runs }) }, tr('Show in {fileManager}'))))

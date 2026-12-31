@@ -8,7 +8,7 @@ import (
 	"github.com/andrei-m-code/still/shared/files"
 )
 
-const exportLimit = 10 << 20
+const exportLimit = 200 << 20
 
 func failed(err error) map[string]any { return map[string]any{"error": err.Error()} }
 

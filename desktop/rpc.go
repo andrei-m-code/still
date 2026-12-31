@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/andrei-m-code/still/shared/chat"
 	"github.com/andrei-m-code/still/shared/git"
 	"github.com/andrei-m-code/still/shared/runs"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -147,6 +148,14 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 
 	case "claude.transcript":
 		return h.transcript(arg[struct{ ID string }](raw).ID), nil
+	case "chat.tail":
+		if path, ok := h.transcript(arg[struct{ ID string }](raw).ID).(string); ok {
+			return chat.Tail(native(path)), nil
+		}
+		return "", nil
+	case "chat.keep":
+		a := arg[struct{ ID, Cwd, Text string }](raw)
+		return true, chat.Keep(h.home, a.ID, a.Cwd, a.Text)
 
 	case "login.get":
 		return h.login(atLogin{})

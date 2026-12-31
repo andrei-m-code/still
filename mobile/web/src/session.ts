@@ -1,7 +1,7 @@
 // One session, full screen: its terminal, the keys a phone's keyboard hasn't, and a box to write in.
 
 import {
-  acknowledge, archive, ensureHistory, follow, hideView, muteItem, openView, installer, isWaking, rename, renderEnd, resume, stop, stopAndRemove, wake,
+  acknowledge, ensureHistory, follow, hideView, muteItem, openView, installer, isWaking, rename, renderEnd, resume, stop, stopAndRemove, wake,
 } from '../../../ui/src/actions'
 import { chat, told } from '../../../ui/src/chat'
 import { deviceOf, present, typist } from '../../../ui/src/connect'
@@ -49,7 +49,6 @@ export async function sessionMenu(sid: string): Promise<void> {
     mine(s) && muteItem(s),
     current === sid && { label: tr('Copy Screen Text'), run: () => copyScreen(sid) },
     may && live && { label: tr('Stop'), run: async () => { if (await alert(tr('Stop “{name}”?', { name: s.name }), tr('The program running on the server is hung up on.'), [tr('Stop'), tr('Cancel')], 0) === 0) void stop(sid) } },
-    may && { label: tr('Archive'), note: tr('Keeps its history, and takes it out of the list'), run: async () => { await archive(sid); if (sess(sid)?.archived) gone() } },
     may && { label: tr('Remove'), run: async () => { await stopAndRemove(sid); if (!isLive(sid)) gone() } },
   ], 0, 0)
 }

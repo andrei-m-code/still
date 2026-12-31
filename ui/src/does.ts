@@ -3,7 +3,7 @@
 // and how it is done, by the functions behind the buttons. What only a desktop has is in desk.ts.
 
 import {
-  archive, effortNow, modelNow, modelOf, models, newSession, promptText, refreshCodexUsage, refreshUsage, rename, resume, setLaunch, start, stop, stopAndRemove, unarchive, follow,
+  effortNow, modelNow, modelOf, models, newSession, promptText, refreshCodexUsage, refreshUsage, rename, resume, setLaunch, start, stop, stopAndRemove, follow,
 } from './actions'
 import { type Model } from './agy'
 import { type Args, type Ask, type Plan, Slip, type Tool, describeBy, teachTools } from './ask'
@@ -35,7 +35,6 @@ export function current(): Session | undefined {
 
 const stateOf = (s: Session): string => {
   const r = rt(s.id)
-  if (s.archived) return 'archived'
   if (r.state === 'unreachable') return 'out of reach'
   if (r.attn && !r.attn.acked) return r.attn.kind === 'failed' ? 'failed' : r.attn.kind === 'question' ? 'asks the person a question' : 'waits for the person' // not in its words, which may be anybody's
   if (!isLive(s.id)) return lastRun(s) ? 'stopped' : 'not started'
@@ -43,7 +42,7 @@ const stateOf = (s: Session): string => {
   if (!isAgent(s.kind)) return 'running'
   return isWorking(s.id) ? 'working' : isIdle(s.id) ? (r.unseen ? 'idle, finished and not looked at yet' : 'idle') : r.agent === 'needs' ? 'waits for the person' : 'running'
 }
-const usedAt = (s: Session): number => { const r = lastRun(s); return s.archived ?? r?.ended ?? r?.started ?? s.created }
+const usedAt = (s: Session): number => { const r = lastRun(s); return r?.ended ?? r?.started ?? s.created }
 
 function limits(who: string, u: Pick<Usage, 'session' | 'week'> | undefined): string {
   const one = (name: string, w?: { pct: number; resets: number }) => w ? `${name} ${Math.round(w.resets && w.resets < Date.now() ? 0 : w.pct)}% used${w.resets > Date.now() ? `, resets ${new Date(w.resets).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}` : ''
@@ -75,7 +74,7 @@ describeBy(async () => {
   }
   out.push('## Sessions')
   const shows = visibleProjects().flatMap(p => p.sessions.map(id => ws.sessions[id])).filter(Boolean)
-  const live = shows.filter(s => !s.archived && isLive(s.id)), rest = shows.filter(s => !live.includes(s)).sort((a, b) => usedAt(b) - usedAt(a))
+  const live = shows.filter(s => isLive(s.id)), rest = shows.filter(s => !live.includes(s)).sort((a, b) => usedAt(b) - usedAt(a))
   for (const s of [...live, ...rest.slice(0, 80)]) {
     const p = proj(s.project)
     if (!mine(s)) others = true
@@ -309,39 +308,34 @@ const tools: Record<string, Tool> = {
     },
   },
   edit_sessions: {
-    takes: `{"sessions": [ids], "name": text (one session), "muted": bool, "archived": bool, "theme": id or "" for the app's}: any of them. Themes: ${THEMES.map(t => t.id).join(', ')}, light, dark.`,
+    takes: `{"sessions": [ids], "name": text (one session), "muted": bool, "theme": id or "" for the app's}: any of them. Themes: ${THEMES.map(t => t.id).join(', ')}, light, dark.`,
     plan(a) {
       const all = sessionsIn(a), name = text(a.name, 120), says: string[] = []
       if (name && all.length > 1) throw new Slip('Name one session at a time.')
       if (name) says.push(tr('Rename {session} to “{name}”', { session: named(all), name }))
       if (typeof a.muted === 'boolean') says.push(a.muted ? tr('Mute {sessions}', { sessions: named(all) }) : tr('Unmute {sessions}', { sessions: named(all) }))
-      if (typeof a.archived === 'boolean') says.push(a.archived ? tr('Archive {sessions}', { sessions: named(all) }) : tr('Unarchive {sessions}', { sessions: named(all) }))
       if (typeof a.theme === 'string') {
         if (a.theme && !['light', 'dark', ...THEMES.map(t => t.id)].includes(a.theme)) throw new Slip('There is no such theme.')
         says.push(tr('Change the theme of {sessions}', { sessions: named(all) }))
       }
       if (!says.length) throw new Slip('Say what to change.')
-      const live = () => a.archived === true ? all.filter(s => isLive(s.id)).length : 0, line = says.join(', ')
       return {
-        says: line,
+        says: says.join(', '),
         mild: true,
-        get ask() { const n = live(); return n ? { title: line, lines: [...(lines(all) ?? []), tr('{n} running {n#session stops|sessions stop}.', { n })], ok: tr('Stop and Archive') } : undefined },
         run: async () => {
-          const was = all.map(s => ({ s, name: s.name, muted: s.muted, theme: s.theme, archived: s.archived }))
+          const was = all.map(s => ({ s, name: s.name, muted: s.muted, theme: s.theme }))
           for (const s of all) {
             if (name) rename(s.id, name)
             if (typeof a.muted === 'boolean') s.muted = a.muted || undefined
             if (typeof a.theme === 'string') { s.theme = a.theme || undefined; terms.get(s.id)?.applySettings() }
-            if (a.archived === true && !s.archived) await archive(s.id, true)
-            if (a.archived === false) unarchive(s.id)
           }
           save()
           invalidate('sidebar', 'headers', 'canvas')
-          const now = all.map(s => [s.name, s.muted, s.theme, !!s.archived].join('\n'))
-          return { undo: { holds: () => all.every((s, i) => sess(s.id) && [s.name, s.muted, s.theme, !!s.archived].join('\n') === now[i]), run: () => {
+          const now = all.map(s => [s.name, s.muted, s.theme].join('\n'))
+          return { undo: { holds: () => all.every((s, i) => sess(s.id) && [s.name, s.muted, s.theme].join('\n') === now[i]), run: () => {
             for (const w of was) {
               if (w.s.name !== w.name) rename(w.s.id, w.name)
-              w.s.muted = w.muted; w.s.theme = w.theme; w.s.archived = w.archived
+              w.s.muted = w.muted; w.s.theme = w.theme
               terms.get(w.s.id)?.applySettings()
             }
             save()
@@ -411,7 +405,7 @@ const tools: Record<string, Tool> = {
     },
   },
   remove: {
-    takes: '{"sessions": [ids]}: takes sessions out of Still for good, stopping them first. Archiving them keeps them.',
+    takes: '{"sessions": [ids]}: takes sessions out of Still for good, stopping them first.',
     plan(a) {
       const all = sessionsIn(a)
       return { says: tr('Remove {sessions}', { sessions: named(all) }), ask: { title: tr('Remove {sessions}', { sessions: named(all) }), lines: [...(lines(all) ?? []), tr('Their history goes with them.')], ok: tr('Remove'), final: true }, run: async () => { await Promise.all(all.map(s => stopAndRemove(s.id, true))) } }

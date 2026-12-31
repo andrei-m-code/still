@@ -40,6 +40,72 @@ enum Chat {
     return (try? FileManager.default.contentsOfDirectory(atPath: dir))?.lazy.map { "\(dir)/\($0)/\(id).jsonl" }.first { FileManager.default.fileExists(atPath: $0) }
   }
 
+  // MARK: taking one along
+
+  /// How much of a transcript's end is looked through for where its last summary begins.
+  private static let most = 64 << 20
+
+  /// The part of a Claude conversation it goes on from: the records since it was last summarized, with the messages the
+  /// summary kept. All of it, when it never was. Claude's own bookkeeping, most of the file, stays out. The page takes
+  /// what an export needs of it (carry.ts). It is "" where there is no such part.
+  static func tail(_ path: String) -> String {
+    guard let h = FileHandle(forReadingAtPath: path), let size = try? h.seekToEnd() else { return "" }
+    defer { try? h.close() }
+    let from = size > UInt64(most) ? size - UInt64(most) : 0
+    guard (try? h.seek(toOffset: from)) != nil, let data = try? h.readToEnd() else { return "" }
+    let nl = UInt8(ascii: "\n"), mark = Array("\"subtype\":\"compact_boundary\"".utf8), linked = Array("\"parentUuid\":".utf8), named = Array("\"uuid\":\"".utf8)
+    return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> String in
+      let all = raw.count
+      func find(_ what: [UInt8], _ a: Int, _ b: Int) -> Int? {
+        guard b > a, let p = memmem(raw.baseAddress! + a, b - a, what, what.count) else { return nil }
+        return UnsafeRawPointer(p) - raw.baseAddress!
+      }
+      var lines: [Range<Int>] = [], pos = 0
+      while pos < all {
+        let end = memchr(raw.baseAddress! + pos, Int32(nl), all - pos).map { UnsafeRawPointer($0) - raw.baseAddress! } ?? all
+        lines.append(pos..<end)
+        pos = end + 1
+      }
+      if from > 0, !lines.isEmpty { lines.removeFirst() } // cut in the middle
+      var at = 0, kept = Set<String>(), whole = from == 0
+      for (i, l) in lines.enumerated().reversed() where find(mark, l.lowerBound, l.upperBound) != nil {
+        guard let o = try? JSONSerialization.jsonObject(with: Data(raw[l])) as? Record, o["type"] as? String == "system", o["subtype"] as? String == "compact_boundary" else { continue }
+        let p = (o["compactMetadata"] as? Record)?["preservedMessages"] as? Record
+        kept = Set((p?["uuids"] as? [String] ?? []) + (p?["allUuids"] as? [String] ?? []))
+        at = i
+        whole = true
+        break
+      }
+      guard whole else { return "" }
+      func id(_ l: Range<Int>) -> String {
+        var a = l.lowerBound
+        while let i = find(named, a, l.upperBound) {
+          a = i + named.count
+          if a + 36 < l.upperBound, raw[a + 36] == UInt8(ascii: "\"") { return String(decoding: raw[a..<a + 36], as: UTF8.self) }
+        }
+        return ""
+      }
+      var out = Data()
+      for (i, l) in lines.enumerated() where find(linked, l.lowerBound, l.upperBound) != nil && (i >= at || !kept.isEmpty && kept.contains(id(l))) {
+        out.append(contentsOf: raw[l])
+        out.append(nl)
+      }
+      return String(decoding: out, as: UTF8.self)
+    }
+  }
+
+  /// Puts a conversation that came with an import where Claude looks for those of the folder `cwd`. One that is here
+  /// already, in any folder, is never written over.
+  static func keep(_ id: String, cwd: String, text: String) throws {
+    guard id.range(of: "^\(uuid)$", options: .regularExpression) != nil, !cwd.isEmpty, !text.isEmpty else { throw Fail("Bad request") }
+    guard claude(id) == nil else { throw Fail("That conversation is here already.") }
+    let name = String(cwd.utf16.map { u in u < 128 && (Character(UnicodeScalar(UInt8(u))).isLetter || Character(UnicodeScalar(UInt8(u))).isNumber) ? Character(UnicodeScalar(UInt8(u))) : "-" }.prefix(200))
+    let dir = "\(NSHomeDirectory())/.claude/projects/\(name)"
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try Data(text.utf8).write(to: URL(fileURLWithPath: "\(dir)/\(id).jsonl"), options: .withoutOverwriting)
+    chmod("\(dir)/\(id).jsonl", 0o600)
+  }
+
   // MARK: whose
 
   private static let uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"

@@ -491,7 +491,7 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.sess.hist { height: 24px; gap: 5px; font-size: 12px; }
 .row.sess.hist > .glyph { flex: none; width: 10px; justify-content: center; color: var(--text3); }
 .row.sess.hist > .glyph svg { width: 10px; height: 10px; }
-.row.sess.hist.open > .glyph svg, .row.arch.open > .glyph svg { transform: rotate(90deg); }
+.row.sess.hist.open > .glyph svg { transform: rotate(90deg); }
 .row.sess.hist > .name { flex: 0 1 auto; }
 .row.sess.hist > .meta { font-size: 11px; font-variant-numeric: tabular-nums; }
 .sess-list.icons .row.sess.hist { gap: 6px; }

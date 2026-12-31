@@ -55,7 +55,7 @@ export interface Session {
    *  conversation once it reports one. */
   id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number
   command?: string; claudeId?: string; claudeIds?: string[]; bg?: string; runs: RunRec[]
-  archived?: number; pinned?: boolean; named?: boolean
+  pinned?: boolean; named?: boolean
   /** The model and effort chosen for this session. Unset follows Settings. */
   model?: string; effort?: string
   /** A color theme of its own. Unset follows the app's. */
@@ -249,6 +249,12 @@ function load(): Workspace {
         const old = w.settings as Settings & { claudeUsage?: boolean }
         if (old.claudeUsage === false) old.hide = [...new Set([...(old.hide ?? []), ...USAGE_ROWS])]
         delete old.claudeUsage
+        // Sessions could be archived once. Those are ordinary ones again, under History, to keep or to remove.
+        for (const s of Object.values(w.sessions) as (Session & { archived?: number })[]) {
+          const r = s.archived && s.runs.at(-1)
+          if (r && !r.ended) r.ended = s.archived // or it would be started again
+          delete s.archived
+        }
         w.explorer ??= {}
         w.hiddenRecent ??= []
         return w
@@ -475,7 +481,7 @@ export function syncSpin(): void {
 export function attention(): { sid: string; a: Attn }[] {
   const out: { sid: string; a: Attn }[] = []
   // A teammate's session calls for them, not for you.
-  for (const [sid, r] of rts) if (r.attn && !r.attn.acked && ws.sessions[sid] && !ws.sessions[sid].archived && !ws.sessions[sid].muted && mine(ws.sessions[sid])) out.push({ sid, a: r.attn })
+  for (const [sid, r] of rts) if (r.attn && !r.attn.acked && ws.sessions[sid] && !ws.sessions[sid].muted && mine(ws.sessions[sid])) out.push({ sid, a: r.attn })
   const rank = (a: Attn) => (a.kind === 'failed' ? 1 : 0)
   return out.sort((x, y) => rank(x.a) - rank(y.a) || x.a.since - y.a.since)
 }

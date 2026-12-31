@@ -1,8 +1,8 @@
 // Left column: Sessions, Files and Changes.
 
 import {
-  acknowledge, activate, archive, envInfo, focusActive, lacking, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removingSince,
-  backfillCodexUsage, refreshAgyUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop, unarchive,
+  acknowledge, activate, envInfo, focusActive, lacking, muteItem, newCanvas, newConversation, newSession, onAskName, openFolder, openView, removingSince,
+  backfillCodexUsage, refreshAgyUsage, refreshCodexUsage, refreshUsage, rename, resume, stopAndRemove, sessionLaunch, sessionTheme, start, stop,
   changeFolder, dropProject,
   unwake, wake, setCommand,
 } from './actions'
@@ -544,8 +544,6 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   else if (!mine(s)) items.push({ sep: true }, { header: true, label: whose(s) })
   const chat = talkItem(s)
   items.push({ sep: true }, ...(chat ? [chat] : []), muteItem(s))
-  if (s.archived) items.push({ label: tr('Unarchive'), icon: 'archivebox', run: () => unarchive(s.id) })
-  else items.push({ label: tr('Archive'), icon: 'archivebox', run: () => archive(s.id) })
   if (can) items.push({ label: tr('Remove'), icon: 'xmark.circle', run: () => stopAndRemove(s.id) })
   return items
 }
@@ -906,8 +904,8 @@ async function removeProject(p: Project): Promise<void> {
   const n = live.length, sh = p.own ? p.shared : undefined
   const unshares = sh ? tr('It stops being shared: others lose it, and what they started in it is stopped.') : ''
   const r = n
-    ? await alert(tr('Stop {n} running {n#session|sessions} and remove “{name}”?', { n, name: p.name }), sentences(tr('The running sessions are stopped first, which cuts off their work. Your files and saved terminal history on disk are not touched.'), unshares), [tr('Stop and Remove'), tr('Cancel')], 0)
-    : await alert(tr('Remove “{name}” from Still?', { name: p.name }), sentences(tr('Its saved layout and session list are removed. Your files and saved terminal history on disk are not touched.'), unshares), [tr('Remove'), tr('Cancel')], 0)
+    ? await alert(tr('Stop {n} running {n#session|sessions} and remove “{name}”?', { n, name: p.name }), sentences(tr('The running sessions are stopped first, which cuts off their work. All its sessions are gone for good, with their terminal history. Your files stay as they are.'), unshares), [tr('Stop and Remove'), tr('Cancel')], 0)
+    : await alert(tr('Remove “{name}” from Still?', { name: p.name }), sentences(tr('Its sessions are gone for good, with their terminal history. Your files stay as they are.'), unshares), [tr('Remove'), tr('Cancel')], 0)
   if (r !== 0) return
   // Left shared, it would come back from the server with the next change.
   if (sh) {
@@ -919,7 +917,9 @@ async function removeProject(p: Project): Promise<void> {
   await Promise.all(live.map(sid => stop(sid)))
   for (let i = 0; i < 30 && live.some(isLive); i++) await new Promise(done => setTimeout(done, 100))
   await Promise.all(live.filter(isLive).map(sid => stop(sid, true)))
+  const runs = p.sessions.map(sess).flatMap(s => s && !s.host ? s.runs.map(r => r.id) : [])
   dropProject(p)
+  await rpc('run.delete', { ids: runs }).catch(() => {})
 }
 
 /** The list as it stands, for `glide`: each row by its key, a block's rows measured against the block. */
@@ -1001,7 +1001,7 @@ function renderSessions(): void {
   const marks = shown('git.changes')
   if (marks) void scanChanges()
   // A project's sessions: those that show, and those under History.
-  const list = (p: Project) => p.sessions.map(id => ws.sessions[id]).filter((s): s is Session => !!s && !s.archived)
+  const list = (p: Project) => p.sessions.map(id => ws.sessions[id]).filter((s): s is Session => !!s)
   const parts = (p: Project) => {
     const all = list(p), active = all.filter(s => isLive(s.id) || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
     return { active, history: all.filter(s => !active.includes(s)) }
@@ -1069,19 +1069,11 @@ function renderSessions(): void {
    }
   }
 
-  const archived = Object.values(ws.sessions).filter(s => s.archived)
-  if (archived.length) {
-    out.push(h('div', { class: 'row off arch' + (showArchived ? ' open' : ''), style: { marginTop: '10px' }, onclick: () => { showArchived = !showArchived; fold() } },
-      h('span', { class: 'glyph' }, icon('chev')), h('span', { class: 'name' }, tr('Archived')), h('span', { class: 'meta' }, h('span', { class: 'badge' }, archived.length))))
-    if (showArchived) for (const s of archived) out.push(sessionRow(s, sel))
-  }
-
   const scroll = bodyEl.scrollTop
   setKids(sessionsEl, out, n => n.classList.contains('kids'))
   bodyEl.scrollTop = scroll
   afterRender(moveSessions)
 }
-let showArchived = false
 
 async function promptCanvas(): Promise<void> {
   const v = await prompt(tr('New canvas'), tr('A canvas arranges sessions from any workspace. Each stays in its own.'), [{ placeholder: tr('Checkout') }], tr('Create'))

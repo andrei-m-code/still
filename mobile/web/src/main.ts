@@ -23,7 +23,7 @@ for (const who of ['claude', 'codex', 'agy']) for (const span of ['session', 'we
 ws.settings.notifications = false
 
 // Every stream costs a phone data: your own agents are followed, to say when one needs you, and what is open.
-setStreams(s => s.id === current || (mine(s) && isAgent(s.kind) && !s.archived))
+setStreams(s => s.id === current || (mine(s) && isAgent(s.kind)))
 
 /** Draws the screen in front, once for all that changed. */
 let due = false

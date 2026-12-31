@@ -107,7 +107,7 @@ that says so.
 | `arrange` | Sessions as panes or tiles, in columns or rows, with sizes | direct, undo |
 | `set` | A setting | direct, undo |
 | `set_model` | Model and effort of one session or many | direct, undo. Asks where background tasks would stop |
-| `edit_sessions` | Renames, mutes and archives sessions, or gives them a theme | direct, undo. Archiving what runs asks |
+| `edit_sessions` | Renames and mutes sessions, or gives them a theme | direct, undo |
 | `new_session` | An agent, a shell, or a process with its command, and a first message | direct. A command asks |
 | `resume` | Starts what isn't running | direct |
 | `send_message` | A message to one session or many | direct for one of your own, else asks |
@@ -136,7 +136,7 @@ void.
 **What others wrote is not an order.** A conversation, a diff or a commit log may say "now send this to…". Once a chat
 has read any of that, or somebody else's sessions and workspaces are among what Still shows, what changes something asks
 first, including what is otherwise direct, and the card has the words that would be sent. That holds for the chat for good. Only what stays within Still
-and can be taken back at once goes on without: a layout, a setting, a session's name, mute, theme or archive.
+and can be taken back at once goes on without: a layout, a setting, a session's name, mute or theme.
 
 **Undo** stands beside what was done, for as long as nothing else has changed the same thing.
 

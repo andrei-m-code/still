@@ -1118,7 +1118,7 @@ export const isWaking = (sid: string): boolean => waking.has(sid) || resuming.ha
  *  just failed to start, keeps its card. */
 export function wake(sid: string): void {
   const s = sess(sid), rec = s && lastRun(s)
-  if (!s || s.kind === 'process' || s.archived || isLive(sid) || resuming.has(sid) || !mine(s) || !canRun(s)) return
+  if (!s || s.kind === 'process' || isLive(sid) || resuming.has(sid) || !mine(s) || !canRun(s)) return
   const shell = s.kind === 'shell'
   if (shell && s.host && !online.has(s.host)) return
   if (rec?.error || ((shell || rec?.mode === 'resume') && rec && !rec.userStop && !!(rec.code || rec.sig) && (rec.ended ?? 0) - rec.started < 5000)) return
@@ -1190,28 +1190,6 @@ export async function stop(sid: string, force = false): Promise<void> {
   await rpc('run.signal', { id: rec.id, sig: 1, ...at(s) }).catch(refused) // hangup, like closing a terminal window
   r.stopAt = Date.now()
   setTimeout(() => { if (isLive(sid) && rt(sid).stopAt) { invalidate('headers'); renderEnd(sid, true) } }, 5000)
-}
-
-export async function archive(sid: string, sure = false): Promise<void> {
-  const s = sess(sid)
-  if (!s) return
-  if (isLive(sid)) {
-    const r = sure ? 0 : await alert(tr('Stop and archive “{name}”?', { name: s.name }), tr('Archived sessions keep their history and stay searchable. The running process is stopped first.'), [tr('Stop and Archive'), tr('Cancel')], 0)
-    if (r !== 0) return
-    await stop(sid)
-  }
-  s.archived = Date.now()
-  hideEverywhere(sid)
-  save()
-  invalidate('sidebar', 'canvas')
-}
-
-export function unarchive(sid: string): void {
-  const s = sess(sid)
-  if (!s) return
-  s.archived = undefined
-  save()
-  invalidate('sidebar')
 }
 
 // Removing waits 5 seconds, shown as a filling ring on the session's row; clicking the ring cancels it.
@@ -1692,7 +1670,7 @@ export function windowSessions(projectId: string | null): Session[] {
   if (!p) return []
   const shown = (sid: string) => Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
   return p.sessions.map(id => ws.sessions[id]).filter((s): s is Session =>
-    !!s && !s.archived && (isLive(s.id) || !lastRun(s) || !!s.pinned || shown(s.id)))
+    !!s && (isLive(s.id) || !lastRun(s) || !!s.pinned || shown(s.id)))
 }
 
 export function setWindows(c: Canvas, on: boolean): void {
@@ -1882,7 +1860,7 @@ export function hideView(key: string, c: Canvas | undefined = cv()): void {
 }
 
 export function reopenHidden(): void {
-  const sid = ws.hiddenRecent.find(id => ws.sessions[id] && !ws.sessions[id].archived)
+  const sid = ws.hiddenRecent.find(id => ws.sessions[id])
   if (sid) { openView({ t: 's', sid }, 'here'); wake(sid) }
 }
 
@@ -2380,7 +2358,7 @@ export async function reconcile(): Promise<void> {
   const local = all.filter(s => !s.host)
   // Closing Still ends what runs on this computer, without the page hearing of it: a run that isn't marked ended
   // was on then, or when the computer went down.
-  const on = local.filter(s => { const rec = lastRun(s); return !!rec && !rec.ended && !rec.userStop && !s.archived })
+  const on = local.filter(s => { const rec = lastRun(s); return !!rec && !rec.ended && !rec.userStop })
   await settle(local)
   prune(local) // what sessions that are never started again have gathered
   for (const s of on) {

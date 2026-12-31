@@ -1,8 +1,9 @@
-// Export and import: every workspace with its sessions and windows, and the settings, in one file. No conversations,
-// no terminal output and no sign-in (the user's choice). The file may come from someone else, so what it says is checked field by field, and nothing it brings is started.
+// Export and import: every workspace with its sessions and windows, and the settings, in one file, with
+// the latest part of the conversations that are open (carry.ts). No terminal output and no sign-in (the user's choice). The file may come from someone else, so what it says is checked field by field, and nothing it brings is started.
 
-import { conversationCall, removingSince } from './actions'
+import { conversationCall, removingSince, windowSessions } from './actions'
 import { boot, rpc, windows } from './bridge'
+import { putDown, sift, takeAlong } from './carry'
 import { commands, resetTable } from './keymap'
 import { groups, newGroup, normalize, removeKey, vkey } from './layout'
 import { applyLanguage, applyTheme, openSettings } from './settings'
@@ -20,7 +21,9 @@ type Rec = Record<string, unknown>
 type FileView = { t: 's'; sid: string } | { t: 'f'; root: string; path: string }
 interface PackedSession {
   id: string; root: string; kind: Kind; name: string; cwd: string; created: number; command?: string; conversation?: string
-  model?: string; effort?: string; theme?: string; named?: boolean; pinned?: boolean; muted?: boolean; archived?: number; terminal?: boolean
+  model?: string; effort?: string; theme?: string; named?: boolean; pinned?: boolean; muted?: boolean; terminal?: boolean
+  /** What its agent goes on from: the latest part of its conversation. */
+  talk?: Rec[]
 }
 interface PackedProject { id: string; name: string; roots: { id: string; path: string }[]; sessions: PackedSession[]; canvas?: Rec; open?: boolean; historyOpen?: boolean }
 export interface Pack { projects: PackedProject[]; canvases: Rec[]; settings?: Rec; skipped: number }
@@ -48,8 +51,13 @@ const inside = (path: string, dir: string): string | undefined =>
 /** This computer's own: a workspace on a server isn't its to pack, one joins it with an invite. */
 const mine = (): Project[] => ws.projects.filter(p => !p.shared || p.own)
 
-export function pack(): string {
+export async function pack(): Promise<string> {
   const chosen = mine()
+  const talks = new Map<string, Rec[]>()
+  for (const s of chosen.flatMap(p => windowSessions(p.id))) { // those at hand, not the ones under History
+    const talk = s.kind === 'claude' && s.claudeId && !s.host && await takeAlong(s.claudeId)
+    if (talk) talks.set(s.id, talk)
+  }
   const projects = chosen.map(p => ({
     id: p.id, name: p.name, open: p.open, historyOpen: p.historyOpen,
     roots: p.roots.map(r => ({ id: r.id, path: tildify(r.path) })),
@@ -57,7 +65,7 @@ export function pack(): string {
       id: s.id, root: s.root, kind: s.kind, name: s.name,
       cwd: inside(s.cwd, p.roots.find(r => r.id === s.root)?.path ?? '\0') ?? tildify(s.cwd),
       created: s.created, command: s.command, conversation: s.claudeId, model: s.model, effort: s.effort, theme: s.theme,
-      named: s.named, pinned: s.pinned, muted: s.muted, archived: s.archived, terminal: s.asTerminal,
+      named: s.named, pinned: s.pinned, muted: s.muted, terminal: s.asTerminal, talk: talks.get(s.id),
     })),
     canvas: ws.canvases[p.canvas] && packCanvas(ws.canvases[p.canvas]),
   }))
@@ -67,7 +75,7 @@ export function pack(): string {
     return !c.project && views.length && views.every(v => chosen.some(p => v.t === 's' ? p.id === sess(v.sid)?.project : p.roots.some(r => r.id === v.root)))
   }).map(packCanvas)
   const settings = Object.fromEntries(Object.entries(ws.settings).filter(([k]) => !PRIVATE.includes(k)))
-  return JSON.stringify({ still: 'projects', v: 1, exported: Date.now(), app: boot.version, projects, canvases, settings }, null, 2)
+  return JSON.stringify({ still: 'projects', v: 1, exported: Date.now(), app: boot.version, projects, canvases, settings })
 }
 
 // ------------------------------------------------------------ reading a file
@@ -112,8 +120,8 @@ export function readPack(text: string): Pack {
         created: time(s.created) ?? Date.now(), command: kind === 'process' ? command : undefined,
         conversation: isAgent(kind) && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(str(s.conversation)) ? str(s.conversation) : undefined,
         model: word(s.model), effort: word(s.effort), theme: theme(s.theme),
-        named: s.named === true || undefined, pinned: s.pinned === true || undefined, muted: s.muted === true || undefined, archived: time(s.archived),
-        terminal: typeof s.terminal === 'boolean' ? s.terminal : undefined,
+        named: s.named === true || undefined, pinned: s.pinned === true || undefined, muted: s.muted === true || undefined,
+        terminal: typeof s.terminal === 'boolean' ? s.terminal : undefined, talk: kind === 'claude' ? sift(s.talk) : undefined,
       })
     }
     projects.push({ id: ident(p.id), name: line(p.name) || basename(roots[0].path), roots, sessions, canvas: isRec(p.canvas) ? p.canvas : undefined, open: p.open !== false, historyOpen: p.historyOpen === true || undefined })
@@ -243,6 +251,9 @@ function readCanvas(f: Rec, project: string | null, sids: Map<string, string>, r
   return c
 }
 
+/** The conversations a file has for sessions that are new here, and aren't here themselves. */
+const talksOf = (items: Item[]) => items.filter(it => it.on).flatMap(it => missing(it).filter(s => s.talk && s.conversation && !it.found.has(s.conversation)).map(s => ({ it, s })))
+
 /** Adds what is ticked, all at once. Returns what came of it and a way back. */
 export function addPacked(f: Pack, items: Item[], settings = false): { projects: number; sessions: number; undo: () => boolean } {
   const sids = new Map<string, string>(), roots = new Map<string, string>()
@@ -265,7 +276,7 @@ export function addPacked(f: Pack, items: Item[], settings = false): { projects:
       const old = already(s)
       if (old) { sids.set(s.id, old.id); continue }
       const id = uid()
-      const { conversation, terminal, id: _, ...rest } = s
+      const { conversation, terminal, talk: _t, id: _, ...rest } = s
       ws.sessions[id] = {
         ...rest, id, project: p.id, root: roots.get(s.root) ?? base, cwd: it.cwd[s.id] ?? main, runs: [], asTerminal: terminal,
         claudeId: conversation && it.found.has(conversation) ? conversation : undefined,
@@ -380,7 +391,7 @@ export async function exportProjects(): Promise<void> {
   const n = mine().length
   if (!n) { toast(tr('There are no workspaces to export.')); return }
   const d = new Date(), day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-')
-  const r = await rpc<{ path?: string; error?: string } | null>('dialog.save', { name: `Still ${day}.stillprojects`, text: pack() }).catch((e: Error) => ({ error: e.message, path: undefined }))
+  const r = await rpc<{ path?: string; error?: string } | null>('dialog.save', { name: `Still ${day}.stillprojects`, text: await pack() }).catch((e: Error) => ({ error: e.message, path: undefined }))
   if (!r) return
   if (r.error || !r.path) { toast(sentences(tr('Still couldn’t save the file.'), r.error), true); return }
   const at = r.path
@@ -398,8 +409,13 @@ export async function importProjects(): Promise<void> {
 
 export async function showImport(f: Pack): Promise<void> {
   const items = await Promise.all(f.projects.map(p => locateItem(p)))
-  let settings = !!f.settings
-  const s = sheet(tr('Import workspaces'), tr('Import'), () => {
+  let settings = !!f.settings, talks = true
+  const s = sheet(tr('Import workspaces'), tr('Import'), async () => {
+    s.go.disabled = true
+    if (talks) for (const { it, s } of talksOf(items)) {
+      const at = it.cwd[s.id] ?? it.at[it.src.roots[0].id]
+      if (at && await putDown(s.conversation!, at, s.talk!)) it.found.add(s.conversation!)
+    }
     const r = addPacked(f, items, settings)
     s.close()
     const n = r.projects, m = r.sessions
@@ -417,8 +433,9 @@ export async function showImport(f: Pack): Promise<void> {
   }
   const paint = () => {
     const on = items.filter(it => it.on)
-    const news = on.flatMap(missing), fresh = on.reduce((n, it) => n + missing(it).filter(x => x.conversation && !it.found.has(x.conversation)).length, 0)
+    const news = on.flatMap(missing), fresh = on.reduce((n, it) => n + missing(it).filter(x => x.conversation && !it.found.has(x.conversation) && !(talks && x.talk)).length, 0)
     const runs = items.flatMap(missing).filter(x => x.command)
+    const goOn = talksOf(items).length
     s.go.disabled = !on.length && !settings
     const top = s.body.scrollTop
     s.body.replaceChildren(
@@ -431,7 +448,9 @@ export async function showImport(f: Pack): Promise<void> {
           at ? null : h('button', { class: 'btn', onclick: () => void choose(i) }, tr('Choose…')), !at || (!!it.into && !n))
       })),
       ...(runs.length ? [card(tr('Commands in this file'), ...runs.map(x => h('div', { class: 'set col transfer-cmd' }, h('label', null, icon(kindIcon(x.kind)), x.name), h('pre', null, visible(x.command!)))))] : []),
-      ...(f.settings ? [card(tr('Include'), check(tr('Settings and shortcuts'), tr('Replaces yours with the file’s.'), settings, v => { settings = v; paint() }))] : []),
+      ...(f.settings || goOn ? [card(tr('Include'),
+        goOn ? check(tr('Conversations'), tr('{n} {n#session goes|sessions go} on where {n#it|they} left off. An agent acts on what a conversation says, so include them only from someone you trust.', { n: goOn }), talks, v => { talks = v; paint() }) : null,
+        f.settings ? check(tr('Settings and shortcuts'), tr('Replaces yours with the file’s.'), settings, v => { settings = v; paint() }) : null)] : []),
       h('p', { class: 'foot' }, sentences(settings ? tr('Nothing is started.') : tr('Nothing is started, and what you have stays as it is.'),
         fresh ? tr('{n} {n#session|sessions} will start fresh, since {n#its conversation isn’t|their conversations aren’t} on this {computer}.', { n: fresh }) : '',
         f.skipped ? tr('{n} {n#session|sessions} couldn’t be read and {n#is|are} left out.', { n: f.skipped }) : '')))

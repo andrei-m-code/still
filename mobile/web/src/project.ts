@@ -69,7 +69,7 @@ export async function addSession(pid: string): Promise<void> {
 
 /** A project's sessions as the desktop's sidebar lists them: what runs, waits or was never started, and the
  *  ended ones folded into History. */
-const agents = (p: Project): Session[] => p.sessions.map(sess).filter((s): s is Session => !!s && !s.archived && isAgent(s.kind))
+const agents = (p: Project): Session[] => p.sessions.map(sess).filter((s): s is Session => !!s && isAgent(s.kind))
 const current = (s: Session) => { const r = rt(s.id); return isLive(s.id) || r.state === 'unreachable' || unasked(s) || !lastRun(s) || !!s.pinned || !!r.unseen || (!!r.attn && !r.attn.acked) || !!removingSince(s.id) }
 
 /** Those a list of the project has rows for. */

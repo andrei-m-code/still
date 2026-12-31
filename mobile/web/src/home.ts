@@ -160,7 +160,7 @@ export function homeScreen(): Screen {
   const check = () => {
     if (document.hidden) return
     for (const host of Object.values(ws.hosts ?? {})) {
-      if (!host.off && isOnline(host.id)) void settle(Object.values(ws.sessions).filter(s => s.host === host.id && !s.archived), host.id)
+      if (!host.off && isOnline(host.id)) void settle(Object.values(ws.sessions).filter(s => s.host === host.id), host.id)
     }
   }
   return {

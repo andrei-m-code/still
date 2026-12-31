@@ -625,6 +625,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
       }
     case "claude.transcript": let id = s("id"); bg { Chat.claude(id) ?? NSNull() as Any }
+    case "chat.tail": let id = s("id"); bg { Chat.claude(id).map(Chat.tail) ?? "" }
+    case "chat.keep":
+      let id = s("id"), cwd = s("cwd"), text = s("text")
+      bg { try Chat.keep(id, cwd: cwd, text: text); return true }
     case "login.get": bg { Login.state }
     case "login.set": bg { try Login.set(a["on"] as? Bool ?? false) }
     case "update.check": net { try Update.newer().map { ["version": $0.version] } ?? NSNull() as Any }
@@ -692,7 +696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       p.beginSheetModal(for: window) { r in
         guard r == .OK, let u = p.url else { reply(NSNull()); return }
         let size = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        if size > 10 << 20 { reply(["error": "This file is too large to be an export from Still."]); return }
+        if size > 200 << 20 { reply(["error": "This file is too large to be an export from Still."]); return }
         do { reply(["text": String(decoding: try Data(contentsOf: u), as: UTF8.self)]) } catch { reply(["error": error.localizedDescription]) }
       }
     case "open.url":

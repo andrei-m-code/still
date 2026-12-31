@@ -138,11 +138,11 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
   /** A new chat was asked for: the last one doesn't go on. */
   let anew = false
   /** The agent in front, to which what is typed can go as it is. What is asked here may bring another there. */
-  const current = (): Session | undefined => { const s = inFront(); return s && isAgent(s.kind) && !s.archived ? s : undefined }
+  const current = (): Session | undefined => { const s = inFront(); return s && isAgent(s.kind) ? s : undefined }
   /** The agent that words are addressed to ("to current: …", "to Indexer: …"), and what is to be said to it. */
   const aimed = (q: string): { s: Session; words: string } | undefined => {
     if (!ai || turned === 'search' || !q) return
-    const agents = visibleProjects().flatMap(p => p.sessions.map(id => ws.sessions[id])).filter(s => s && !s.archived && isAgent(s.kind))
+    const agents = visibleProjects().flatMap(p => p.sessions.map(id => ws.sessions[id])).filter(s => s && isAgent(s.kind))
     const a = addressed(q, spoken, agents.map(s => s.name)), here = current()
     if (!a) return
     const all = a.name ? agents.filter(s => s.name.toLowerCase() === a.name.toLowerCase()) : here ? [here] : []
@@ -184,15 +184,13 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
         if (out.length > 4000) break
       }
     } else {
-      const archived = /\barchived?\b/i.test(q)
       for (const s of Object.values(ws.sessions)) {
-        if (s.archived && !archived) continue
         const p = proj(s.project)
-        const f = fuzzy(q.replace(/\barchived?\b/i, ''), s.name) ?? fuzzy(q, `${s.name} ${p?.name ?? ''}`)
+        const f = fuzzy(q, s.name) ?? fuzzy(q, `${s.name} ${p?.name ?? ''}`)
         if (!f) continue
         const r = rt(s.id)
-        const state = r.attn && !r.attn.acked ? (r.attn.kind === 'failed' ? tr('Failed') : tr('Needs input')) : isLive(s.id) ? (r.agent === 'working' ? tr('Working') : tr('Running')) : s.archived ? tr('Archived~one') : tr('Stopped')
-        out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), to: mode === 'sessions' && isAgent(s.kind) && !s.archived ? s : undefined, run: () => { openView({ t: 's', sid: s.id }); wake(s.id) }, group: tr('Sessions') })
+        const state = r.attn && !r.attn.acked ? (r.attn.kind === 'failed' ? tr('Failed') : tr('Needs input')) : isLive(s.id) ? (r.agent === 'working' ? tr('Working') : tr('Running')) : tr('Stopped')
+        out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), to: mode === 'sessions' && isAgent(s.kind) ? s : undefined, run: () => { openView({ t: 's', sid: s.id }); wake(s.id) }, group: tr('Sessions') })
       }
       for (const p of visibleProjects()) {
         const f = fuzzy(q, p.name)
