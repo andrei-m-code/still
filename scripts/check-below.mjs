@@ -23,6 +23,7 @@ const cases = [
   ['the session itself behind a script', 'codex', 0, [[1, 0, 'cmd.exe', '/c', 'codex'], [2, 1, 'node', 'codex.js', 'resume'], [3, 2, 'codex.exe', 'resume'], [4, 3, 'claude', '-p', 'say hi']], ['4<0 claude: say hi']],
   ['one of its own kind', 'claude', 0, [[1, 0, 'claude', '--name', 'Main'], [3, 1, 'claude', '-p', 'count the files']], ['3<0 claude: count the files']],
   ['agents that only serve', 'claude', 0, [[1, 0, 'claude'], [2, 1, 'codex', 'mcp-server'], [3, 1, 'claude', '--claude-in-chrome-mcp'], [4, 1, 'codex', 'app-server'], [5, 1, 'codex', '--version'], [6, 1, 'vim', 'codex']], []],
+  ['Codex’s own helper', 'codex', 0, [[1, 0, 'codex', 'resume', 'x'], [2, 1, 'codex', '--codex-run-as-fs-helper']], []],
   ['a flag that is no such thing', 'claude', 0, [[1, 0, 'claude'], [2, 1, 'agy', '--sandbox', '-p', 'look around'], [3, 1, 'claude', '--mcp-config', 'x.json', '-p', 'look too']], ['2<0 agy: look around', '3<0 claude: look too']],
   ['in the sandbox of one that only serves', 'claude', 0, [[1, 0, 'claude'], [2, 1, 'codex', '-c', 'a="b c"', 'sandbox', '--', 'claude', '-p', 'x'], [3, 2, 'claude', '-p', 'read it all']], ['3<0 claude: read it all']],
   ['serving, after settings', 'codex', 0, [[1, 0, 'codex', 'resume', 'x'], [2, 1, 'codex', '-c', 'features.code_mode_host=true', 'app-server'], [3, 1, 'codex', '--enable', 'x', 'exec-server'], [4, 1, 'claude', 'bg-pty-host', '--', 'x'], [5, 1, 'claude', 'daemon', 'run']], []],

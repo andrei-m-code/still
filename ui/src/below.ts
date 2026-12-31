@@ -11,7 +11,7 @@ export interface Found { pid: number; /** It, and what it runs as itself: an ins
 const base = (p = ''): string => (p.split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|ps1|[cm]?js)$/i, '').toLowerCase()
 const RUNS = /^(sh|bash|zsh|dash)$/, JS = /^(node|bun|deno)$/
 /** What an agent's program also does without being an agent at work: serving tools or an app, or answering a question. */
-const ASIDE = /^(mcp|[a-z]+-server|server|serve|acp|daemon|remote-control|login|logout|update|usage|models|sandbox|version|help|bg-[a-z-]+)$|^--?([\w-]+-)?(mcp|version|help)$/
+const ASIDE = /^(mcp|[a-z]+-server|server|serve|acp|daemon|remote-control|login|logout|update|usage|models|sandbox|version|help|bg-[a-z-]+)$|^--?([\w-]+-)?(mcp|version|help)$|^--codex-run-as-/
 
 /** Whose program this is. Claude's is a file named by its version where it starts itself, and a script of its package
  *  elsewhere; Codex's may have the kind of computer in its name. */
