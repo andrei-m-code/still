@@ -37,3 +37,16 @@ func TestALineTooLongToRead(t *testing.T) {
 		t.Fatalf("the read after it: next %v, %v", then["next"], entries)
 	}
 }
+
+// Claude Code marks a longer paste, which nobody has written and by which a message sent wouldn't be known again.
+func TestAPasteReadsAsItWasSent(t *testing.T) {
+	for in, want := range map[string]string{
+		"<pasted_content id=\"244c\">\none\ntwo\n</pasted_content id=\"244c\">":           "one\ntwo",
+		"look:\n\n<pasted_content id=\"1a\">\none\n</pasted_content id=\"1a\">\nand this": "look:\n\none\nand this",
+		"what is <pasted_content id=\"x\"> for?":                                          "what is <pasted_content id=\"x\"> for?",
+	} {
+		if got := typed(in); got != want {
+			t.Errorf("%q reads %q", in, got)
+		}
+	}
+}

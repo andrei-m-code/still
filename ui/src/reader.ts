@@ -507,10 +507,16 @@ export class Reader {
     this.offer.shut()
     if (held.length) this.held = []
     this.past = 0
+    write(this.sid, false)
+    this.say(text, pictures, words)
+  }
+
+  /** Sends words as if they were written in the box, also from elsewhere (Spotlight): they show at once, wait for their
+   *  turn and can be taken back. */
+  say(text: string, pictures: Held[] = [], now = false): void {
     this.sentAt = Date.now()
     this.said.push(text)
-    write(this.sid, false)
-    const m: Out = { text, pictures, now: words, bubble: this.talk.sent(text, pictures.map(picture), pictures, () => this.takeBack(m)) }
+    const m: Out = { text, pictures, now, bubble: this.talk.sent(text, pictures.map(picture), pictures, () => this.takeBack(m)) }
     this.out.push(m)
     this.showFiles()
     void this.pump()

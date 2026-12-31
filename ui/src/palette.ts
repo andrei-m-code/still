@@ -16,6 +16,7 @@ import { commandFor, commands, keyLabel } from './keymap'
 import { hear } from './lang'
 import { calm } from './motion'
 import { type AskChat, type Session, afterRender, basename, dirname, hostOf, isAgent, isLive, proj, rootById, rt, sess, visibleProjects, ws } from './store'
+import { terms } from './term'
 import { askName, openSettings, setTheme, settingSections, settingsIndex, themeChoices } from './settings'
 import { showUsage } from './sidebar'
 import { h, ibtn, icon, kindIcon, timeAgo, toast } from './ui'
@@ -96,9 +97,14 @@ const unsent: { words: string; to?: string }[] = []
  *  there, what was typed comes back with why, and `to` whom if that session stood in the field. */
 async function sayTo(sid: string, words: string, typed = words, to?: string): Promise<void> {
   if (inFront()?.id !== sid) openView({ t: 's', sid })
+  await new Promise<void>(done => afterRender(done))
   try {
     const rests = !isLive(sid)
+    // Where its conversation shows they go through that: they are seen at once there, and wait as what is written in it.
+    const reader = terms.get(sid)?.front
+    if (reader?.on) reader.say(words)
     if (rests) await resume(sid, true)
+    if (reader?.on) return
     await tell(sid, words, () => false, rests ? 60_000 : 8000)
   } catch (e) {
     toast(tr('“{name}” didn’t get your message. {why}', { name: sess(sid)?.name ?? '', why: hear(String((e as Error).message ?? e)) }), true)

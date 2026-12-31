@@ -51,7 +51,7 @@ can listen: on macOS 26 or newer, and in a browser that has speech recognition.
 
 **To the session in front.** A row *Say to “…”* under *Ask* (⌘↩, Ctrl+↩ on Windows and Linux) sends the words to the agent
 in front as they are, with no model in between; one that is stopped is resumed first. Addressed, they go there on Return: *to session: …*, *to current: …*, or by name, *to Indexer: …*, in each of Still's
-languages, and aloud without the colon. *Tell this session to…* is a question to Spotlight, and means the same one. Words that can't get there come back into the field, with why.
+languages, and aloud without the colon. *Tell this session to…* is a question to Spotlight, and means the same one. They go in as if written in that session's own box: they show there at once, and wait there, with why, for as long as they can't go in. Where a session shows as its terminal they come back into the field instead, with why.
 
 **To any session.** Find it, press Tab, write, Return: as one names somebody in a chat. On an agent's row Tab takes that
 session into the field, its name in front of the words, and the list goes. Return sends what is written, as it is and with

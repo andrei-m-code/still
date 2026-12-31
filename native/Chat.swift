@@ -194,7 +194,9 @@ enum Chat {
   /// wrote around one is left out.
   private static func typed(_ s: String) -> String {
     if s.hasPrefix("<command-") { return trim(between(s, "<command-name>", "</command-name>") + " " + between(s, "<command-args>", "</command-args>")) }
-    return s.hasPrefix("<local-command-") || s.hasPrefix("<task-notification>") ? "" : s
+    if s.hasPrefix("<local-command-") || s.hasPrefix("<task-notification>") { return "" }
+    // Lines that it puts before and after a longer paste, as which Still sends a message.
+    return s.contains("<pasted_content ") ? trim(s.replacingOccurrences(of: "(?m)^</?pasted_content id=\"[^\"\\n]*\">\\n?", with: "", options: .regularExpression)) : s
   }
 
   private static func ask(_ e: inout Record, _ name: String, _ input: Record) {

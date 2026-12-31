@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -299,8 +300,14 @@ func typed(s string) string {
 	if strings.HasPrefix(s, "<local-command-") || strings.HasPrefix(s, "<task-notification>") {
 		return ""
 	}
+	if strings.Contains(s, "<pasted_content ") {
+		return strings.TrimSpace(pasted.ReplaceAllString(s, ""))
+	}
 	return s
 }
+
+// pasted is a line that Claude Code puts before and after a longer paste, as which Still sends a message.
+var pasted = regexp.MustCompile(`(?m)^</?pasted_content id="[^"\n]*">\n?`)
 
 func between(s, open, shut string) string {
 	_, rest, ok := strings.Cut(s, open)
