@@ -128,19 +128,31 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .set-seg button { flex: none; padding: 0 12px; }
 
 .sb-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 8px 12px; min-height: 0; }
-/* The foot: your picture, Account, and Settings. */
-.sb-foot { flex: none; display: flex; align-items: center; padding: 7px 10px 9px 8px; }
-.sb-acts { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
-.sb-acts .acct { margin-right: auto; }
-.sb-acct { flex: none; }
+/* The foot: who you are, and Settings, in one frame. Your picture wears the ring of the search field (--spell). */
+.sb-foot { flex: none; display: flex; align-items: center; margin: 6px 8px 8px; }
+.sb-foot:has(.acct) { height: 40px; padding: 0 4px; border-radius: 12px; background: color-mix(in srgb, var(--hover) 40%, transparent); box-shadow: inset 0 0 0 1px var(--sep-strong); }
+.sb-acct { flex: 0 1 auto; min-width: 0; display: flex; }
+.sb-acct:has(.acct) { flex: 1; }
+.sb-acct:has(.acct) + .sb-acts { flex: none; }
 .sb-acct[hidden] { display: none; }
-.acct { height: 32px; padding: 0 11px 0 4px; border-radius: 16px; display: flex; align-items: center; gap: 8px; color: var(--text2); font-weight: 500; }
-.acct:hover { background: var(--hover); color: var(--text); }
-.acct.open { background: var(--press); color: var(--text); }
-.acct-pic { position: relative; flex: none; display: flex; }
-.acct-pic > svg.i { width: 24px; height: 24px; padding: 5px; border-radius: 50%; background: var(--seg-bg); }
+.sb-acts { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.sb-foot:has(.acct) .sb-acts > .ibtn { width: 32px; height: 32px; border-radius: 9px; }
+.sb-acts > .ibtn:last-child svg { transition: transform .35s var(--ease); }
+.sb-acts > .ibtn:last-child:hover svg { transform: rotate(60deg); }
+.acct { flex: 1; min-width: 0; height: 32px; margin-right: 4px; padding: 0 10px 0 3px; border-radius: 9px; display: flex; align-items: center; gap: 9px; text-align: left; color: var(--text); font-size: 13px; font-weight: 600; letter-spacing: -.005em; }
+.acct:hover { background: var(--hover); }
+.acct.open { background: var(--press); }
+.acct-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-pic { position: relative; flex: none; display: flex; padding: 3px; border-radius: 50%; }
+.acct-pic.you::before { content: ''; position: absolute; inset: 0; padding: 1.5px; border-radius: 50%; background: var(--spell);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.acct-pic .face.big { min-width: 20px; height: 20px; border-radius: 10px; font-size: 8.5px; }
+.acct-pic .face.big.pic { width: 20px; }
+.acct-pic > svg.i { width: 22px; height: 22px; padding: 4px; margin: -1px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
 .acct-pic.lost { opacity: .5; }
-.acct-pic.warn::after { content: ''; position: absolute; right: -1px; top: -1px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 1.5px var(--bg); }
+.acct-pic.warn::after { content: ''; position: absolute; right: 0; top: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 1.5px var(--bg); }
+@media (prefers-reduced-motion: reduce) { .sb-acts > .ibtn:last-child svg { transition: none; } }
 .sb-asks { flex: none; padding: 6px 8px 0; }
 .sb-asks:empty { display: none; }
 .cl-ask { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 7px 7px 7px 10px; border-radius: 10px; background: var(--accent-soft); line-height: 17px; }

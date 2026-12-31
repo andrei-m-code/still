@@ -1173,7 +1173,7 @@ function renderFoot(): void {
   const host = boot.web ? accountHost() : undefined
   const at = host ? ws.hosts?.[host] : undefined, me = at?.cloud ? undefined : at, mine_ = me?.people?.[me.person]
   setKids(footEl, [
-    ...(me ? [accountButton(h('span', { class: 'acct-pic' }, bubble(mine_?.name ?? '', me.person, mine_?.avatar, '', 'big')), mine_?.name ?? tr('Your account'), () => openSettings('account'))] : []),
+    ...(me ? [accountButton(h('span', { class: 'acct-pic you' }, bubble(mine_?.name ?? '', me.person, mine_?.avatar, '', 'big')), mine_?.name || tr('Account'), tr('Your account'), () => openSettings('account'))] : []),
     // On a phone or a tablet, by choice: the way back to the page that is made for one (web/src/browser.ts).
     ...(boot.web && matchMedia('(pointer: coarse)').matches ? [ibtn('phone', tr('Phone Layout'), () => void rpc('web.view', { to: 'phone' }))] : []),
     ibtn('gear', tr('Settings'), () => openSettings()),

@@ -49,9 +49,9 @@ let telling = false
 /** This browser can put Still among the computer's apps. */
 let installs = false
 
-/** A picture and the word Account, for the sidebar's foot: Still Cloud's, or that of a server's own page. */
-export const accountButton = (pic: HTMLElement, title: string, run: () => void, cls = ''): HTMLElement =>
-  h('button', { class: 'acct' + cls, title, 'aria-haspopup': 'dialog', onclick: run }, pic, tr('Account'))
+/** Your picture and name, for the sidebar's foot: Still Cloud's, or those of a server's own page. */
+export const accountButton = (pic: HTMLElement, name: string, title: string, run: () => void, cls = ''): HTMLElement =>
+  h('button', { class: 'acct' + cls, title, 'aria-label': `${tr('Account')}: ${name}`, 'aria-haspopup': 'dialog', onclick: run }, pic, h('span', { class: 'acct-name' }, name))
 
 /** Where the account's button stands, which the sidebar puts in its foot, and who invites you, over it. */
 export function cloudLine(): HTMLElement[] {
@@ -88,11 +88,12 @@ export function renderCloud(): void {
   line.hidden = boot.web ? !a : !shown('cloud') // a server's own page has no account at Still Cloud
   if (about !== null) { if (about && !ws.hosts?.[about]) closeCloud(); else if (!editing?.isConnected) fill(false) }
   setKids(askEl, line.hidden ? [] : asks())
+  if (line.hidden) line.replaceChildren() // the foot is a frame only around an account
   if (line.hidden) { if (about === null) closeCloud(); return }
-  // Only a picture and a word (the user's wish: nothing of Still Cloud here). How the account stands is in the tooltip,
+  // Only a picture and a name (the user's wish: nothing of Still Cloud here, and not a bare word either). How the account stands is in the tooltip,
   // and a plan that has ended puts a dot on the picture. Signed out it is nobody's, and the panel has the way in.
-  const pic = h('span', { class: 'acct-pic' + (a && stopped(a) ? ' warn' : lost ? ' lost' : '') }, a ? you(a) : icon('person'))
-  setKids(line, [accountButton(pic, a ? [a.name || a.email, cloudPlan(a)].filter(Boolean).join(' · ') : lost ? tr('Offline') : tr('Sign in to Still Cloud'),
+  const pic = h('span', { class: 'acct-pic' + (a ? stopped(a) ? ' you warn' : ' you' : lost ? ' lost' : '') }, a ? you(a) : icon('person'))
+  setKids(line, [accountButton(pic, a ? a.name || a.email : lost ? tr('Account') : tr('Sign In'), a ? [a.name || a.email, cloudPlan(a)].filter(Boolean).join(' · ') : lost ? tr('Offline') : tr('Sign in to Still Cloud'),
     () => (pop && about === null ? closeCloud() : showCloud()), pop && about === null ? ' open' : '')])
   if (!pop || about !== null) return
   // Whoever has just signed in here links this computer next, which is done at its row.
@@ -137,7 +138,7 @@ export function showCloud(): void {
   if (!sidebarShows()) showSidebar(true)
   telling = false
   popFor = cloudNow().account?.id ?? (cloudNow().down ? 'lost' : '') // as `renderCloud` names it, which draws it anew when that changes
-  const r = line.getBoundingClientRect()
+  const r = line.parentElement!.getBoundingClientRect() // the foot's frame
   pop = h('div', { class: 'upop cl-pop', role: 'dialog', 'aria-label': tr('Account'), style: { left: '8px', bottom: `${innerHeight - r.top + 6}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } })
   line.firstElementChild?.classList.add('open')
   rise()
