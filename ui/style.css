@@ -1054,6 +1054,7 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 .sp-to[hidden] { display: none; }
 .sp-to span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .palette .sp-to svg.i { width: 16px; height: 16px; }
+.sp-mark { flex: none; width: 16px; font-size: 14px; line-height: 16px; font-style: normal; text-align: center; }
 .palette .it:not(.on) kbd.tab { visibility: hidden; }
 .sp-tools:empty { display: none; }
 .spot.ai .list { max-height: 46vh; padding: 4px 8px 8px; }

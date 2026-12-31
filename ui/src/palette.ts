@@ -1,10 +1,10 @@
 // Spotlight. ⌘K searches everything: sessions, projects, files in the current project, settings, usage, commands and
 // earlier chats; and what is no search but a wish, in plain words, is asked (ask.ts). What is typed says which of the two
 // it is (guess.ts), the panel shows it while one types, and Tab turns it over. On a session's row Tab takes the session
-// into the field instead, as one names somebody in a chat, and what is written then goes there. ⇧⌘P (or ">") runs a
-// command, ⌘P opens a file.
+// into the field instead, as one names somebody in a chat, and what is written then goes there; on a connector's it
+// begins a new session with that. ⇧⌘P (or ">") runs a command, ⌘P opens a file.
 
-import { connectors, openConnector, openPage, standsAs as standsAsConnector } from './connectors'
+import { type Connector, askConnector, connectors, keyOf, openConnector, standsAs as standsAsConnector } from './connectors'
 import { activate, openView, resume, wake } from './actions'
 import { answer, answers, ask, askAgent, asks, cancel, chatById, chats, dropChat, isAsking, lastChat, lastTurn, onAsk, seen, waits } from './ask'
 import { chatView } from './askview'
@@ -28,7 +28,9 @@ import { tr } from './words'
 
 type Mode = 'sessions' | 'commands' | 'files'
 const CAP: Record<string, number> = { Sessions: 10, Projects: 5, Canvases: 5, Files: 8, Settings: 6, Themes: 12, Usage: 1, Commands: 6, Chats: 4 }
-interface Item { glyph: string; title: string; sub?: string; kbd?: string; score: number; idx: number[]; run: () => void; group?: string; /** It asks what is typed. */ asks?: boolean; /** It says it to the session of this name. */ says?: string; /** It leaves the panel open. */ stays?: boolean; chat?: AskChat; /** The agent that Tab takes into the field. */ to?: Session }
+/** Whom one can write to from the field: an agent, or a connector, with which that begins a session. */
+interface Whom { id: string; name: string; glyph: string; /** An emoji, in place of the glyph. */ mark?: string; /** Where it is, or what it begins. */ at: string; says: string; send: (words: string, typed?: string, to?: string) => void; go: () => void }
+interface Item { /** An emoji, in place of the glyph. */ mark?: string; glyph: string; title: string; sub?: string; kbd?: string; score: number; idx: number[]; run: () => void; group?: string; /** It asks what is typed. */ asks?: boolean; /** It says it to the session of this name. */ says?: string; /** It leaves the panel open. */ stays?: boolean; chat?: AskChat; /** The agent that Tab takes into the field. */ to?: Whom }
 
 /** What a row of an automation says it is: with its computer, where that is another one. */
 const whose = (a: Automation): string => (a.host ? `${tr('Automation')} · ${ws.hosts?.[a.host]?.name ?? ''}` : tr('Automation'))
@@ -113,11 +115,30 @@ async function sayTo(sid: string, words: string, typed = words, to?: string): Pr
     if (reader?.on) return
     await tell(sid, words, () => false, rests ? 60_000 : 8000)
   } catch (e) {
-    toast(tr('“{name}” didn’t get your message. {why}', { name: sess(sid)?.name ?? '', why: hear(String((e as Error).message ?? e)) }), true)
-    if (document.getElementById('overlay')!.childElementCount) unsent.push({ words: typed, to })
-    else openPalette('sessions', typed, to)
+    returned(sess(sid)?.name ?? '', e, typed, to)
   }
 }
+
+/** A new session with a connector, which begins with these words. */
+async function begin(c: Connector, words: string, typed = words, to?: string): Promise<void> {
+  try { if (!await askConnector(c, words)) throw new Error('It didn’t start.') } catch (e) { returned(c.project.name, e, typed, to) }
+}
+function returned(name: string, e: unknown, typed: string, to?: string): void {
+  toast(tr('“{name}” didn’t get your message. {why}', { name, why: hear(String((e as Error).message ?? e)) }), true)
+  if (document.getElementById('overlay')!.childElementCount) unsent.push({ words: typed, to })
+  else openPalette('sessions', typed, to)
+}
+
+const ofSession = (s: Session): Whom => ({
+  id: s.id, name: s.name, glyph: kindIcon(s.kind), at: proj(s.project)?.name ?? '', says: tr('Write a message…'),
+  send: (words, typed, to) => void sayTo(s.id, words, typed, to), go: () => { openView({ t: 's', sid: s.id }); wake(s.id) },
+})
+const ofConnector = (c: Connector): Whom => ({
+  id: keyOf(c), name: c.project.name, glyph: 'plug', mark: c.icon, at: tr('New session'), says: tr('Ask it something, or tell it what to do'),
+  send: (words, typed, to) => void begin(c, words, typed, to), go: () => openConnector(c),
+})
+const ready = (): Connector[] => connectors().filter(c => standsAsConnector(c) === 'ready')
+const whomBy = (id: string): Whom | undefined => { const s = sess(id), c = s ? undefined : ready().find(c => keyOf(c) === id); return s ? ofSession(s) : c && ofConnector(c) }
 
 export function openPalette(mode: Mode = 'sessions', words = '', to?: string): void {
   const overlay = document.getElementById('overlay')!
@@ -136,7 +157,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
   // ---- search, question, chat
   let view: 'search' | 'say' | 'chat' | 'history' = 'search', chat: AskChat | undefined
   /** Whom one writes to (`say`), and what was typed to find them. */
-  let whom: Session | undefined, sought = ''
+  let whom: Whom | undefined, sought = ''
   /** Turned over by hand, until the field is empty again. */
   let turned: Reading | undefined
   /** What stands in the field was said, not typed: that is a question unless it is a name. */
@@ -144,15 +165,15 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
   /** A new chat was asked for: the last one doesn't go on. */
   let anew = false
   /** The agent in front, to which what is typed can go as it is. What is asked here may bring another there. */
-  const current = (): Session | undefined => { const s = inFront(); return s && isAgent(s.kind) ? s : undefined }
-  /** The agent that words are addressed to ("to current: …", "to Indexer: …"), and what is to be said to it. */
-  const aimed = (q: string): { s: Session; words: string } | undefined => {
+  const current = (): Whom | undefined => { const s = inFront(); return s && isAgent(s.kind) ? ofSession(s) : undefined }
+  /** Whom words are addressed to ("to current: …", "to Indexer: …", "to Gmail: …"), and what is to be said to it. */
+  const aimed = (q: string): { to: Whom; words: string } | undefined => {
     if (!ai || turned === 'search' || !q) return
-    const agents = visibleProjects().flatMap(p => p.sessions.map(id => ws.sessions[id])).filter(s => s && isAgent(s.kind))
+    const agents = [...visibleProjects().flatMap(p => p.sessions.map(id => ws.sessions[id])).filter(s => s && isAgent(s.kind)).map(ofSession), ...ready().map(ofConnector)]
     const a = addressed(q, spoken, agents.map(s => s.name)), here = current()
     if (!a) return
     const all = a.name ? agents.filter(s => s.name.toLowerCase() === a.name.toLowerCase()) : here ? [here] : []
-    return all.length === 1 ? { s: all[0], words: a.words } : undefined
+    return all.length === 1 ? { to: all[0], words: a.words } : undefined
   }
   const reads = (hits: Item[]): Reading => {
     const q = input.value.trim(), low = q.toLowerCase()
@@ -197,7 +218,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
         if (!f) continue
         const r = rt(s.id)
         const state = r.attn && !r.attn.acked ? (r.attn.kind === 'failed' ? tr('Failed') : tr('Needs input')) : isLive(s.id) ? (r.agent === 'working' ? tr('Working') : tr('Running')) : tr('Stopped')
-        out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), to: mode === 'sessions' && isAgent(s.kind) ? s : undefined, run: () => { openView({ t: 's', sid: s.id }); wake(s.id) }, group: tr('Sessions') })
+        out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), to: mode === 'sessions' && isAgent(s.kind) ? ofSession(s) : undefined, run: () => { openView({ t: 's', sid: s.id }); wake(s.id) }, group: tr('Sessions') })
       }
       for (const p of visibleProjects()) {
         const f = fuzzy(q, p.name)
@@ -209,9 +230,9 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
         if (g) out.push({ glyph: 'play', title: tr('Run “{name}” now', { name }), sub: whose(a), ...g, score: g.score - 2, run: () => void askToRun(a), group: tr('Automations') })
       }
       if (q.trim()) for (const c of connectors()) {
-        const name = c.project.name, f = fuzzy(q, name), g = standsAsConnector(c) === 'ready' ? fuzzy(q, tr('Chat with “{name}”', { name })) : null
-        if (f) out.push({ glyph: 'plug', title: name, sub: tr('Connector'), ...f, score: f.score - 1, run: () => openConnector(c), group: tr('Connectors') })
-        if (g) out.push({ glyph: 'chat', title: tr('Chat with “{name}”', { name }), sub: tr('Connector'), ...g, score: g.score - 2, run: () => openPage(c, true), group: tr('Connectors') })
+        const name = c.project.name, f = fuzzy(q, name)
+        // Its name leads to it, and not to the sessions it was named in.
+        if (f) out.push({ glyph: 'plug', mark: c.icon, title: name, sub: tr('Connector'), ...f, score: f.score + (name.toLowerCase().startsWith(q.trim().toLowerCase()) ? 6 : -1), to: standsAsConnector(c) === 'ready' ? ofConnector(c) : undefined, run: () => openConnector(c), group: tr('Connectors') })
       }
       for (const c of Object.values(ws.canvases)) {
         if (c.project) continue
@@ -277,9 +298,9 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
     const q = input.value.trim(), hits = view === 'chat' || view === 'say' ? [] : view === 'history' ? chats().filter(c => fuzzy(q, c.title)).map(ofChat) : compute()
     const reading: Reading = view === 'chat' || view === 'say' ? 'ask' : view === 'history' ? 'search' : reads(hits)
     const asking: Item = { glyph: 'spark', title: q.replace(/^[?？¿]\s*/, ''), score: 0, idx: [], asks: true, stays: true, run: () => put(q) }
-    const aim = view === 'search' ? aimed(q) : undefined, one = aim?.s ?? current(), what = aim ? aim.words : q, held = fresh ? undefined : items[sel]
+    const aim = view === 'search' ? aimed(q) : undefined, one = aim?.to ?? current(), what = aim ? aim.words : q, held = fresh ? undefined : items[sel]
     if (fresh) chosen = false
-    const saying: Item[] = one ? [{ glyph: kindIcon(one.kind), title: what, says: one.name, kbd: SAY, score: 0, idx: [], stays: !what, run: () => { if (what) void sayTo(one.id, what, q) } }] : []
+    const saying: Item[] = one ? [{ glyph: one.glyph, mark: one.mark, title: what, says: one.name, kbd: SAY, score: 0, idx: [], stays: !what, run: () => { if (what) one.send(what, q) } }] : []
     if (view !== 'search' || !ai || q.startsWith('>')) items = hits
     else if (!q) items = reading === 'search' ? hits : [...chats().slice(0, 3).map(ofChat), ...IDEAS.map(t => ({ glyph: 'spark', title: tr(t), score: 0, idx: [], stays: true, run: () => put(tr(t)), group: tr('Try asking') }))]
     else if (aim) items = [...saying, asking]
@@ -294,7 +315,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
     const rows = items.flatMap((it, i) => {
       const head = grouped && it.group && it.group !== items[i - 1]?.group ? [h('div', { class: 'gh' }, it.group)] : []
       const el = h('div', { class: 'it' + (it.asks ? ' asks' : '') + (i === sel ? ' on' : ''), role: 'option', 'aria-selected': String(i === sel) },
-        h('span', { class: 'glyph' }, it.glyph === 'spark' ? h('i', { class: 'sp-star' }) : icon(it.glyph)),
+        h('span', { class: 'glyph' }, it.mark ? h('i', { class: 'sp-mark' }, it.mark) : it.glyph === 'spark' ? h('i', { class: 'sp-star' }) : icon(it.glyph)),
         h('span', { class: 't' }, ...(it.asks ? [h('b', null, tr('Ask~verb')), ` ${it.title}`] : it.says ? [h('b', null, tr('Say to “{name}”', { name: it.says })), ` ${it.title}`] : marked(it.title, it.idx))),
         it.sub ? h('span', { class: 's' }, it.sub) : null,
         it.kbd ? h('kbd', null, it.kbd) : it.to ? h('kbd', { class: 'tab' }, '⇥') : null,
@@ -360,7 +381,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
     const front = current()
     last = reading
     tag.hidden = view !== 'say'
-    if (!ai) { input.placeholder = view === 'say' ? tr('Write a message…') : searches; return }
+    if (!ai) { input.placeholder = view === 'say' ? whom!.says : searches; return }
     const card = chat && view === 'chat' ? waits(chat) : undefined, busy = !!chat && view === 'chat' && isAsking(chat)
     // What Return would do is what shows: the row that asks may be chosen in a search, and a session under a question.
     const on = view === 'chat' || view === 'say' || (view === 'search' && (items[sel] ? !!items[sel].asks || !!items[sel].says || (!input.value.trim() && reading === 'ask') : reading === 'ask'))
@@ -372,7 +393,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
     chip.querySelector('i:last-of-type')!.textContent = to ? tr('Send') : tr('Ask~verb')
     chip.title = tabs ? '' : on ? tr('Search instead (Tab)') : tr('Ask instead (Tab)')
     chip.querySelector('kbd')!.hidden = !!tabs
-    const says = mic.on ? tr('Listening…') : view === 'chat' ? tr('Go on, or ask something else…') : view === 'history' ? tr('Search chats…') : view === 'say' ? tr('Write a message…') : on && !input.value ? tr('What should Still do?') : searches
+    const says = mic.on ? tr('Listening…') : view === 'chat' ? tr('Go on, or ask something else…') : view === 'history' ? tr('Search chats…') : view === 'say' ? whom!.says : on && !input.value ? tr('What should Still do?') : searches
     if (input.placeholder !== says) input.placeholder = says
     tools.replaceChildren(...[
       busy && !card ? ibtn('stop', tr('Stop'), () => { cancel(chat!); input.focus() }) : null,
@@ -380,7 +401,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
       chats().length ? ibtn('history', tr('Earlier Chats'), () => { mic.hush(); view = view === 'history' ? 'search' : 'history'; input.value = ''; fresh = true; render(); input.focus() }, view === 'history' ? 'on' : '') : null,
     ].filter(x => !!x))
     // No model reads what is written to a session.
-    foot.replaceChildren(view === 'say' ? h('span', { class: 'sp-who' }, proj(whom!.project)?.name ?? '') : h('button', { class: 'sp-who', tabindex: '-1', title: tr('Spotlight Settings'), onclick: () => openSettings('spotlight') }, who),
+    foot.replaceChildren(view === 'say' ? h('span', { class: 'sp-who' }, whom!.at) : h('button', { class: 'sp-who', tabindex: '-1', title: tr('Spotlight Settings'), onclick: () => openSettings('spotlight') }, who),
       ...(card ? [hint('↩', card.all.length > 1 ? tr('Do All') : card.all[0].ok), hint('esc', tr('Cancel'))]
         : view === 'chat' ? [hint('↩', tr('Ask~verb')), ...(front ? [hint(SAY, tr('Say to “{name}”', { name: front.name }))] : []), hint('esc', tr('Back'))]
         : view === 'history' ? [hint('↩', tr('Open')), hint('esc', tr('Back'))]
@@ -388,16 +409,16 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
         : [hint('↩', to ? tr('Say to “{name}”', { name: to }) : on ? tr('Ask~verb') : tr('Open')), hint('⇥', tabs ? tr('Message {name}', { name: tabs.name }) : on ? tr('Search') : tr('Ask~verb'))]))
   }
 
-  /** The agent in the row that is chosen, which Tab takes into the field. With nothing typed the first row is nobody's choice yet. */
-  const named = (): Session | undefined => view === 'search' && (chosen || input.value.trim()) ? items[sel]?.to : undefined
-  const write = (s: Session, words = '') => {
+  /** The agent or connector in the row that is chosen, which Tab takes into the field. With nothing typed the first row is nobody's choice yet. */
+  const named = (): Whom | undefined => view === 'search' && (chosen || input.value.trim()) ? items[sel]?.to : undefined
+  const write = (to: Whom, words = '') => {
     mic.hush()
     view = 'say'
-    whom = s
-    sought = words ? s.name : input.value
+    whom = to
+    sought = words ? to.name : input.value
     input.value = words
-    tag.replaceChildren(icon(kindIcon(s.kind)), h('span', null, s.name))
-    tag.title = proj(s.project)?.name ?? ''
+    tag.replaceChildren(to.mark ? h('i', { class: 'sp-mark' }, to.mark) : icon(to.glyph), h('span', null, to.name))
+    tag.title = to.at
     render()
     input.focus()
   }
@@ -432,16 +453,16 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
   /** What Return does. */
   const enter = () => {
     if (mic.on) { void mic.finish(); return }
-    if (view === 'say') { const s = whom!, q = input.value.trim(); close(); if (q) void sayTo(s.id, q, q, s.id); else { openView({ t: 's', sid: s.id }); wake(s.id) } }
+    if (view === 'say') { const to = whom!, q = input.value.trim(); close(); if (q) to.send(q, q, to.id); else to.go() }
     else if (view !== 'chat') pick(items[sel])
     else if (input.value.trim()) { if (aimed(input.value.trim())) say(); else put(input.value) }
   }
   /** Says it to the session in front. */
   const say = () => {
     if (view === 'say') { enter(); return }
-    const q = input.value.trim(), aim = aimed(q), one = aim?.s ?? current(), what = aim ? aim.words : q
+    const q = input.value.trim(), aim = aimed(q), one = aim?.to ?? current(), what = aim ? aim.words : q
     if (mic.on) { aside = true; void mic.finish(); return }
-    if (one && what) { close(); void sayTo(one.id, what, q) }
+    if (one && what) { close(); one.send(what, q) }
   }
   const back = () => {
     mic.hush()
@@ -493,7 +514,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
   const gone = new MutationObserver(() => { if (!spot.isConnected) { gone.disconnect(); mic.hush() } })
   gone.observe(overlay, { childList: true })
   input.focus()
-  const again = to ? sess(to) : undefined
+  const again = to ? whomBy(to) : undefined
   if (ai) {
     // An answer that waits, or one that is being worked on, is what one comes back for.
     const open = chats().find(c => waits(c)) ?? chats().find(c => c.news || isAsking(c))

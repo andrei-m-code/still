@@ -59,13 +59,16 @@ no model in between, and goes to that session; with nothing written it only goes
 Esc take it out again, with what was searched for back. It can be spoken as well, and works with the AI switched off.
 *To Indexer: …* goes to the session too.
 
+**To a connector.** The same on a connector's row, or *to Gmail: …*: what is written begins a new session that has the connectors, and
+goes there. With nothing written Return opens the connector's page.
+
 ## Search or question
 
 Decided on every key, on the device, by rules (`guess` in `guess.ts`): asking a model would be slow, and would send off
 what one only searches for.
 
 1. Tab turns it over, and that holds until the field is empty. It wins over everything. On an agent's row in the results it
-   takes the session into the field instead (above); there the *Ask* row or the button in the field asks.
+   takes the session into the field instead, and on a connector's that (above); there the *Ask* row or the button in the field asks.
 2. `>` is a command, as before. A leading `?` is a question.
 3. A question mark at the end, or a question word first with more words after it, is a question.
 4. A word that asks for something to be done (switch, tell, move, commit, invite…) first, with an object after it, is a
