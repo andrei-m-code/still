@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 
 const { outputFiles: [out] } = await build({ entryPoints: [join(import.meta.dirname, '../ui/src/connector.ts')], bundle: true, write: false, format: 'esm', logLevel: 'error' })
-const { readAbout, readAsked, wordFor, spoken, linked, note, SECRET } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
+const { readAbout, readAsked, wordFor, spoken, linked, note, caller, SECRET } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
 
 for (const [said, word, taken = []] of [
   ['Telegram, to send myself messages', 'telegram'], ['my Telegram', 'telegram'], ['connect to my work Exchange mailbox', 'work-exchange'], ['Gmail', 'gmail-3', ['gmail', 'gmail-2']],
@@ -29,7 +29,7 @@ assert.deepEqual(linked('Open https://a.b/c?d=e. Then (https://x.y/z)').filter(x
 
 // The example in the note is one that can be read.
 for (const win of [false, true]) {
-  const said = readAbout(note('telegram', win).match(/^      \{\n[^]*?^      \}\n/m)[0])
+  const said = readAbout(note('telegram', win, caller(win ? 'C:/Users/A B/still-session.exe' : '/Applications/Still.app/Contents/MacOS/still-session')).match(/^      \{\n[^]*?^      \}\n/m)[0])
   assert.equal(said.name, 'Telegram')
   assert.ok(said.can.send && SECRET.test(said.needs[0].secret))
 }

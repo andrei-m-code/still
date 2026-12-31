@@ -6,7 +6,7 @@
 import { agentName, basename, invalidate, isAgent, isLive, cv, lastRun, proj, rt, save, sess, uid, ws, type Agent, type Project } from './store'
 import { dropProject, envInfo, lacking, newSession, onAsked, openView, raise, stop } from './actions'
 import { boot, rpc, send, windows } from './bridge'
-import { type About, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
+import { type About, caller, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
 import { tell } from './does'
 import { currentView, newGroup } from './layout'
 import { alert, h, ibtn, icon, kindIcon, menuAt, type MenuItem, toast } from './ui'
@@ -83,7 +83,7 @@ export function newConnector(words = ''): void {
 export async function begin(words: string, agent: Agent): Promise<string | undefined> {
   const has = await rpc<There[]>('connector.list')
   const id = wordFor(words, [...has.map(x => x.id), ...projects().map(p => p.connector!.id)])
-  const { path } = await rpc<{ path: string }>('connector.make', { id, note: note(id, windows) })
+  const { path } = await rpc<{ path: string }>('connector.make', { id, note: note(id, windows, caller(boot.worker)) })
   const g = newGroup(), name = id.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')
   const p: Project = { id: uid(), name, canvas: uid(), sessions: [], open: true, connector: { id }, roots: [{ id: uid(), path, name: basename(path), git: null }] }
   ws.projects.push(p)
@@ -96,7 +96,7 @@ export async function begin(words: string, agent: Agent): Promise<string | undef
 export async function openConnector(c: Connector): Promise<void> {
   const sid = c.project.sessions.at(-1)
   if (sid) { openView({ t: 's', sid }); return }
-  await rpc('connector.make', { id: c.id, note: note(c.id, windows) }) // as this Still has it
+  await rpc('connector.make', { id: c.id, note: note(c.id, windows, caller(boot.worker)) }) // as this Still has it
   await newSession(ws.settings.connectorAgent ?? 'claude', { rootId: c.project.roots[0].id, name: c.project.name, first: 'Read CONNECTOR.md in this folder. This connector is there already: look at what it does, and ask me what to change.' })
 }
 

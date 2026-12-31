@@ -66,6 +66,14 @@ func usageShown(set map[string]any, who string) bool {
 	return !off("usage."+who+".session") || !off("usage."+who+".week")
 }
 
+// callerOf is the worker as an agent is told to call it (`caller` in the page).
+func callerOf(worker string) string {
+	if regexp.MustCompile(`^[\w@%+=:,./-]+$`).MatchString(worker) {
+		return worker
+	}
+	return `"` + worker + `"`
+}
+
 // asksStill says whether a session's agent may ask Still for a secret or to run a connector: it builds one.
 func asksStill(ws, s map[string]any) bool {
 	return slices.ContainsFunc(objects(ws["projects"]), func(p map[string]any) bool { return p["id"] == s["project"] && object(p["connector"]) != nil })
@@ -343,7 +351,7 @@ func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 			cfg["hooks"] = claudeHooks(worker)
 		}
 		if asksStill(ws, s) {
-			cfg["permissions"] = map[string]any{"allow": []any{"Bash(still-session secret:*)"}}
+			cfg["permissions"] = map[string]any{"allow": []any{"Bash(" + callerOf(worker) + " secret:*)"}}
 		}
 		if usageShown(set, "claude") { // its status line carries the account's limits; the person's own runs under it
 			line := map[string]any{"type": "command", "command": shq(worker) + " statusline"}

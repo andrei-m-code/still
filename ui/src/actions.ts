@@ -2,6 +2,7 @@
 
 import { type AgyStatus, type Model, GROUPS, fitEffort, groupModels, readQuota, readStatus, splitModel } from './agy'
 import { b64, boot, native, rpc, windows } from './bridge'
+import { caller } from './connector'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
   type Agent, type AgentState, type AgyLimits, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
@@ -116,7 +117,7 @@ function claudeSettings(s: Session, userTheme: string | null | undefined, own: S
   const cfg: Record<string, unknown> = {}
   if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme, s)
   if (ws.settings.claudeHooks) cfg.hooks = claudeHooks(worker)
-  if (asksStill(s)) cfg.permissions = { allow: ['Bash(still-session secret:*)'] } // it only opens a window
+  if (asksStill(s)) cfg.permissions = { allow: [`Bash(${caller(worker)} secret:*)`] } // it only opens a window
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
   // Not on a server: the account there is the server's, and its limits aren't this sidebar's to show.
   if (usageOn('claude') && !s.host) {

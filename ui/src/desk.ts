@@ -180,8 +180,8 @@ function arrange(a: Args): ReturnType<Tool['plan']> {
 // ------------------------------------------------------------ the tools
 
 /** The palette's commands that can be given: the rest have a tool of their own, or can't be taken back. */
-const COMMANDS = ['nextAttention', 'back', 'forward', 'exportProjects', 'importProjects', 'checkUpdates', 'about', 'modeSessions', 'modeFiles', 'modeChanges', 'openFolder', 'hidePane', 'reopenHidden', 'windowsLarger', 'windowsSmaller', 'undoLayout', 'redoLayout', 'toggleText', 'chooseModel', 'newCanvas']
-const LEADS = ['nextAttention', 'exportProjects', 'importProjects', 'checkUpdates', 'about', 'openFolder', 'chooseModel', 'newCanvas']
+const COMMANDS = ['nextAttention', 'back', 'forward', 'exportProjects', 'importProjects', 'checkUpdates', 'about', 'modeSessions', 'modeFiles', 'modeChanges', 'openFolder', 'hidePane', 'reopenHidden', 'windowsLarger', 'windowsSmaller', 'undoLayout', 'redoLayout', 'toggleText', 'chooseModel', 'newConnector', 'newCanvas']
+const LEADS = ['nextAttention', 'exportProjects', 'importProjects', 'checkUpdates', 'about', 'openFolder', 'chooseModel', 'newConnector', 'newCanvas']
 const offered = (): string[] => COMMANDS.filter(id => commands.some(c => c.id === id))
 const away = (run: () => void) => async (): Promise<Did> => { run(); return { away: true } }
 

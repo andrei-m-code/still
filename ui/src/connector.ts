@@ -57,8 +57,12 @@ export const spoken = (name: string): string => { const s = name.toLowerCase().r
 export const linked = (text: string): { text: string; url?: string }[] =>
   text.split(/(https?:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)\]])/).map((t, i) => (i % 2 ? { text: t, url: t } : { text: t })).filter(x => x.text)
 
+/** `still-session` as an agent is to call it: by its whole path, since Claude's shell has the PATH of a new login, not
+ *  that of its session. */
+export const caller = (worker: string): string => (/^[\w@%+=:,./-]+$/.test(worker) ? worker : `"${worker}"`)
+
 /** The note in a connector's folder, for the agent that builds it. */
-export const note = (id: string, windows: boolean): string => `# Building the connector \`${id}\`
+export const note = (id: string, windows: boolean, tool: string): string => `# Building the connector \`${id}\`
 
 You are in the folder of a connector of Still, an app that runs coding agents. A connector is a small program that gets
 into one service (a mailbox, a messenger, an accounting site) for its person. Automations will use it later, so it has
@@ -71,20 +75,21 @@ may not be a programmer. Speak their language, plainly, and go one step at a tim
 2. Look up how the service lets a program in today, in its own documentation, and take the way that is the least work
    for the person: a personal access token, an app password, a bot, a sign-in in the browser. If there is no way in, or
    somebody else has to allow it first (a company's administrator, say), tell them so before you build anything.
-3. Lead them there: which page to open, what to press, what to copy.
-4. Ask for what is secret with Still's window, as below. Never in the conversation.
-5. Write the files, and try the program through Still.
-6. End with a real try of something harmless, and ask whether it worked: "I have sent you a message. Did it arrive?"
+3. Ask for what is secret with Still's window, as below, never in the conversation. Its words lead them there: which page
+   to open, what to press, what to copy. What takes more than that, explain in the conversation first.
+4. Write the files, and try the program through Still.
+5. End with a real try of something harmless, and ask whether it worked: "I have sent you a message. Did it arrive?"
 
 ## Secrets
 
 Never ask for a password, token or key in the conversation, never write one into a file, and never look for one: you
 don't need to know it. When one is needed, run
 
-    still-session secret TELEGRAM_BOT_TOKEN --why "In Telegram, open @BotFather, send /newbot and copy the token it answers with."
+    ${tool} secret TELEGRAM_BOT_TOKEN --why "In Telegram, open @BotFather, send /newbot and copy the token it answers with."
 
-Still opens a window where the person pastes it, and keeps it. The command prints \`saved\`, or fails if they cancelled.
-Several names at once share one window. The words after --why are shown in it: say what it is and where to get it. If the
+Still opens a window where the person pastes it, and keeps it. Open it as soon as you know what is needed, without asking
+first: it shows them how to get it and waits while they do. The command prints \`saved\`, or fails if they cancelled.
+Several names at once share one window.${windows && tool.startsWith('"') ? ' (In PowerShell, put an & in front of the command.)' : ''} The words after --why are shown in it: say what it is and where to get it. If the
 person needs longer, the command says so: end your turn then, and Still writes to you once it is saved.
 
 If somebody pastes a secret into the conversation all the same, tell them that it is on record there now, advise
@@ -121,8 +126,8 @@ The program:
 
 Run it through Still, which gives it its secrets:
 
-    still-session use ${id} send "Hello"
+    ${tool} use ${id} send "Hello"
 
 Run by itself it has no secrets, and will fail. If you work in a sandbox, \`still-session\` has to run outside of it.
-Words that aren't in \`can\` work here too, for setting up: \`still-session use ${id} find-chat\`.
+Words that aren't in \`can\` work here too, for setting up: \`use ${id} find-chat\`.
 `
