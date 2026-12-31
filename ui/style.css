@@ -1032,8 +1032,15 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 .asking .sp-chip i:first-child { transform: translateY(-90%); }
 .asking .sp-chip i:last-child { opacity: 1; transform: none; }
 .asking .sp-chip { background: color-mix(in srgb, #8b6cf6 17%, transparent); color: var(--spell-text); }
+.sp-chip[hidden] { display: none; }
 .sp-chip kbd { font: 11px var(--ui); opacity: .6; }
 .sp-tools { display: flex; gap: 2px; }
+/* The session one writes to stands in the field, in front of the words. */
+.sp-to { flex: none; max-width: 45%; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 8px; border-radius: 7px; background: var(--seg-bg); color: var(--text); font-size: 14px; font-weight: 550; }
+.sp-to[hidden] { display: none; }
+.sp-to span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.palette .sp-to svg.i { width: 16px; height: 16px; }
+.palette .it:not(.on) kbd.tab { visibility: hidden; }
 .sp-tools:empty { display: none; }
 .spot.ai .list { max-height: 46vh; padding: 4px 8px 8px; }
 .spot.ai .it { height: 36px; border-radius: 10px; }
@@ -1048,7 +1055,7 @@ body.resizing-x .term, body.resizing-y .term { pointer-events: none; }
 .sp-foot { display: flex; align-items: center; gap: 14px; height: 32px; padding: 0 14px 0 12px; border-top: 1px solid var(--sep); font-size: 11px; color: var(--text3); white-space: nowrap; }
 .sp-foot kbd { font: 11px var(--ui); margin-right: 5px; padding: 1px 4px; border-radius: 4px; background: var(--seg-bg); }
 .sp-foot .sp-who { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 3px 6px; border-radius: 6px; color: inherit; font-size: 11px; }
-.sp-foot .sp-who:hover { background: var(--hover); color: var(--text2); }
+.sp-foot button.sp-who:hover { background: var(--hover); color: var(--text2); }
 
 .spot .reader-mic { margin: 0 -4px 0 0; }
 .spot .reader-mic svg.i { width: 17px; height: 17px; }

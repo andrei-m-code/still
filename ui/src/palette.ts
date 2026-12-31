@@ -1,6 +1,8 @@
 // Spotlight. ⌘K searches everything: sessions, projects, files in the current project, settings, usage, commands and
 // earlier chats; and what is no search but a wish, in plain words, is asked (ask.ts). What is typed says which of the two
-// it is (guess.ts), the panel shows it while one types, and Tab turns it over. ⇧⌘P (or ">") runs a command, ⌘P opens a file.
+// it is (guess.ts), the panel shows it while one types, and Tab turns it over. On a session's row Tab takes the session
+// into the field instead, as one names somebody in a chat, and what is written then goes there. ⇧⌘P (or ">") runs a
+// command, ⌘P opens a file.
 
 import { activate, openView, resume, wake } from './actions'
 import { answer, answers, ask, askAgent, asks, cancel, chatById, chats, dropChat, isAsking, lastChat, lastTurn, onAsk, seen, waits } from './ask'
@@ -22,7 +24,7 @@ import { tr } from './words'
 
 type Mode = 'sessions' | 'commands' | 'files'
 const CAP: Record<string, number> = { Sessions: 10, Projects: 5, Canvases: 5, Files: 8, Settings: 6, Themes: 12, Usage: 1, Commands: 6, Chats: 4 }
-interface Item { glyph: string; title: string; sub?: string; kbd?: string; score: number; idx: number[]; run: () => void; group?: string; /** It asks what is typed. */ asks?: boolean; /** It says it to the session of this name. */ says?: string; /** It leaves the panel open. */ stays?: boolean; chat?: AskChat }
+interface Item { glyph: string; title: string; sub?: string; kbd?: string; score: number; idx: number[]; run: () => void; group?: string; /** It asks what is typed. */ asks?: boolean; /** It says it to the session of this name. */ says?: string; /** It leaves the panel open. */ stays?: boolean; chat?: AskChat; /** The agent that Tab takes into the field. */ to?: Session }
 
 function fuzzy(q: string, s: string): { score: number; idx: number[] } | null {
   q = q.trim().toLowerCase()
@@ -88,26 +90,28 @@ const SAY = pc ? 'Ctrl+↩' : '⌘↩'
 const IDEAS = ['Which of my agents are waiting for me?', 'How much of this week is left?', 'Show the running sessions side by side', 'Commit what changed here with a good message'] as const
 
 /** What didn't get there while something else was open: it stands in the field when that is opened next. */
-const unsent: string[] = []
+const unsent: { words: string; to?: string }[] = []
 
-/** Words go to a session as they are, as if written in its own box. Where they can't, what was typed comes back with why. */
-async function sayTo(sid: string, words: string, typed = words): Promise<void> {
+/** Words go to a session as they are, as if written in its own box, and one goes there with them. Where they can't get
+ *  there, what was typed comes back with why, and `to` whom if that session stood in the field. */
+async function sayTo(sid: string, words: string, typed = words, to?: string): Promise<void> {
+  if (inFront()?.id !== sid) openView({ t: 's', sid })
   try {
     const rests = !isLive(sid)
     if (rests) await resume(sid, true)
     await tell(sid, words, () => false, rests ? 60_000 : 8000)
   } catch (e) {
     toast(tr('“{name}” didn’t get your message. {why}', { name: sess(sid)?.name ?? '', why: hear(String((e as Error).message ?? e)) }), true)
-    if (document.getElementById('overlay')!.childElementCount) unsent.push(typed)
-    else openPalette('sessions', typed)
+    if (document.getElementById('overlay')!.childElementCount) unsent.push({ words: typed, to })
+    else openPalette('sessions', typed, to)
   }
 }
 
-export function openPalette(mode: Mode = 'sessions', words = ''): void {
+export function openPalette(mode: Mode = 'sessions', words = '', to?: string): void {
   const overlay = document.getElementById('overlay')!
   const prevFocus = document.activeElement as HTMLElement | null
   const ai = mode === 'sessions' && asks()
-  if (ai) words ||= unsent.pop() ?? ''
+  if (mode === 'sessions' && !words) ({ words, to } = unsent.pop() ?? { words })
   const input = h('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': tr('Search') }) as HTMLInputElement
   const list = h('div', { class: 'list', role: 'listbox' })
   let items: Item[] = []
@@ -118,7 +122,9 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   if (mode === 'commands') input.value = '>'
 
   // ---- search, question, chat
-  let view: 'search' | 'chat' | 'history' = 'search', chat: AskChat | undefined
+  let view: 'search' | 'say' | 'chat' | 'history' = 'search', chat: AskChat | undefined
+  /** Whom one writes to (`say`), and what was typed to find them. */
+  let whom: Session | undefined, sought = ''
   /** Turned over by hand, until the field is empty again. */
   let turned: Reading | undefined
   /** What stands in the field was said, not typed: that is a question unless it is a name. */
@@ -180,7 +186,7 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
         if (!f) continue
         const r = rt(s.id)
         const state = r.attn && !r.attn.acked ? (r.attn.kind === 'failed' ? tr('Failed') : tr('Needs input')) : isLive(s.id) ? (r.agent === 'working' ? tr('Working') : tr('Running')) : s.archived ? tr('Archived~one') : tr('Stopped')
-        out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), run: () => { openView({ t: 's', sid: s.id }); wake(s.id) }, group: tr('Sessions') })
+        out.push({ glyph: kindIcon(s.kind), title: s.name, sub: `${p?.name ?? ''} · ${state}`, ...f, idx: f.idx.filter(i => i < s.name.length), score: f.score + (isLive(s.id) ? 2 : 0) + (r.attn ? 3 : 0), to: mode === 'sessions' && isAgent(s.kind) && !s.archived ? s : undefined, run: () => { openView({ t: 's', sid: s.id }); wake(s.id) }, group: tr('Sessions') })
       }
       for (const p of visibleProjects()) {
         const f = fuzzy(q, p.name)
@@ -247,12 +253,12 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   const ofChat = (c: AskChat): Item => ({ glyph: 'spark', title: c.title, sub: isAsking(c) ? tr('Working') : timeAgo(c.at), score: 0, idx: [], stays: true, chat: c, run: () => show(c), group: tr('Chats') })
 
   const render = () => {
-    const q = input.value.trim(), hits = view === 'chat' ? [] : view === 'history' ? chats().filter(c => fuzzy(q, c.title)).map(ofChat) : compute()
-    const reading: Reading = view === 'chat' ? 'ask' : view === 'history' ? 'search' : reads(hits)
+    const q = input.value.trim(), hits = view === 'chat' || view === 'say' ? [] : view === 'history' ? chats().filter(c => fuzzy(q, c.title)).map(ofChat) : compute()
+    const reading: Reading = view === 'chat' || view === 'say' ? 'ask' : view === 'history' ? 'search' : reads(hits)
     const asking: Item = { glyph: 'spark', title: q.replace(/^[?？¿]\s*/, ''), score: 0, idx: [], asks: true, stays: true, run: () => put(q) }
-    const aim = view === 'search' ? aimed(q) : undefined, whom = aim?.s ?? current(), what = aim ? aim.words : q, held = fresh ? undefined : items[sel]
+    const aim = view === 'search' ? aimed(q) : undefined, one = aim?.s ?? current(), what = aim ? aim.words : q, held = fresh ? undefined : items[sel]
     if (fresh) chosen = false
-    const saying: Item[] = whom ? [{ glyph: kindIcon(whom.kind), title: what, says: whom.name, kbd: SAY, score: 0, idx: [], stays: !what, run: () => { if (what) void sayTo(whom.id, what, q) } }] : []
+    const saying: Item[] = one ? [{ glyph: kindIcon(one.kind), title: what, says: one.name, kbd: SAY, score: 0, idx: [], stays: !what, run: () => { if (what) void sayTo(one.id, what, q) } }] : []
     if (view !== 'search' || !ai || q.startsWith('>')) items = hits
     else if (!q) items = reading === 'search' ? hits : [...chats().slice(0, 3).map(ofChat), ...IDEAS.map(t => ({ glyph: 'spark', title: tr(t), score: 0, idx: [], stays: true, run: () => put(tr(t)), group: tr('Try asking') }))]
     else if (aim) items = [...saying, asking]
@@ -270,7 +276,7 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
         h('span', { class: 'glyph' }, it.glyph === 'spark' ? h('i', { class: 'sp-star' }) : icon(it.glyph)),
         h('span', { class: 't' }, ...(it.asks ? [h('b', null, tr('Ask~verb')), ` ${it.title}`] : it.says ? [h('b', null, tr('Say to “{name}”', { name: it.says })), ` ${it.title}`] : marked(it.title, it.idx))),
         it.sub ? h('span', { class: 's' }, it.sub) : null,
-        it.kbd ? h('kbd', null, it.kbd) : null,
+        it.kbd ? h('kbd', null, it.kbd) : it.to ? h('kbd', { class: 'tab' }, '⇥') : null,
         view === 'history' ? ibtn('trash', tr('Delete'), () => { dropChat(it.chat!.id); input.focus() }) : null)
       el.addEventListener('mousemove', () => { if (sel !== i) { sel = i; chosen = true; paint() } })
       el.addEventListener('click', () => pick(it))
@@ -280,7 +286,7 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
     if (!hits.length && reading === 'search' && (input.value.replace(/^>/, '').trim() || mode === 'files' || view === 'history')) rows.unshift(h('div', { class: 'none' }, none))
     sized(() => {
       list.replaceChildren(...rows)
-      list.hidden = view === 'chat'
+      list.hidden = view === 'chat' || view === 'say'
       talk.hidden = view !== 'chat'
       if (view === 'chat' && chat) drawn.draw(chat)
       dress(reading)
@@ -289,7 +295,7 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   const paint = () => {
     list.querySelectorAll('.it').forEach((el, i) => el.classList.toggle('on', i === sel))
     ;(list.querySelectorAll('.it')[sel] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' })
-    if (ai) dress()
+    dress()
   }
   const pick = (it: Item | undefined) => {
     if (!it) return
@@ -312,10 +318,11 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   })
   let aside = false, chosen = false
   const tools = h('div', { class: 'sp-tools' })
+  const tag = h('button', { class: 'sp-to', tabindex: '-1', hidden: true, onclick: () => { back(); input.focus() } })
   const foot = h('div', { class: 'sp-foot' })
   const glyph = ai ? h('span', { class: 'sp-glyph' }, icon('search'), h('i', { class: 'sp-star' })) : icon(mode === 'commands' ? 'chev' : 'search')
   const palette = h('div', { class: 'palette', role: 'dialog', 'aria-label': ai ? 'Spotlight' : tr('Command palette') },
-    h('div', { class: 'field' }, glyph, input, ai && canListen ? mic.el : null, ai ? chip : null, ai ? tools : null), talk, list, ai ? foot : null)
+    h('div', { class: 'field' }, glyph, tag, input, ai && canListen ? mic.el : null, ai ? chip : null, ai ? tools : null), talk, list, ai ? foot : null)
   const spot = h('div', { class: 'spot' + (ai ? ' ai' : '') }, ai ? h('i', { class: 'sp-aura' }, h('i')) : null, palette, ai ? h('i', { class: 'sp-rim' }, h('i')) : null)
   let fresh = true, who = '', last: Reading = 'search', moving: Animation | undefined
 
@@ -331,29 +338,47 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   const dress = (reading = last) => {
     const front = current()
     last = reading
-    if (!ai) { input.placeholder = searches; return }
+    tag.hidden = view !== 'say'
+    if (!ai) { input.placeholder = view === 'say' ? tr('Write a message…') : searches; return }
     const card = chat && view === 'chat' ? waits(chat) : undefined, busy = !!chat && view === 'chat' && isAsking(chat)
     // What Return would do is what shows: the row that asks may be chosen in a search, and a session under a question.
-    const on = view === 'chat' || (view === 'search' && (items[sel] ? !!items[sel].asks || !!items[sel].says || (!input.value.trim() && reading === 'ask') : reading === 'ask'))
+    const on = view === 'chat' || view === 'say' || (view === 'search' && (items[sel] ? !!items[sel].asks || !!items[sel].says || (!input.value.trim() && reading === 'ask') : reading === 'ask'))
     spot.classList.toggle('asking', on)
     spot.classList.toggle('busy', (busy && !card) || mic.on)
     spot.classList.toggle('hears', mic.on)
     chip.hidden = view !== 'search'
-    const to = view === 'search' ? items[sel]?.says : undefined
+    const to = view === 'search' ? items[sel]?.says : undefined, tabs = named()
     chip.querySelector('i:last-of-type')!.textContent = to ? tr('Send') : tr('Ask~verb')
-    chip.title = on ? tr('Search instead (Tab)') : tr('Ask instead (Tab)')
-    const says = mic.on ? tr('Listening…') : view === 'chat' ? tr('Go on, or ask something else…') : view === 'history' ? tr('Search chats…') : on && !input.value ? tr('What should Still do?') : searches
+    chip.title = tabs ? '' : on ? tr('Search instead (Tab)') : tr('Ask instead (Tab)')
+    chip.querySelector('kbd')!.hidden = !!tabs
+    const says = mic.on ? tr('Listening…') : view === 'chat' ? tr('Go on, or ask something else…') : view === 'history' ? tr('Search chats…') : view === 'say' ? tr('Write a message…') : on && !input.value ? tr('What should Still do?') : searches
     if (input.placeholder !== says) input.placeholder = says
     tools.replaceChildren(...[
       busy && !card ? ibtn('stop', tr('Stop'), () => { cancel(chat!); input.focus() }) : null,
       view === 'chat' ? ibtn('plus', tr('New Chat'), () => { mic.hush(); anew = true; view = 'search'; chat = undefined; turned = 'ask'; input.value = ''; fresh = true; render(); input.focus() }) : null,
       chats().length ? ibtn('history', tr('Earlier Chats'), () => { mic.hush(); view = view === 'history' ? 'search' : 'history'; input.value = ''; fresh = true; render(); input.focus() }, view === 'history' ? 'on' : '') : null,
     ].filter(x => !!x))
-    foot.replaceChildren(h('button', { class: 'sp-who', tabindex: '-1', title: tr('Spotlight Settings'), onclick: () => openSettings('spotlight') }, who),
+    // No model reads what is written to a session.
+    foot.replaceChildren(view === 'say' ? h('span', { class: 'sp-who' }, proj(whom!.project)?.name ?? '') : h('button', { class: 'sp-who', tabindex: '-1', title: tr('Spotlight Settings'), onclick: () => openSettings('spotlight') }, who),
       ...(card ? [hint('↩', card.all.length > 1 ? tr('Do All') : card.all[0].ok), hint('esc', tr('Cancel'))]
         : view === 'chat' ? [hint('↩', tr('Ask~verb')), ...(front ? [hint(SAY, tr('Say to “{name}”', { name: front.name }))] : []), hint('esc', tr('Back'))]
         : view === 'history' ? [hint('↩', tr('Open')), hint('esc', tr('Back'))]
-        : [hint('↩', to ? tr('Say to “{name}”', { name: to }) : on ? tr('Ask~verb') : tr('Open')), hint('⇥', on ? tr('Search') : tr('Ask~verb'))]))
+        : view === 'say' ? [hint('↩', input.value.trim() ? tr('Send') : tr('Open')), hint('esc', tr('Back'))]
+        : [hint('↩', to ? tr('Say to “{name}”', { name: to }) : on ? tr('Ask~verb') : tr('Open')), hint('⇥', tabs ? tr('Message {name}', { name: tabs.name }) : on ? tr('Search') : tr('Ask~verb'))]))
+  }
+
+  /** The agent in the row that is chosen, which Tab takes into the field. With nothing typed the first row is nobody's choice yet. */
+  const named = (): Session | undefined => view === 'search' && (chosen || input.value.trim()) ? items[sel]?.to : undefined
+  const write = (s: Session, words = '') => {
+    mic.hush()
+    view = 'say'
+    whom = s
+    sought = words ? s.name : input.value
+    input.value = words
+    tag.replaceChildren(icon(kindIcon(s.kind)), h('span', null, s.name))
+    tag.title = proj(s.project)?.name ?? ''
+    render()
+    input.focus()
   }
 
   const turn = () => {
@@ -386,32 +411,37 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   /** What Return does. */
   const enter = () => {
     if (mic.on) { void mic.finish(); return }
-    if (view !== 'chat') pick(items[sel])
+    if (view === 'say') { const s = whom!, q = input.value.trim(); close(); if (q) void sayTo(s.id, q, q, s.id); else { openView({ t: 's', sid: s.id }); wake(s.id) } }
+    else if (view !== 'chat') pick(items[sel])
     else if (input.value.trim()) { if (aimed(input.value.trim())) say(); else put(input.value) }
   }
   /** Says it to the session in front. */
   const say = () => {
-    const q = input.value.trim(), aim = aimed(q), whom = aim?.s ?? current(), what = aim ? aim.words : q
+    if (view === 'say') { enter(); return }
+    const q = input.value.trim(), aim = aimed(q), one = aim?.s ?? current(), what = aim ? aim.words : q
     if (mic.on) { aside = true; void mic.finish(); return }
-    if (whom && what) { close(); void sayTo(whom.id, what, q) }
+    if (one && what) { close(); void sayTo(one.id, what, q) }
   }
   const back = () => {
     mic.hush()
     if (chat && view === 'chat' && waits(chat)) { answer(chat, false); return }
     if (view === 'search') { close(); return }
+    input.value = view === 'say' ? sought : ''
     view = 'search'
     turned = undefined
-    input.value = ''
     fresh = true
     render()
   }
 
-  input.addEventListener('input', () => { mic.hush(); spoken = aside = false; if (!input.value) turned = undefined; fresh = true; if (view === 'chat') dress(); else render() })
+  input.addEventListener('input', () => { mic.hush(); spoken = aside = false; if (!input.value) turned = undefined; fresh = true; if (view === 'chat' || view === 'say') dress(); else render() })
   input.addEventListener('keydown', e => {
     e.stopPropagation()
     if (e.isComposing) return
     if (commandFor(e) === 'findSession') { e.preventDefault(); close() }
+    else if (e.key === 'Tab' && !e.shiftKey && named()) { e.preventDefault(); write(named()!) }
+    else if (e.key === 'Tab' && view === 'say' && !e.shiftKey) e.preventDefault()
     else if (e.key === 'Tab' && ai) { e.preventDefault(); if (e.shiftKey) reach(-1); else turn() }
+    else if (e.key === 'Backspace' && view === 'say' && !input.value) { e.preventDefault(); if (!e.repeat) back() }
     else if (view === 'chat' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); talk.scrollBy({ top: e.key === 'ArrowDown' ? 60 : -60 }) }
     else if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); chosen = true; paint() }
     else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) { e.preventDefault(); sel = Math.max(0, sel - 1); chosen = true; paint() }
@@ -442,10 +472,12 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
   const gone = new MutationObserver(() => { if (!spot.isConnected) { gone.disconnect(); mic.hush() } })
   gone.observe(overlay, { childList: true })
   input.focus()
+  const again = to ? sess(to) : undefined
   if (ai) {
     // An answer that waits, or one that is being worked on, is what one comes back for.
     const open = chats().find(c => waits(c)) ?? chats().find(c => c.news || isAsking(c))
-    if (words) { input.value = words; turned = 'ask' }
+    if (again) write(again, words)
+    else if (words) { input.value = words; turned = 'ask' }
     if (open && !words) show(open)
     else render()
     const off = onAsk(() => {
@@ -456,7 +488,8 @@ export function openPalette(mode: Mode = 'sessions', words = ''): void {
       afterRender(() => setTimeout(hold, 40))
     })
     void askAgent().then(async k => { who = k ? await askName(k) : tr('No agent to ask'); if (palette.isConnected) dress() })
-  } else render()
+  } else if (again) write(again, words)
+  else render()
 
   if (root && mode !== 'commands') {
     const path = root === '~' ? null : rootById(root)?.root.path

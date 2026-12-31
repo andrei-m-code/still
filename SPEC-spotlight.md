@@ -53,12 +53,19 @@ can listen: on macOS 26 or newer, and in a browser that has speech recognition.
 in front as they are, with no model in between; one that is stopped is resumed first. Addressed, they go there on Return: *to session: …*, *to current: …*, or by name, *to Indexer: …*, in each of Still's
 languages, and aloud without the colon. *Tell this session to…* is a question to Spotlight, and means the same one. Words that can't get there come back into the field, with why.
 
+**To any session.** Find it, press Tab, write, Return: as one names somebody in a chat. On an agent's row Tab takes that
+session into the field, its name in front of the words, and the list goes. Return sends what is written, as it is and with
+no model in between, and goes to that session; with nothing written it only goes there. Backspace in the empty field and
+Esc take it out again, with what was searched for back. It can be spoken as well, and works with the AI switched off.
+*To Indexer: …* goes to the session too.
+
 ## Search or question
 
 Decided on every key, on the device, by rules (`guess` in `guess.ts`): asking a model would be slow, and would send off
 what one only searches for.
 
-1. Tab turns it over, and that holds until the field is empty. It wins over everything.
+1. Tab turns it over, and that holds until the field is empty. It wins over everything. On an agent's row in the results it
+   takes the session into the field instead (above); there the *Ask* row or the button in the field asks.
 2. `>` is a command, as before. A leading `?` is a question.
 3. A question mark at the end, or a question word first with more words after it, is a question.
 4. A word that asks for something to be done (switch, tell, move, commit, invite…) first, with an object after it, is a

@@ -1029,6 +1029,7 @@ const table = {
   'This picture is too large.': ['Esta imagen es demasiado grande.', 'Cette image est trop volumineuse.', '这张图片太大了。', 'Это изображение слишком большое.'],
   '{n} {n#picture|pictures}': ['{n} {n#imagen|imágenes}', '{n} {n#image|images}', '{n} 张图片', '{n} {n#изображение|изображения|изображений}'],
   'Send': ['Enviar', 'Envoyer', '发送', 'Отправить'],
+  'Write a message…': ['Escribe un mensaje…', 'Écrivez un message…', '写消息…', 'Напишите сообщение…'],
   'Message {name}': ['Mensaje para {name}', 'Message à {name}', '发送到“{name}”', 'Сообщение: {name}'],
   'Earlier messages': ['Mensajes anteriores', 'Messages précédents', '更早的消息', 'Более ранние сообщения'],
   'Nothing said here yet.': ['Aún no se ha dicho nada aquí.', 'Rien n’a encore été dit ici.', '这里还没有消息。', 'Здесь пока пусто.'],
