@@ -170,7 +170,7 @@ export class Reader {
 
   mount(body: HTMLElement): void {
     this.body = body
-    body.append(this.el, this.flip)
+    if (this.el.parentElement !== body) body.append(this.el, this.flip)
     this.paint()
     clearInterval(this.timer)
     this.timer = window.setInterval(() => this.watch(), 400)

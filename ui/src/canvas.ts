@@ -94,22 +94,56 @@ export function renderCanvas(): void {
   const had = document.activeElement
   const held = had instanceof HTMLElement && root.contains(had) ? had : undefined
   const readers = [...root.querySelectorAll('.reader')] // before the new tree takes them
+  folded = !!c && !c.grid && folds(c, root)
+  if (stays(c, root)) return
   let content: HTMLElement
   boardSize?.disconnect() // the board it watched goes with this redraw
   boardSize = undefined
   // Every redraw makes a new board: the same workspace's stays scrolled to where it was.
   const was = root.querySelector<HTMLElement>('.board'), top = was && was.dataset.c === c?.id ? was.scrollTop : 0
-  folded = !!c && !c.grid && folds(c, root)
   if (!c) content = startScreen()
   else if (c.grid && c.project && !(slim() && !windowSessions(c.project).length && !c.gridViews?.length)) content = renderWindows(c, visible, root)
   else content = renderNode(c, folded ? focusedGroup(c) : c.tree, visible)
   root.replaceChildren(content)
+  drawn = c && !c.grid ? { c, content, nodes: nodesOf(c.tree), panes: panes(c) } : undefined
   // What is taken out and put in again plays its entrance anew: a conversation that stays has had it.
   for (const r of readers) if (r.isConnected) for (const a of r.getAnimations({ subtree: true })) if (Number(a.effect?.getComputedTiming().endTime) < Infinity) a.finish()
   if (top) content.querySelector('.board')?.scrollTo({ top }) // none, when it has just left the tiles view
   for (const [k, inst] of mounted) if (!visible.has(k)) { inst.unmount(); mounted.delete(k) }
   if (held?.isConnected && document.activeElement !== held) held.focus({ preventScroll: true })
   afterRender(showTabs)
+}
+
+/** The panes as they were last put into the page, and what each shows. */
+let drawn: { c: Canvas; content: HTMLElement; nodes: Node[]; panes: string } | undefined
+const nodesOf = (n: Node): Node[] => n.t === 'g' ? [n] : [n, ...n.kids.flatMap(nodesOf)]
+const shownGroups = (c: Canvas): Group[] => folded ? [focusedGroup(c)] : groups(c.tree)
+const panes = (c: Canvas): string => JSON.stringify([folded, shownGroups(c).map(g => { const v = activeView(g); return [g.id, v && vkey(v)] }), nodesOf(c.tree).map(n => n.t === 'g' ? 0 : n.dir)])
+
+/** Most redraws change no pane: a computer came on or went off, a session was renamed. Then each stays where it is, and
+ *  only what it says is looked at again: taken out and put in again, it would lose what is under the pointer. */
+function stays(c: Canvas | undefined, root: HTMLElement): boolean {
+  if (!c || c.grid || drawn?.c !== c || root.firstElementChild !== drawn.content || root.childElementCount > 1) return false
+  const nodes = nodesOf(c.tree), els = new Map([...root.querySelectorAll<HTMLElement>('.group')].map(e => [e.dataset.g!, e]))
+  if (nodes.length !== drawn.nodes.length || nodes.some((n, i) => n !== drawn!.nodes[i]) || panes(c) !== drawn.panes) return false
+  const shown = shownGroups(c).map(g => ({ g, el: els.get(g.id), v: activeView(g) }))
+  // An empty pane, or one whose session was removed, is drawn anew.
+  if (!shown.every(({ el, v }) => el && v && mounted.has(vkey(v)) && (v.t !== 's' || sess(v.sid)))) return false
+  for (const { g, el, v } of shown) {
+    const body = el!.querySelector<HTMLElement>(':scope > .gbody')!
+    el!.classList.toggle('focused', g.id === c.focus)
+    if (v!.t === 's') { mounted.set(vkey(v!), showSession(v!.sid, body)); ensureHistory(v!.sid) }
+    else docFor(v!).mount(body)
+  }
+  refreshHeaders()
+  // The sizes of a split, which a command may have evened out.
+  const size = (n: Node, el: Element): void => {
+    if (n.t === 'g') return
+    ;[...el.children].filter(k => k.matches('.group, .split')).forEach((k, i) => { (k as HTMLElement).style.flex = `${n.sizes[i]} 1 0px`; size(n.kids[i], k) })
+  }
+  if (!folded) size(c.tree, drawn.content)
+  afterRender(showTabs)
+  return true
 }
 
 // ------------------------------------------------------------ panes in a narrow canvas
