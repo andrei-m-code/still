@@ -52,6 +52,17 @@ enum Connectors {
     return ["path": dir.path]
   }
 
+  /// The folder of the sessions that use connectors, with what they are told: the note, under the names by which agents read
+  /// it unasked, and how each connector wants to be called. The connectors' own folders are closed to them.
+  static func chats(note: String, readmes: [String: String]) throws -> [String: Any] {
+    let dir = folder("sessions"), about = dir.appendingPathComponent("guides"), fm = FileManager.default
+    try made(about)
+    for name in ["CLAUDE.md", "AGENTS.md"] { try Data(note.utf8).write(to: dir.appendingPathComponent(name), options: .atomic) }
+    for (id, text) in readmes { try checked(id); try Data(text.utf8).write(to: about.appendingPathComponent(id + ".md"), options: .atomic) }
+    for f in (try? fm.contentsOfDirectory(atPath: about.path)) ?? [] where f.hasSuffix(".md") && readmes[String(f.dropLast(3))] == nil { try? fm.removeItem(at: about.appendingPathComponent(f)) }
+    return ["path": dir.path]
+  }
+
   /// Each connector: where it is, what it says of itself, whether its program is there, and which secrets each of its
   /// accounts has, by name.
   static func list() -> [[String: Any]] {
@@ -61,8 +72,8 @@ enum Connectors {
       let dir = folder("connectors", id)
       var has = ["me": secrets(id, "me").map(\.0)]
       for a in (try? fm.contentsOfDirectory(atPath: dir.appendingPathComponent("accounts").path)) ?? [] where plain(a) { has[a] = secrets(id, a).map(\.0) }
-      let about = (try? Data(contentsOf: dir.appendingPathComponent("connector.json"))).flatMap { $0.count <= 256 << 10 ? String(decoding: $0, as: UTF8.self) : nil }
-      return ["id": id, "path": dir.path, "about": about ?? NSNull() as Any, "has": has, "runs": fm.isExecutableFile(atPath: dir.appendingPathComponent(id).path)]
+      func text(_ name: String) -> Any { (try? Data(contentsOf: dir.appendingPathComponent(name))).flatMap { $0.count <= 256 << 10 ? String(decoding: $0, as: UTF8.self) : nil } ?? NSNull() }
+      return ["id": id, "path": dir.path, "about": text("connector.json"), "readme": text("README.md"), "has": has, "runs": fm.isExecutableFile(atPath: dir.appendingPathComponent(id).path)]
     }
   }
 
@@ -123,7 +134,7 @@ enum Connectors {
       do { try fm.moveItem(at: dir.appendingPathComponent(id), to: dir.appendingPathComponent(to)) } catch { try? fm.moveItem(at: dir, to: from); throw error }
     }
     follow(dir, id, to, leaving: ["secrets.env", "secrets.new"])
-    for a in (try? fm.contentsOfDirectory(atPath: folder().path)) ?? [] where plain(a) && a != "connectors" && a != "accounts" {
+    for a in (try? fm.contentsOfDirectory(atPath: folder().path)) ?? [] where plain(a) && !["connectors", "accounts", "sessions"].contains(a) {
       follow(folder(a), id, to, leaving: ["state", "state.before", "out", "runs"])
     }
     return ["path": dir.path]

@@ -27,7 +27,7 @@ type autoArgs struct {
 }
 
 func isAutomation(id string) bool {
-	return plainName.MatchString(id) && id != "connectors" && id != "accounts"
+	return plainName.MatchString(id) && id != "connectors" && id != "accounts" && id != "sessions"
 }
 
 func (h *host) autoCall(m string, raw json.RawMessage) (any, bool, error) {

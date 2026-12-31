@@ -43,6 +43,7 @@ type connectorArgs struct {
 	Account string            `json:"account"`
 	Note    string            `json:"note"`
 	To      string            `json:"to"`
+	Readmes map[string]string `json:"readmes"`
 	Set     map[string]string `json:"set"`
 	Args    []string          `json:"args"`
 }
@@ -57,6 +58,10 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 	a.Account = cmp.Or(a.Account, "me")
 	if m == "connector.list" {
 		return h.connectors(), true, nil
+	}
+	if m == "connector.chats" {
+		v, err := h.connectorChats(a.Note, a.Readmes)
+		return v, true, err
 	}
 	if !plainName.MatchString(a.ID) || !plainName.MatchString(a.Account) {
 		return nil, true, errBad
@@ -83,6 +88,32 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 		return nil, false, nil
 	}
 	return v, true, err
+}
+
+// connectorChats is the folder of the sessions that use connectors, with what they are told: the note, under the names by
+// which agents read it unasked, and how each connector wants to be called. The connectors' own folders are closed to them.
+func (h *host) connectorChats(note string, readmes map[string]string) (any, error) {
+	dir := h.connectorDir("sessions")
+	about := filepath.Join(dir, "guides")
+	err := os.MkdirAll(about, 0o700)
+	for _, name := range []string{"CLAUDE.md", "AGENTS.md"} {
+		err = errors.Join(err, os.WriteFile(filepath.Join(dir, name), []byte(note), 0o600))
+	}
+	for id, text := range readmes {
+		if !plainName.MatchString(id) {
+			return nil, errBad
+		}
+		err = errors.Join(err, os.WriteFile(filepath.Join(about, id+".md"), []byte(text), 0o600))
+	}
+	old, _ := os.ReadDir(about)
+	for _, e := range old {
+		if id, md := strings.CutSuffix(e.Name(), ".md"); md {
+			if _, has := readmes[id]; !has {
+				os.Remove(filepath.Join(about, e.Name()))
+			}
+		}
+	}
+	return map[string]string{"path": web(dir)}, err
 }
 
 func (h *host) connectorDir(parts ...string) string {
@@ -168,7 +199,7 @@ func (h *host) renameConnector(id, to string) (any, error) {
 	followName(dir, id, to, "secrets.env", "secrets.new")
 	all, _ := os.ReadDir(h.connectorDir())
 	for _, e := range all {
-		if plainName.MatchString(e.Name()) && e.Name() != "connectors" && e.Name() != "accounts" {
+		if isAutomation(e.Name()) {
 			followName(h.connectorDir(e.Name()), id, to, "state", "state.before", "out", "runs")
 		}
 	}
@@ -251,11 +282,13 @@ func (h *host) connectors() []map[string]any {
 				has[a] = append(has[a], s.name)
 			}
 		}
-		var about any
-		if raw, err := os.ReadFile(filepath.Join(dir, "connector.json")); err == nil && len(raw) <= 256<<10 {
-			about = string(raw)
+		text := func(name string) any {
+			if raw, err := os.ReadFile(filepath.Join(dir, name)); err == nil && len(raw) <= 256<<10 {
+				return string(raw)
+			}
+			return nil
 		}
-		out = append(out, map[string]any{"id": id, "path": web(dir), "about": about, "has": has, "runs": h.connectorProgram(id) != ""})
+		out = append(out, map[string]any{"id": id, "path": web(dir), "about": text("connector.json"), "readme": text("README.md"), "has": has, "runs": h.connectorProgram(id) != ""})
 	}
 	return out
 }

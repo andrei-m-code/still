@@ -740,14 +740,14 @@ function groupMeta(c: Canvas, g: Group, v: View | undefined): HTMLElement {
 
 /** What an empty canvas says to do next, with the buttons for it: open a workspace, or in one, start a session. */
 function startScreen(): HTMLElement {
-  const c = cv(), at = c?.project ? proj(c.project) : undefined, p = at && isWorkspace(at) ? at : undefined
+  const c = cv(), at = c?.project ? proj(c.project) : undefined, p = at && (isWorkspace(at) || at.chats) ? at : undefined
   const screen = (title: string, text: string, ...kids: (HTMLElement | null)[]) => h('div', { class: 'empty' }, h('div', { class: 'start' },
     p ? null : h('img', { src: 'icon.png', alt: '', draggable: 'false' }), h('h2', null, title), h('p', null, text), ...kids))
   if (p) {
     const tile = (kind: Kind, name: string, title: string) => h('button', { class: 'start-tile', title, onclick: () => void newSession(kind, { rootId: p.roots[0]?.id }) }, icon(kindIcon(kind)), name)
     return screen(tr('Start a session'), p.sessions.length ? tr('Select one in the list, or start another in {name}.', { name: p.name }) : tr('Choose what to run in {name}.', { name: p.name }),
-      h('div', { class: 'start-tiles' }, tile('claude', 'Claude', tr('New Claude')), tile('codex', 'Codex', tr('New Codex')), tile('agy', 'Antigravity', tr('New Antigravity')), tile('shell', tr('Shell'), tr('New Shell'))),
-      mayAdd() ? h('button', { class: 'btn start-more', onclick: () => void openFolder() }, icon('folder'), tr('Open Workspace…')) : null)
+      h('div', { class: 'start-tiles' }, tile('claude', 'Claude', tr('New Claude')), tile('codex', 'Codex', tr('New Codex')), tile('agy', 'Antigravity', tr('New Antigravity')), p.chats ? null : tile('shell', tr('Shell'), tr('New Shell'))),
+      mayAdd() && !p.chats ? h('button', { class: 'btn start-more', onclick: () => void openFolder() }, icon('folder'), tr('Open Workspace…')) : null)
   }
   if (!mayAdd()) return screen(tr('No workspaces yet'), tr('The owner adds them. They show up here as soon as that happens.'))
   const name = boot.web ? ws.hosts?.[accountHost() ?? '']?.name : hereName() || tr('This {computer}')

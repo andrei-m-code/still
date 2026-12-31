@@ -26,9 +26,11 @@ export interface Project {
   paused?: boolean
   /** No workspace but a connector (connectors.ts): the name of its folder, and when it last did what it is for. The
    *  lists of workspaces leave it out. */
-  connector?: { id: string; /** What its folder was called before, the first first. */ was?: string[]; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** What they want it for. */ words?: string; /** The conversation that looks it over. */ review?: string }
+  connector?: { id: string; /** The workspaces it belongs to, by id. None: it is for anything. */ for?: string[]; /** What its folder was called before, the first first. */ was?: string[]; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** What they want it for. */ words?: string; /** The conversation that looks it over. */ review?: string }
   /** No workspace but an automation (autos.ts). */
   auto?: AutoState
+  /** No workspace but where the sessions are that use connectors (connectors.ts), all in one folder. */
+  chats?: boolean
   /** No workspace but where the conversations of another computer's automations are (`Automation.host`). */
   autos?: boolean
 }
@@ -87,13 +89,13 @@ export interface RunRec {
   dark?: boolean
 }
 export interface Session {
+  /** One that uses connectors: those it has used so far (`keyOf`), so that it is known what it may carry elsewhere. */
+  read?: string[]
   /** `claudeId` is the agent's conversation: Claude's session id, or Codex's thread or Antigravity's
    *  conversation once it reports one. */
   id: string; project: string; root: string; kind: Kind; name: string; cwd: string; created: number
   command?: string; claudeId?: string; claudeIds?: string[]; bg?: string; runs: RunRec[]
   pinned?: boolean; named?: boolean
-  /** A chat with a connector: it uses it and doesn't build it. */
-  uses?: boolean
   /** Its agent hasn't been told the name chosen here, and goes by the one before. */
   untold?: boolean
   /** The model and effort chosen for this session. Unset follows Settings. */
@@ -377,7 +379,7 @@ export const hidden = (p: Project | undefined): boolean => !!p?.shared && !p.own
 export const reachedTwice = (h: Host): boolean => !!h.cloud && !!h.pin && !!ws.hosts?.[h.pin] && !ws.hosts[h.pin].off
 /** A computer whose projects show: this one (`host` is '') or a server that is on. */
 /** Whether a project is what a person calls a workspace: no connector, no automation. */
-export const isWorkspace = (p: Project): boolean => !p.connector && !p.auto && !p.autos
+export const isWorkspace = (p: Project): boolean => !p.connector && !p.auto && !p.autos && !p.chats
 export interface Device { host: string; projects: Project[] }
 /** The computers whose projects show, each with its projects: this one first, then the servers that are on, by name.
  *  A server that runs on this computer shows this app's own projects, and a computer reached twice shows once. */

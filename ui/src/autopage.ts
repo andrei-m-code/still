@@ -197,7 +197,7 @@ export function autoRows(sel: string | undefined, host: string, talks: (ids: (st
   if (!all.length) return []
   if (!host) lookAgain()
   const key = '#automations' + host, unfolded = !ws.sidebar.folded?.includes(key)
-  const head = h('div', { class: 'row proj conn-head' + (unfolded ? ' open' : ''), 'data-p': key, onclick: () => {
+  const head = h('div', { class: 'row proj conn-head bare' + (unfolded ? ' open' : ''), 'data-p': key, onclick: () => {
     const was = ws.sidebar.folded ?? []
     ws.sidebar.folded = unfolded ? [...was, key] : was.filter(x => x !== key)
     save()

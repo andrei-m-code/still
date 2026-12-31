@@ -564,6 +564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "run.attach": reply(runs.attach(s("id")))
     case "connector.make": bg { try Connectors.make(s("id"), note: s("note")) }
     case "connector.list": bg { Connectors.list() }
+    case "connector.chats": bg { try Connectors.chats(note: s("note"), readmes: a["readmes"] as? [String: String] ?? [:]) }
     case "connector.keep": let set = a["set"] as? [String: String] ?? [:]; bg { try Connectors.keep(s("id"), s("account"), set) }
     case "connector.use": let args = a["args"] as? [String] ?? []; Env.shared.whenReady { net { try Connectors.use(s("id"), s("account"), args) } }
     case "connector.rename": bg { try Connectors.rename(s("id"), s("to")) }

@@ -15,7 +15,7 @@ import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
 import { autoRows, callIt, newAutomation } from './autopage'
 import { automation, automations, farAutos, open as openAuto, placeOf, tells } from './autos'
-import { callConnector, connectorMenu, connectors, lookAgain, newConnector, openConnector, renames, standsAs, keyOf } from './connectors'
+import { callConnector, chats, connectorMenu, connectors, lookAgain, newConnector, openConnector, placesFor, renames, standsAs, startWith, keyOf } from './connectors'
 import { narrowActivity } from './activity'
 import { accountButton, cardOpen, cloudLine, compIcon, renderCloud, showComputer, standing } from './cloudpanel'
 import { invites, peopleOf } from './computers'
@@ -1017,34 +1017,53 @@ const talksOf = (sel: string | undefined) => (ids: (string | undefined)[]): HTML
   ids.map(id => (id ? sess(id) : undefined)).filter((s): s is Session => !!s && (isLive(s.id) || !!rt(s.id).attn || onCanvasAnywhere(s.id))).map(s => sessionRow(s, sel, true))
 /** The connectors, under the workspaces: each with how it stands, and its conversations under it. */
 function connectorRows(sel: string | undefined): HTMLElement[] {
-  const all = connectors()
-  if (!all.length) return []
+  const all = connectors(), own = chats()
+  if (!all.length && !own?.sessions.length) return []
   lookAgain()
   const key = '#connectors', open = !ws.sidebar.folded?.includes(key)
-  const head = h('div', { class: 'row proj conn-head' + (open ? ' open' : ''), 'data-p': key, onclick: () => {
+  const head = h('div', { class: 'row proj conn-head bare' + (open ? ' open' : ''), 'data-p': key, onclick: () => {
     const was = ws.sidebar.folded ?? []
     ws.sidebar.folded = open ? [...was, key] : was.filter(x => x !== key)
     save()
     fold()
   } },
     h('span', { class: 'glyph', title: open ? tr('Fold') : tr('Unfold') }, icon('chev', 'chev')), h('span', { class: 'name' }, tr('Connectors')),
-    h('span', { class: 'acts' }, ibtn('plus', tr('New Connector'), () => newConnector())))
+    h('span', { class: 'acts' }, ibtn('plus', tr('New Connector or Session'), e => void menuAt(e.currentTarget as Element, besideConnectors()))))
+  head.addEventListener('pointerenter', () => void envInfo().catch(() => {})) // its menu says what is installed
   if (!open) return [head]
   const kids = h('div', { class: 'kids' })
   for (const c of all) {
     const here = ws.active === c.project.canvas && !sel, how = standsAs(c)
     const says = how === 'ready' ? tr('Connected') : how === 'locked' ? tr('Needs a password') : tr('Not finished')
+    const of = placesFor(c).map(p => p.name).join(', ')
     const row = h('div', { class: 'row sess conn' + (here ? ' sel' : ''), role: 'option', 'data-sid': keyOf(c), 'aria-selected': String(here),
-      title: [`${c.project.name} · ${says}`, ...Object.values(c.about?.can ?? {})].join('\n') },
+      title: [`${c.project.name} · ${says}`, ...(of ? [`${tr('Belongs to')}: ${of}`] : []), ...Object.values(c.about?.can ?? {})].join('\n') },
       h('span', { class: 'conn-icon' }, c.icon || icon('plug')), h('span', { class: 'name' }, c.project.name),
-      h('span', { class: 'meta' }, (how === 'ready' ? null : h('span', { class: 'st dead' }, says))))
+      h('span', { class: 'meta' }, how !== 'ready' ? h('span', { class: 'st dead' }, says) : of ? h('span', { class: 'st dead of' }, of) : null))
     const now = () => connectors().find(x => x.project === c.project) ?? c // a row that looks the same is kept
     row.addEventListener('click', () => openConnector(now()))
     row.addEventListener('contextmenu', e => { e.preventDefault(); void popup(connectorMenu(now()), e.clientX, e.clientY) })
     kids.append(row, ...talksOf(sel)(c.project.sessions))
   }
+  if (own?.sessions.length) kids.append(...sharedRows(own, sel))
   return [head, kids]
 }
+/** The sessions that use the connectors, whichever: under all of them, since they belong to none. */
+function sharedRows(p: Project, sel: string | undefined): HTMLElement[] {
+  const all = p.sessions.map(sess).filter((s): s is Session => !!s), open = all.filter(s => isLive(s.id) || !!rt(s.id).attn || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
+  const old = all.filter(s => !open.includes(s)).sort((a, b) => (lastRun(b)?.ended ?? 0) - (lastRun(a)?.ended ?? 0))
+  const head = (name: string, on: boolean, turn: () => void, n: number, more = '') => h('div', { class: 'row sess off hist' + more + (on ? ' open' : ''), onclick: () => { turn(); save(); fold() } },
+    h('span', { class: 'glyph' }, icon('chev')), h('span', { class: 'name' }, name), on && !more ? null : h('span', { class: 'meta' }, n))
+  const row = (s: Session) => { const el = sessionRow(s, sel, true); el.classList.add('shared'); return el }
+  return [head(tr('Sessions'), p.open, () => { p.open = !p.open }, all.length), ...(!p.open ? [] : [...open.map(row),
+    ...(old.length ? [head(tr('History'), !!p.historyOpen, () => { p.historyOpen = !p.historyOpen }, old.length, ' shared'), ...(p.historyOpen ? old.map(row) : [])] : [])])]
+}
+/** What the + beside Connectors offers: another one, or an agent that uses those there are. */
+const besideConnectors = (): MenuItem[] => [
+  { label: tr('New Connector…'), icon: 'powerplug', key: keyLabel('newConnector'), run: () => newConnector() },
+  ...(connectors().some(c => standsAs(c) === 'ready') ? [{ sep: true }, ...(['claude', 'codex', 'agy'] as const).map(kind => ({
+    label: tr(({ claude: 'New Claude', codex: 'New Codex', agy: 'New Antigravity' } as const)[kind]), mark: kindIcon(kind), note: lacking(kind) ? tr('Not installed') : undefined, run: () => void startWith(kind).catch(e => toast(String((e as Error)?.message ?? e), true)) }))] : []),
+]
 
 function renderSessions(): void {
   if (ws.sidebar.mode !== 'sessions' || !sessionsEl || editing?.isConnected) return

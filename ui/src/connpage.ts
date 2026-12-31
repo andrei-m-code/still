@@ -4,7 +4,7 @@
 import { rpc } from './bridge'
 import { automations, open as openAuto } from './autos'
 import { spoken } from './connector'
-import { type Connector, ME, askConnector, asking, callConnector, connectorBy, connectorMenu, giveIcon, keyOf, lookAgain, readConnectors, recall, replace, reviewConnector, standsAs, talkTo, wantFor } from './connectors'
+import { type Connector, ME, askConnector, asking, callConnector, connectorBy, connectorMenu, giveIcon, keyOf, lookAgain, placeChips, placesFor, setPlaces, readConnectors, recall, replace, reviewConnector, standsAs, talkTo, wantFor } from './connectors'
 import { hear } from './lang'
 import { OwnPage } from './ownpage'
 import { isAgent, isLive, isWorking, lastRun, on, rt, sess, type Session } from './store'
@@ -59,7 +59,7 @@ class ConnectorPage extends OwnPage {
       how === 'building' ? h('section', { class: 'au-card' }, h('p', null, tr('Its agent is still building it.')), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => void talkTo(now()) }, tr('Go On')))) : null,
       how === 'ready' ? this.chat() : null, this.talks(c),
       this.told(tr('What it’s for'), tr('Say what you want from it. An agent can then check it against that.'), c.about ? { hint: tr('An agent tries whether it still gets in, compares it with these words, and tells you what differs'), run: () => void reviewConnector(now()) } : null),
-      this.can(c), this.secrets(c), this.users(c),
+      this.places(c), this.can(c), this.secrets(c), this.users(c),
     ]
   }
 
@@ -82,6 +82,13 @@ class ConnectorPage extends OwnPage {
       el.addEventListener('contextmenu', async e => { e.preventDefault(); void popup(await sessionMenu(s), e.clientX, e.clientY) })
       return el
     })))
+  }
+
+  private places(c: Connector): HTMLElement | null {
+    const ids = placesFor(c).map(p => p.id), chips = placeChips(ids, l => setPlaces(this.now() ?? c, l))
+    if (!chips.length) return null
+    return h('section', null, h('h4', null, tr('Belongs to')), h('div', { class: 'au-chips' }, ...chips),
+      h('p', { class: 'foot' }, ids.length ? tr('Still warns you before a session brings something here from another workspace.') : tr('Keeps customers and projects apart. Leave it empty if it’s for anything.')))
   }
 
   private can(c: Connector): HTMLElement | null {

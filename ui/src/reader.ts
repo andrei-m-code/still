@@ -41,6 +41,11 @@ function modeOf(kind: Session['kind'], line: string): string {
 /** Pictures alone on the prompt line: they go with the next message. */
 const IMAGES = /^(\[Image[^\]]*\]\s*)+$/
 
+/** Set by connectors.ts: the connectors a session may use, by name. */
+let canUse: (s: Session) => string[] = () => []
+export const setCanUse = (f: typeof canUse): void => { canUse = f }
+const listed = (names: string[]): string => new Intl.ListFormat(document.documentElement.lang || 'en').format(names)
+
 export class Reader {
   private body?: HTMLElement
   private readonly talk: Chat
@@ -296,7 +301,7 @@ export class Reader {
     ;[...this.flip.children].forEach((b, i) => b.classList.toggle('on', on === !i))
     const agent = agentName(s?.kind ?? 'claude')
     const [lack, get] = s && rt(this.sid).setup === 'missing' ? installer(s, 'btn primary') : ['', '']
-    this.greeting.replaceChildren(icon(kindIcon(s?.kind ?? 'claude')), h('b', null, s?.name ?? ''), h('p', null, lack ? lack : s && through(s) ? tr('Write to {agent} below. Only you see it until you send it.', { agent }) : tr('Write to {agent} below.', { agent })), get)
+    this.greeting.replaceChildren(icon(kindIcon(s?.kind ?? 'claude')), h('b', null, s?.name ?? ''), h('p', null, lack ? lack : s && through(s) ? tr('Write to {agent} below. Only you see it until you send it.', { agent }) : s && canUse(s).length ? tr('It can use {names}, also together. Still asks you before anything is sent or changed.', { names: listed(canUse(s)) }) : tr('Write to {agent} below.', { agent })), get)
     this.says = this.agent ? tr('Message {agent}', { agent }) : tr('Type a command')
     this.box.setAttribute('aria-label', this.says)
     // A pane is put together before it is in the page, where nothing scrolls yet.

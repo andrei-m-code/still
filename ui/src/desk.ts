@@ -3,7 +3,7 @@
 
 import { activate, openView, setAwake, setWindows, wake, windowSessions } from './actions'
 import { newAutomation as fillIn } from './autopage'
-import { type Connector, askConnector, connectorBy, connectors, openConnector, standsAs as connectorStands } from './connectors'
+import { type Connector, askConnector, connectorBy, connectors, openConnector, startWith, standsAs as connectorStands } from './connectors'
 import { type Automation, active, automation, everyAuto, placeOf as placeThere, nextOf, open as openAuto, removeAuto, runNow, standsAs, stopRun, switchOn, takesWords, turnOff } from './autos'
 import { type With, readWhen } from './auto'
 import { type Args, type Did, type Plan, Slip, type Tool, type Undo, teachTools } from './ask'
@@ -223,9 +223,14 @@ teachTools({
 
 teachTools({
   connector: {
-    takes: '{"connector": id, "do": "ask" | "open", "words": with "ask", what to find out or do, in the person’s own words and in full}: starts a chat in which an agent uses that connector and answers there (it asks before it sends or changes anything), or shows its page.',
+    takes: '{"do": "ask" | "open", "connector": id, "words": with "ask", what to find out or do, in the person’s own words and in full}: starts a session in which an agent can use all of the connectors, also several for one task, and answers there (Still asks before one sends or changes anything), or shows the page of one. With "ask", name a connector only if the task needs just that one.',
     plan(a) {
-      const c = connectorBy(String(a.connector)), words = said(a.words, 4000)
+      const c = connectorBy(String(a.connector ?? '')), words = said(a.words, 4000)
+      if (a.do === 'ask' && !a.connector) {
+        if (!connectors().some(c => !hasLeft(c))) throw new Slip('No connector is ready yet.')
+        if (!words) throw new Slip('Say what to do.')
+        return { says: tr('Start a session with your connectors'), quote: words, run: async () => { if (!await startWith(undefined, words)) throw new Error(tr('It didn’t start.')); return { away: true } } }
+      }
       if (!c) throw new Slip(`There is no connector ${q(a.connector)}.`)
       const name = c.project.name
       if (a.do === 'open') return { says: tr('Open {name}', { name }), looks: true, run: away(() => openConnector(c)) }

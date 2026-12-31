@@ -8,7 +8,7 @@ import Foundation
 ///     automations/<id>/  automation.json, instructions.md, SETUP.md, check, scripts/, state/, out/, runs/<run>/
 enum Automations {
   /// The folders beside them that are no automation.
-  private static let taken: Set<String> = ["connectors", "accounts"]
+  private static let taken: Set<String> = ["connectors", "accounts", "sessions"]
   private static let texts: Set<String> = ["automation.json", "instructions.md"]
   private static var top: URL { Paths.support.appendingPathComponent("automations") }
 

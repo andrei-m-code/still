@@ -95,7 +95,7 @@ export const mayUse = (use: string[], id: string, account: string, word: string)
 })
 
 /** A path as Claude's rules write one from the root of the disk. */
-const rooted = (path: string): string => '//' + path.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase()).replace(/^\/+/, '').replace(/\/+$/, '')
+export const rooted = (path: string): string => '//' + path.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase()).replace(/^\/+/, '').replace(/\/+$/, '')
 
 /** Claude's permission rules for a run. What is on no list it asks for. */
 /** `never` holds what no run may read, whatever it works with. */
@@ -117,6 +117,12 @@ export function codexProfile(a: Auto, dirs: Dir[], never: string[], socket: stri
   const web = a.may.web.map(w => `${toml(w)}="allow"`), use = a.may.use.length > 0
   const net = web.length || use ? `network={enabled=true${web.length ? `,domains={${web.join(',')}}` : ''}${use ? `,unix_sockets={${toml(socket)}="allow"}` : ''}}` : 'network={enabled=false}'
   return `{extends=":workspace",filesystem={${fs.join(',')}},${net}}`
+}
+
+/** The same for a session that uses connectors (connectors.ts): it works in its own folder, and `never` is closed to it.
+ *  desktop/launch.go has it too. */
+export function chatProfile(never: string, fixed: string[], socket: string): string {
+  return `{extends=":workspace",filesystem={${toml(never)}="deny",":workspace_roots"={"."="write",${fixed.map(f => `${toml(f)}="read"`).join(',')}}},network={enabled=true,unix_sockets={${toml(socket)}="allow"}}}`
 }
 
 // ------------------------------------------------------------ what a run is told, and what it says

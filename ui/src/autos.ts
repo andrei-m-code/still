@@ -8,11 +8,11 @@
 
 import { uuid, type AutoRun, type AutoState, type Agent, type Project, type Session, invalidate, isIdle, isLive, isAdmin, isWorking, lastRun, online, rt, save, sess, uid, visibleProjects, ws } from './store'
 import { activate, dropProject, forget, lacking, newSession, openView, raise, runAlone, setLeave, start } from './actions'
-import { type Auto, type Dir, type When, type With, FOLLOW, REVIEW, claudeRules, codexProfile, isDue, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, writeAuto } from './auto'
+import { type Auto, type Dir, type When, type With, FOLLOW, REVIEW, chatProfile, claudeRules, codexProfile, isDue, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, writeAuto } from './auto'
 import { boot, rpc, windows } from './bridge'
 import { autoLink } from './connect'
 import { caller, wordFor } from './connector'
-import { connectors, gone, readConnectors, setAround, setUses } from './connectors'
+import { closed as closedTo, connectors, gone, readConnectors, setAround, setUses } from './connectors'
 import { CAN, README, STILL } from './itself'
 import { groups, newGroup, removeKey, vkey } from './layout'
 import { readMenu } from './menu'
@@ -237,6 +237,8 @@ const ownFolder = (): string => boot.runs.replace(/\/runs\/?$/, '')
 // ------------------------------------------------------------ what its sessions may do
 
 setLeave(s => {
+  const c = closedTo(s)
+  if (c) return { dirs: [], profile: s.kind === 'codex' ? socket => chatProfile(c.never, c.fixed, socket) : undefined }
   const x = ofRun(s)
   if (!x?.a.about) return
   const { dirs } = dirsOf(x.a.about.with), ok = dirs.filter(d => !tooWide(d.path)).map(d => x.run?.by === 'test' ? { ...d, change: false } : d)

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 
 const { outputFiles: [out] } = await build({ entryPoints: [join(import.meta.dirname, '../ui/src/connector.ts')], bundle: true, write: false, format: 'esm', logLevel: 'error' })
-const { USING, OPENING, folderFor, fits, free, readAbout, answered, named, readAsked, whichSession, wordFor, spoken, linked, note, caller, SECRET } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
+const { USING, OPENING, apart, sessionNote, folderFor, fits, free, readAbout, answered, named, readAsked, whichSession, wordFor, spoken, linked, note, caller, SECRET } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
 
 for (const [said, word, taken = []] of [
   ['Telegram, to send myself messages', 'telegram'], ['my Telegram', 'telegram'], ['connect to my work Exchange mailbox', 'work-exchange'], ['Gmail', 'gmail-3', ['gmail', 'gmail-2']],
@@ -59,5 +59,12 @@ for (const win of [false, true]) {
 for (const [name, want] of [['Mailbox Blue Harbor', 'mailbox-blue-harbor'], ['  Почта ', ''], ['Почта 2', '2'], ['Café & Co.', 'cafe-co'], ['a'.repeat(40), 'a'.repeat(30)], ['Work in Berlin', 'work-in-berlin']]) assert.equal(folderFor(name), want)
 assert.equal(free('mail', ['mail', 'mail-2']), 'mail-3')
 assert.ok(fits('mail', 'mail') && fits('mail-2', 'mail') && !fits('mail-x', 'mail') && !fits('mailbox', 'mail'))
-assert.equal(USING('mail', '"/A b/still-session"', 'what is new?\nWhat I want: x').replace(OPENING, ''), 'what is new?\nWhat I want: x')
+assert.equal(USING('mail', 'what is new?\nWhat I want: x').replace(OPENING, ''), 'what is new?\nWhat I want: x')
+assert.equal('This is about my connector and what I want: x'.replace(OPENING, ''), 'This is about my connector and what I want: x')
+assert.deepEqual([apart(), apart(['a']), apart([], ['a']), apart(['a'], ['a', 'b']), apart(['a'], ['b'])], [false, false, false, false, true])
+{
+  const about = readAbout(JSON.stringify({ name: 'Mail', can: { recent: 'Lists', send: 'Sends' }, reads: ['recent'] }))
+  const t = sessionNote([{ id: 'mail', name: 'Mail', about, readme: 'x', accounts: ['work'], ready: true, words: 'Only invoices', places: [{ name: 'Harbor', path: '/w/harbor' }] }, { id: 'chat', name: 'Chat', accounts: [], ready: false, places: [] }], '/s/still-session')
+  for (const x of ['`/s/still-session use mail <word> …`', '`recent`: Lists (only looks)', '`send`: Sends (Still asks me first)', '`work`', '> Only invoices', 'Harbor (/w/harbor)', '`chat`\nBelongs to no workspace', 'isn’t finished']) assert.ok(t.includes(x), x)
+}
 console.log('connectors: ok')

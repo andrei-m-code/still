@@ -299,3 +299,36 @@ func TestRenameConnector(t *testing.T) {
 		t.Errorf("it doesn’t run any more: %v", r)
 	}
 }
+
+// The sessions that use connectors have a folder with what they are told, and the connectors' own are closed to them.
+func TestSessionsWithConnectors(t *testing.T) {
+	h := &host{data: t.TempDir()}
+	note := func(readmes map[string]string) string {
+		t.Helper()
+		v, err := h.connectorChats("what there is", readmes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(map[string]string)["path"]
+	}
+	note(map[string]string{"mail": "run it", "chat": "say it"})
+	at := note(map[string]string{"mail": "run it so"})
+	for name, want := range map[string]string{"CLAUDE.md": "what there is", "AGENTS.md": "what there is", "guides/mail.md": "run it so", "guides/chat.md": ""} {
+		if raw, _ := os.ReadFile(filepath.Join(at, name)); string(raw) != want {
+			t.Errorf("%s says %q", name, raw)
+		}
+	}
+	if _, err := h.connectorChats("", map[string]string{"../out": "x"}); err == nil {
+		t.Error("a file was written outside the folder")
+	}
+	if isAutomation("sessions") {
+		t.Error("their folder was taken for an automation's")
+	}
+	s := map[string]any{"project": "c"}
+	if ws := map[string]any{"projects": []any{map[string]any{"id": "c", "chats": true}}}; !usesConnectors(ws, s) || !asksStill(ws, s) {
+		t.Error("one that uses connectors isn't known as such")
+	}
+	if ws := map[string]any{"projects": []any{map[string]any{"id": "c"}}}; usesConnectors(ws, s) || asksStill(ws, s) {
+		t.Error("any session may use connectors")
+	}
+}

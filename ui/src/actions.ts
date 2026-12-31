@@ -111,25 +111,25 @@ function claudeTheme(userTheme: string | null | undefined, s: Session): string {
 }
 
 /** Whether a session's agent may ask Still for a secret or to run a connector (`still-session` is on its PATH then). */
-const asksStill = (s: Session): boolean => { const p = proj(s.project); return !s.host && !!(p?.connector || p?.auto) }
+const asksStill = (s: Session): boolean => { const p = proj(s.project); return !s.host && !!(p?.connector || p?.auto || p?.chats) }
 /** What a run of an automation may do, and which folders it has beside its own (autos.ts). Its setup has those folders too,
  *  and no `rules`: there a person watches. */
 export interface Leave { rules?: Record<string, string[]>; dirs: string[]; profile?: (socket: string) => string }
 let leaveOf: (s: Session) => Leave | undefined = () => undefined
 export const setLeave = (f: typeof leaveOf): void => { leaveOf = f }
 
-/** What an agent in a connector's folder may do unasked (connectors.ts). */
-let connectorRules: (s: Session, tool: string) => Record<string, string[]> = () => ({})
+/** What an agent that builds or uses connectors may do unasked, and never (connectors.ts). */
+let connectorRules: (s: Session, tool: string, socket: string) => Record<string, unknown> = () => ({})
 export const setConnectorRules = (f: typeof connectorRules): void => { connectorRules = f }
 
-function claudeSettings(s: Session, userTheme: string | null | undefined, own: StatusLine | null, worker = boot.worker): string[] {
+function claudeSettings(s: Session, run: string, userTheme: string | null | undefined, own: StatusLine | null, worker = boot.worker): string[] {
   const cfg: Record<string, unknown> = {}
   if (ws.settings.claudeTheme !== false) cfg.theme = claudeTheme(userTheme, s)
   if (ws.settings.claudeHooks) cfg.hooks = claudeHooks(worker)
   // Folders never go by --add-dir: that asks at each start whether they are trusted, and loads their skills and commands.
   const leave = leaveOf(s), rules = leave?.rules ?? (leave?.dirs.length ? { additionalDirectories: leave.dirs } : undefined)
   if (rules) cfg.permissions = rules
-  else if (proj(s.project)?.connector && asksStill(s)) cfg.permissions = connectorRules(s, caller(worker))
+  else if (asksStill(s) && !proj(s.project)?.auto) Object.assign(cfg, connectorRules(s, caller(worker), `${boot.runs}/${run}.sock`))
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
   // Not on a server: the account there is the server's, and its limits aren't this sidebar's to show.
   if (usageOn('claude') && !s.host) {
@@ -835,11 +835,15 @@ function defaultName(kind: Kind, p: Project): string {
   return `${base} ${n}`
 }
 
-export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean; /** Nothing on the screen changes: it was asked for from another computer. */ behind?: boolean; /** What its agent is told as it starts. */ first?: string; /** It is a chat with a connector. */ uses?: boolean }
+export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean; /** Nothing on the screen changes: it was asked for from another computer. */ behind?: boolean; /** What its agent is told as it starts. */ first?: string; }
 
 /** Set by the sidebar: shows an inline name field for a session. False means it was cancelled. */
 let askName: ((sid: string) => Promise<boolean>) | null = null
 export function onAskName(fn: (sid: string) => Promise<boolean>): void { askName = fn }
+
+/** Set by connectors.ts: starts an agent that uses connectors. */
+let withConnectors: (kind: Agent) => Promise<string | undefined> = async () => undefined
+export const setWithConnectors = (f: typeof withConnectors): void => { withConnectors = f }
 
 export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | undefined> {
   let rootId: string | undefined = o.rootId ?? focusedRootId() ?? visibleProjects()[0]?.roots[0]?.id
@@ -847,6 +851,8 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   const at = rootById(rootId)
   if (!at) return
   const { root, project } = at
+  // Beside a connector's page an agent is there to use connectors: only its own conversation changes one.
+  if (!o.rootId && project.connector && isAgent(kind)) return withConnectors(kind as Agent)
   if (kind === 'process' && !o.command) {
     const r = await prompt(tr('Add a process'), tr('Runs in {path} and keeps running when its view is closed.', { path: tildify(o.cwd ?? root.path) }), [
       { label: tr('Command'), placeholder: 'npm run dev', mono: true },
@@ -858,7 +864,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   }
   const s: Session = {
     id: uid(), project: project.id, root: root.id, kind, name: o.name || defaultName(kind, project), cwd: o.cwd ?? root.path,
-    created: Date.now(), runs: [], command: o.command, claudeId: kind === 'claude' ? uuid() : undefined, named: !!o.name, uses: o.uses,
+    created: Date.now(), runs: [], command: o.command, claudeId: kind === 'claude' ? uuid() : undefined, named: !!o.name,
   }
   if (root.host) {
     s.host = root.host
@@ -1021,7 +1027,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
     r.pendingName = s.untold || (mode !== 'resume' && s.named) ? s.name : undefined
   } else {
     const claude = env?.claude || 'claude'
-    const hooks = claudeSettings(s, env?.claudeTheme, usageOn('claude') && !s.host ? await ownStatusLine(s.cwd) : null, s.host ? env?.worker : undefined)
+    const hooks = claudeSettings(s, id, env?.claudeTheme, usageOn('claude') && !s.host ? await ownStatusLine(s.cwd) : null, s.host ? env?.worker : undefined)
     const leave = leaveOf(s), args = leave?.rules ? [] : splitArgs(ws.settings.claudeArgs)
     const extra = [...(leave?.rules ? ['--setting-sources', 'project', '--permission-mode', 'manual'] : []), ...launchArgs(s, args), ...args]
     // Claude shows Still's session name and reports renames back through its terminal title.

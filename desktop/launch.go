@@ -74,9 +74,27 @@ func callerOf(worker string) string {
 	return `"` + worker + `"`
 }
 
-// asksStill says whether a session's agent may ask Still for a secret or to run a connector: it builds one.
+// asksStill says whether a session's agent may ask Still for a secret or to run a connector: it builds one, or uses them.
 func asksStill(ws, s map[string]any) bool {
-	return slices.ContainsFunc(objects(ws["projects"]), func(p map[string]any) bool { return p["id"] == s["project"] && object(p["connector"]) != nil })
+	return usesConnectors(ws, s) || slices.ContainsFunc(objects(ws["projects"]), func(p map[string]any) bool { return p["id"] == s["project"] && object(p["connector"]) != nil })
+}
+
+// usesConnectors says whether a session is one of those that use connectors, to which the connectors' folders are closed.
+func usesConnectors(ws, s map[string]any) bool {
+	return slices.ContainsFunc(objects(ws["projects"]), func(p map[string]any) bool { return p["id"] == s["project"] && flag(p["chats"], false) })
+}
+
+// chatRules are Claude's permissions in such a session, and chatProfile Codex's (`setConnectorRules` and `chatProfile` in
+// the page). With no window nobody answers what a connector is asked for, so Codex isn't given the way to ask.
+func (h *host) chatRules(worker string) map[string]any {
+	at := "//" + strings.TrimPrefix(web(h.connectorDir("connectors")), "/")
+	return map[string]any{"allow": []any{"Bash(" + callerOf(worker) + " use:*)", "Read(./guides/**)"},
+		"deny": []any{"Read(" + at + "/**)", "Edit(" + at + "/**)", "Edit(./CLAUDE.md)", "Edit(./AGENTS.md)", "Edit(./guides/**)"}}
+}
+
+func (h *host) chatProfile() string {
+	at, _ := json.Marshal(h.connectorDir("connectors"))
+	return `{extends=":workspace",filesystem={` + string(at) + `="deny",":workspace_roots"={"."="write","CLAUDE.md"="read","AGENTS.md"="read","guides"="read"}},network={enabled=false}}`
 }
 
 // chosen is a session's own model or effort, or the one set for its agent in Settings. Empty leaves it to the agent.
@@ -310,7 +328,11 @@ func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 		if !runs.CodexOpen(h.codexHome()) || argNamed(extra, `^(-[asp]|--(ask-for-approval|sandbox|profile|permission-profile|full-auto|yolo|dangerously-[\w-]+)(=.*)?)$|approval_policy|approvals_reviewer|sandbox_mode|default_permissions`) {
 			ask = nil
 		}
-		l.argv = slices.Concat(l.argv, codexCfg, ask, launchArgs(set, s, extra), extra)
+		if usesConnectors(ws, s) { // it keeps to its limits, whatever Extra arguments say
+			l.argv = slices.Concat(l.argv, codexCfg, codexAsk, []string{"-c", "permissions.still=" + h.chatProfile(), "-c", `default_permissions="still"`}, launchArgs(set, s, nil))
+		} else {
+			l.argv = slices.Concat(l.argv, codexCfg, ask, launchArgs(set, s, extra), extra)
+		}
 		l.titled = true
 	case "agy":
 		own := h.agyStatusLine()
@@ -350,7 +372,9 @@ func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 		if flag(set["claudeHooks"], true) {
 			cfg["hooks"] = claudeHooks(worker)
 		}
-		if asksStill(ws, s) {
+		if usesConnectors(ws, s) {
+			cfg["permissions"] = h.chatRules(worker)
+		} else if asksStill(ws, s) {
 			cfg["permissions"] = map[string]any{"allow": []any{"Bash(" + callerOf(worker) + " secret:*)"}, "deny": []any{"Read(./secrets.env)", "Read(./accounts/**)"}}
 		}
 		if usageShown(set, "claude") { // its status line carries the account's limits; the person's own runs under it
