@@ -6,7 +6,7 @@ import { type Around, type Chat, follow } from './chat'
 import { inline } from './markdown'
 import { ws } from './store'
 import { type TermView } from './term'
-import { h, setKids } from './ui'
+import { h, setKids, xbtn } from './ui'
 import { tr } from './words'
 
 /** The most lines kept in the page. */
@@ -108,8 +108,8 @@ export function lines(t: TermView, around: Around, leave: () => void): Chat {
     start: () => { on = true; draw(); end.back() },
     stop: () => { on = false; clearTimeout(queued); queued = 0 },
     // What was typed shows as the terminal prints it. Only one that has to wait says so here.
-    sent: text => {
-      const note = h('small'), bubble = h('div', { class: 'm-say queued' }, h('span', null, text), note)
+    sent: (text, _pictures, _files, undo) => {
+      const note = h('small'), bubble = h('div', { class: 'm-say queued' }, h('span', null, text), note, undo ? xbtn(tr('Cancel'), undo) : null)
       end.toEnd()
       return { say: (...what) => { note.replaceChildren(...what); if (what.length) now.before(bubble); else bubble.remove() }, given: () => {}, drop: () => bubble.remove() }
     },

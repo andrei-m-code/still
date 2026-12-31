@@ -423,6 +423,7 @@ html:not(:lang(en)) .sb-modes button { flex: 1 1 auto; } /* its words differ mor
 .row .acts .ibtn { width: 22px; height: 22px; }
 /* The X that closes a tile and removes a session: a soft disc, in the theme's own ink under the pointer. */
 .ibtn.shut:hover, .ibtn.shut:active { background: none; }
+.ibtn.shut[hidden] { display: none; }
 .shut svg circle { fill: color-mix(in srgb, var(--text) 9%, transparent); stroke: none; transition: fill .12s; }
 .shut svg path { stroke: var(--text2); stroke-linecap: round; transition: stroke .12s; }
 .shut:hover svg circle { fill: var(--text2); }
@@ -1841,15 +1842,17 @@ button.talk-ref:hover { background: var(--press); }
 .q-row.open .q-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .q-pics { flex: none; display: flex; gap: 4px; }
 .q-pics img { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; }
-.q-cancel { flex: none; color: var(--text2); font: inherit; font-size: 11.5px; font-weight: 550; }
-.q-cancel:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-/* In the conversation, on a phone: with room around it for a finger. */
-.m-say small .q-cancel { margin: -9px -10px -9px 0; padding: 9px 10px; font-size: inherit; color: var(--accent); }
+.q-row .shut { width: 20px; height: 20px; margin-right: -3px; }
+.q-row .shut svg { width: 15px; height: 15px; }
+/* In the conversation it is in the corner, with room around it for a finger. */
+.m-say.queued:has(> .shut:not([hidden])) { position: relative; padding-right: 42px; }
+.m-say.queued > .shut { position: absolute; top: 0; right: 0; width: 42px; height: 40px; }
+.m-say.queued > .shut svg { width: 18px; height: 18px; }
 .q-row small { flex: none; max-width: 70%; font-size: 11.5px; line-height: 20px; color: var(--text2); }
 .q-row small button { margin-left: 10px; color: var(--accent); font: inherit; font-weight: 550; }
 .q-row small button:hover { text-decoration: underline; text-underline-offset: 2px; }
 /* In a narrow pane what keeps a message goes under it. */
-@container (max-width: 640px) { .q-row.held { flex-wrap: wrap; } .q-row.held small { flex-basis: 100%; max-width: none; margin-top: -4px; display: flex; flex-wrap: wrap; column-gap: 10px; } .q-row.held small button { margin-left: 0; } .q-row.held .face ~ small { margin-left: 26px; } }
+@container (max-width: 640px) { .q-row.held { flex-wrap: wrap; } .q-row.held small { order: 1; flex-basis: 100%; max-width: none; margin-top: -4px; display: flex; flex-wrap: wrap; column-gap: 10px; } .q-row.held small button { margin-left: 0; } .q-row.held .face ~ small { margin-left: 26px; } }
 .reader-latest { position: absolute; left: 50%; bottom: calc(100% + 12px); z-index: 3; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--sep-strong), 0 4px 14px rgba(0, 0, 0, .1); font-size: 12px; font-weight: 550; color: var(--text2);
   opacity: 0; visibility: hidden; transform: translate(-50%, 8px); transition: opacity .18s, transform .22s var(--ease), visibility .18s; }
 .reader-latest.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); }

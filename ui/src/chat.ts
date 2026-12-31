@@ -7,7 +7,7 @@ import { onSaid, sharedOn, soon, through } from './connect'
 import { promptEmpty } from './actions'
 import { type Session, isAgent, isInstalling, isLive, isWorking, lastRun, person, rt, sess, ws } from './store'
 import { terms } from './term'
-import { h, icon, kindIcon, place, setKids } from './ui'
+import { h, icon, kindIcon, place, setKids, xbtn } from './ui'
 import { type ChatEntry } from './views'
 import { startsIn } from './below'
 import { copy, markdown, task } from './markdown'
@@ -88,7 +88,8 @@ interface Waiting {
   files?: Held[]
   why: (Node | string)[]
   el?: HTMLElement
-  /** Takes it back, once the agent has it. */
+  undo?(): void
+  /** Takes it back, wherever it is. */
   cancel?: HTMLElement
 }
 
@@ -97,8 +98,9 @@ export interface Chat {
   /** Reads and follows while it shows. */
   start(): void
   stop(): void
-  /** What was just sent from here, shown until the conversation has it. */
-  sent(text: string, pictures?: HTMLElement[], files?: Held[]): Sent
+  /** What was just sent from here, shown until the conversation has it. `undo` takes it back while something still keeps
+   *  it from being sent. */
+  sent(text: string, pictures?: HTMLElement[], files?: Held[], undo?: () => void): Sent
   /** Puts what stands under the conversation: working, waiting for you, ended. */
   foot(...nodes: Node[]): void
   /** What the agent is at while a call of its runs, such as "Running npm test". */
@@ -496,6 +498,7 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
   const forget = (id: number): void => { const host = sharedOn(sess(sid)); if (host) void rpc('session.unsaid', { host, session: sid, id }).catch(() => {}) }
 
   async function takeBack(w: Waiting): Promise<void> {
+    if (w.state === 'held') { w.undo?.(); return }
     if (w.state !== 'given' || !await around.cancel!(w, queue.filter(x => x.state === 'given'))) return
     back.push(w)
     if (w.id) forget(w.id)
@@ -521,17 +524,18 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
     const s = sess(sid), host = sharedOn(s)
     let before = list.lastElementChild
     for (const w of queue) {
-      if (w.cancel) w.cancel.hidden = w.state !== 'given'
+      if (w.cancel) w.cancel.hidden = w.state === 'going'
       if (w.el) { if (!w.up) before = w.el; continue } // it stands, with its buttons on it
-      // One that was held has a button of its own for it.
-      w.cancel = w.own && around.cancel && handsBack(s) && w.state !== 'held' ? h('button', { class: 'q-cancel', hidden: w.state !== 'given', onclick: () => void takeBack(w) }, tr('Cancel')) : undefined
-      const why = w.why.length || (w.cancel && !w.up) ? h('small', null, ...w.why, w.up ? null : w.cancel) : null
+      const why = w.why.length ? h('small', null, ...w.why) : null
+      // In the conversation it comes with the reason: before that the message is about to be read.
+      w.cancel = w.own && (w.up || why) && (w.state === 'held' ? w.undo : around.cancel && handsBack(s)) ? xbtn(tr('Cancel'), () => void takeBack(w)) : undefined
+      if (w.cancel) w.cancel.hidden = w.state === 'going'
       if (w.up) w.el = h('div', { class: 'q-row' + (w.state === 'held' ? ' held' : ''), title: w.text, onclick: (e: Event) => { if (getSelection()?.isCollapsed && !(e.target as Element).closest('button')) (e.currentTarget as Element).classList.toggle('open') } },
         host ? face(host, w.by, person(host, w.by)) : null, w.pictures?.length ? h('span', { class: 'q-pics' }, ...w.pictures) : null, h('span', { class: 'q-text' }, w.text || tr('{n} {n#picture|pictures}', { n: w.pictures?.length ?? 0 })), why, w.cancel)
       else {
         w.el = prompt({ r: 'u', t: w.text, by: w.by }, w, before)
         w.el.classList.add('queued')
-        if (why) (w.el.querySelector('.m-say') ?? w.el).append(why)
+        if (why) (w.el.querySelector('.m-say') ?? w.el).append(why, w.cancel ?? '')
         before = w.el
       }
     }
@@ -567,9 +571,9 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       onSaid.set(sid, look)
     },
     stop: () => { on = false; clearTimeout(timer); if (onSaid.get(sid) === look) onSaid.delete(sid) },
-    sent: (text, pictures, files) => {
-      const host = sharedOn(sess(sid)), w: Waiting = { text, by: ws.hosts?.[host ?? '']?.person, own: true, state: 'going', up: !!around.queue && (isWorking(sid) || queue.some(x => x.up)), pictures, files, why: [] }
-      let said = ''
+    sent: (text, pictures, files, undo) => {
+      const host = sharedOn(sess(sid)), w: Waiting = { text, by: ws.hosts?.[host ?? '']?.person, own: true, state: 'going', up: !!around.queue && (isWorking(sid) || queue.some(x => x.up)), pictures, files, undo, why: [] }
+      let said: string | undefined
       const gone = () => { const i = queue.indexOf(w); if (i >= 0) { queue.splice(i, 1); draw() } }
       put(w)
       draw()
@@ -578,12 +582,13 @@ export function chat(sid: string, failed: (why: string) => void, around: Around 
       return {
         say: (...what) => {
           const held = what.length > 0, words = what.map(x => typeof x === 'string' ? x : x.textContent).join()
-          if (words === said || (!held && w.state !== 'held')) return
-          said = words
+          if (held ? words === said : w.state !== 'held') return
+          said = held ? words : undefined
           // It is asked over and over: the row stays, for whoever is about to press a button on it.
-          if (held && w.state === 'held' && w.up && w.el) { w.el.querySelector('small')?.replaceChildren(...what); return }
+          const why = w.up && w.el?.querySelector('small')
+          if (held && w.state === 'held' && why) return why.replaceChildren(...what)
           w.state = held ? 'held' : 'going'
-          w.why = what
+          w.why = what.filter(Boolean)
           w.el = undefined
           if (held) turn(w)
           draw()

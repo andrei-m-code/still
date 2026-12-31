@@ -510,7 +510,8 @@ export class Reader {
     this.sentAt = Date.now()
     this.said.push(text)
     write(this.sid, false)
-    this.out.push({ text, pictures, bubble: this.talk.sent(text, pictures.map(picture), pictures), now: words })
+    const m: Out = { text, pictures, now: words, bubble: this.talk.sent(text, pictures.map(picture), pictures, () => this.takeBack(m)) }
+    this.out.push(m)
     this.showFiles()
     void this.pump()
   }
@@ -519,18 +520,19 @@ export class Reader {
   private async pump(): Promise<void> {
     const m = this.out[0], s = sess(this.sid), run = s && lastRun(s), t = this.t
     if (!m || !run || this.sending || Date.now() < (m.after ?? 0)) return
-    const back = h('button', { onclick: () => this.takeBack(m) }, tr('Cancel'))
-    if (!isLive(this.sid)) return m.bubble.say(tr('Not running'), back)
-    if (s.host && !isOnline(s.host) || !t.live || t.replaying) return m.bubble.say(tr('Waits for the connection'), back)
+    // Those behind it wait as well, and can be taken back too.
+    const wait = (...what: (string | HTMLElement)[]) => { m.bubble.say(...what); for (const x of this.out) if (x !== m) x.bubble.say('') }
+    if (!isLive(this.sid)) return wait(tr('Not running'))
+    if (s.host && !isOnline(s.host) || !t.live || t.replaying) return wait(tr('Waits for the connection'))
     if (!m.now && this.agent) {
-      if (this.asking.holds || this.asking.unread()) return m.bubble.say(tr('Waits for the question to be answered'), back)
+      if (this.asking.holds || this.asking.unread()) return wait(tr('Waits for the question to be answered'))
       // Sent now, it would take along what somebody has half written there.
       const there = promptText(t)
-      if (there == null) return m.bubble.say(tr('Waits for {agent}', { agent: agentName(s.kind) }), back)
-      if (there && !IMAGES.test(there)) return m.bubble.say(tr('Waits: there is unsent text in the terminal'), h('button', { onclick: () => { m.now = true; void this.pump() } }, tr('Send Now')), back)
+      if (there == null) return wait(tr('Waits for {agent}', { agent: agentName(s.kind) }))
+      if (there && !IMAGES.test(there)) return wait(tr('Waits: there is unsent text in the terminal'), h('button', { onclick: () => { m.now = true; void this.pump() } }, tr('Send Now')))
     }
     const joins = m.now && this.agent && !this.asking.holds && !!promptText(t)
-    const held = (who: string) => { m.after = Date.now() + 500; m.bubble.say(tr('Waits while {name} types', { name: person(s.host, who) }), back) }
+    const held = (who: string) => { m.after = Date.now() + 500; wait(tr('Waits while {name} types', { name: person(s.host, who) })) }
     this.sending = true
     try {
       m.bubble.say()
@@ -550,7 +552,7 @@ export class Reader {
         } catch (e) {
           if (!/doesn.t know/.test(String((e as { said?: string }).said))) { // a server from before it could takes a paste
             m.after = Date.now() + 3000
-            return m.bubble.say(String((e as Error).message ?? e), back)
+            return wait(String((e as Error).message ?? e))
           }
         }
       }
