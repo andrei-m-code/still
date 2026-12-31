@@ -516,7 +516,7 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 
 /* A project is a heading, as in Finder's sidebar: small, quiet, with air above it, the arrow that folds it and a
    folder in the accent color. Its sessions stand under the folder. */
-.proj { height: 26px; margin-top: 10px; gap: 2px; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
+.proj { height: 26px; margin-top: 8px; gap: 2px; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
 .sess-list > .proj:first-child { margin-top: 2px; }
 /* A computer over its projects: an outlined bar, fainter than a selected session, so that what is on another computer
    stands apart from what is here. Its icon and its light say how it stands (the user's choice of colors): green while
