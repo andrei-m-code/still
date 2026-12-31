@@ -47,7 +47,7 @@ const settings: Record<string, Setting> = {
       focus_what_you_click: { label: () => tr('Focus what you click'), is: 'when a click brings Still forward', ...onOff(() => st.clickFocus !== false, v => { st.clickFocus = v ? undefined : false }) } }),
     keep_awake_button: hides(() => tr('Show Keep Awake in toolbar'), 'the coffee cup', 'btn.awake'),
     agents_open_as: { label: () => tr('Agents'), is: 'what a session shows as at first', ...oneOf(['conversation', 'terminal'], () => st.agentView ?? 'conversation', v => { st.agentView = v === 'terminal' ? 'terminal' : undefined }), show: v => v === 'terminal' ? tr('Terminal') : tr('Conversation') },
-    still_cloud_line: hides(() => 'Still Cloud', 'its line in the sidebar', 'cloud'),
+    account_button: hides(() => tr('Account'), 'the button at the foot of the sidebar', 'cloud'),
   } as Record<string, Setting>),
   shells_open_as: { label: () => tr('Shells and processes'), is: 'what a session shows as at first', ...oneOf(['terminal', 'text'], () => st.shellView ?? 'terminal', v => { st.shellView = v === 'text' ? 'text' : undefined }), show: v => v === 'text' ? tr('Text') : tr('Terminal') },
   tile_gaps: { label: () => tr('Gaps'), is: 'between tiles', ...oneOf(['glued', 'spaced'], () => st.glued ? 'glued' : 'spaced', v => { st.glued = v === 'glued' }), show: v => v === 'glued' ? tr('Glued') : tr('Spaced') },

@@ -4,13 +4,15 @@ import {
   acknowledge, cancelRemove, ensureHistory, focusActive, hideView, newSession, openFolder, openView, REMOVE_MS, removingSince, renderEnd, resume,
   effortName, effortNow, modelNow, muteItem, sessionLaunch, sessionTheme, spin, stop, stopAndRemove, unwake, wake, windowSessions,
 } from './actions'
-import { mayAdd } from './account'
+import { accountHost, mayAdd } from './account'
+import { hereName } from './connect'
 import { readerFaces } from './explorer'
 import { lookers, whose } from './faces'
 import { slim } from './fit'
 import { activeView, checkpoint, findGroup, focusedGroup, groups, insert, locate, neighbor, normalize, splitWith, vkey } from './layout'
 import { keyLabel } from './keymap'
 import {
+  isWorkspace,
   type Canvas, type Group, type Kind, type Node, type Session, type Side, type Split, type View,
   afterRender, basename, canRun, cv, invalidate, isAgent, isLive, isWorking, on, proj, rootById, rt, save, sess, tildify, ws, local,
 } from './store'
@@ -268,7 +270,7 @@ function renderWindows(c: Canvas, visible: Set<string>, root: HTMLElement): HTML
     ensureHistory(id)
     renderEnd(id)
   })
-  if (!list.length) board.append(h('div', { class: 'board-empty' }, tr('No running sessions in this workspace.')))
+  if (!list.length) return h('div', { class: 'board-wrap' }, startScreen())
   if (one) return h('div', { class: 'board-wrap' }, board)
   const n = Math.max(1, list.length)
   const lay = (w: number, hgt: number) => {
@@ -736,32 +738,22 @@ function groupMeta(c: Canvas, g: Group, v: View | undefined): HTMLElement {
   return h('div', { class: 'gmeta', 'data-k': v ? vkey(v) : null }, where ? h('span', { class: 'where', title: where }, midTrunc(where, 48)) : null, acts)
 }
 
-/** In a browser a workspace is a folder on a server: what there is to do is to start something in one, or open one. */
-function webStart(): HTMLElement {
-  const c = cv(), p = c?.project ? proj(c.project) : undefined
-  const root = p?.roots[0]?.id
-  const start = (kind: Kind, label: string, primary = false) =>
-    h('button', { class: 'btn' + (primary ? ' primary' : ''), onclick: () => void newSession(kind, { rootId: root }) }, icon(kindIcon(kind)), label)
-  const [title, text, acts] = p
-    ? [tr('Start a session'), tr('Claude, Codex, Antigravity or a shell, running on the server in this workspace. It runs on when you close the browser.'), [start('claude', tr('New Claude'), true), start('codex', tr('New Codex')), start('agy', tr('New Antigravity')), start('shell', tr('New Shell'))]]
-    : mayAdd()
-      ? [tr('Start from a workspace'), tr('Open a workspace to start agents, shells and processes in it.'), [h('button', { class: 'btn primary', onclick: () => void openFolder() }, tr('Open Workspace…'))]]
-      : [tr('No workspaces yet'), tr('The owner adds them. They show up here as soon as that happens.'), []]
-  return h('div', { class: 'empty' }, h('div', { class: 'start' },
-    h('img', { src: 'icon.png', alt: '', draggable: 'false' }), h('h2', null, title as string), h('p', null, text as string),
-    h('div', { class: 'start-acts' }, ...acts as HTMLElement[])))
-}
-
-// Every project starts from a folder, so an empty canvas offers exactly that.
+/** What an empty canvas says to do next, with the buttons for it: open a workspace, or in one, start a session. */
 function startScreen(): HTMLElement {
-  if (boot.web) return webStart()
-  return h('div', { class: 'empty' }, h('div', { class: 'start' },
-    h('img', { src: 'icon.png', alt: '', draggable: 'false' }),
-    h('h2', null, tr('Start from a workspace')),
-    h('p', null, tr('A workspace is a folder with its own Claude, Codex and Antigravity sessions, shells, files and changes. A session keeps running when you close its view, and is back where it was when you open Still again.')),
-    h('button', { class: 'btn primary open', onclick: () => openFolder() }, tr('Open Workspace…'), h('kbd', null, keyLabel('openFolder'))),
-    h('div', { class: 'hint' }, tr('or drop one onto this window')),
-  ))
+  const c = cv(), at = c?.project ? proj(c.project) : undefined, p = at && isWorkspace(at) ? at : undefined
+  const screen = (title: string, text: string, ...kids: (HTMLElement | null)[]) => h('div', { class: 'empty' }, h('div', { class: 'start' },
+    p ? null : h('img', { src: 'icon.png', alt: '', draggable: 'false' }), h('h2', null, title), h('p', null, text), ...kids))
+  if (p) {
+    const tile = (kind: Kind, name: string, title: string) => h('button', { class: 'start-tile', title, onclick: () => void newSession(kind, { rootId: p.roots[0]?.id }) }, icon(kindIcon(kind)), name)
+    return screen(tr('Start a session'), p.sessions.length ? tr('Select one in the list, or start another in {name}.', { name: p.name }) : tr('Choose what to run in {name}.', { name: p.name }),
+      h('div', { class: 'start-tiles' }, tile('claude', 'Claude', tr('New Claude')), tile('codex', 'Codex', tr('New Codex')), tile('agy', 'Antigravity', tr('New Antigravity')), tile('shell', tr('Shell'), tr('New Shell'))),
+      mayAdd() ? h('button', { class: 'btn start-more', onclick: () => void openFolder() }, icon('folder'), tr('Open Workspace…')) : null)
+  }
+  if (!mayAdd()) return screen(tr('No workspaces yet'), tr('The owner adds them. They show up here as soon as that happens.'))
+  const name = boot.web ? ws.hosts?.[accountHost() ?? '']?.name : hereName() || tr('This {computer}')
+  return screen(tr('Start from a workspace'), tr('A workspace is a folder, such as a project of yours. Claude, Codex, Antigravity and shells run in it side by side, and are back where they were when you open Still again.'),
+    h('button', { class: 'btn primary open', onclick: () => void openFolder() }, tr('Open Workspace…'), boot.web ? null : h('kbd', null, keyLabel('openFolder'))),
+    h('div', { class: 'hint' }, boot.web ? null : h('span', null, tr('or drop one onto this window')), name ? h('span', null, tr('Later, the + beside {name} opens another.', { name })) : null))
 }
 
 // ------------------------------------------------------------ focus, closing

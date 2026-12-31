@@ -355,7 +355,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
           choice<'' | 'cards'>([['', tr('List')], ['cards', tr('Cards')]], () => st.projects ?? '', v => { if (v) st.projects = v; else delete st.projects; invalidate('sidebar') })),
         row(tr('Session icons'), tr('Shows what each session is before its name: its agent’s logo, a shell or a process.'), show('session.icons', 'sidebar')),
         row(tr('Uncommitted files'), tr('Marks a workspace in a Git repository with how many of its files have changes that aren’t committed.'), show('git.changes', 'sidebar')),
-        boot.web ? null : row('Still Cloud', tr('Your account, or how to get one, under Open Workspace.'), show('cloud', 'sidebar'))),
+        boot.web ? null : row(tr('Account'), tr('Your account, or how to get one, at the foot of the sidebar.'), show('cloud', 'sidebar'))),
       card(tr('Usage limits'),
         row(tr('Compact view'), tr('Each agent as a ring and two percentages, the session above and the week below.'),
           toggle(() => st.usageView === 'compact', v => { st.usageView = v ? 'compact' : undefined; invalidate('usage') })),

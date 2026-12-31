@@ -75,7 +75,7 @@ const shots = {
     for (const d of dirs) { await S.actions.openFolder(d); await sleep(300) }
     S.store.ws.settings.claudeArgs = '--model haiku --permission-mode default' // so it asks before running a command
     S.store.ws.settings.codexEffort = 'medium'
-    S.store.ws.settings.hide = ['cloud'] // the line about Still Cloud, for a quieter sidebar
+    S.store.ws.settings.hide = ['cloud'] // the account's button, for a quieter sidebar
     S.store.save()
     S.setTheme('midnight') // before Claude starts: it keeps the theme it starts in
     return S.store.ws.projects.map(p => p.name).join(', ')

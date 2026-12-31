@@ -17,7 +17,7 @@ import { autoRows, newAutomation } from './autopage'
 import { automations, farAutos, open as openAuto, placeOf, tells } from './autos'
 import { connectorMenu, connectors, lookAgain, newConnector, openConnector, standsAs } from './connectors'
 import { narrowActivity } from './activity'
-import { cardOpen, cloudLine, compIcon, renderCloud, showComputer, standing } from './cloudpanel'
+import { accountButton, cardOpen, cloudLine, compIcon, renderCloud, showComputer, standing } from './cloudpanel'
 import { invites, peopleOf } from './computers'
 import { deviceSays, deviceState, hereName } from './connect'
 import { ROOM, showSidebar, sidebarShows, slim } from './fit'
@@ -69,13 +69,14 @@ export function buildSidebar(): void {
       { label: tr('Set Up Usage View…'), run: () => openSettings('sidebar', tr('Claude session')) },
     ], e.clientX, e.clientY)
   })
+  const [asks, acct] = cloudLine()
   s.replaceChildren(
     h('div', { class: 'sb-head' }, h('div', { class: 'grow', 'data-drag': '1' })),
     modesEl,
     bodyEl,
     usageEl,
-    footEl = h('div', { class: 'sb-foot' }),
-    cloudLine(),
+    asks,
+    h('div', { class: 'sb-foot' }, acct, footEl = h('div', { class: 'sb-acts' })),
   )
   renderFoot()
   renderModes()
@@ -1048,11 +1049,12 @@ function renderSessions(): void {
   if (cards !== sessionsEl.classList.contains('cards')) forget('sessions') // another layout is another picture
   sessionsEl.classList.toggle('cards', cards)
   // Each computer is a row over its projects, this one also when it is alone: what there is to look after of it is
-  // there, linking it included. Only a server's own page, which has nothing of that, does without.
-  const devs = devices(), grouped = !boot.web || devs.length > 1 || !!ws.hosts?.[devs[0]?.host]?.cloud
-  const none = () => h('div', { class: 'empty-side' }, h('b', null, `${tr('No workspaces yet.')} `), mayAdd() ? tr('Open a workspace to start agents, shells and processes in it.')
-    : tr('The owner can let you into one. It shows up here as soon as they do.'))
-  if (!grouped && !devs[0]?.projects.length) out.push(none())
+  // there, linking it included, and its + is where a workspace is opened, on a server's own page too.
+  const devs = devices()
+  // What to do about it is on the canvas, with a button.
+  const none = () => mayAdd() || devs.length > 1 ? h('div', { class: 'dev-none' }, tr('No workspaces yet.'))
+    : h('div', { class: 'empty-side' }, h('b', null, `${tr('No workspaces yet.')} `), tr('The owner can let you into one. It shows up here as soon as they do.'))
+  if (!devs.length) out.push(none())
 
   // Uncommitted files beside each project: the checkouts not read yet are read now.
   const marks = shown('git.changes')
@@ -1064,11 +1066,9 @@ function renderSessions(): void {
     return { active, history: all.filter(s => !active.includes(s)) }
   }
   for (const d of devs) {
-   if (grouped) {
-     out.push(deviceRow(d, d.projects.reduce((n, p) => n + parts(p).active.length, 0)))
-     if (ws.sidebar.folded?.includes(d.host)) continue
-     if (!d.projects.length) out.push(devs.length > 1 ? h('div', { class: 'dev-none' }, tr('No workspaces yet.')) : none())
-   }
+   out.push(deviceRow(d, d.projects.reduce((n, p) => n + parts(p).active.length, 0)))
+   if (ws.sidebar.folded?.includes(d.host)) continue
+   if (!d.projects.length) out.push(none())
    for (const p of d.projects) {
     const root = p.roots[0]
     const loose = marks && root?.git ? uncommitted(root.id) : 0
@@ -1086,7 +1086,7 @@ function renderSessions(): void {
       renamingProject === p.id
         ? nameField(p.name, v => { renamingProject = null; if (v != null) renameProject(p, v); renderSessions() })
         : h('span', { class: 'name' }, p.name),
-      p.shared && (p.own || !grouped || p.paused) ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: sharedFrom(p) }, icon('people')) : null,
+      p.shared && (p.own || p.paused) ? h('span', { class: 'proj-shared' + (isOnline(p.shared.host) ? '' : ' off'), title: sharedFrom(p) }, icon('people')) : null,
       // A click on one goes where they are. Where that is shows in the bubble, since a row that looks the same keeps its handlers.
       stack([own, ...elsewhere.slice(0, 4).map(w => {
         const f = placed(p.shared!.host, w.id, tr('{name} is {what}', { name: w.name, what: w.what }), true)
@@ -1139,15 +1139,13 @@ async function promptCanvas(): Promise<void> {
 }
 
 let footEl: HTMLElement
-/** Under the list: Open Workspace, your account on a server whose own page this is, and Settings. */
+/** At the foot, beside the account of Still Cloud: yours on a server whose own page this is, and Settings. */
 function renderFoot(): void {
   if (!footEl) return
   const host = boot.web ? accountHost() : undefined
   const at = host ? ws.hosts?.[host] : undefined, me = at?.cloud ? undefined : at, mine_ = me?.people?.[me.person]
   setKids(footEl, [
-    h('div', { class: 'grow' }, mayAdd() ? h('button', { class: 'tbtn', onclick: () => openFolder() }, icon('folder'), tr('Open Workspace…~short')) : null),
-    ...(me ? [h('button', { class: 'me-btn', title: mine_ ? `${mine_.name} · ${tr('Account')}` : tr('Your account'), 'aria-label': tr('Account'), onclick: () => openSettings('account') },
-      bubble(mine_?.name ?? '', me.person, mine_?.avatar, '', 'big'))] : []),
+    ...(me ? [accountButton(h('span', { class: 'acct-pic' }, bubble(mine_?.name ?? '', me.person, mine_?.avatar, '', 'big')), mine_?.name ?? tr('Your account'), () => openSettings('account'))] : []),
     // On a phone or a tablet, by choice: the way back to the page that is made for one (web/src/browser.ts).
     ...(boot.web && matchMedia('(pointer: coarse)').matches ? [ibtn('phone', tr('Phone Layout'), () => void rpc('web.view', { to: 'phone' }))] : []),
     ibtn('gear', tr('Settings'), () => openSettings()),

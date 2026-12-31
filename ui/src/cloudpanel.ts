@@ -1,4 +1,4 @@
-// Still Cloud in the sidebar: a small panel under Open Workspace and the one it opens. Signed out, that one says what
+// The account at the foot of the sidebar: a button with your picture, and the panel it opens. Signed out, that one says what
 // Still Cloud is, what it costs and what for, and signs in. Signed in, it has who that is, the way to the account, a word
 // of thanks with a way to support Still, and which version this is, and nothing about computers. In a browser on Still Cloud (web/src/cloud.ts) somebody always is signed in.
 // What there is of a computer is in a card at its row in the Sessions list, and nowhere else (the user's wish: what is
@@ -35,6 +35,7 @@ async function learnTerms(): Promise<void> {
 export const web = (path: string) => () => { void rpc('open.url', { url: (cloudNow().url || CLOUD) + path }) }
 
 let line: HTMLElement
+let askEl: HTMLElement
 let pop: HTMLElement | null = null
 /** Whether the panel in front is an account's, or the one that signs in. */
 let popFor = ''
@@ -48,15 +49,20 @@ let telling = false
 /** This browser can put Still among the computer's apps. */
 let installs = false
 
-/** The line itself, which the sidebar puts under its foot. */
-export function cloudLine(): HTMLElement {
-  line = h('div', { class: 'sb-cloud' })
+/** A picture and the word Account, for the sidebar's foot: Still Cloud's, or that of a server's own page. */
+export const accountButton = (pic: HTMLElement, title: string, run: () => void, cls = ''): HTMLElement =>
+  h('button', { class: 'acct' + cls, title, 'aria-haspopup': 'dialog', onclick: run }, pic, tr('Account'))
+
+/** Where the account's button stands, which the sidebar puts in its foot, and who invites you, over it. */
+export function cloudLine(): HTMLElement[] {
+  line = h('div', { class: 'sb-acct' })
+  askEl = h('div', { class: 'sb-asks' })
   if (!boot.web) line.addEventListener('contextmenu', e => { // a browser has no other way to the account
     e.preventDefault()
-    void popup([{ label: tr('Hide Still Cloud'), run: () => { closeCloud(); setShown('cloud', false); save(); invalidate('sidebar') } }], e.clientX, e.clientY)
+    void popup([{ label: tr('Hide Account'), run: () => { closeCloud(); setShown('cloud', false); save(); invalidate('sidebar') } }], e.clientX, e.clientY)
   })
   renderCloud()
-  return line
+  return [askEl, line]
 }
 
 /** An account that can't reach its computers until something is paid. */
@@ -81,15 +87,13 @@ export function renderCloud(): void {
   if (a) signing = ''
   line.hidden = boot.web ? !a : !shown('cloud') // a server's own page has no account at Still Cloud
   if (about !== null) { if (about && !ws.hosts?.[about]) closeCloud(); else if (!editing?.isConnected) fill(false) }
+  setKids(askEl, line.hidden ? [] : asks())
   if (line.hidden) { if (about === null) closeCloud(); return }
-  // A press anywhere on it opens the one panel over it, How It Works too: an i in a circle says that there is more
-  // to read. Sign In goes to the browser at once, and the panel says that Still waits.
-  setKids(line, [...asks(), h('div', { class: 'cl-row' + (pop && about === null ? ' open' : ''), onclick: () => (pop && about === null ? closeCloud() : showCloud()) },
-    h('button', { class: 'cl-main', 'aria-haspopup': 'dialog' },
-      a ? you(a) : icon('cloud'),
-      h('span', { class: 'cl-text' }, h('b', null, a ? a.name || a.email : 'Still Cloud'),
-        h('small', { class: a && stopped(a) ? 'warn' : '' }, a ? ['Still Cloud', cloudPlan(a)].filter(Boolean).join(' · ') : lost ? tr('Offline') : tr('Work anywhere, with anyone')))),
-    a || lost ? null : h('div', { class: 'cl-ways' }, h('button', { class: 'cl-way', 'aria-haspopup': 'dialog' }, icon('info'), tr('How It Works')), h('button', { class: 'cl-way in', onclick: (e: Event) => { e.stopPropagation(); showCloud(); browser() } }, tr('Sign In'))))])
+  // Only a picture and a word (the user's wish: nothing of Still Cloud here). How the account stands is in the tooltip,
+  // and a plan that has ended puts a dot on the picture. Signed out it is nobody's, and the panel has the way in.
+  const pic = h('span', { class: 'acct-pic' + (a && stopped(a) ? ' warn' : lost ? ' lost' : '') }, a ? you(a) : icon('person'))
+  setKids(line, [accountButton(pic, a ? [a.name || a.email, cloudPlan(a)].filter(Boolean).join(' · ') : lost ? tr('Offline') : tr('Sign in to Still Cloud'),
+    () => (pop && about === null ? closeCloud() : showCloud()), pop && about === null ? ' open' : '')])
   if (!pop || about !== null) return
   // Whoever has just signed in here links this computer next, which is done at its row.
   if (came && a.may && !boot.web && !cloudHere()) { manage(''); return }
@@ -100,7 +104,7 @@ export function renderCloud(): void {
 
 /** What the page draws over the panel, asked for from it: a sheet, or where the page draws them (shim.js) a menu or a dialog. */
 const OVER = '#overlay > *, .pf-layer'
-/** What opened it, which closes it too: the line, or the button on the computer's row. */
+/** What opened it, which closes it too: the account's button, or the button on the computer's row. */
 const opener = (t: Element): boolean => about !== null ? !!t.closest(`.row.dev[data-dev="${about}"] .dev-info`) : line.contains(t)
 const outside = (e: MouseEvent) => { const t = e.target as Element; if (!pop?.contains(t) && !opener(t) && !t.closest?.(OVER)) closeCloud() }
 const escape = (e: KeyboardEvent) => {
@@ -119,12 +123,12 @@ function closeCloud(): void {
   renaming = false
   editing = null
   endEdit = null
-  line.querySelector('.cl-row')?.classList.remove('open')
+  line.firstElementChild?.classList.remove('open')
   document.removeEventListener('mousedown', outside, true)
   document.removeEventListener('keydown', escape, true)
 }
 
-/** Opens the account's panel over the line. It stays while another app is in front: a password may have to come from
+/** Opens the account's panel over its button. It stays while another app is in front: a password may have to come from
  *  there. */
 export function showCloud(): void {
   if (about !== null) closeCloud()
@@ -134,8 +138,8 @@ export function showCloud(): void {
   telling = false
   popFor = cloudNow().account?.id ?? (cloudNow().down ? 'lost' : '') // as `renderCloud` names it, which draws it anew when that changes
   const r = line.getBoundingClientRect()
-  pop = h('div', { class: 'upop cl-pop', role: 'dialog', 'aria-label': 'Still Cloud', style: { left: '8px', bottom: `${innerHeight - r.top + 6}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } })
-  line.querySelector('.cl-row')?.classList.add('open')
+  pop = h('div', { class: 'upop cl-pop', role: 'dialog', 'aria-label': tr('Account'), style: { left: '8px', bottom: `${innerHeight - r.top + 6}px`, maxHeight: `${Math.max(240, Math.round(r.top - 16))}px` } })
+  line.firstElementChild?.classList.add('open')
   rise()
 }
 
@@ -439,7 +443,7 @@ function otherOne(c: CloudComputer, host: string): HTMLElement {
 /** The card of a computer that isn't of your account: somebody let you in, or you joined its server. */
 function theirs(host: string): HTMLElement {
   const x = ws.hosts![host]
-  const items = [...(isAdmin(host) && isOnline(host) ? [{ label: tr('Open Workspace…'), run: () => void addProjectHere(host) }] : []), ...managing(host), hides(host, nameOf(host))].filter((m: MenuItem) => !!m.label)
+  const items = [...(isAdmin(host) && isOnline(host) ? [{ label: tr('Open Workspace…'), run: () => void addProjectHere(host) }] : []), ...managing(host), ...(boot.web && !x.cloud ? [] : [hides(host, nameOf(host))])].filter((m: MenuItem) => !!m.label)
   return h('div', { class: 'cl-card' },
     compHead(host, undefined),
     says(x) ? h('div', { class: 'cl-band' }, h('span', { class: 'cl-hint' }, says(x))) : null,
