@@ -52,6 +52,8 @@ export interface AutoRun {
   acted?: number
   /** What the automation remembered before it is to be put back yet. */
   undo?: boolean
+  /** Another one ran at the same time, so what is remembered isn't this one's alone, and is never put back. */
+  beside?: boolean
 }
 /** What Still keeps of an automation, out of reach of the agents that work in its folder. */
 export interface AutoState {
@@ -66,8 +68,10 @@ export interface AutoState {
   /** The conversation with its agent, which sets it up, looks it over and changes it. */
   editor?: string
   agent?: 'claude' | 'codex'; model?: string; effort?: string
-  /** If a run is still going when it is time again: one more waits, unless this says to leave it out. */
-  meet?: 'skip'
+  /** If a run is still going when it is time again: one more waits, unless this says to leave it out, or to run them together. */
+  meet?: 'skip' | 'together'
+  /** If its time passed while Still was closed or the computer slept: it runs once, unless this says to leave that out. */
+  missed?: 'skip'
   /** Why Still turned it off for now, in English (`hear`), and the failures in a row that lead to that. */
   paused?: string; failed?: number[]
 }

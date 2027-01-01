@@ -80,8 +80,16 @@ export function nextAt(w: When, after: number): number {
   }
   return Infinity
 }
-/** Whether one is due that was last looked after at `last`. However often it was missed, it is due once. */
-export const isDue = (w: When, last: number, now: number): boolean => nextAt(w, Math.min(last, now)) <= now
+/** The latest time that has come since one was last looked after. However often it was missed, it is due once. */
+export function dueAt(w: When, last: number, now: number): number | undefined {
+  last = Math.min(last, now)
+  if ('every' in w) { const step = nextAt(w, 0), n = Math.floor((now - last) / step); return n ? last + n * step : undefined }
+  let due: number | undefined
+  for (let t = nextAt(w, last); t <= now; t = nextAt(w, t)) due = t
+  return due
+}
+/** Later than this, Still was closed then, or the computer asleep. */
+export const MISSED = 5 * 60e3
 
 // ------------------------------------------------------------ what a run may do
 
@@ -262,7 +270,7 @@ ${windows ? '`check.ps1` is a PowerShell script' : '`check` is an executable scr
 
 With \`"agent": false\` (and \`"check": true\`, as the check is what runs) it is the whole automation: it does the work, and what it prints, one or two plain sentences, is what the person reads of that run in the history. Printing nothing still means that there was nothing to do. It has ten minutes then. What the person adds when they run it by hand is in \`STILL_WORDS\`, and they are asked for it only if \`words\` in automation.json says what for. In a test \`STILL_TEST\` is 1: then it sends, changes, moves and deletes nothing outside its own folder, and prints what it would have done. Have it fail with a clear last line on stderr rather than go on with half of what it needs.
 
- If the run after it fails, Still puts \`state/\` back, so the same is found again: make a second time harmless. It doesn't once a connector was asked for more than to look, since what was sent would be sent again. So after each thing that is done, before the next, write into \`state/\` that it is.
+ If the run after it fails, Still puts \`state/\` back, so the same is found again: make a second time harmless. It doesn't once a connector was asked for more than to look, since what was sent would be sent again. So after each thing that is done, before the next, write into \`state/\` that it is. The person may also let runs go on at the same time: then two of them can read the same \`state/\`, so take a thing by something only one can do, as \`mkdir state/taken-<id>\`, before doing it.
 
 ## Take care
 

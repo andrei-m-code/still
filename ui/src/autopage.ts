@@ -254,7 +254,7 @@ export class AutoPage extends OwnPage {
       how === 'on' && about?.when && about.agent && (a.host ? a.spare : spare(agent)) && tr('Waiting: the last 20% of {agent}’s limits are left for you', { agent: agentName(agent) }),
     ].filter((x): x is string => !!x).map(x => h('span', null, x)), a.host ? null : this.folder(a.path))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
-    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Say what you want from it.'), !away), ...this.routes(a), this.linked(a, set, !away), this.ways(a), this.by(a), this.past(a)]
+    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Say what you want from it.'), !away), ...this.routes(a), this.linked(a, set, !away), this.ways(a), this.by(a), this.times(a), this.past(a)]
   }
 
   /** What it takes yet to turn it on, or why it was paused. */
@@ -316,9 +316,23 @@ export class AutoPage extends OwnPage {
     return h('div', { class: 'au-by' }, ...(a.about && !a.about.agent ? [h('span', { class: 'conn-by' }, icon('shell'), tr('A script, no agent'))] : [
       pick(agentName(agent), () => (['claude', 'codex'] as const).map(k => ({ label: agentName(k), mark: kindIcon(k), checked: k === agent, note: lacking(k, host) ? tr('Not installed') : undefined, run: () => put({ agent: k, model: undefined, effort: undefined }) })), kindIcon(agent)),
       pick(modelNow(like) || tr('Default'), async () => [{ label: tr('Default'), checked: !st.model, run: () => put({ model: undefined, effort: undefined }) }, ...(await models(agent, host)).map(m => ({ label: m.name, checked: st.model === m.id, run: () => put({ model: m.id }) }))]),
-      pick(effortName(effortNow(like)) || tr('Default'), async () => [{ label: tr('Default'), checked: !st.effort, run: () => put({ effort: undefined }) }, ...((await models(agent, host)).find(m => m.id === st.model)?.efforts ?? ['low', 'medium', 'high']).map(e => ({ label: effortName(e), checked: st.effort === e, run: () => put({ effort: e }) }))])]),
-      a.about?.when ? pick(st.meet === 'skip' ? tr('Skips a run while one is going') : tr('Waits while a run is going'), () => [
-        { label: tr('Wait'), note: tr('One more run starts afterwards'), checked: !st.meet, run: () => put({ meet: undefined }) }, { label: tr('Skip'), note: tr('This time is left out'), checked: st.meet === 'skip', run: () => put({ meet: 'skip' }) }]) : null)
+      pick(effortName(effortNow(like)) || tr('Default'), async () => [{ label: tr('Default'), checked: !st.effort, run: () => put({ effort: undefined }) }, ...((await models(agent, host)).find(m => m.id === st.model)?.efforts ?? ['low', 'medium', 'high']).map(e => ({ label: effortName(e), checked: st.effort === e, run: () => put({ effort: e }) }))])]))
+  }
+  /** What becomes of a run that couldn't start at its time. */
+  private times(a: Automation): HTMLElement {
+    const st = a.state, timed = !!a.about?.when, row = (label: string, title: string, now: string | undefined, all: { as?: string; label: string; note: string; by: By }[]) => {
+      const at = all.find(x => x.as === now) ?? all[0]
+      const b: HTMLButtonElement = h('button', { class: 'conn-by', onclick: () => void menuAt(b, all.map(x => ({ label: x.label, note: x.note, checked: x === at, run: () => { setBy(automation(this.id) ?? a, x.by); this.draw() } }))) }, at.label, icon('updown', 'dim'))
+      return h('div', { class: 'au-time', title }, h('span', { class: 'grow' }, label), b)
+    }
+    return h('section', { class: 'au-times' },
+      timed ? row(tr('If Still was closed'), tr('Or the computer was asleep'), st.missed, [
+        { label: tr('Catch Up Once'), note: tr('One run, however many were missed'), by: { missed: undefined } },
+        { as: 'skip', label: tr('Skip'), note: tr('It waits for its next time'), by: { missed: 'skip' } }]) : null,
+      row(tr('If a run is still going'), '', st.meet, [
+        { label: tr('Wait'), note: tr('One more run starts afterwards'), by: { meet: undefined } },
+        ...(timed ? [{ as: 'skip', label: tr('Skip'), note: tr('This time is left out'), by: { meet: 'skip' } as By }] : []),
+        { as: 'together', label: tr('Run in Parallel'), note: tr('It starts right away, up to three at once'), by: { meet: 'together' } }]))
   }
   private past(a: Automation): HTMLElement {
     const runs = [...a.state.runs].reverse()

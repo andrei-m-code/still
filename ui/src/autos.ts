@@ -8,7 +8,7 @@
 
 import { afterRender, alone, uuid, type AutoRun, type AutoState, type Agent, type Project, type Session, invalidate, isIdle, isLive, isAdmin, isWorking, kept, lastRun, online, rt, save, sess, uid, visibleProjects, ws } from './store'
 import { activate, dropProject, forget, lacking, newSession, openView, raise, runAlone, setGoesOn, setLeave, start } from './actions'
-import { type Auto, type Dir, type When, type Linked, FOLLOW, chatProfile, claudeRules, codexProfile, isDue, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, tooWide as wide, writeAuto } from './auto'
+import { type Auto, type Dir, type When, type Linked, FOLLOW, chatProfile, claudeRules, codexProfile, dueAt, MISSED, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, tooWide as wide, writeAuto } from './auto'
 import { boot, rpc, windows } from './bridge'
 import { autoLink } from './connect'
 import { caller, wordFor } from './connector'
@@ -178,7 +178,8 @@ async function askedFor(q: any): Promise<unknown> {
       if ('agent' in b) by.agent = b.agent === 'codex' ? 'codex' : 'claude'
       if ('model' in b) by.model = word(b.model)
       if ('effort' in b) by.effort = word(b.effort)
-      if ('meet' in b) by.meet = b.meet === 'skip' ? 'skip' : undefined
+      if ('meet' in b) by.meet = b.meet === 'skip' || b.meet === 'together' ? b.meet : undefined
+      if ('missed' in b) by.missed = b.missed === 'skip' ? 'skip' : undefined
       return setBy(a, by)
     }
     case 'run':
@@ -198,7 +199,9 @@ Object.assign(autoLink, {
 
 // ------------------------------------------------------------ how one stands
 
-export const active = (a: Automation): AutoRun | undefined => a.state.runs.find(r => r.stage === 'check' || r.stage === 'running')
+/** Its runs that go on just now: one, unless they may run together. */
+export const going = (a: Automation): AutoRun[] => a.state.runs.filter(r => r.stage === 'check' || r.stage === 'running')
+export const active = (a: Automation): AutoRun | undefined => going(a)[0]
 /** `setup`: it isn't ready, or was never agreed to. */
 export const standsAs = (a: Automation): 'setup' | 'paused' | 'on' | 'off' => (!a.about?.ready || !a.state.agreed ? 'setup' : a.state.paused ? 'paused' : a.state.on ? 'on' : 'off')
 export const nextOf = (a: Automation): number | undefined => (a.host ? a.next : standsAs(a) === 'on' && a.about!.when ? Math.max(Date.now(), nextAt(a.about!.when, a.state.from ?? Date.now())) : undefined)
@@ -427,23 +430,23 @@ export async function change(a: Automation, about: Auto | null, instructions?: s
 async function alter(a: Automation, about: Auto | null, instructions?: string): Promise<void> {
   try {
     // A yes stays only if nothing but this changed: its agent may be at its scripts just now.
-    const same = !!a.state.agreed && await print(a) === a.state.agreed, rest = await print(a, a.about, true), run = active(a)
+    const same = !!a.state.agreed && await print(a) === a.state.agreed, rest = await print(a, a.about, true), on = going(a).filter(r => r.as && r.as.print === a.state.agreed)
     if (about) await rpc('auto.write', { id: a.id, name: 'automation.json', text: writeAuto(about) })
     if (instructions !== undefined) await rpc('auto.write', { id: a.id, name: 'instructions.md', text: instructions.trim() + '\n' })
     await readAutos()
     const now = automation(a.id)
     if (now && (about || same)) {
-      const all = await print(now), going = run?.as && run.as.print === a.state.agreed ? await print(now, run.as.about) : undefined
+      const all = await print(now), each = await Promise.all(on.map(r => print(now, r.as?.about)))
       if (same && now.text === (about ? writeAuto(about) : a.text) && now.instructions.trim() === (instructions ?? a.instructions).trim() && await print(now, a.about, true) === rest) {
         now.state.agreed = all
-        if (going && run!.as) run!.as.print = going
+        on.forEach((r, i) => { if (r.as) r.as.print = each[i] })
       }
     }
     if (about && now) now.state.from = Date.now()
   } finally { changed() }
 }
 /** What it runs on, and what becomes of a run while another one is going. A key that is there without a value is unset. */
-export type By = Pick<AutoState, 'agent' | 'model' | 'effort' | 'meet'>
+export type By = Pick<AutoState, 'agent' | 'model' | 'effort' | 'meet' | 'missed'>
 export function setBy(a: Automation, by: By): void {
   if (a.host) { ask(a, { do: 'by', by: Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v ?? null])) }); return }
   Object.assign(a.state, by)
@@ -455,7 +458,7 @@ export async function removeAuto(a: Automation): Promise<void> {
 }
 async function takeAway(a: Automation): Promise<void> {
   a.state.on = false
-  for (const run of a.state.runs.filter(r => r.stage === 'check' || r.stage === 'running')) await stopRun(a, run)
+  for (const run of going(a)) await stopRun(a, run)
   for (let i = 0; i < 120 && settling.has(a.id); i++) await new Promise(done => setTimeout(done, 100))
   a.state.runs = a.state.runs.filter(r => r.stage !== 'waiting')
   const live = a.project.sessions.filter(isLive), runs = a.project.sessions.flatMap(sid => sess(sid)?.runs.map(r => r.id) ?? [])
@@ -498,22 +501,26 @@ export async function tick(): Promise<void> {
     if (automations().some(a => a.state.editor && isLive(a.state.editor))) await readAutos() // what its agent has written shows, here and elsewhere
     for (const a of automations()) {
       for (const run of a.state.runs) if (run.stage === 'running') await watch(a, run, since)
-      if (standsAs(a) === 'on' && a.about!.when && isDue(a.about!.when, a.state.from ?? now, now)) {
+      const due = standsAs(a) === 'on' && a.about!.when ? dueAt(a.about!.when, a.state.from ?? now, now) : undefined
+      if (due) {
         a.state.from = now
-        const going = a.state.runs.filter(r => r.stage !== 'over')
-        if (!going.some(r => r.stage === 'waiting' && r.by === 'time') && !(going.length && a.state.meet === 'skip')) a.state.runs.push({ id: uid().toLowerCase(), at: now, by: 'time', stage: 'waiting' })
+        const has = a.state.runs.filter(r => r.stage !== 'over'), missed = a.state.missed === 'skip' && now - due > MISSED
+        if (!missed && !has.some(r => r.stage === 'waiting' && r.by === 'time') && !(has.length && a.state.meet === 'skip')) a.state.runs.push({ id: uid().toLowerCase(), at: now, by: 'time', stage: 'waiting' })
         save()
       }
       tidy(a, now)
     }
-    for (const a of automations()) {
-      const run = a.state.runs.find(r => r.stage === 'waiting')
-      if (!run || active(a) || settling.has(a.id) || automations().filter(active).length >= MOST) continue
+    for (const a of automations()) for (const run of a.state.runs.filter(r => r.stage === 'waiting')) {
+      const others = going(a)
+      if (settling.has(a.id) || automations().flatMap(going).length >= MOST) continue
+      // Together, if their person wants that. A test is always alone, and so is a check before an agent: two would find the same.
+      if (others.length && (a.state.meet !== 'together' || run.by === 'test' || others.some(r => r.by === 'test' || (r.stage === 'check' && a.about?.agent)))) continue
       if (run.by === 'time' && (standsAs(a) !== 'on' || (a.about!.agent && spare(agentOf(a))))) continue
       const mine = dirsOf(a.about?.workspaces ?? []).dirs.filter(d => d.change).map(d => d.path)
-      if (automations().some(b => active(b) && dirsOf(b.about?.workspaces ?? []).dirs.some(d => d.change && mine.some(p => p === d.path || p.startsWith(d.path + '/') || d.path.startsWith(p + '/'))))) continue
+      if (automations().some(b => b.id !== a.id && active(b) && dirsOf(b.about?.workspaces ?? []).dirs.some(d => d.change && mine.some(p => p === d.path || p.startsWith(d.path + '/') || d.path.startsWith(p + '/'))))) continue
       run.stage = 'check'
       run.began = now
+      if (others.length) for (const r of [run, ...others]) r.beside = true
       changed()
       void begin(a.id, run.id).catch(e => { const x = automation(a.id), r = x?.state.runs.find(r => r.id === run.id); if (x && r) over(x, r, 'failed', said(e)) })
     }
@@ -545,7 +552,7 @@ async function begin(id: string, runId: string): Promise<void> {
   }
   if (!on()) return
   run.as = { about: a.about, dirs, print: now }
-  await rpc('auto.state', { id, run: runId })
+  if (!run.beside) await rpc('auto.state', { id, run: runId })
   await rpc('auto.begin', { id, run: runId, input: '' })
   if (!on()) return
   let found = '', did = ''
@@ -638,7 +645,7 @@ function over(a: Automation, run: AutoRun, outcome: NonNullable<AutoRun['outcome
   const early = run.stage === 'waiting'
   // What a run came to nothing with is forgotten, so the next one finds the same again, and a test leaves nothing behind.
   // Once something may have been done it is kept: done again would be worse.
-  const undo = run.by === 'test' || ((outcome === 'failed' || outcome === 'stopped') && !run.acted)
+  const undo = run.by === 'test' || ((outcome === 'failed' || outcome === 'stopped') && !run.acted && !run.beside)
   Object.assign(run, { stage: 'over', ended: Date.now(), outcome, summary: summary || undefined, undo: undo && !early || undefined, as: undefined })
   worked.delete(run.id)
   still.delete(run.id)
@@ -696,13 +703,14 @@ export async function beforeBack(): Promise<void> {
  *  automation doesn't, nor one that may have changed something: it is said, and its person decides. */
 export async function startAutos(): Promise<void> {
   if (boot.web) return
-  for (const a of automations()) for (const r of a.state.runs) {
-    if (r.stage === 'check') {
+  for (const a of automations()) for (const r of a.state.runs.slice()) {
+    if (r.stage === 'waiting' && r.by === 'time' && a.state.missed === 'skip' && Date.now() - r.at > MISSED) a.state.runs = a.state.runs.filter(x => x !== r)
+    else if (r.stage === 'check') {
       if (r.worker) await ended(r.worker)
       if (r.acted || r.worker && (r.as?.about ?? a.about)?.agent === false) over(a, r, 'failed', r.acted ? 'Still was closed after it had begun to do something. Look at what it did: it isn’t done again by itself.' : 'Still was closed while it ran.')
       else {
-        await rpc('auto.state', { id: a.id, run: r.id, back: true }).catch(() => {})
-        Object.assign(r, { stage: 'waiting', as: undefined, worker: undefined })
+        if (!r.beside) await rpc('auto.state', { id: a.id, run: r.id, back: true }).catch(() => {})
+        Object.assign(r, { stage: 'waiting', as: undefined, worker: undefined, beside: undefined })
       }
     } else if (r.undo) void settle(a, r)
   }

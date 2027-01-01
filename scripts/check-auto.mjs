@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 
 const { outputFiles: [out] } = await build({ entryPoints: [join(import.meta.dirname, '../ui/src/auto.ts')], bundle: true, write: false, format: 'esm', logLevel: 'error' })
-const { readAuto, readWhen, writeAuto, nextAt, isDue, mayUse, claudeRules, codexProfile, runPrompt, readResult, tooWide } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
+const { readAuto, readWhen, writeAuto, nextAt, dueAt, mayUse, claudeRules, codexProfile, runPrompt, readResult, tooWide } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
 
 const t = s => new Date(s).getTime(), local = ms => new Date(ms).toLocaleString('sv', { timeZone: 'Europe/Berlin' }).slice(0, 16)
 for (const [when, after, want] of [
@@ -21,9 +21,14 @@ for (const [when, after, want] of [
   const first = nextAt({ at: '02:30' }, t('2026-10-24T12:00'))
   assert.equal(local(nextAt({ at: '02:30' }, first)), '2026-10-26 02:30')
 }
-assert.equal(isDue({ at: '07:00' }, t('2026-12-01T07:00'), t('2026-12-15T12:00')), true) // two weeks away: due, once
-assert.equal(isDue({ at: '07:00' }, t('2026-12-15T12:00'), t('2026-12-15T12:01')), false)
-assert.equal(isDue({ every: 5, unit: 'minutes' }, t('2026-12-15T12:00'), t('2026-12-15T11:00')), false) // the clock was set back
+assert.ok(dueAt({ at: '07:00' }, t('2026-12-01T07:00'), t('2026-12-15T12:00'))) // two weeks away: due, once
+assert.equal(dueAt({ at: '07:00' }, t('2026-12-15T12:00'), t('2026-12-15T12:01')), undefined)
+assert.equal(dueAt({ every: 5, unit: 'minutes' }, t('2026-12-15T12:00'), t('2026-12-15T11:00')), undefined) // the clock was set back
+
+// The latest time counts, by which one tells whether it was missed: closed for two weeks and opened two minutes after seven, today's wasn't.
+assert.equal(local(dueAt({ at: '07:00' }, t('2026-12-01T07:00'), t('2026-12-15T07:02'))), '2026-12-15 07:00')
+assert.equal(local(dueAt({ every: 15, unit: 'minutes' }, t('2026-12-15T10:00'), t('2026-12-15T12:10'))), '2026-12-15 12:00')
+assert.equal(local(dueAt({ at: '09:00', days: [1] }, t('2026-12-15T12:00'), t('2026-12-23T12:00'))), '2026-12-21 09:00')
 
 for (const [o, check, want] of [
   [{ every: 1, unit: 'minutes' }, false, { every: 5, unit: 'minutes' }], [{ every: 1, unit: 'minutes' }, true, { every: 1, unit: 'minutes' }],

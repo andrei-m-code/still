@@ -1459,6 +1459,9 @@ input.own-note:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(-
 .au-edit { display: block; width: 100%; height: max(340px, 100vh - 300px); min-height: 180px; padding: 10px 12px; border: 0; border-radius: 8px; resize: vertical; background: var(--seg-bg); outline: 0; font-size: 13px; line-height: 1.55; }
 .au-edit:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
 .au-by { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 16px; }
+.au-page .au-times { margin-top: 10px; }
+.au-time { display: flex; align-items: center; gap: 12px; min-height: 28px; font-size: 12px; color: var(--text2); }
+.au-time .conn-by { flex: none; margin-right: -6px; color: var(--text); }
 .au-run { display: flex; align-items: baseline; gap: 10px; margin: 0 -8px; padding: 7px 8px; border-radius: 7px; line-height: 1.45; }
 @supports (grid-template-columns: subgrid) { /* what each says begins at one line, however long its time */
   .au-runs { display: grid; grid-template-columns: auto auto 1fr auto; column-gap: 10px; }

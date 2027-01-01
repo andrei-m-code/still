@@ -4,7 +4,7 @@
 import { activate, openView, setAwake, setWindows, wake, windowSessions } from './actions'
 import { newAutomation as fillIn } from './autopage'
 import { type Connector, askConnector, connectorBy, connectors, openConnector, startWith, standsAs as connectorStands } from './connectors'
-import { type Automation, active, automation, everyAuto, placeOf as placeThere, nextOf, open as openAuto, removeAuto, runNow, standsAs, stopRun, switchOn, takesWords, turnOff } from './autos'
+import { type Automation, type By, active, automation, everyAuto, going, placeOf as placeThere, nextOf, open as openAuto, removeAuto, runNow, setBy, standsAs, stopRun, switchOn, takesWords, turnOff } from './autos'
 import { type Linked, readWhen } from './auto'
 import { type Args, type Did, type Plan, Slip, type Tool, type Undo, teachTools } from './ask'
 import { boot, pc } from './bridge'
@@ -210,7 +210,7 @@ teachTools({
     },
   },
   automation: {
-    takes: '{"automation": id, "do": "run" | "stop" | "on" | "off" | "open" | "history" | "remove", "words": what to tell it for this run alone, only with "run"}: runs one now (whatever its schedule, also when it is off), stops its run, switches its schedule, shows its page, brings back what its runs came to, or removes it for good.',
+    takes: '{"automation": id, "do": "run" | "stop" | "on" | "off" | "open" | "history" | "set" | "remove", "words": what to tell it for this run alone, only with "run", "closed": "once" | "skip" and "meet": "wait" | "skip" | "together", only with "set": what becomes of a run whose time passed while Still was closed, and of one whose time comes while another is going}: runs one now (whatever its schedule, also when it is off), stops its run, switches its schedule, shows its page, brings back what its runs came to, or removes it for good.',
     plan: automate,
   },
 }, () => {
@@ -261,7 +261,14 @@ function automate(x: Args): Plan {
       return { says: tr('Run “{name}” now', { name }), quote: words || undefined, run: async () => { runNow(a, words) } }
     case 'stop':
       if (!run) throw new Slip('It isn’t running.')
-      return { says: tr('Stop {sessions}', { sessions: name }), run: () => stopRun(a, run) }
+      return { says: tr('Stop {sessions}', { sessions: name }), run: async () => { for (const r of going(a)) await stopRun(a, r) } }
+    case 'set': {
+      const by: By = {}, does: string[] = []
+      if (x.closed === 'once' || x.closed === 'skip') { by.missed = x.closed === 'skip' ? 'skip' : undefined; does.push(`${tr('If Still was closed')}: ${x.closed === 'skip' ? tr('Skip') : tr('Catch Up Once')}`) }
+      if (x.meet === 'wait' || x.meet === 'skip' || x.meet === 'together') { by.meet = x.meet === 'wait' ? undefined : x.meet; does.push(`${tr('If a run is still going')}: ${x.meet === 'wait' ? tr('Wait') : x.meet === 'skip' ? tr('Skip') : tr('Run in Parallel')}`) }
+      if (!does.length) throw new Slip('Say what to set: "closed" or "meet".')
+      return { says: `${name}: ${does.join(', ')}`, run: async () => setBy(a, by) }
+    }
     case 'off': return { says: `${tr('Turn Off')}: ${name}`, run: async () => turnOff(a) }
     case 'on':
       // What it may do is agreed to on its page, with the list in front of one.
