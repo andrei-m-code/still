@@ -6,7 +6,7 @@
 import { agentName, basename, invalidate, isAgent, isLive, cv, lastRun, proj, rt, runningTasks, save, sess, uid, visibleProjects, ws, type Agent, type Project, type Session } from './store'
 import { activate, cutsOff, dropProject, envInfo, lacking, newSession, onAsked, openView, raise, resume, setConnectorRules, setWithConnectors, start, stop, wake } from './actions'
 import { boot, mobile, pc, rpc, send, windows } from './bridge'
-import { type About, FOLLOW, REVIEW, USING, apart, caller, sessionNote, fits, folderFor, free, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
+import { type About, FOLLOW, REVIEW, USING, apart, caller, sessionNote, fits, folderFor, free, linked, note, readAbout, readAsked, readBelongs, whichPlace, spoken, wordFor } from './connector'
 import { rooted } from './auto'
 import { tell, tellAgain } from './does'
 import { hear } from './lang'
@@ -177,6 +177,31 @@ export function describeWorkspace(c: Connector, key: string, text: string): void
   changed()
   void keepNote()
 }
+/** The same for its agent, which is asked for it in words. */
+async function belongs(c: Connector, args: string[]): Promise<string> {
+  const a = readBelongs(args), all = workspacesOf(c), keys = all.map(x => x.key)
+  const others = visibleProjects().filter(p => p.roots[0] && !p.roots[0].host && !keys.includes(p.id)).flatMap(p => found(p.id))
+  if (a.what === 'nothing') throw new Error(a.why)
+  if (a.what !== 'list') {
+    const where = a.where.replace(/^~(?=\/|$)/, boot.home).replace(/(?<=.)\/$/, '')
+    let one = whichPlace(where, all)
+    if (a.what === 'remove') {
+      if (!one) throw new Error(`It doesn’t belong to ${JSON.stringify(a.where)}.`)
+      setWorkspaces(c, keys.filter(k => k !== one!.key))
+    } else {
+      one ??= whichPlace(where, others)
+      if (!one && isPath(where)) {
+        if (!(await rpc<{ dir?: boolean } | null>('fs.stat', { path: where }).catch(() => null))?.dir) throw new Error(`There is no folder ${where}`)
+        ;[one] = found(where)
+      }
+      if (!one) throw new Error(`There is no workspace ${JSON.stringify(a.where)}. There are: ${others.map(x => JSON.stringify(x.name)).join(', ') || 'no others'}. A folder is named by its whole path.`)
+      if (!keys.includes(one.key)) setWorkspaces(c, [...keys, one.key])
+      if (a.note) describeWorkspace(c, one.key, a.note)
+    }
+    return belongs(c, ['workspaces'])
+  }
+  return JSON.stringify({ belongsTo: all.map(x => ({ name: x.name, folder: x.path, ...(x.note && { what: x.note }) })), others: others.map(x => ({ name: x.name, folder: x.path })) }, null, 1)
+}
 /** By which two are told apart: a folder within a workspace is that workspace's. */
 const worldsOf = (c: Connector): string[] => workspacesOf(c).map(x => (isPath(x.key) ? visibleProjects().find(p => p.roots.some(r => !r.host && (x.path === r.path || x.path.startsWith(r.path + '/'))))?.id : undefined) ?? x.key)
 /** What there is to add to those. */
@@ -319,7 +344,7 @@ export const closed = (s: Session): { never: string; fixed: string[] } | undefin
 }
 setConnectorRules((s, tool, socket) => {
   const c = closed(s)
-  if (!c) return { permissions: { allow: [`Bash(${tool} secret:*)`, ...(s.project && proj(s.project)?.connector ? ['Edit(./instructions.md)'] : [])], deny: ['Read(./secrets.env)', 'Read(./accounts/**)'] } } // that only opens a window
+  if (!c) return { permissions: { allow: [`Bash(${tool} secret:*)`, ...(s.project && proj(s.project)?.connector ? [`Bash(${tool} use still workspaces)`, 'Edit(./instructions.md)'] : [])], deny: ['Read(./secrets.env)', 'Read(./accounts/**)'] } } // the first only opens a window, the second only looks
   // Still itself asks before a connector changes anything, whatever mode the agent is in (`useAny`).
   const permissions = { allow: [`Bash(${tool} use:*)`, 'Read(./guides/**)'], deny: [`Read(${rooted(c.never)}/**)`, `Edit(${rooted(c.never)}/**)`, 'Edit(./CLAUDE.md)', 'Edit(./AGENTS.md)', 'Edit(./guides/**)'] }
   // Rules hold for its own tools, and a script gets past them: on a Mac the system itself keeps its commands out, and
@@ -485,6 +510,10 @@ async function call(id: string, account: string, args: string[]): Promise<Said> 
 }
 async function use(c: Connector, run: string, ask: string, id: string, args: string[]): Promise<void> {
   await moving
+  if (id === STILL) {
+    try { answer(run, ask, 0, await belongs(c, args) + '\n') } catch (e) { answer(run, ask, 1, '', String((e as { said?: string }).said ?? (e as Error)?.message ?? e) + '\n') }
+    return
+  }
   if (connectorBy(id)?.project !== c.project) return answer(run, ask, 1, '', `This conversation is for the connector ${c.id} alone.\n`)
   id = c.project.connector!.id
   const account = args.length > 1 && args[0] !== ME && args[0] in c.has ? args.shift()! : ME

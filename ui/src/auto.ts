@@ -165,7 +165,7 @@ export const REVIEW = 'review this automation, and change nothing yet. Go by the
 export const FOLLOW = 'bring the check, scripts/ with its README.md, and automation.json in line with instructions.md, which I have changed: change nothing else, and tell me in a sentence or two what is different now.'
 
 /** The note in an automation's folder, for the agent that sets it up. */
-export const setupNote = (id: string, windows: boolean, tool: string, still: string, connectors: string): string => `# Setting up the automation \`${id}\`
+export const setupNote = (id: string, windows: boolean, tool: string, still: string, connectors: string, workspaces: string): string => `# Setting up the automation \`${id}\`
 
 You are in the folder of an automation of Still, an app that runs coding agents. An automation is work that an agent
 does by itself, on a schedule or when its person presses Run Now. Your task here is to make this one ready, together with
@@ -212,7 +212,8 @@ out, try or decide the rest yourself.
 - \`when\`: \`{"every": 15, "unit": "minutes"}\` (or \`"hours"\`), \`{"at": "07:30"}\`, with \`"days"\` (0 is Sunday) or \`"date"\` (of the month), or \`null\` for on demand alone. It can always be run by hand as well.
 - \`words\`: what to ask the person when they run it by hand, if it needs to be told something, such as \`"What about?"\`.
 - \`may\`: all that a run is allowed without asking. \`run\` are commands, with * for what varies; \`use\` are abilities of connectors, as \`connector.ability\` or \`connector.account.ability\`; \`web\` are websites by name. Ask for as little as it needs: the person sees this list and agrees to it.
-- \`workspaces\`: workspaces and folders it gets beside its own. Without \`"change": true\` it can only look. \`note\` is a line on what it is, which each run is told; a note the person wrote stays. Keep the workspaces that are there as they are written. Before you write instructions for one, read its CLAUDE.md or AGENTS.md, where there is one.
+- \`workspaces\`: workspaces and folders it gets beside its own, each \`{"workspace": "<id>"}\` or \`{"folder": "<path>"}\`. Add, change or take out one when the person asks for it: they see the same list on its page. Without \`"change": true\` it can only look. \`note\` is a line on what it is, which each run is told; a note the person wrote stays. Leave the others as they are written. Before you write instructions for one, read its CLAUDE.md or AGENTS.md, where there is one. The person's workspaces, by id:
+${workspaces || '  none yet'}
 - \`ready\`: set it to true as soon as all of it is there, without asking: nothing runs by it. The person then sees on its page what it may do, can try it there, and turns it on there. You can’t turn it on, so never offer to.
 
 Whatever is changed in these files later has to be agreed to again.

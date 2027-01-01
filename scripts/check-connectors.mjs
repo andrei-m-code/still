@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 
 const { outputFiles: [out] } = await build({ entryPoints: [join(import.meta.dirname, '../ui/src/connector.ts')], bundle: true, write: false, format: 'esm', logLevel: 'error' })
-const { USING, FOLLOW, REVIEW, LOOKS, gist, OPENING, apart, sessionNote, folderFor, fits, free, readAbout, answered, named, readAsked, whichSession, wordFor, spoken, linked, note, caller, SECRET } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
+const { USING, FOLLOW, REVIEW, LOOKS, gist, OPENING, apart, sessionNote, folderFor, fits, free, readAbout, answered, named, readAsked, readBelongs, whichPlace, whichSession, wordFor, spoken, linked, note, caller, SECRET } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
 
 for (const [said, word, taken = []] of [
   ['Telegram, to send myself messages', 'telegram'], ['my Telegram', 'telegram'], ['connect to my work Exchange mailbox', 'work-exchange'], ['Gmail', 'gmail-3', ['gmail', 'gmail-2']],
@@ -69,5 +69,15 @@ assert.deepEqual([apart(), apart(['a']), apart([], ['a']), apart(['a'], ['a', 'b
   const t = sessionNote([{ id: 'mail', name: 'Mail', about, readme: 'x', accounts: ['work'], ready: true, instructions: '# Mail\n\nOnly invoices\n\n## How it gets in\n\nBy IMAP', workspaces: [{ name: 'Harbor', path: '/w/harbor', note: 'A customer' }] }, { id: 'chat', name: 'Chat', accounts: [], ready: false, workspaces: [] }], '/s/still-session')
   assert.ok(!t.includes('IMAP'), 'how it is built is not told to sessions')
   for (const x of ['`/s/still-session use mail <word> …`', '`recent`: Lists (only looks)', '`send`: Sends (Still asks me first)', '`work`', '> Only invoices', '- Harbor (/w/harbor): A customer', '`chat`\nBelongs to no workspace', 'isn’t finished']) assert.ok(t.includes(x), x)
+}
+for (const [args, want] of [
+  [['workspaces'], { what: 'list' }], [['workspaces', 'add', 'harbor'], { what: 'add', where: 'harbor', note: '' }],
+  [['workspaces', 'add', '/w/harbor', 'a', 'customer'], { what: 'add', where: '/w/harbor', note: 'a customer' }], [['workspaces', 'remove', 'harbor'], { what: 'remove', where: 'harbor', note: '' }],
+]) assert.deepEqual(readBelongs(args), want)
+for (const args of [[], ['sessions'], ['workspaces', 'add'], ['workspaces', 'add', ' '], ['workspaces', 'remove', 'a', 'b'], ['workspaces', 'drop', 'a']]) assert.equal(readBelongs(args).what, 'nothing', args.join(' '))
+{
+  const all = [{ key: 'a', name: 'Harbor', path: '/w/harbor' }, { key: 'b', name: 'Books', path: '/w/books' }, { key: 'c', name: 'books', path: '/x/books' }]
+  assert.deepEqual(['harbor', '/w/harbor', 'a', 'b', '/x/books', 'gone'].map(w => whichPlace(w, all)?.key), ['a', 'a', 'a', 'b', 'c', undefined])
+  assert.throws(() => whichPlace('Books', all), /several/)
 }
 console.log('connectors: ok')

@@ -296,7 +296,7 @@ export async function make(w: Wish, behind = false): Promise<Automation> {
 const noteFor = (id: string): string => setupNote(id, windows, caller(boot.worker), README, connectors().filter(c => c.about).map(c => {
   const more = Object.keys(c.has).filter(x => x !== 'me')
   return `- ${c.id}: ${c.project.name}${more.length ? ` (accounts: ${more.join(', ')})` : ''}. ${Object.entries(c.about!.can).map(([k, v]) => `\`${k}\`: ${v}`).join('; ')}`
-}).join('\n'))
+}).join('\n'), visibleProjects().filter(p => p.roots[0] && !p.roots[0].host).map(p => `  - \`${p.id}\`: ${p.name} (${p.roots[0].path})`).join('\n'))
 
 const READ = 'Read SETUP.md in this folder, then '
 /** Opens the conversation with its agent, the one that sets it up, looks it over and changes it, with something to say
