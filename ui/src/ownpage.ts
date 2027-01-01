@@ -80,17 +80,17 @@ function pickIcon(at: HTMLElement, now: string, set: (icon: string) => void): vo
 }
 
 /** The top of a form for a new one: its icon, and its name beside it. */
-export function nameRow(fallback: string, hint: string): { el: HTMLElement; name: HTMLInputElement; icon: () => string; suggest: (icon: string) => void } {
-  let chosen = '', offered = ''
-  const tile: HTMLButtonElement = h('button', { type: 'button', class: 'own-tile', title: tr('Choose an icon'), 'aria-label': tr('Choose an icon'), onclick: () => pickIcon(tile, chosen || offered, x => { chosen = x; if (!x) offered = ''; draw() }) })
+export function nameRow(fallback: string, hint: string): { el: HTMLElement; name: HTMLInputElement; icon: () => string } {
+  let chosen = ''
+  const tile: HTMLButtonElement = h('button', { type: 'button', class: 'own-tile', title: tr('Choose an icon'), 'aria-label': tr('Choose an icon'), onclick: () => pickIcon(tile, chosen, x => { chosen = x; draw() }) })
   const name = h('input', { class: 'own-name', maxlength: '60', spellcheck: 'false', placeholder: hint, 'aria-label': tr('Name') })
-  const draw = () => tile.replaceChildren(chosen || offered || icon(fallback))
+  const draw = () => tile.replaceChildren(chosen || icon(fallback))
   draw()
-  return { el: h('div', { class: 'own-head' }, tile, name), name, icon: () => chosen || offered, suggest: x => { offered = x; draw() } }
+  return { el: h('div', { class: 'own-head' }, tile, name), name, icon: () => chosen }
 }
 
 /** One part of those forms: what it is, and the box for it. */
-export const field = (label: string, ...el: HTMLElement[]): HTMLElement => h('div', { class: 'own-field' }, h('h4', null, label), ...el)
+export const field = (label: string, box: HTMLElement): HTMLElement => h('div', { class: 'own-field' }, h('h4', null, label), box)
 /** What hands it to an agent, in the colors of the search field, where one asks. */
 export const setUpButton = (): HTMLButtonElement => h('button', { class: 'btn agentic', type: 'submit' }, h('i', { class: 'sp-star' }), tr('Set Up'))
 

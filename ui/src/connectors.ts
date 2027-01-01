@@ -15,7 +15,7 @@ import { currentView, newGroup } from './layout'
 import { alert, h, ibtn, icon, kindIcon, menuAt, type MenuItem, toast } from './ui'
 import { field, nameRow, setUpButton } from './ownpage'
 import { setCanUse } from './reader'
-import { type Constant, tr } from './words'
+import { tr } from './words'
 
 interface There { id: string; path: string; about: string | null; readme?: string | null; instructions?: string | null; has: Record<string, string[]>; runs: boolean }
 export interface Connector { id: string; project: Project; about?: About; has: Record<string, string[]>; /** Its program is there. */ runs: boolean; icon: string }
@@ -165,38 +165,20 @@ export function standsAs(c: Connector): 'building' | 'locked' | 'ready' {
 
 // ------------------------------------------------------------ a new one
 
-/** Kinds of things to connect, each with an icon and words to begin with. Nothing is built in: an agent makes each. */
-const KINDS: [string, Constant, Constant][] = [
-  ['✉️', 'Mailbox', 'Read my new mail, and move messages between folders'],
-  ['💬', 'Messenger', 'Send me messages, and read what I write back'],
-  ['📅', 'Calendar', 'See what is in my calendar, and add to it'],
-  ['🧾', 'Accounting', 'Look up my invoices, and which of them are paid'],
-  ['📊', 'Data', 'Look things up in it, without changing anything'],
-]
-
 export function newConnector(words = ''): void {
   if (boot.web) return
   const head = nameRow('plug', 'Gmail'), text = h('textarea', { class: 'own-words', rows: 7, spellcheck: 'true', placeholder: tr('Read my new mail, and move messages between folders. Never send or delete anything.'), 'aria-label': tr('Instructions') })
   text.value = words
   const agents: Agent[] = ['claude', 'codex', 'agy']
-  let agent: Agent = ws.settings.connectorAgent ?? 'claude', kind = ''
-  const kinds = h('div', { class: 'au-chips own-kinds' }), begun = () => !text.value.trim() || KINDS.some(k => tr(k[2]) === text.value)
+  let agent: Agent = ws.settings.connectorAgent ?? 'claude'
   const by = h('button', { type: 'button', class: 'conn-by', title: tr('The agent that builds it'), onclick: () => void menuAt(by, agents.map(a => ({
     label: agentName(a), mark: kindIcon(a), checked: a === agent, note: lacking(a) ? tr('Not installed') : undefined, run: () => { ws.settings.connectorAgent = agent = a; save(); draw() } }))) })
   const go = setUpButton()
   const draw = () => {
     by.replaceChildren(icon(kindIcon(agent)), agentName(agent), icon('updown', 'dim'))
-    kinds.replaceChildren(...KINDS.map(([face, name, says]) => h('button', { type: 'button', class: 'au-chip' + (kind === name ? ' on' : ''), 'aria-pressed': String(kind === name), onclick: () => {
-      const mine = !begun()
-      kind = kind === name ? '' : name
-      head.suggest(kind ? face : '')
-      if (!mine) text.value = kind ? tr(says) : ''
-      draw()
-      ;(head.name.value.trim() ? text : head.name).focus()
-    } }, h('span', { class: 'conn-icon' }, face), h('span', null, tr(name)))))
-    go.disabled = !head.name.value.trim() && begun() // a kind alone doesn't say which service
+    go.disabled = !head.name.value.trim() && !text.value.trim()
   }
-  const { sheet, close } = dialog(tr('New Connector'), [head.el, field(tr('Instructions'), kinds, text),
+  const { sheet, close } = dialog(tr('New Connector'), [head.el, field(tr('Instructions'), text),
     h('p', { class: 'foot' }, tr('An agent finds the way in with you, one step at a time. Passwords go into Still’s own window, never into the conversation.'))],
   [by, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => close() }, tr('Cancel')), go])
   sheet.classList.add('own-new')
