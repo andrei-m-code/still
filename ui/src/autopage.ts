@@ -6,6 +6,8 @@ import { type Automation, type By, active, agentOf, automation, automations, cha
 import { boot, rpc } from './bridge'
 import { OwnPage, nameRow } from './ownpage'
 import { writer } from './write'
+import { card, row } from './form'
+import { STILL } from './itself'
 import { pickFolder } from './admin'
 import { isOnline } from './connect'
 import { connectors, dialog, newConnector, openConnector } from './connectors'
@@ -17,6 +19,9 @@ import { alert, clock, h, ibtn, icon, kindIcon, menuAt, type MenuItem, popup, pr
 import { setAutoPage } from './views'
 import { hear } from './lang'
 import { tr } from './words'
+
+/** What a connector goes by. Still, which is one for automations too, by its own icon. */
+const wayIcon = (c?: { id: string; icon?: string }): HTMLElement => h('span', { class: 'conn-icon' }, c?.id === STILL ? h('img', { src: 'icon.png', alt: '', draggable: 'false' }) : c?.icon || icon('plug'))
 
 // ------------------------------------------------------------ in words
 
@@ -103,7 +108,7 @@ export function newAutomation(words = '', o: { when?: When; workspaces?: Linked[
     text.placeholder = routes ? tr('Look for new messages from me on Telegram') : tr('Every morning, tell me on Telegram what changed in my projects')
     dirs.replaceChildren(...workspaceChips(list, l => { list = l; draw() }, host))
     ways.replaceChildren(...waysOf(host).filter(c => c.can && !(routes && c.id === 'still')).map(c => {
-      const b: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip' + (use.has(c.id) ? ' on' : ''), 'aria-pressed': String(use.has(c.id)), onclick: () => { if (!use.delete(c.id)) use.add(c.id); draw() } }, h('span', { class: 'conn-icon' }, c.icon || icon('plug')), h('span', null, c.name))
+      const b: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip' + (use.has(c.id) ? ' on' : ''), 'aria-pressed': String(use.has(c.id)), onclick: () => { if (!use.delete(c.id)) use.add(c.id); draw() } }, wayIcon(c), h('span', null, c.name))
       return b
     }), host ? '' : h('button', { type: 'button', class: 'au-chip add', onclick: () => { close(); newConnector() } }, icon('plus'), h('span', null, tr('Connector'))))
     ok.disabled = !text.value.trim()
@@ -254,7 +259,7 @@ export class AutoPage extends OwnPage {
       how === 'on' && about?.when && about.agent && (a.host ? a.spare : spare(agent)) && tr('Waiting: the last 20% of {agent}’s limits are left for you', { agent: agentName(agent) }),
     ].filter((x): x is string => !!x).map(x => h('span', null, x)), a.host ? null : this.folder(a.path))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
-    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Say what you want from it.'), !away), ...this.routes(a), this.linked(a, set, !away), this.ways(a), this.by(a), this.times(a), this.past(a)]
+    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Say what you want from it.'), !away), ...this.routes(a), this.linked(a, set, !away), card(tr('Settings'), this.ways(a), this.by(a), ...this.times(a)), this.past(a)]
   }
 
   /** What it takes yet to turn it on, or why it was paused. */
@@ -305,34 +310,39 @@ export class AutoPage extends OwnPage {
     })
   }
   private ways(a: Automation): HTMLElement | null {
-    const used = [...new Set((a.about?.may.use ?? []).map(u => u.split('.')[0]))].map(id => { const c = waysOf(a.host).find(x => x.id === id); const has = [h('span', { class: 'conn-icon' }, c?.icon || icon('plug')), h('span', null, c?.name ?? id)], mine = !a.host && connectors().some(x => x.id === id); return mine ? h('button', { class: 'au-chip', onclick: () => { const x = connectors().find(x => x.id === id); if (x) openConnector(x) } }, ...has) : h('span', { class: 'au-chip' }, ...has) })
-    return used.length ? h('section', null, h('h4', null, tr('Connectors')), h('div', { class: 'au-chips' }, ...used)) : null
+    const used = [...new Set((a.about?.may.use ?? []).map(u => u.split('.')[0]))].map(id => {
+      const c = waysOf(a.host).find(x => x.id === id), has = [wayIcon(c), h('span', null, c?.name ?? id)], own = () => connectors().find(x => x.id === id)
+      return !a.host && own() ? h('button', { class: 'conn-by', title: tr('Open {name}', { name: c?.name ?? id }), onclick: () => { const x = own(); if (x) openConnector(x) } }, ...has) : h('span', { class: 'conn-by' }, ...has)
+    })
+    return used.length ? row(tr('Connectors'), null, h('div', { class: 'au-vals' }, ...used)) : null
   }
-  /** The agent, its model and effort, and what happens if a run is still going: one quiet line. */
+  /** The agent, its model and effort. */
   private by(a: Automation): HTMLElement {
     const st = a.state, agent = agentOf(a), host = a.host ?? '', put = (by: By) => { setBy(automation(this.id) ?? a, by); this.draw() }
     const like = { id: 'auto:' + a.id, kind: agent, model: st.model, effort: st.effort, ...(host && { host, appsOwn: true }) } as Session // what a session with these would run on
     const pick = (text: string, items: () => MenuItem[] | Promise<MenuItem[]>, glyph?: string) => { const b: HTMLButtonElement = h('button', { class: 'conn-by', onclick: async () => void menuAt(b, await items()) }, glyph ? icon(glyph) : null, text, icon('updown', 'dim')); return b }
-    return h('div', { class: 'au-by' }, ...(a.about && !a.about.agent ? [h('span', { class: 'conn-by' }, icon('shell'), tr('A script, no agent'))] : [
+    return row(tr('Agent'), null, h('div', { class: 'au-vals' }, ...(a.about && !a.about.agent ? [h('span', { class: 'conn-by' }, tr('None, it runs a script'))] : [
       pick(agentName(agent), () => (['claude', 'codex'] as const).map(k => ({ label: agentName(k), mark: kindIcon(k), checked: k === agent, note: lacking(k, host) ? tr('Not installed') : undefined, run: () => put({ agent: k, model: undefined, effort: undefined }) })), kindIcon(agent)),
       pick(modelNow(like) || tr('Default'), async () => [{ label: tr('Default'), checked: !st.model, run: () => put({ model: undefined, effort: undefined }) }, ...(await models(agent, host)).map(m => ({ label: m.name, checked: st.model === m.id, run: () => put({ model: m.id }) }))]),
-      pick(effortName(effortNow(like)) || tr('Default'), async () => [{ label: tr('Default'), checked: !st.effort, run: () => put({ effort: undefined }) }, ...((await models(agent, host)).find(m => m.id === st.model)?.efforts ?? ['low', 'medium', 'high']).map(e => ({ label: effortName(e), checked: st.effort === e, run: () => put({ effort: e }) }))])]))
+      pick(effortName(effortNow(like)) || tr('Default'), async () => [{ label: tr('Default'), checked: !st.effort, run: () => put({ effort: undefined }) }, ...((await models(agent, host)).find(m => m.id === st.model)?.efforts ?? ['low', 'medium', 'high']).map(e => ({ label: effortName(e), checked: st.effort === e, run: () => put({ effort: e }) }))])])))
   }
   /** What becomes of a run that couldn't start at its time. */
-  private times(a: Automation): HTMLElement {
-    const st = a.state, timed = !!a.about?.when, row = (label: string, title: string, now: string | undefined, all: { as?: string; label: string; note: string; by: By }[]) => {
+  private times(a: Automation): (HTMLElement | null)[] {
+    const st = a.state, timed = !!a.about?.when, pick = (label: string, title: string, now: string | undefined, all: { as?: string; label: string; note: string; by: By }[]) => {
       const at = all.find(x => x.as === now) ?? all[0]
       const b: HTMLButtonElement = h('button', { class: 'conn-by', onclick: () => void menuAt(b, all.map(x => ({ label: x.label, note: x.note, checked: x === at, run: () => { setBy(automation(this.id) ?? a, x.by); this.draw() } }))) }, at.label, icon('updown', 'dim'))
-      return h('div', { class: 'au-time', title }, h('span', { class: 'grow' }, label), b)
+      const el = row(label, null, h('div', { class: 'au-vals' }, b))
+      el.title = title
+      return el
     }
-    return h('section', { class: 'au-times' },
-      timed ? row(tr('If Still was closed'), tr('Or the computer was asleep'), st.missed, [
+    return [
+      timed ? pick(tr('If Still was closed'), tr('Or the computer was asleep'), st.missed, [
         { label: tr('Catch Up Once'), note: tr('One run, however many were missed'), by: { missed: undefined } },
         { as: 'skip', label: tr('Skip'), note: tr('It waits for its next time'), by: { missed: 'skip' } }]) : null,
-      row(tr('If a run is still going'), '', st.meet, [
+      pick(tr('If a run is still going'), '', st.meet, [
         { label: tr('Wait'), note: tr('One more run starts afterwards'), by: { meet: undefined } },
         ...(timed ? [{ as: 'skip', label: tr('Skip'), note: tr('This time is left out'), by: { meet: 'skip' } as By }] : []),
-        { as: 'together', label: tr('Run in Parallel'), note: tr('It starts right away, up to three at once'), by: { meet: 'together' } }]))
+        { as: 'together', label: tr('Run in Parallel'), note: tr('It starts right away, up to three at once'), by: { meet: 'together' } }])]
   }
   private past(a: Automation): HTMLElement {
     const runs = [...a.state.runs].reverse()

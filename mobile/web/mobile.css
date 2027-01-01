@@ -447,7 +447,7 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .au-page .btn, .au-new .btn { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 15px; }
 .au-page .au-acts { flex-wrap: wrap; }
 .au-page .au-acts .btn { flex: 1; justify-content: center; }
-.au-page .au-when, .au-page .au-sub, .au-page .conn-by { min-height: 36px; font-size: 14px; }
+.au-page .au-when, .au-page .au-sub, .au-page .conn-by, .au-page .set { min-height: 36px; font-size: 14px; }
 .au-page .au-link { padding: 8px 0 8px 16px; font-size: 15px; }
 .au-page .au-runs { display: block; }
 .au-page .au-run { display: flex; flex-wrap: wrap; padding: 12px 8px; gap: 4px 10px; }
