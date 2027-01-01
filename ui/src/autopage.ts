@@ -224,7 +224,6 @@ export class AutoPage extends OwnPage {
   label(): string { return automation(this.id)?.project.name ?? (this.name || tr('Automation')) }
   dispose(): void { pages.delete(this); super.dispose() }
   protected read(now: boolean): void { if (now) look(automation(this.id)); else if (!this.id.includes('/')) lookAgain() }
-  protected readonly what = 'automation'
   protected instructions(): string { return automation(this.id)?.instructions.trim() ?? '' }
   protected rewrite(t: string): void { const a = automation(this.id); if (a) void this.instruct(a, t) }
   /** A script does what it did, whatever its instructions say now. */
@@ -257,7 +256,7 @@ export class AutoPage extends OwnPage {
     ].filter((x): x is string => !!x).map(x => h('span', null, x)))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
     const look = { hint: tr('An agent compares what it does with these instructions, and tells you what differs'), run: () => void review(now()) }
-    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Instructions'), '', look, !away), ...this.routes(a), this.linked(a, set, !away), this.ways(a), this.by(a), this.past(a)]
+    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Instructions'), '', !away, look), ...this.routes(a), this.linked(a, set, !away), this.ways(a), this.by(a), this.past(a)]
   }
 
   /** What it takes yet to turn it on, or why it was paused. */

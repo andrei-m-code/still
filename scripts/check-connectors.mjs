@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 
 const { outputFiles: [out] } = await build({ entryPoints: [join(import.meta.dirname, '../ui/src/connector.ts')], bundle: true, write: false, format: 'esm', logLevel: 'error' })
-const { USING, FOLLOW, REVIEW, LOOKS, gist, OPENING, sessionNote, folderFor, fits, free, readAbout, answered, named, readAsked, whichSession, wordFor, spoken, linked, note, caller, SECRET } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
+const { USING, FOLLOW, LOOKS, gist, OPENING, sessionNote, folderFor, fits, free, readAbout, answered, named, readAsked, whichSession, wordFor, spoken, linked, note, caller, SECRET } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
 
 for (const [said, word, taken = []] of [
   ['Telegram, to send myself messages', 'telegram'], ['my Telegram', 'telegram'], ['connect to my work Exchange mailbox', 'work-exchange'], ['Gmail', 'gmail-3', ['gmail', 'gmail-2']],
@@ -60,7 +60,7 @@ for (const [name, want] of [['Mailbox Blue Harbor', 'mailbox-blue-harbor'], ['  
 assert.equal(free('mail', ['mail', 'mail-2']), 'mail-3')
 assert.ok(fits('mail', 'mail') && fits('mail-2', 'mail') && !fits('mail-x', 'mail') && !fits('mailbox', 'mail'))
 for (const [text, want] of [['Reads mail', 'Reads mail'], ['', ''], ['Reads\n\n## How\nx', 'Reads'], ['## What for\nReads\n\n## How\nx', 'Reads'], ['- one\n- #2 of them', '- one\n- #2 of them']]) assert.equal(gist(text), want)
-assert.ok(LOOKS.test(`Read CONNECTOR.md in this folder, then ${REVIEW}`) && !LOOKS.test(`Read CONNECTOR.md in this folder, then ${FOLLOW}`))
+assert.ok(LOOKS.test('Read SETUP.md in this folder, then review this automation, and change nothing yet.') && !LOOKS.test(`Read CONNECTOR.md in this folder, then ${FOLLOW}`))
 assert.equal(USING('mail', 'what is new?\nWhat I want: x').replace(OPENING, ''), 'what is new?\nWhat I want: x')
 assert.equal('This is about my connector and what I want: x'.replace(OPENING, ''), 'This is about my connector and what I want: x')
 {

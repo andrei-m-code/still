@@ -94,13 +94,11 @@ export const caller = (worker: string): string => (/^[\w@%+=:,./-]+$/.test(worke
 /** How Still opens the conversation that sets up a connector or an automation: of that the person's own words show. */
 export const OPENING = /^(?:Read (?:CONNECTOR|SETUP)\.md in this folder, then [\s\S]*?|This is about my connector [a-z0-9-]+\. )What I want(?: to connect)?: /
 
-/** And one that looks something over, which shows by its name alone. */
+/** And one that looks something over, which shows by its name alone. Connectors had that too: their conversations still do. */
 export const LOOKS = /^Read (?:CONNECTOR|SETUP)\.md in this folder, then review this [\s\S]*$/
 
-/** What an agent is asked that looks one over. */
-export const REVIEW = 'review this connector. Begin with instructions.md: bring it up to date with what I have told you and with how the connector really gets in, and complete it as CONNECTOR.md says. How the connector is called doesn’t belong in it: take that out, and see that README.md has all of it. Do that without asking, and keep every wish and limit of mine. Where the connector does less or more than I want, don’t write that in as my wish: tell me. Change no file but these two yet. Go by the files as they are now, not by what you remember of them. Then see that `reads` names what only looks, and nothing that sends, changes or deletes. Try it through Still with one of the abilities under `reads`, if there is one, to see whether it still gets in, and with none of the others. Then tell me in a few short lines what you changed in the two, whether the connector works and follows them, and what you would change in it. Change the connector only once I say so.'
-/** And after a person has changed what they want it for. */
-export const FOLLOW = 'bring the program, connector.json and README.md in line with instructions.md, which I have changed: complete it where that adds something, change nothing else, try the connector through Still, and tell me in a sentence or two what is different now.'
+/** What its agent is asked after a person has changed what they want it for. */
+export const FOLLOW = 'bring the program, connector.json and README.md in line with instructions.md, which I have changed: complete it where that adds something, see that `reads` names nothing that sends, changes or deletes, change nothing else, try the connector through Still, and tell me in a sentence or two what is different now.'
 
 /** The first part of a connector's instructions, before its first heading: what it is for and what it must never do. The
  *  rest says how it is built. */

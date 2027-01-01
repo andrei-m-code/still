@@ -3,12 +3,11 @@
 
 import { rpc } from './bridge'
 import { automations, open as openAuto } from './autos'
-import { gist } from './connector'
-import { type Connector, replaced, callConnector, connectorBy, connectorMenu, giveIcon, lookAgain, readConnectors, reviewConnector, standsAs, talkTo, setInstructions, unlock } from './connectors'
+import { type Connector, callConnector, connectorBy, giveIcon, lookAgain, readConnectors, remove, standsAs, talkTo, setInstructions, unlock } from './connectors'
 import { markdown } from './markdown'
 import { OwnPage } from './ownpage'
 import { on } from './store'
-import { h, ibtn, icon, menuAt } from './ui'
+import { h, icon } from './ui'
 import { setConnectorPage } from './views'
 import { tr } from './words'
 
@@ -21,31 +20,23 @@ class ConnectorPage extends OwnPage {
   label(): string { return this.now()?.project.name ?? tr('Connector') }
   dispose(): void { pages.delete(this); super.dispose() }
   protected read(now: boolean): void { if (now) void readConnectors(); else lookAgain() }
-  protected readonly what = 'connector'
   protected instructions(): string { return this.now()?.project.connector!.instructions?.trim() ?? '' }
   protected rewrite(t: string): void { const c = this.now(); if (c) void setInstructions(c, t) }
-  /** What it is for shows, and how it is built once asked for. */
-  private whole = false
-  protected shown(text: string): Node[] { return [h('div', { class: 'own-md' }, ...markdown(this.whole ? text : gist(text) || text))] }
-  protected under(): HTMLElement | null {
-    const text = this.instructions(), all = gist(text)
-    return all && all !== text ? h('p', { class: 'foot own-under' }, h('button', { class: 'au-link', onclick: () => { this.whole = !this.whole; this.draw() } }, this.whole ? tr('Show Less') : tr('Show All'))) : null
-  }
-  protected earlier(): { text: string; at: number } | undefined { const c = this.now(); return c && replaced(c) }
+  protected shown(text: string): Node[] { return [h('div', { class: 'own-md' }, ...markdown(text))] }
 
   protected show(): (HTMLElement | null)[] {
     const c = this.now()
     if (!c) return [h('p', { class: 'foot' }, tr('This connector is gone.'))]
     const how = standsAs(c), now = () => this.now() ?? c
-    const more: HTMLButtonElement = ibtn('more', tr('More'), () => void menuAt(more, connectorMenu(now())))
     const says = how === 'ready' ? tr('Connected') : how === 'locked' ? tr('Needs a password') : tr('Not finished')
     return [
       h('header', { class: 'au-top' }, this.face(c.icon, 'plug', x => giveIcon(now(), x)), this.title(c.project.name, x => callConnector(now(), x)), h('span', { class: 'grow' }),
-        how === 'building' ? null : h('button', { class: 'btn', title: tr('An agent changes it with you, or takes a new password'), onclick: () => void talkTo(now()) }, tr('Editor Session')), more),
+        how === 'building' ? null : h('button', { class: 'btn', title: tr('An agent changes it with you, or takes a new password'), onclick: () => void talkTo(now()) }, tr('Editor Session')),
+        h('button', { class: 'btn', onclick: () => void remove(now()) }, tr('Remove'))),
       h('p', { class: 'au-sub' }, h('span', { class: 'own-state ' + how }, h('i'), says), h('button', { class: 'own-at', title: tr('Reveal in {fileManager}'), onclick: () => void rpc('reveal', { path: now().project.roots[0].path }) }, icon('folder'), c.id)),
       how === 'building' ? h('section', { class: 'au-card' }, h('p', null, tr('Its agent is still building it.')), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => void talkTo(now()) }, tr('Go On')))) : null,
       how === 'locked' ? h('section', { class: 'au-card' }, h('p', null, tr('It can’t get in without its password.')), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => unlock(now()) }, tr('Enter Password…')))) : null,
-      this.told(tr('Instructions'), tr('Say what you want from it. An agent can then check it against that.'), c.about ? { hint: tr('An agent brings the instructions up to date, tries whether the connector still gets in, and tells you what differs'), run: () => void reviewConnector(now()) } : null),
+      this.told(tr('Instructions'), tr('Say what you want from it.')),
       this.users(c),
     ]
   }

@@ -6,7 +6,7 @@
 import { agentName, basename, invalidate, isAgent, isLive, cv, lastRun, proj, rt, runningTasks, save, sess, uid, ws, type Agent, type Project, type Session } from './store'
 import { activate, cutsOff, dropProject, envInfo, lacking, newSession, onAsked, openView, raise, resume, setConnectorRules, setWithConnectors, start, stop, wake } from './actions'
 import { boot, mobile, pc, rpc, send, windows } from './bridge'
-import { type About, FOLLOW, REVIEW, USING, caller, sessionNote, fits, folderFor, free, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
+import { type About, FOLLOW, USING, caller, sessionNote, fits, folderFor, free, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
 import { rooted } from './auto'
 import { tell, tellAgain } from './does'
 import { hear } from './lang'
@@ -48,15 +48,12 @@ export async function readConnectors(): Promise<void> {
   void keepNote()
   invalidate('sidebar', 'toolbar')
 }
-/** Its instructions are a file in its folder, which the agents that work on it keep up. What one of them wrote over can be
- *  had back for a while. */
+/** Its instructions are a file in its folder, which its person and the agent that works on it keep up. */
 function heed(now: There[]): void {
   for (const c of connectors()) {
     const own = c.project.connector!, x = now.find(x => x.id === c.id), text = x?.instructions?.trim(), was = own.instructions?.trim()
     if (!x || text === was) continue
     if (text) {
-      if (was && !(own.replaced && Date.now() - own.replaced.at < 36e5)) own.replaced = { text: was, at: 0 }
-      if (own.replaced) own.replaced.at = Date.now()
       own.instructions = text
       changed()
     } else if (was && x.instructions === null) void instruct(c, was).catch(() => {}) // the file is gone
@@ -68,9 +65,6 @@ async function instruct(c: Connector, text: string): Promise<void> {
   wrote++
   try { await writeNote(c.id, c.project.connector!.name ?? '', text + '\n') } finally { wrote++ }
 }
-/** How long what an agent wrote over is offered back. */
-const KEPT = 7 * 864e5
-export const replaced = (c: Connector): { text: string; at: number } | undefined => { const b = c.project.connector!.replaced; return b && Date.now() - b.at < KEPT ? b : undefined }
 function called(c: Connector, name: string): void {
   if (c.project.name === name) return
   for (const sid of c.project.sessions) { const s = sess(sid); if (s?.name === c.project.name) s.name = name }
@@ -292,36 +286,30 @@ async function begins(c: Connector, say: string): Promise<void> {
   await renote(c)
   await newSession(ws.settings.connectorAgent ?? 'claude', { rootId: c.project.roots[0].id, name: tr('Editor'), first: READ + say })
 }
-/** Has its agent bring the instructions up to date, and look whether it still gets in and follows them. `follow`: what it
- *  is wanted for was changed, and it is to do that. */
-export async function reviewConnector(c: Connector, follow = false): Promise<void> {
-  const sid = agentIn(c), say = follow ? FOLLOW : REVIEW
-  if (!sid) return begins(c, say)
+/** Has its agent bring it in line with the instructions, which its person has changed. */
+async function follows(c: Connector): Promise<void> {
+  const sid = agentIn(c)
+  if (!sid) return begins(c, FOLLOW)
   activate(c.project.canvas)
   openView({ t: 's', sid })
   await renote(c)
-  await tellAgain(sid, READ + say).catch(e => toast(String((e as Error)?.message ?? e), true))
+  await tellAgain(sid, READ + FOLLOW).catch(e => toast(String((e as Error)?.message ?? e), true))
 }
 /** What its person writes on its page. */
 export async function setInstructions(c: Connector, text: string): Promise<void> {
   if (text === c.project.connector!.instructions) return
   try { await instruct(c, text) } catch (e) { toast(String((e as Error)?.message ?? e), true); return }
   c.project.connector!.instructions = text
-  delete c.project.connector!.replaced
   changed()
   void keepNote()
-  if (c.about && await alert(tr('Change the connector as well?'), tr('What you wrote changes nothing by itself. An agent can bring its program in line with it. Automations that use it pause until you agree to it again.'), [tr('Change Connector'), tr('Not Now')]) === 0) await reviewConnector(c, true)
+  if (c.about && await alert(tr('Change the connector as well?'), tr('What you wrote changes nothing by itself. An agent can bring its program in line with it. Automations that use it pause until you agree to it again.'), [tr('Change Connector'), tr('Not Now')]) === 0) await follows(c)
 }
 
 export function connectorMenu(c: Connector): MenuItem[] {
   return [
-    { label: tr('Open'), run: () => openPage(c) },
-    { label: c.about ? tr('Editor Session') : tr('Go On'), icon: 'gear', run: () => void talkTo(c) },
-    ...(c.about ? [{ label: tr('Review'), icon: 'check', run: () => void reviewConnector(c) }] : []),
-    { sep: true },
     { label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => void rpc('reveal', { path: c.project.roots[0].path }) },
     { sep: true },
-    { label: tr('Remove…'), icon: 'trash', run: () => void remove(c) },
+    { label: tr('Remove'), icon: 'trash', run: () => void remove(c) },
   ]
 }
 
@@ -332,7 +320,7 @@ export async function gone(live: string[]): Promise<void> {
   await Promise.all(live.filter(isLive).map(sid => stop(sid, true)))
 }
 
-async function remove(c: Connector): Promise<void> {
+export async function remove(c: Connector): Promise<void> {
   if (await alert(tr('Remove the connector “{name}”?', { name: c.project.name }), tr('Its program, its passwords and its conversation are deleted from this {computer}. What you made at the service itself, such as a token, stays there.'), [tr('Remove'), tr('Cancel')], 0) !== 0) return
   await removeConnector(c)
 }
