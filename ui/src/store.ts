@@ -27,7 +27,7 @@ export interface Project {
   paused?: boolean
   /** No workspace but a connector (connectors.ts): the name of its folder, and when it last did what it is for. The
    *  lists of workspaces leave it out. */
-  connector?: { id: string; /** What its folder was called before, the first first. */ was?: string[]; /** What it is being renamed to just now. */ to?: string; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** Its instructions, as in its folder. */ instructions?: string }
+  connector?: { id: string; /** What its folder was called before, the first first. */ was?: string[]; /** What it is being renamed to just now. */ to?: string; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** Its instructions, as in its folder. */ instructions?: string; /** What its person lets sessions do with it unasked: an account and a word, with what that did when they allowed it. */ always?: Record<string, string> }
   /** No workspace but an automation (autos.ts). */
   auto?: AutoState
   /** No workspace but where the sessions are that use connectors (connectors.ts), all in one folder. */

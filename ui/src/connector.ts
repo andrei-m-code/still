@@ -110,7 +110,7 @@ export function gist(text: string): string {
 /** What an agent is asked from a connector's page: the rest it knows from the note in its folder (`sessionNote`). */
 export const USING = (id: string, words: string): string => `This is about my connector ${id}. What I want: ${words}`
 
-export interface Known { id: string; name: string; about?: About; readme?: string | null; accounts: string[]; ready: boolean; instructions?: string }
+export interface Known { id: string; name: string; about?: About; readme?: string | null; accounts: string[]; ready: boolean; instructions?: string; /** What is done without asking, for good. */ always?: string[] }
 /** The note in the folder of the sessions that use connectors: which there are, and what holds there. Every agent reads it
  *  by itself, as CLAUDE.md or AGENTS.md. */
 export const sessionNote = (all: Known[], tool: string): string => `# Working with my connectors
@@ -124,7 +124,7 @@ connectors change: read this file again when something doesn’t fit.
 ${all.map(c => `### ${line(c.name, 60)}: \`${c.id}\`
 ${c.instructions && gist(c.instructions) ? `What it is for:\n${gist(c.instructions).slice(0, 3000).split('\n').map(l => '> ' + l).join('\n')}` : ''}
 ${c.ready ? `Run it as \`${tool} use ${c.id} <word> …\`.${c.readme?.trim() ? ` How it wants to be called: \`guides/${c.id}.md\`.` : ''}
-${Object.entries(c.about?.can ?? {}).map(([k, says]) => `- \`${k}\`: ${line(says, 200)} (${c.about!.reads.includes(k) ? 'only looks' : 'Still asks me first'})`).join('\n')}${c.accounts.length ? `\nIt has further accounts: ${c.accounts.map(a => `\`${a}\``).join(', ')}. Put one before the word to use it.` : ''}` : 'It isn’t finished, or lacks a password. I go on with it on its page in Still.'}`).join('\n\n') || 'No connectors yet. I make one in Still, with New Connector….'}
+${Object.entries(c.about?.can ?? {}).map(([k, says]) => `- \`${k}\`: ${line(says, 200)} (${c.about!.reads.includes(k) ? 'only looks' : c.always?.includes(k) ? 'done at once: I have allowed it for good' : 'Still asks me first'})`).join('\n')}${c.accounts.length ? `\nIt has further accounts: ${c.accounts.map(a => `\`${a}\``).join(', ')}. Put one before the word to use it.` : ''}` : 'It isn’t finished, or lacks a password. I go on with it on its page in Still.'}`).join('\n\n') || 'No connectors yet. I make one in Still, with New Connector….'}
 
 ## What holds here
 
@@ -136,7 +136,8 @@ ${Object.entries(c.about?.can ?? {}).map(([k, says]) => `- \`${k}\`: ${line(says
   which one I mean, ask.
 - Look up whatever you need without asking me. What is new, or what there is, I mean in the service itself: run its connector
   and tell me, not what these notes say.
-- Before anything that sends, changes or deletes, Still shows me the exact command and waits for my yes. So say in a line
+- Before anything that sends, changes or deletes, Still shows me the exact command and waits for my yes, but for what I have
+  allowed for good: that is done at once, so run it only for what I asked. Say in a line
   what you are about to do, and run it: don’t ask as well. If I say no, don’t try another way. If it says that there is no
   answer yet, end your turn: Still writes to you once I have decided. If you aren’t sure what I mean, ask first.
 - You can’t change, build or remove a connector, nor see its folder or its passwords. Don’t try to. When one is broken or

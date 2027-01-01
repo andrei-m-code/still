@@ -68,5 +68,7 @@ assert.equal('This is about my connector and what I want: x'.replace(OPENING, ''
   const t = sessionNote([{ id: 'mail', name: 'Mail', about, readme: 'x', accounts: ['work'], ready: true, instructions: '# Mail\n\nOnly invoices\n\n## How it gets in\n\nBy IMAP' }, { id: 'chat', name: 'Chat', accounts: [], ready: false }], '/s/still-session')
   assert.ok(!t.includes('IMAP'), 'how it is built is not told to sessions')
   for (const x of ['`/s/still-session use mail <word> …`', '`recent`: Lists (only looks)', '`send`: Sends (Still asks me first)', '`work`', '> Only invoices', '`mail`\nWhat it is for:', 'isn’t finished']) assert.ok(t.includes(x), x)
+  const u = sessionNote([{ id: 'mail', name: 'Mail', about, accounts: [], ready: true, always: ['send'] }], '/s/still-session')
+  assert.ok(u.includes('`send`: Sends (done at once: I have allowed it for good)') && !u.includes('(Still asks me first)'), 'what was allowed for good is told')
 }
 console.log('connectors: ok')

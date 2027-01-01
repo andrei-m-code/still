@@ -2,7 +2,8 @@
 // conversation that built it is a button away.
 
 import { automations, open as openAuto } from './autos'
-import { type Connector, callConnector, connectorBy, giveIcon, lookAgain, readConnectors, remove, standsAs, talkTo, setInstructions, unlock } from './connectors'
+import { type Connector, allow, allowed, callConnector, connectorBy, giveIcon, lookAgain, readConnectors, remove, standsAs, talkTo, setInstructions, unlock } from './connectors'
+import { card, row } from './form'
 import { OwnPage } from './ownpage'
 import { on } from './store'
 import { h, icon } from './ui'
@@ -35,9 +36,15 @@ class ConnectorPage extends OwnPage {
       how === 'locked' ? h('section', { class: 'au-card' }, h('p', null, tr('It can’t get in without its password.')), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => unlock(now()) }, tr('Enter Password…')))) : null,
       this.told(tr('Say what you want from it.')),
       this.users(c),
+      this.unasked(c),
     ]
   }
 
+  /** What its sessions do without asking, each with a way to be asked again. Nothing shows where there is none. */
+  private unasked(c: Connector): HTMLElement | null {
+    const all = allowed(c)
+    return all.length ? card(tr('Always allowed'), ...all.map(a => row(a.what, null, h('button', { class: 'btn', onclick: () => { const now = this.now(); if (now) allow(now, a.key, false) } }, tr('Ask Again'))))) : null
+  }
   private users(c: Connector): HTMLElement | null {
     const all = automations().filter(a => a.about?.may.use.some(u => u.split('.')[0] === c.id))
     if (!all.length) return null

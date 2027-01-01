@@ -232,7 +232,7 @@ let noted = ''
 async function keepNote(first = false): Promise<string | undefined> {
   if (!first && !chats()) return
   const all = connectors(), readmes = Object.fromEntries(all.flatMap(c => { const t = there.find(x => x.id === c.id)?.readme; return t?.trim() ? [[c.id, t]] : [] }))
-  const text = sessionNote(all.map(c => ({ id: c.id, name: c.project.name, about: c.about, readme: readmes[c.id], accounts: Object.keys(c.has).filter(a => a !== ME), ready: standsAs(c) === 'ready', instructions: c.project.connector!.instructions })), caller(boot.worker))
+  const text = sessionNote(all.map(c => ({ id: c.id, name: c.project.name, about: c.about, readme: readmes[c.id], accounts: Object.keys(c.has).filter(a => a !== ME), ready: standsAs(c) === 'ready', instructions: c.project.connector!.instructions, always: allowed(c).filter(a => a.key.startsWith(ME + ' ')).map(a => a.key.slice(ME.length + 1)) })), caller(boot.worker))
   const all3 = JSON.stringify([text, readmes])
   if (!first && all3 === noted) return
   noted = all3
@@ -455,11 +455,25 @@ async function use(c: Connector, run: string, ask: string, id: string, args: str
 /** Something a session wants done by a connector that doesn't only look: Still shows what it is and waits for a yes. */
 interface Wish { sid: string; run: string; ask: string; key: string; account: string; args: string[]; late?: boolean; el?: HTMLElement; /** The others it names, as they were when it was drawn. */ shown?: string }
 let wishes: Wish[] = []
-const granted = new Set<string>() // for as long as Still is open
 /** The other connectors that this session has used: what it saw there may go out by this one. */
 const carries = (y: Wish): Connector[] => connectors().filter(c => keyOf(c) !== y.key && sess(y.sid)?.read?.includes(keyOf(c)))
 const others = (y: Wish): string => carries(y).map(keyOf).join(' ')
-const grant = (y: Wish): string => [y.sid, y.key, y.account, y.args[0]].join(' ')
+/** What was allowed for good, by account and word. Where the word does something else by now, it is asked again. */
+export const allowed = (c: Connector): { key: string; what: string }[] => Object.entries(c.project.connector!.always ?? {}).flatMap(([key, what]) => {
+  const [account, word] = key.split(' ')
+  return c.about && Object.hasOwn(c.about.can, word) && c.about.can[word] === what ? [{ key, what: hear(what) + (account === ME ? '' : ` (${account})`) }] : []
+})
+const grant = (y: Wish): string => `${y.account} ${y.args[0]}`
+const isAllowed = (c: Connector, y: Wish): boolean => allowed(c).some(a => a.key === grant(y)) && !carries(y).length
+/** Allows it for good, or asks again from now on. */
+export function allow(c: Connector, key: string, yes: boolean): void {
+  const p = c.project.connector!, { [key]: _, ...rest } = p.always ?? {}
+  p.always = yes ? { ...rest, [key]: c.about!.can[key.split(' ')[1]] } : rest
+  if (!Object.keys(p.always).length) delete p.always
+  save()
+  void keepNote()
+  invalidate('sidebar')
+}
 
 /** A session that uses connectors: any of them, for whatever it can do. What only looks is done at once. */
 async function useAny(sid: string, run: string, ask: string, id: string, args: string[]): Promise<void> {
@@ -470,7 +484,7 @@ async function useAny(sid: string, run: string, ask: string, id: string, args: s
   const account = args.length > 1 && args[0] in c.has ? args.shift()! : ME, word = args[0] ?? ''
   if (!Object.hasOwn(c.about!.can, word)) return no(`${c.id} can’t do ${word || 'nothing'}. It can: ${Object.entries(c.about!.can).map(([k, v]) => `${k} (${v})`).join(', ')}`)
   const y: Wish = { sid, run, ask, key: keyOf(c), account, args }
-  if (c.about!.reads.includes(word) || granted.has(grant(y)) && !carries(y).length) return fulfil(y)
+  if (c.about!.reads.includes(word) || isAllowed(c, y)) return fulfil(y)
   // Asked again because nobody had answered yet: it is one question.
   for (const x of wishes) if (x.late && x.sid === sid && JSON.stringify([x.key, x.account, x.args]) === JSON.stringify([y.key, account, args])) drop(x)
   wishes.push(y)
@@ -500,7 +514,7 @@ function wishWindow(y: Wish): HTMLElement {
   const end = (yes: boolean, always = false) => {
     if (yes && others(y) !== y.shown) { look(); return } // it has used another one meanwhile: asked again, with its name
     drop(y)
-    if (always) { granted.add(grant(y)); for (const x of wishes.filter(x => grant(x) === grant(y) && !carries(x).length)) { drop(x); void fulfil(x) } }
+    if (always && c) { allow(c, grant(y), true); for (const x of wishes.filter(x => x.key === y.key && isAllowed(c, x))) { drop(x); void fulfil(x) } }
     if (yes) void fulfil(y)
     else if (!y.late) answer(y.run, y.ask, 1, '', 'The person said no. Don’t try another way: ask what they would like instead.\n')
     look()
@@ -511,7 +525,7 @@ function wishWindow(y: Wish): HTMLElement {
       h('div', { class: 'wish-args' }, ...y.args.slice(1).map(a => h('p', null, a))),
       from.length ? h('p', { class: 'foot warn' }, tr('This session has also used {from}, so Still asks each time.', { from: from.map(x => x.project.name).join(', ') })) : null),
     h('footer', null, h('button', { class: 'btn', onclick: () => end(false) }, tr('Don’t Allow')), h('span', { class: 'grow' }),
-      from.length ? null : h('button', { class: 'btn', title: tr('Doesn’t ask again for this in this session: {what}', { what }), onclick: () => end(true, true) }, tr('Allow in This Session')),
+      from.length ? null : h('button', { class: 'btn', title: tr('Doesn’t ask again for this, in any session: {what}', { what }), onclick: () => end(true, true) }, tr('Always Allow')),
       h('button', { class: 'btn primary', onclick: () => end(true) }, tr('Allow'))))
 }
 
