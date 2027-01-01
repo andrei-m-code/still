@@ -458,6 +458,6 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .au-edit, .au-new textarea { font-family: inherit; font-size: 16px; line-height: 22px; } /* smaller, and an iPhone zooms in on it */
 .sheet.au-new { top: calc(var(--top) + 12px); width: auto; left: 10px; right: 10px; max-width: none; transform: none; max-height: calc(var(--view, 100%) - var(--top) - 24px); animation: none; border-radius: 18px; }
 .sheet.au-new .conn-body { overflow: auto; }
-.au-new .au-line { flex-direction: column; gap: 6px; }
-.au-new .au-line > label { width: auto; font-size: 13px; }
+.own-ticks input { width: 24px; height: 24px; }
+.own-ticks small { font-size: 13px; line-height: 18px; }
 .au-new footer { flex-wrap: wrap; }

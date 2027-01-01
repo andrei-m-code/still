@@ -6,6 +6,7 @@ import { type Automation, type By, active, agentOf, automation, automations, cha
 import { boot, rpc } from './bridge'
 import { OwnPage, field, nameRow, setUpButton } from './ownpage'
 import { card, row } from './form'
+import { gist } from './connector'
 import { STILL } from './itself'
 import { pickFolder } from './admin'
 import { isOnline } from './connect'
@@ -87,33 +88,48 @@ function workspaceChips(list: Linked[], set: (l: Linked[]) => void, host?: strin
   return [...chips, plus]
 }
 
+/** What a new one may use, to tick: Still, which it has unless that is taken away, each connector there is, and a way to another. */
+function wayList(use: Set<string>, host: string | undefined, another: () => void): HTMLElement[] {
+  return [...waysOf(host).filter(c => c.can).map(c => {
+    const for_ = host || c.id === STILL ? '' : gist(connectors().find(x => x.id === c.id)?.project.connector?.instructions ?? '').split('\n')[0]
+    const says = c.id === STILL ? tr('Passes messages to your sessions, and starts new ones') : c.ok ? for_ : tr('Needs a password')
+    return h('label', null, wayIcon(c), h('span', null, c.name, says ? h('small', c.ok ? null : { class: 'warn' }, says) : null),
+      h('input', { type: 'checkbox', checked: use.has(c.id), 'aria-label': c.name, onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) use.add(c.id); else use.delete(c.id) } }))
+  }), ...(host ? [] : [h('button', { type: 'button', onclick: another }, h('span', { class: 'conn-icon' }, icon('plus')), h('span', null, tr('New Connector…')))])]
+}
+
 // ------------------------------------------------------------ a new one
+
+/** What was filled in when its person went to make a connector for it first: it is there when they come back. */
+let begun: { name: string; icon: string; when: string; words: string; list: Linked[]; use: Set<string> } | undefined
 
 /** `host` is another computer of one's own that is to have it. */
 export function newAutomation(words = '', o: { when?: string; workspaces?: Linked[]; host?: string } = {}): void {
   const { host } = o
   if (host ? !isOnline(host) || !tells(host) : boot.web) return
-  let list = o.workspaces ?? []
-  const use = new Set<string>(), head = nameRow('clock', tr('Morning brief'))
+  const had = host || words || o.when || o.workspaces ? undefined : begun
+  if (had) begun = undefined
+  let list = had?.list ?? o.workspaces ?? []
+  const use = had?.use ?? new Set([STILL]), head = nameRow('clock', tr('Morning brief'), had?.icon)
+  head.name.value = had?.name ?? ''
   const when = h('textarea', { class: 'own-when', rows: 1, spellcheck: 'true', placeholder: tr('Every weekday at 8. Empty: only when I run it.'), 'aria-label': tr('When') })
   const text = h('textarea', { class: 'own-words', rows: 7, spellcheck: 'true', 'aria-label': tr('Instructions'),
     placeholder: `${tr('Look at what changed in my projects since yesterday, and send me a short summary on Telegram.')}\n\n${tr('Or: read what I write to my Telegram bot, and pass each message on to the session it is for. Invoices go to books. Ask me if it isn’t clear.')}` })
-  when.value = o.when ?? ''
-  text.value = words
-  const dirs = h('div', { class: 'au-chips' }), ways = h('div', { class: 'au-chips' }), ok = setUpButton()
+  when.value = had?.when ?? o.when ?? ''
+  text.value = had?.words ?? words
+  const dirs = h('div', { class: 'au-chips' }), ways = h('div', { class: 'own-ticks' }), ok = setUpButton()
   const draw = () => {
     dirs.replaceChildren(...workspaceChips(list, l => { list = l; draw() }, host))
-    const all = waysOf(host).filter(c => c.can), free = all.filter(c => !use.has(c.id))
-    const plus: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip add', onclick: () => void menuAt(plus, [
-      ...free.map((c): MenuItem => ({ label: c.name, note: c.id === STILL ? tr('Passes messages to your sessions, and starts new ones') : undefined, run: () => { use.add(c.id); draw() } })),
-      ...(host ? [] : [...(free.length ? [{ sep: true }] : []), { label: tr('New Connector…'), icon: 'plus', run: () => { close(); newConnector() } }])]) }, icon('plus'), h('span', null, tr('Connector')))
-    ways.replaceChildren(...all.filter(c => use.has(c.id)).map(c => h('button', { type: 'button', class: 'au-chip', title: tr('Remove {name}', { name: c.name }), onclick: () => { use.delete(c.id); draw() } }, wayIcon(c), h('span', null, c.name), icon('close'))), host && !free.length ? '' : plus)
     ok.disabled = !text.value.trim()
   }
-  const line = (label: string, el: HTMLElement) => h('div', { class: 'au-line' }, h('label', null, label), el)
-  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, field(tr('When'), when), field(tr('Instructions'), text), line(tr('Workspaces'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
+  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, field(tr('When'), when), field(tr('Instructions'), text), field(tr('Workspaces'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [field(tr('Connectors'), ways)]),
     h('p', { class: 'foot' }, tr('An agent sets it up with you and asks what isn’t clear. Nothing runs until you turn it on.'))], [h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => close() }, tr('Cancel')), ok])
   sheet.classList.add('au-new')
+  ways.replaceChildren(...wayList(use, host, () => {
+    begun = { name: head.name.value, icon: head.icon(), when: when.value, words: text.value, list, use }
+    close()
+    newConnector()
+  }))
   sheet.addEventListener('submit', e => {
     e.preventDefault()
     const said = text.value.trim()

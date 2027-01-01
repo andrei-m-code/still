@@ -80,8 +80,7 @@ function pickIcon(at: HTMLElement, now: string, set: (icon: string) => void): vo
 }
 
 /** The top of a form for a new one: its icon, and its name beside it. */
-export function nameRow(fallback: string, hint: string): { el: HTMLElement; name: HTMLInputElement; icon: () => string } {
-  let chosen = ''
+export function nameRow(fallback: string, hint: string, chosen = ''): { el: HTMLElement; name: HTMLInputElement; icon: () => string } {
   const tile: HTMLButtonElement = h('button', { type: 'button', class: 'own-tile', title: tr('Choose an icon'), 'aria-label': tr('Choose an icon'), onclick: () => pickIcon(tile, chosen, x => { chosen = x; draw() }) })
   const name = h('input', { class: 'own-name', maxlength: '60', spellcheck: 'false', placeholder: hint, 'aria-label': tr('Name') })
   const draw = () => tile.replaceChildren(chosen || icon(fallback))
