@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/andrei-m-code/still/shared/files"
 )
 
 type autoArgs struct {
@@ -24,6 +26,8 @@ type autoArgs struct {
 	Input string   `json:"input"`
 	Back  bool     `json:"back"`
 	Keep  []string `json:"keep"`
+	Rest  bool     `json:"rest"`
+	Paths []string `json:"paths"`
 }
 
 func isAutomation(id string) bool {
@@ -38,6 +42,9 @@ func (h *host) autoCall(m string, raw json.RawMessage) (any, bool, error) {
 		return h.automations(), true, nil
 	}
 	a := arg[autoArgs](raw)
+	if m == "auto.real" {
+		return realFolders(a.Paths), true, nil
+	}
 	if !isAutomation(a.ID) {
 		return nil, true, errBad
 	}
@@ -60,7 +67,7 @@ func (h *host) autoCall(m string, raw json.RawMessage) (any, bool, error) {
 			err = os.Rename(next, filepath.Join(dir, a.Name))
 		}
 	case "auto.print":
-		v, err = h.autoPrint(a.ID, a.Use)
+		v, err = h.autoPrint(a.ID, a.Use, a.Rest)
 	case "auto.begin":
 		if !plainName.MatchString(a.Run) {
 			return nil, true, errBad
@@ -70,7 +77,10 @@ func (h *host) autoCall(m string, raw json.RawMessage) (any, bool, error) {
 			err = os.WriteFile(filepath.Join(run, "input.txt"), []byte(a.Input), 0o600)
 		}
 	case "auto.state":
-		v, err = autoState(dir, a.Back)
+		if !plainName.MatchString(a.Run) {
+			return nil, true, errBad
+		}
+		v, err = autoState(dir, a.Run, a.Back)
 	case "auto.clear":
 		all, _ := os.ReadDir(filepath.Join(dir, "runs"))
 		for _, e := range all {
@@ -106,10 +116,14 @@ func (h *host) automations() []map[string]any {
 }
 
 // autoPrint is a fingerprint of all that decides what a run does: its files, but what runs write themselves, and the
-// connectors it uses.
-func (h *host) autoPrint(id string, use []string) (string, error) {
+// connectors it uses. `rest` leaves out the two texts that its page writes.
+func (h *host) autoPrint(id string, use []string, rest bool) (string, error) {
 	sum := sha256.New()
-	if err := addFiles(sum, h.connectorDir(id), "auto", "state", "state.before", "out", "runs", "SETUP.md"); err != nil {
+	leaving := []string{"state", "state.before", "out", "runs", "SETUP.md"}
+	if rest {
+		leaving = append(leaving, "automation.json", "instructions.md")
+	}
+	if err := addFiles(sum, h.connectorDir(id), "auto", leaving...); err != nil {
 		return "", err
 	}
 	use = slices.Clone(use)
@@ -180,17 +194,35 @@ func addFiles(sum io.Writer, dir, name string, leaving ...string) error {
 	return nil
 }
 
-// autoState sets aside what an automation remembers, before a check, or puts that back where the run came to nothing.
-func autoState(dir string, back bool) (bool, error) {
-	now, was := filepath.Join(dir, "state"), filepath.Join(dir, "state.before")
+// realFolders says where folders really are, past every link, `..` and another spelling. Nothing for one that isn't there.
+func realFolders(paths []string) []any {
+	out := []any{}
+	for _, p := range paths {
+		if st, err := os.Stat(native(p)); err != nil || !st.IsDir() {
+			out = append(out, nil)
+		} else {
+			out = append(out, web(files.Real(native(p))))
+		}
+	}
+	return out
+}
+
+// autoState sets aside what an automation remembers as a run begins, or puts that back where the run came to nothing. It
+// is kept under the run's name, which it has only once it is whole, so a run never puts back what another one set aside.
+func autoState(dir, run string, back bool) (bool, error) {
+	now, all := filepath.Join(dir, "state"), filepath.Join(dir, "state.before")
+	was, part := filepath.Join(all, run), filepath.Join(all, ".part")
 	if back {
 		if _, err := os.Stat(was); err != nil {
 			return false, nil
 		}
 		return true, errors.Join(os.RemoveAll(now), os.Rename(was, now))
 	}
-	if err := errors.Join(os.RemoveAll(was), os.MkdirAll(now, 0o700)); err != nil {
+	if err := errors.Join(os.RemoveAll(all), os.MkdirAll(now, 0o700), os.MkdirAll(all, 0o700)); err != nil {
 		return false, err
 	}
-	return true, os.CopyFS(was, os.DirFS(now))
+	if err := os.CopyFS(part, os.DirFS(now)); err != nil {
+		return false, err
+	}
+	return true, os.Rename(part, was)
 }

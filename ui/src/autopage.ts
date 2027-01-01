@@ -12,7 +12,7 @@ import { connectors, dialog, newConnector, openConnector } from './connectors'
 import { currentView } from './layout'
 import { locale } from './lang'
 import { type AutoRun, type Session, agentName, basename, invalidate, isLive, on, rt, save, sess, tildify, visibleProjects, workspaceAt, ws } from './store'
-import { effortName, effortNow, envInfo, lacking, modelNow, models, openView } from './actions'
+import { effortName, effortNow, envInfo, lacking, modelNow, models } from './actions'
 import { alert, clock, h, ibtn, icon, kindIcon, menuAt, type MenuItem, popup, prompt, toast } from './ui'
 import { setAutoPage } from './views'
 import { hear } from './lang'
@@ -261,7 +261,7 @@ export class AutoPage extends OwnPage {
   private standing(a: Automation): HTMLElement[] {
     const how = standsAs(a), lacks = missing(a), now = () => automation(this.id) ?? a
     if (how === 'paused') return [h('section', { class: 'au-card warn' }, h('p', null, tr('Paused: {why}', { why: hear(a.state.paused!) })), ...this.agrees(a), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => void turnOn(now()) }, tr('Turn On'))))]
-    const ways = lacks.map(id => { const c = waysOf(a.host).find(x => x.id === id); return h('div', { class: 'au-step' }, icon('plug'), h('span', { class: 'grow' }, a.host ? tr('{name} isn’t connected yet. Connect it on that computer.', { name: c?.name ?? id }) : tr('{name} isn’t connected yet', { name: c?.name ?? id })), a.host ? null : h('button', { class: 'btn', onclick: () => { const p = connectors().find(x => x.id === id)?.project; if (p?.sessions.length) openView({ t: 's', sid: p.sessions.at(-1)! }); else newConnector(id) } }, tr('Connect…'))) })
+    const ways = lacks.map(id => { const c = waysOf(a.host).find(x => x.id === id); return h('div', { class: 'au-step' }, icon('plug'), h('span', { class: 'grow' }, a.host ? tr('{name} isn’t connected yet. Connect it on that computer.', { name: c?.name ?? id }) : tr('{name} isn’t connected yet', { name: c?.name ?? id })), a.host ? null : h('button', { class: 'btn', onclick: () => { const c = connectors().find(x => x.id === id); if (c) openConnector(c); else newConnector(id) } }, tr('Connect…'))) })
     if (how !== 'setup') return ways.length ? [h('section', { class: 'au-card' }, ...ways)] : []
     if (!a.about?.ready) return [h('section', { class: 'au-card' }, h('p', null, tr('Its agent is still setting it up.')), ...ways, h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => void setUp(now()) }, tr('Go On'))))]
     const tried = a.state.runs.filter(r => r.by === 'test').at(-1)

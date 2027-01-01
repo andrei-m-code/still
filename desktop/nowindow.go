@@ -211,6 +211,9 @@ func (k *absent) start(sid, mode, say string) error {
 	if s == nil {
 		return errGone
 	}
+	if s["run"] != nil {
+		return errNoWindow
+	}
 	if text(s["kind"]) == "claude" && mode != "bg" && text(s["claudeId"]) == "" {
 		s["claudeId"] = randomUUID()
 	}
@@ -271,6 +274,10 @@ func (k *absent) bringBack() error {
 	for _, id := range slices.Sorted(maps.Keys(sessions)) {
 		s, rec := sessions[id], lastRun(sessions[id])
 		if rec == nil || ended(rec) {
+			continue
+		}
+		// A run of an automation has limits that only the page knows, which goes on with it once there is a window.
+		if s["run"] != nil {
 			continue
 		}
 		if !k.settle(s, true) {

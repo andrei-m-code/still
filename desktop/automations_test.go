@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+
+	"github.com/andrei-m-code/still/shared/files"
 )
 
 func TestAutomation(t *testing.T) {
@@ -63,12 +66,46 @@ func TestAutomation(t *testing.T) {
 	}
 
 	// A run that fails leaves behind what was remembered before it.
-	call("auto.state", map[string]any{"id": "news"})
+	seen := func() string { raw, _ := os.ReadFile(filepath.Join(dir, "state", "seen")); return string(raw) }
+	if runtime.GOOS != "windows" {
+		os.Symlink("seen", filepath.Join(dir, "state", "link"))
+	}
+	call("auto.state", map[string]any{"id": "news", "run": "r1"})
 	put("state/seen", "2")
 	put("state/more", "2")
-	call("auto.state", map[string]any{"id": "news", "back": true})
-	if raw, _ := os.ReadFile(filepath.Join(dir, "state", "seen")); string(raw) != "1" || has("state/more") || has("state.before") {
-		t.Fatal("not as it was", string(raw))
+	// Another one, which set nothing aside, puts nothing back: what a good run remembers stays.
+	call("auto.state", map[string]any{"id": "news", "run": "r2", "back": true})
+	if seen() != "2" || !has("state/more") {
+		t.Fatal("a run put back what another one had set aside")
+	}
+	call("auto.state", map[string]any{"id": "news", "run": "r1", "back": true})
+	if seen() != "1" || has("state/more") || has("state.before/r1") || runtime.GOOS != "windows" && !has("state/link") {
+		t.Fatal("not as it was", seen())
+	}
+	// One that Still didn't finish setting aside isn't taken for whole.
+	put("state.before/.part/seen", "0")
+	call("auto.state", map[string]any{"id": "news", "run": "r3", "back": true})
+	if seen() != "1" {
+		t.Fatal("put back a part")
+	}
+
+	// Without the two texts its page writes, a change to those alone doesn't show, and any other does.
+	rest := func() string {
+		return call("auto.print", map[string]any{"id": "news", "use": []string{"telegram"}, "rest": true}).(string)
+	}
+	bare := rest()
+	call("auto.write", map[string]any{"id": "news", "name": "automation.json", "text": `{"name":"Old news"}`})
+	if rest() != bare {
+		t.Fatal("its page’s own texts count")
+	}
+	if put("scripts/get.py", "other"); rest() == bare {
+		t.Fatal("a script doesn’t count")
+	}
+
+	// Folders are what they are, however they are written.
+	real := call("auto.real", map[string]any{"paths": []string{web(dir) + "/state/..", web(dir) + "/nothing", web(dir) + "/check"}}).([]any)
+	if real[0] != web(files.Real(dir)) || real[1] != nil || real[2] != nil {
+		t.Fatal(real)
 	}
 
 	call("auto.begin", map[string]any{"id": "news", "run": "r2", "input": "go"})

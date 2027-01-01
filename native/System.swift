@@ -55,9 +55,10 @@ struct Output { var code: Int32; var out: Data; var err: String; var text: Strin
 
 /// Runs a program and returns what it wrote. Past `timeout` it is told to end, then killed. Once it is gone, what
 /// it wrote is waited for a moment and no longer: something it started may hold the pipes open for good (a daemon
-/// out of a shell's startup file), and whoever waits here would wait with it.
+/// out of a shell's startup file), and whoever waits here would wait with it. With `whole`, what it started ends with it
+/// when its time is up.
 func run(_ exe: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil, input: Data? = nil,
-         timeout: TimeInterval = 15, maxOut: Int = 32 << 20, begun: ((Process) -> Void)? = nil) -> Output {
+         timeout: TimeInterval = 15, maxOut: Int = 32 << 20, whole: Bool = false, begun: ((Process) -> Void)? = nil) -> Output {
   let p = Process()
   p.executableURL = URL(fileURLWithPath: exe)
   p.arguments = args
@@ -91,6 +92,7 @@ func run(_ exe: String, _ args: [String], cwd: String? = nil, env: [String: Stri
     }
   }
   if exited.wait(timeout: .now() + timeout) == .timedOut {
+    if whole { kill(-p.processIdentifier, SIGKILL) } // it leads a group of its own
     p.terminate()
     if exited.wait(timeout: .now() + 2) == .timedOut { kill(p.processIdentifier, SIGKILL); _ = exited.wait(timeout: .now() + 2) }
   }

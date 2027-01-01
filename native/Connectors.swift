@@ -10,7 +10,8 @@ import Foundation
 enum Connectors {
   static let limit: TimeInterval = 90 // less than who asked waits for (ASK_WAIT in worker.c)
   private static let most = 2 << 20
-  private static let writing = NSLock()
+  private static let writing = NSLock(), running = NSLock()
+  private static var on: [String: [pid_t]] = [:] // the programs at work, by the run of an automation that they are for
 
   /// A name that is a folder's, and a word in a shell.
   static func plain(_ s: String) -> Bool { s.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil }
@@ -87,7 +88,7 @@ enum Connectors {
 
   /// Runs a connector's program with the secrets of an account, and gives what it printed. A secret that it prints is
   /// taken out: that keeps one from an agent's record by accident, not from a program made to give it away.
-  static func use(_ id: String, _ account: String, _ args: [String]) throws -> [String: Any] {
+  static func use(_ id: String, _ account: String, _ args: [String], key: String = "") throws -> [String: Any] {
     try checked(id, account)
     let dir = folder("connectors", id), exe = dir.appendingPathComponent(id).path, auth = home(id, account).appendingPathComponent("auth")
     guard FileManager.default.isExecutableFile(atPath: exe) else { throw Fail("There is no program \(id) to run in the connector’s folder.") }
@@ -97,21 +98,36 @@ enum Connectors {
     for (k, v) in has { env[k] = v }
     env["STILL_ACCOUNT"] = account
     env["STILL_AUTH"] = auth.path
-    let began = Date(), r = run(exe, args, cwd: dir.path, env: env, timeout: limit, maxOut: most)
+    let began = Date()
+    var pid: pid_t = 0
+    let r = run(exe, args, cwd: dir.path, env: env, timeout: limit, maxOut: most, whole: true) { p in
+      pid = p.processIdentifier
+      if !key.isEmpty { running.lock(); on[key, default: []].append(pid); running.unlock() }
+    }
+    if !key.isEmpty { running.lock(); on[key]?.removeAll { $0 == pid }; if on[key]?.isEmpty == true { on[key] = nil }; running.unlock() }
     func clean(_ s: String) -> String { has.sorted { $0.1.count > $1.1.count }.reduce(s) { $1.1.count < 6 ? $0 : $0.replacingOccurrences(of: $1.1, with: "•••") } }
     let late = Date().timeIntervalSince(began) >= limit
     return ["code": late ? 124 : r.code < 0 ? 126 : Int(r.code), "out": clean(String(decoding: r.out.prefix(most), as: UTF8.self)),
             "err": clean(String(r.err.prefix(64 << 10))) + (late ? "\nStopped after \(Int(limit)) seconds.\n" : "")]
   }
 
+  /// Ends what a run of an automation has connectors do just now, with all that those programs started.
+  static func stop(_ key: String) -> Bool {
+    running.lock(); defer { running.unlock() }
+    for p in on[key] ?? [] { kill(-p, SIGKILL) }
+    return true
+  }
+
   /// Gives a connector's folder and its program another name. Where its own files and those of automations say the old
-  /// one to run it, or as a path, they say the new one. What else still says the old one, the page understands.
+  /// one to run it, or as a path, they say the new one. What else still says the old one, the page understands. Asked again
+  /// after it was cut off in the middle, it does the rest.
   static func rename(_ id: String, _ to: String) throws -> [String: Any] {
     try checked(id, to)
     writing.lock(); defer { writing.unlock() }
     let fm = FileManager.default, from = folder("connectors", id), dir = folder("connectors", to)
-    if id == to || own.contains(to) || fm.fileExists(atPath: dir.path) || fm.fileExists(atPath: from.appendingPathComponent(to).path) { throw Fail("There is something by that name already.") }
-    try fm.moveItem(at: from, to: dir)
+    let begun = !fm.fileExists(atPath: from.path) && fm.fileExists(atPath: dir.path)
+    if id == to || own.contains(to) || !begun && (fm.fileExists(atPath: dir.path) || fm.fileExists(atPath: from.appendingPathComponent(to).path)) { throw Fail("There is something by that name already.") }
+    if !begun { try fm.moveItem(at: from, to: dir) }
     var isDir: ObjCBool = false
     if fm.fileExists(atPath: dir.appendingPathComponent(id).path, isDirectory: &isDir), !isDir.boolValue {
       do { try fm.moveItem(at: dir.appendingPathComponent(id), to: dir.appendingPathComponent(to)) } catch { try? fm.moveItem(at: dir, to: from); throw error }
@@ -126,7 +142,8 @@ enum Connectors {
   /// Texts alone, and each written in place, so that a program can still be run.
   private static func follow(_ dir: URL, _ id: String, _ to: String, leaving: Set<String>) {
     let calls = try! NSRegularExpression(pattern: "(still-session(?:\\.exe)?[\"']?\\s+use\\s+|connectors[/\\\\]+)\(id)([^A-Za-z0-9-]|$)")
-    let uses = try! NSRegularExpression(pattern: "(\")\(id)(\\.[a-z0-9-])")
+    let uses = try! NSRegularExpression(pattern: "(\")\(id)(\\.[a-z0-9-])") // in what an automation may use, and nowhere else there
+    let list = try! NSRegularExpression(pattern: "\"use\"\\s*:\\s*\\[[^\\]]*\\]")
     let told = try! NSRegularExpression(pattern: "(\\buse\\s+|`)\(id)([^A-Za-z0-9-]|$)") // how its README names it to agents
     guard let all = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) else { return }
     for case let f as URL in all {
@@ -134,8 +151,13 @@ enum Connectors {
       guard let v = try? f.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), v.isRegularFile == true, (v.fileSize ?? 0) <= 1 << 20,
             let d = try? Data(contentsOf: f), !d.contains(0), let was = String(data: d, encoding: .utf8) else { continue }
       var now = was
-      for r in f.lastPathComponent == "automation.json" ? [calls, uses] : f.lastPathComponent == "README.md" ? [calls, told] : [calls] {
+      for r in f.lastPathComponent == "README.md" ? [calls, told] : [calls] {
         now = r.stringByReplacingMatches(in: now, range: NSRange(now.startIndex..., in: now), withTemplate: "$1\(to)$2")
+      }
+      if f.lastPathComponent == "automation.json" {
+        for m in list.matches(in: now, range: NSRange(now.startIndex..., in: now)).reversed() {
+          now = uses.stringByReplacingMatches(in: now, range: m.range, withTemplate: "$1\(to)$2")
+        }
       }
       if now != was { try? Data(now.utf8).write(to: f) }
     }

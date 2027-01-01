@@ -5,7 +5,7 @@ import { b64, boot, native, rpc, windows } from './bridge'
 import { caller } from './connector'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
-  type Agent, type AgentState, type AgyLimits, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
+  alone, type Agent, type AgentState, type AgyLimits, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
   afterRender, agentName, attention, basename, cv, invalidate, isAgent, isIdle, isInstalling, isLive, isWorking, lastRun, proj, rootById, rt, runningTasks, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
@@ -114,9 +114,12 @@ function claudeTheme(userTheme: string | null | undefined, s: Session): string {
 const asksStill = (s: Session): boolean => { const p = proj(s.project); return !s.host && !!(p?.connector || p?.auto || p?.chats) }
 /** What a run of an automation may do, and which folders it has beside its own (autos.ts). Its setup has those folders too,
  *  and no `rules`: there a person watches. */
-export interface Leave { rules?: Record<string, string[]>; dirs: string[]; profile?: (socket: string) => string }
+export interface Leave { rules?: Record<string, string[]>; /** Extra arguments of its person's are left out. */ bare?: boolean; dirs: string[]; profile?: (socket: string) => string }
 let leaveOf: (s: Session) => Leave | undefined = () => undefined
 export const setLeave = (f: typeof leaveOf): void => { leaveOf = f }
+/** Whether a run of an automation that was cut off goes on as it was (autos.ts). */
+let goesOn: (s: Session) => boolean = () => false
+export const setGoesOn = (f: typeof goesOn): void => { goesOn = f }
 
 /** What an agent that builds or uses connectors may do unasked, and never (connectors.ts). */
 let connectorRules: (s: Session, tool: string, socket: string) => Record<string, unknown> = () => ({})
@@ -990,6 +993,8 @@ export async function start(sid: string, mode: 'new' | 'resume' | 'bg' | 'instal
 
 async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | 'install'): Promise<boolean> {
   cancelRemove(sid)
+  // One that an automation started has its limits, or doesn't start.
+  if (s.run && !s.host && !leaveOf(s)?.rules) throw new Error('What it may do isn’t known.')
   const r = rt(sid)
   const t = termFor(sid)
   await histories.get(sid)
@@ -1028,7 +1033,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   } else {
     const claude = env?.claude || 'claude'
     const hooks = claudeSettings(s, id, env?.claudeTheme, usageOn('claude') && !s.host ? await ownStatusLine(s.cwd) : null, s.host ? env?.worker : undefined)
-    const leave = leaveOf(s), args = leave?.rules ? [] : splitArgs(ws.settings.claudeArgs)
+    const leave = leaveOf(s), args = leave?.rules || leave?.bare ? [] : splitArgs(ws.settings.claudeArgs)
     const extra = [...(leave?.rules ? ['--setting-sources', 'project', '--permission-mode', 'manual'] : []), ...launchArgs(s, args), ...args]
     // Claude shows Still's session name and reports renames back through its terminal title.
     const name = extra.some(a => a === '-n' || a === '--name' || a.startsWith('--name=')) ? [] : ['--name', s.name]
@@ -2311,16 +2316,16 @@ function pulse(): void {
 setInterval(pulse, 1000)
 
 /** A program that runs with no session, and what to do once it is over. */
-const alone = new Map<string, (code: number) => void>()
+const ends = new Map<string, (code: number) => void>()
 /** Runs a program with no session of its own, which may ask Still for a connector as a session does. Its exit code: 124 if it
- *  took too long. */
-export async function runAlone(argv: string[], cwd: string, extra: Record<string, string>, limit: number, begun: (id: string) => void): Promise<number> {
-  const id = uid()
-  begun(id)
+ *  took too long. `wanted` says whether it still is, once it has started. */
+export async function runAlone(id: string, argv: string[], cwd: string, extra: Record<string, string>, limit: number, wanted: () => boolean): Promise<number> {
+  alone.add(id)
   try {
-    const over = new Promise<number>(done => alone.set(id, done))
+    const over = new Promise<number>(done => ends.set(id, done))
     await rpc('run.spawn', { id, cwd, argv, cols: 100, rows: 30, env: 'full', extra, asks: true })
     if (!await rpc<boolean>('run.attach', { id })) void native.closed(id)
+    if (!wanted()) void rpc('run.signal', { id, sig: 9 }).catch(() => {})
     let late = 0
     const code = await Promise.race([over, new Promise<number>(done => { late = window.setTimeout(() => done(124), limit) })])
     clearTimeout(late)
@@ -2328,6 +2333,7 @@ export async function runAlone(argv: string[], cwd: string, extra: Record<string
     return code
   } finally {
     alone.delete(id)
+    ends.delete(id)
     void rpc('run.delete', { ids: [id] }).catch(() => {})
   }
 }
@@ -2350,7 +2356,7 @@ native.replay = (id, data, cut, since) => { const sid = runToSid.get(id); if (si
 native.d = (id, data) => { const sid = runToSid.get(id); if (sid) terms.get(sid)?.data(b64(data)) }
 native.ev = (id, json) => {
   const sid = runToSid.get(id)
-  if (!sid && !alone.has(id)) return
+  if (!sid && !ends.has(id)) return
   let ev: any
   try { ev = JSON.parse(json) } catch { return }
   if (!sid) { if (ev?.event === 'Ask') asked?.('', id, ev); return }
@@ -2359,12 +2365,12 @@ native.ev = (id, json) => {
 }
 native.exit = (id, s) => {
   const sid = runToSid.get(id)
-  if (!sid) { const [code, sig] = s.split(' ').map(Number); alone.get(id)?.(sig ? 128 + sig : code); return }
+  if (!sid) { const [code, sig] = s.split(' ').map(Number); ends.get(id)?.(sig ? 128 + sig : code); return }
   const [code, sig] = s.split(' ').map(Number)
   finishRun(sid, id, { code, sig, ended: Date.now() })
 }
 native.closed = async (id, why) => {
-  if (alone.has(id)) { const st = (await rpc<any>('run.status', { ids: [id] }).catch(() => null))?.[id]; alone.get(id)?.(st?.s === 'exited' ? (st.sig ? 128 + st.sig : st.code) : 1); return }
+  if (ends.has(id)) { const st = (await rpc<any>('run.status', { ids: [id] }).catch(() => null))?.[id]; ends.get(id)?.(st?.s === 'exited' ? (st.sig ? 128 + st.sig : st.code) : 1); return }
   const sid = runToSid.get(id)
   const s = sid && sess(sid)
   const rec = s && s.runs.find(r => r.id === id)
@@ -2424,7 +2430,7 @@ export async function reconcile(): Promise<void> {
   const local = all.filter(s => !s.host)
   // Closing Still ends what runs on this computer, without the page hearing of it: a run that isn't marked ended
   // was on then, or when the computer went down.
-  const on = local.filter(s => { const rec = lastRun(s); return !!rec && !rec.ended && !rec.userStop })
+  const on = local.filter(s => { const rec = lastRun(s); return !!rec && !rec.ended && !rec.userStop && (!s.run || goesOn(s)) })
   await settle(local)
   prune(local) // what sessions that are never started again have gathered
   for (const s of on) {

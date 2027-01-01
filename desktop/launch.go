@@ -393,6 +393,9 @@ func (h *host) launchOf(ws, s map[string]any, mode, say string) launching {
 			settings = []string{"--settings", string(raw)}
 		}
 		args := splitArgs(text(set["claudeArgs"]))
+		if usesConnectors(ws, s) { // it keeps to its limits, whatever Extra arguments say
+			args = nil
+		}
 		extra := slices.Concat(launchArgs(set, s, args), args)
 		name := []string{"--name", text(s["name"])}
 		if argNamed(extra, `^(-n|--name(=.*)?)$`) {

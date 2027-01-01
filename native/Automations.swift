@@ -41,11 +41,11 @@ enum Automations {
   }
 
   /// A fingerprint of all that decides what a run does: its files, but what runs write themselves, and the connectors
-  /// it uses.
-  static func print(_ id: String, use: [String]) throws -> String {
+  /// it uses. `rest` leaves out the two texts that its page writes.
+  static func print(_ id: String, use: [String], rest: Bool = false) throws -> String {
     var sum = SHA256()
     let mine = try folder(id)
-    try add(&sum, mine, "auto", leaving: ["state", "state.before", "out", "runs", "SETUP.md"])
+    try add(&sum, mine, "auto", leaving: texts.filter { _ in rest }.union(["state", "state.before", "out", "runs", "SETUP.md"]))
     for c in Set(use).sorted() {
       guard Connectors.plain(c) else { throw Fail("Bad request") }
       try add(&sum, top.appendingPathComponent("connectors").appendingPathComponent(c), "connector " + c, leaving: Connectors.own.union(Connectors.told))
@@ -84,19 +84,29 @@ enum Automations {
     return true
   }
 
-  /// Sets aside what it remembers, before a check, or puts that back where the run came to nothing.
-  static func state(_ id: String, back: Bool) throws -> Bool {
-    let fm = FileManager.default, dir = try folder(id), now = dir.appendingPathComponent("state"), was = dir.appendingPathComponent("state.before")
+  /// Sets aside what it remembers as a run begins, or puts that back where the run came to nothing. It is kept under the
+  /// run's name, which it has only once it is whole, so a run never puts back what another one set aside.
+  static func state(_ id: String, run: String, back: Bool) throws -> Bool {
+    guard Connectors.plain(run) else { throw Fail("Bad request") }
+    let fm = FileManager.default, dir = try folder(id), now = dir.appendingPathComponent("state"), all = dir.appendingPathComponent("state.before")
+    let was = all.appendingPathComponent(run), part = all.appendingPathComponent(".part")
     if back {
       guard fm.fileExists(atPath: was.path) else { return false }
       if fm.fileExists(atPath: now.path) { try fm.removeItem(at: now) }
       try fm.moveItem(at: was, to: now)
     } else {
-      if fm.fileExists(atPath: was.path) { try fm.removeItem(at: was) }
+      if fm.fileExists(atPath: all.path) { try fm.removeItem(at: all) }
       try made(now)
-      try fm.copyItem(at: now, to: was)
+      try made(all)
+      try fm.copyItem(at: now, to: part)
+      try fm.moveItem(at: part, to: was)
     }
     return true
+  }
+
+  /// Where folders really are, past every link, `..` and another spelling. Nothing for one that isn't there.
+  static func real(_ paths: [String]) -> [Any] {
+    paths.map { p in var dir: ObjCBool = false; return FileManager.default.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue ? FS.real(p) : NSNull() }
   }
 
   /// Deletes the folders of runs that are no longer kept.

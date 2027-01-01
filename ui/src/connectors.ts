@@ -3,7 +3,7 @@
 // desktop/connectors.go), so the agent that asks for either never has the secret. Each connector is a project that the
 // lists of workspaces leave out (`Project.connector`), and its conversation is a session as any other.
 
-import { agentName, basename, invalidate, isAgent, isLive, cv, lastRun, proj, rt, runningTasks, save, sess, uid, ws, type Agent, type Project, type Session } from './store'
+import { agentName, basename, invalidate, isAgent, isLive, cv, kept, lastRun, proj, rt, runningTasks, save, sess, uid, ws, type Agent, type Project, type Session } from './store'
 import { activate, cutsOff, dropProject, envInfo, lacking, newSession, onAsked, openView, raise, resume, setConnectorRules, setWithConnectors, start, stop, wake } from './actions'
 import { boot, mobile, pc, rpc, send, windows } from './bridge'
 import { type About, FOLLOW, USING, caller, sessionNote, fits, folderFor, free, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
@@ -38,8 +38,9 @@ export async function readConnectors(): Promise<void> {
   if (boot.web || !projects().length && !chats()) return
   asked = Date.now()
   if (moving) return
-  const turn = wrote, now = await rpc<There[]>('connector.list').catch(() => null)
+  let turn = wrote, now = await rpc<There[]>('connector.list').catch(() => null)
   if (moving) return
+  if (now && await goOnMoving(now)) { turn = wrote; now = await rpc<There[]>('connector.list').catch(() => null) }
   if (now && turn === wrote) heed(now)
   if (now) void follow()
   if (!now || JSON.stringify(now) === JSON.stringify(there)) { if (now) void keepNote(); return }
@@ -86,9 +87,13 @@ export function callConnector(c: Connector, name: string): void {
 // Its folder goes by the name its person gives it, and so does its program, once nothing is cut off by that.
 const running = new Map<string, number>(), stuck = new Set<string>()
 let moving: Promise<void> | undefined
-/** Set by autos.ts: moves a connector, and keeps the yes of the automations that use it. */
+/** Set by autos.ts: whether an automation is at work with a connector, or being changed, so that it has to stay as it is for
+ *  now, and what moves one and keeps the yes of the automations that use it. */
+let held: (id: string) => boolean = () => false
 let around: (id: string, move: () => Promise<void>) => Promise<void> = (_, move) => move()
-export const setAround = (f: typeof around): void => { around = f }
+export const setAround = (h: typeof held, f: typeof around): void => { held = h; around = f }
+/** Until none is being moved. */
+export async function unmoved(): Promise<void> { while (moving) await moving }
 const taken = (): string[] => [...there.map(x => x.id), ...projects().flatMap(p => [p.connector!.id, ...p.connector!.was ?? []]), STILL, 'auth', 'accounts']
 
 async function follow(): Promise<void> {
@@ -102,7 +107,7 @@ async function follow(): Promise<void> {
 }
 async function move(c: Connector, word: string): Promise<void> {
   const own = c.project.connector!, all = c.project.sessions.map(sess).filter((s): s is Session => !!s), live = all.filter(s => isLive(s.id))
-  const busy = () => !!running.get(c.id) || [...wanted.values()].some(w => w.connector === c.id)
+  const busy = () => held(c.id) || !!running.get(c.id) || [...wanted.values()].some(w => w.connector === c.id)
   if (busy()) return
   for (const s of live) if (runningTasks(s).length || (rt(s.id).attn && !rt(s.id).attn!.acked) || await cutsOff(s)) return
   const to = own.was?.includes(word) ? word : free(word, taken()) // one it had before is its own
@@ -110,20 +115,42 @@ async function move(c: Connector, word: string): Promise<void> {
   await gone(live.map(s => s.id))
   try {
     if (!busy()) await around(c.id, async () => {
-      const r = c.project.roots[0], old = r.path, { path } = await rpc<{ path: string }>('connector.rename', { id: c.id, to })
-      const x = there.find(x => x.id === c.id)
-      if (x) Object.assign(x, { id: to, path })
-      own.was = [...new Set([...own.was ?? [], c.id])]
-      own.id = to
-      Object.assign(r, { path, name: basename(path) })
-      for (const s of all) if (s.cwd === old || s.cwd.startsWith(old + '/')) s.cwd = path + s.cwd.slice(old.length)
-      save(true)
-      await renote({ ...c, id: to })
+      own.to = to // on the disk first: should Still end in the middle, it goes on with it
+      if (!await kept()) { own.to = undefined; throw new Error('Still couldn’t save that the folder gets another name, so it stays.') }
+      try { await carryOver(c.project) } catch (e) { own.to = undefined; save(); throw e }
     })
   } finally {
     for (const s of live) if (sess(s.id)) void (s.kind === 'shell' ? start(s.id) : resume(s.id, true))
     changed()
   }
+}
+/** Gives a connector's folder the name it is to have, and everything here that says the old one. */
+async function carryOver(p: Project): Promise<void> {
+  const own = p.connector!, id = own.id, to = own.to!, r = p.roots[0], old = r.path, { path } = await rpc<{ path: string }>('connector.rename', { id, to })
+  const x = there.find(x => x.id === id)
+  if (x) Object.assign(x, { id: to, path })
+  own.was = [...new Set([...own.was ?? [], id])]
+  own.id = to
+  own.to = undefined
+  Object.assign(r, { path, name: basename(path) })
+  for (const sid of p.sessions) { const s = sess(sid); if (s && (s.cwd === old || s.cwd.startsWith(old + '/'))) s.cwd = path + s.cwd.slice(old.length) }
+  await save(true)
+  await writeNote(to, own.name ?? '')
+}
+/** Goes on with what was cut off when Still ended while a folder got its new name. */
+async function goOnMoving(now: There[]): Promise<boolean> {
+  let any = false
+  for (const p of projects()) {
+    const own = p.connector!
+    if (!own.to) continue
+    if (now.some(x => x.id === own.id)) { own.to = undefined; save(); continue } // it hadn't begun
+    if (!now.some(x => x.id === own.to) || stuck.has(own.id + ' ' + own.to)) continue
+    any = true
+    moving = carryOver(p).catch(e => { stuck.add(own.id + ' ' + own.to); toast(String((e as Error)?.message ?? e), true) })
+    await moving
+    moving = undefined
+  }
+  return any
 }
 export function giveIcon(c: Connector, icon: string): void { c.project.connector!.icon = icon || undefined; changed() }
 const changed = (): void => { save(); invalidate('sidebar', 'toolbar', 'headers') }
@@ -345,10 +372,16 @@ document.addEventListener('keydown', () => { lastKey = Date.now() }, true)
 
 function answer(run: string, ask: string, code: number, out = '', err = ''): void { send('answer', { id: run, ask, code, out, err }) }
 
-/** Set by autos.ts: what the automation that a run belongs to may use of the connectors, if it is one's. */
-let usesOf: (sid: string, run: string) => May | undefined = () => undefined
-/** Whether it may, or `test` and `check` for a test's agent and its check, which may only read. */
-type May = (id: string, account: string, word: string) => boolean | 'test' | 'check'
+/** What the automation that a run belongs to may use of the connectors, if it is one's (autos.ts). */
+interface Uses {
+  /** Whether it may, or `test` and `check` for a test's agent and its check, which may only read. */
+  may: (id: string, account: string, word: string) => boolean | 'test' | 'check'
+  /** Asked before anything is done, with whether that may change something: why it isn't to be done after all. */
+  before: (changes: boolean) => Promise<string | undefined>
+  /** The run, by which what is being done for it can be ended. */
+  key: string
+}
+let usesOf: (sid: string, run: string) => Uses | undefined = () => undefined
 export const setUses = (f: typeof usesOf): void => { usesOf = f }
 
 onAsked((sid, run, ev) => {
@@ -365,9 +398,9 @@ onAsked((sid, run, ev) => {
   handled.add(ask)
   const c = connectors().find(x => x.project.id === sess(sid)?.project), a = readAsked(ev.words)
   if (a.what === 'nothing') return answer(run, ask, 2, '', a.why + '\n')
-  const may = c ? undefined : usesOf(sid, run)
-  if (may && a.what === 'use') { void useIn(may, run, ask, a.id, a.args); return }
-  if (may) return answer(run, ask, 1, '', 'Passwords belong to connectors. Name what you need under may.use in automation.json: Still offers the person to connect it.\n')
+  const uses = c ? undefined : usesOf(sid, run)
+  if (uses && a.what === 'use') { void useIn(uses, run, ask, a.id, a.args); return }
+  if (uses) return answer(run, ask, 1, '', 'Passwords belong to connectors. Name what you need under may.use in automation.json: Still offers the person to connect it.\n')
   if (!c && chats()?.id === sess(sid)?.project) {
     if (a.what === 'use') void useAny(sid, run, ask, a.id, a.args)
     else answer(run, ask, 1, '', 'Passwords are typed in on a connector’s page in Still. Tell the person which one lacks what.\n')
@@ -388,17 +421,18 @@ const notAgreed = (what: string): string => `Not agreed to for this automation: 
 const onlyTest = (id: string, word: string): string => `This is a test, so Still did not do it: ${id} ${word}. Go on as if it had worked, and don’t try another way. Say in your summary that it was a test and what this would have done.\n`
 const onlyReads = (id: string, word: string): string => `A test does only what a connector marks as reading, and ${id} doesn’t mark ${word}.\n`
 /** A connector that an automation uses: only the abilities and the accounts that were agreed to for it. */
-async function useIn(may: May, run: string, ask: string, id: string, args: string[]): Promise<void> {
+async function useIn({ may, before, key }: Uses, run: string, ask: string, id: string, args: string[]): Promise<void> {
   if (id === STILL) {
     const word = args[0] ?? '', ok = may(id, ME, word)
     if (!Object.hasOwn(CAN, word)) return answer(run, ask, 1, '', `Still can’t do ${word || 'nothing'}. It can: ${Object.keys(CAN).join(', ')}\n`)
     if (!ok) return answer(run, ask, 1, '', notAgreed(`${id} ${word}`))
     if (ok !== true && !READS.includes(word)) return ok === 'test' ? answer(run, ask, 0, onlyTest(id, word)) : answer(run, ask, 1, '', onlyReads(id, word))
+    const no = await before(!READS.includes(word))
+    if (no) return answer(run, ask, 1, '', no + '\n')
     try { answer(run, ask, 0, await asItself(word, args.slice(1)) + '\n') } catch (e) { answer(run, ask, 1, '', String((e as { said?: string }).said ?? (e as Error)?.message ?? e) + '\n') }
     return
   }
-  await moving
-  await readConnectors()
+  await settled()
   const c = connectorBy(id)
   if (!c) return answer(run, ask, 1, '', `There is no connector ${id} yet.\n`)
   id = c.id
@@ -408,20 +442,29 @@ async function useIn(may: May, run: string, ask: string, id: string, args: strin
   if (!c.about || !(word in c.about.can)) return answer(run, ask, 1, '', `${id} can’t do ${word}. It can: ${Object.entries(c.about?.can ?? {}).map(([k, v]) => `${k} (${v})`).join(', ') || 'nothing yet'}\n`)
   // Not left to the agent: told not to send in a test, one sent all the same.
   if (ok !== true && !c.about.reads.includes(word)) return ok === 'test' ? answer(run, ask, 0, onlyTest(id, word)) : answer(run, ask, 1, '', onlyReads(id, word))
+  const no = await before(!c.about.reads.includes(word))
+  if (no) return answer(run, ask, 1, '', no + '\n')
   try {
-    const r = await call(id, account, args)
+    const r = await call(id, account, args, key)
     answer(run, ask, r.code, r.out, r.err)
   } catch (e) { answer(run, ask, 126, '', String((e as { said?: string }).said ?? e) + '\n') }
 }
 
+/** Reads what there is, and waits until none is being moved: that may begin with the reading. */
+async function settled(): Promise<void> {
+  await unmoved()
+  await readConnectors()
+  await unmoved()
+}
+
 type Said = { code: number; out: string; err: string }
 /** Runs its program. Its folder stays where it is meanwhile. */
-async function call(id: string, account: string, args: string[]): Promise<Said> {
+async function call(id: string, account: string, args: string[], key?: string): Promise<Said> {
   running.set(id, (running.get(id) ?? 0) + 1)
-  try { return await rpc<Said>('connector.use', { id, account, args }) } finally { running.set(id, running.get(id)! - 1) }
+  try { return await rpc<Said>('connector.use', { id, account, args, key }) } finally { running.set(id, running.get(id)! - 1) }
 }
 async function use(c: Connector, run: string, ask: string, id: string, args: string[]): Promise<void> {
-  await moving
+  await unmoved()
   if (connectorBy(id)?.project !== c.project) return answer(run, ask, 1, '', `This conversation is for the connector ${c.id} alone.\n`)
   id = c.project.connector!.id
   const account = args.length > 1 && args[0] !== ME && args[0] in c.has ? args.shift()! : ME
@@ -435,17 +478,17 @@ async function use(c: Connector, run: string, ask: string, id: string, args: str
 }
 
 /** Something a session wants done by a connector that doesn't only look: Still shows what it is and waits for a yes. */
-interface Wish { sid: string; run: string; ask: string; key: string; account: string; args: string[]; late?: boolean; el?: HTMLElement }
+interface Wish { sid: string; run: string; ask: string; key: string; account: string; args: string[]; late?: boolean; el?: HTMLElement; /** The others it names, as they were when it was drawn. */ shown?: string }
 let wishes: Wish[] = []
 const granted = new Set<string>() // for as long as Still is open
 /** The other connectors that this session has used: what it saw there may go out by this one. */
 const carries = (y: Wish): Connector[] => connectors().filter(c => keyOf(c) !== y.key && sess(y.sid)?.read?.includes(keyOf(c)))
+const others = (y: Wish): string => carries(y).map(keyOf).join(' ')
 const grant = (y: Wish): string => [y.sid, y.key, y.account, y.args[0]].join(' ')
 
 /** A session that uses connectors: any of them, for whatever it can do. What only looks is done at once. */
 async function useAny(sid: string, run: string, ask: string, id: string, args: string[]): Promise<void> {
-  await moving
-  await readConnectors()
+  await settled()
   const c = connectorBy(id), no = (why: string) => answer(run, ask, 1, '', why + '\n')
   if (!c) return no(`There is no connector ${id}. There ${connectors().length ? 'are: ' + connectors().map(c => c.id).join(', ') : 'are none'}. CLAUDE.md and AGENTS.md in your folder say what each can do.`)
   if (standsAs(c) !== 'ready') return no(`${c.id} isn’t ready: it isn’t finished, or lacks a password. The person goes on with it on its page in Still.`)
@@ -464,7 +507,7 @@ async function fulfil(y: Wish): Promise<void> {
     const text = (out + err).trim().slice(0, 2000)
     void tell(y.sid, `I allowed it, and Still ${code ? 'tried it, but it failed' : 'has done it'}: ${y.args[0]}.${text ? ` It said: ${text}` : ''}`, () => !isLive(y.sid)).catch(e => toast(String((e as Error)?.message ?? e), true))
   }
-  await moving
+  await unmoved()
   const c = connectors().find(c => keyOf(c) === y.key)
   if (!c) return say(1, '', 'That connector is gone.\n')
   const s = sess(y.sid)
@@ -478,7 +521,9 @@ function wishWindow(y: Wish): HTMLElement {
   const c = connectors().find(c => keyOf(c) === y.key), name = c?.project.name ?? tr('Connector'), kind = sess(y.sid)!.kind, what = hear(c?.about?.can[y.args[0]] ?? y.args[0])
   const title = tr('Let {agent} use {name}?', { agent: isAgent(kind) ? agentName(kind) : tr('Session'), name })
   const from = carries(y)
+  y.shown = others(y)
   const end = (yes: boolean, always = false) => {
+    if (yes && others(y) !== y.shown) { look(); return } // it has used another one meanwhile: asked again, with its name
     drop(y)
     if (always) { granted.add(grant(y)); for (const x of wishes.filter(x => grant(x) === grant(y) && !carries(x).length)) { drop(x); void fulfil(x) } }
     if (yes) void fulfil(y)
@@ -528,6 +573,7 @@ function look(): void {
     const front = inFront(y.sid), next = !seen.has(y.sid) // one at a time
     seen.add(y.sid)
     if (next) calls(y.sid, front, tr('Wants to use {name}', { name: connectors().find(c => keyOf(c) === y.key)?.project.name ?? tr('Connector') }))
+    if (y.el && others(y) !== y.shown) { y.el.remove(); y.el = undefined }
     if (next && front && !y.el) document.getElementById('main')!.append(y.el = wishWindow(y))
     if (y.el) y.el.hidden = !front || !next
   }

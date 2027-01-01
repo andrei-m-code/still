@@ -3,6 +3,7 @@
 import { boot, mobile, native, rpc, send, pc } from './bridge'
 import { toast } from './ui'
 import { type Lang, speak } from './lang'
+import type { Auto, Dir } from './auto'
 import { tr } from './words'
 
 export type Agent = 'claude' | 'codex' | 'agy'
@@ -26,7 +27,7 @@ export interface Project {
   paused?: boolean
   /** No workspace but a connector (connectors.ts): the name of its folder, and when it last did what it is for. The
    *  lists of workspaces leave it out. */
-  connector?: { id: string; /** What its folder was called before, the first first. */ was?: string[]; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** Its instructions, as in its folder. */ instructions?: string }
+  connector?: { id: string; /** What its folder was called before, the first first. */ was?: string[]; /** What it is being renamed to just now. */ to?: string; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** Its instructions, as in its folder. */ instructions?: string }
   /** No workspace but an automation (autos.ts). */
   auto?: AutoState
   /** No workspace but where the sessions are that use connectors (connectors.ts), all in one folder. */
@@ -42,6 +43,15 @@ export interface AutoRun {
   stage: 'waiting' | 'check' | 'running' | 'over'
   began?: number; ended?: number; /** How long its agent worked, not counting what it waited for its person. */ spent?: number
   outcome?: 'done' | 'nothing' | 'failed' | 'stopped'; summary?: string; sid?: string
+  /** What it was started with, which holds for it whatever its files say later: what it may do, the folders it works with as
+   *  they really are, and the fingerprint of it all. Gone once it is over. */
+  as?: { about: Auto; dirs: Dir[]; print: string }
+  /** Its check, by its id at the worker. */
+  worker?: string
+  /** Since when it may have changed something somewhere: a connector was asked for more than to look. */
+  acted?: number
+  /** What the automation remembered before it is to be put back yet. */
+  undo?: boolean
 }
 /** What Still keeps of an automation, out of reach of the agents that work in its folder. */
 export interface AutoState {
@@ -349,6 +359,13 @@ function write(): Promise<unknown> {
     if (!saveTimer) saveTimer = window.setTimeout(write, 5000)
   })
 }
+/** Saves at once, and says whether it is on the disk now. */
+export async function kept(): Promise<boolean> {
+  for (const f of onSave) f()
+  if (untaken) return false
+  await write()
+  return !unsaved
+}
 export function save(now = false): Promise<unknown> | void {
   for (const f of onSave) f()
   if (untaken) return now ? Promise.resolve() : undefined
@@ -557,6 +574,9 @@ export function isIdle(sid: string): boolean {
   return r.agent !== 'unknown' && r.agent !== 'needs' && !isWorking(sid) && !(r.attn && !r.attn.acked) && !(s && runningTasks(s).length)
 }
 
+/** The programs that run with no session of their own, by their ids at the worker (`runAlone`). */
+export const alone = new Set<string>()
+
 /** The server this app runs beside itself, for whoever this computer is shared with (Link This Mac). What they
  *  started there runs on this computer, and ends with Still. */
 export const beside = { host: '' }
@@ -567,6 +587,7 @@ const elsewhere = (s: Session): boolean => !!s.host && s.host !== beside.host
  *  programs, which may be running something. With `anyway`, only what is typed and what is just starting count:
  *  the rest is cut off and brought back, as on any quit. */
 export function atRest(shells: Record<string, number>, anyway = false): boolean {
+  if (alone.size) return false // a script started over may do a thing twice
   for (const id in ws.sessions) {
     const s = ws.sessions[id], r = rt(id)
     if (elsewhere(s) || !isLive(id)) continue

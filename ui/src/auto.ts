@@ -94,6 +94,18 @@ export const mayUse = (use: string[], id: string, account: string, word: string)
   return p[0] === id && p.at(-1) === word && (p.length === 3 ? p[1] : 'me') === account
 })
 
+/** A path for comparing: one way to write it, past `..`, slashes and capitals. */
+const plainly = (path: string): string => {
+  const out: string[] = []
+  for (const p of path.replace(/\\/g, '/').toLowerCase().split('/')) if (p === '..') out.pop(); else if (p && p !== '.') out.push(p)
+  return out.join('/')
+}
+/** Folders that hold everything, or Still's own: none that an automation is given. */
+export function tooWide(path: string, home: string, own: string): boolean {
+  const p = plainly(path), h = plainly(home), o = plainly(own), holds = (a: string, b: string) => a === b || b.startsWith(a + '/')
+  return !p || /^[a-z]:$/.test(p) || holds(p, h) || holds(p, o) || holds(o, p)
+}
+
 /** A path as Claude's rules write one from the root of the disk. */
 export const rooted = (path: string): string => '//' + path.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase()).replace(/^\/+/, '').replace(/\/+$/, '')
 
@@ -250,7 +262,7 @@ ${windows ? '`check.ps1` is a PowerShell script' : '`check` is an executable scr
 
 With \`"agent": false\` (and \`"check": true\`, as the check is what runs) it is the whole automation: it does the work, and what it prints, one or two plain sentences, is what the person reads of that run in the history. Printing nothing still means that there was nothing to do. It has ten minutes then. What the person adds when they run it by hand is in \`STILL_WORDS\`, and they are asked for it only if \`words\` in automation.json says what for. In a test \`STILL_TEST\` is 1: then it sends, changes, moves and deletes nothing outside its own folder, and prints what it would have done. Have it fail with a clear last line on stderr rather than go on with half of what it needs.
 
- If the run after it fails, Still puts \`state/\` back, so the same is found again: make a second time harmless.
+ If the run after it fails, Still puts \`state/\` back, so the same is found again: make a second time harmless. It doesn't once a connector was asked for more than to look, since what was sent would be sent again. So after each thing that is done, before the next, write into \`state/\` that it is.
 
 ## Take care
 

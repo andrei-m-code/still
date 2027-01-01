@@ -33,6 +33,9 @@ var (
 	plainName      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	secretName     = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 	keepingSecrets sync.Mutex
+	// The programs at work for a run of an automation, by that run, and how each is ended.
+	connectorsOn   = map[string]map[*exec.Cmd]context.CancelFunc{}
+	connectorsOnMu sync.Mutex
 	errBad         = errors.New("Bad request")
 	// What in a connector's folder is its accounts': none of it says what the connector does.
 	connectorOwn = []string{"secrets.env", "secrets.new", "auth", "accounts"}
@@ -49,6 +52,7 @@ type connectorArgs struct {
 	Readmes      map[string]string `json:"readmes"`
 	Set          map[string]string `json:"set"`
 	Args         []string          `json:"args"`
+	Key          string            `json:"key"` // the run of an automation that it is for
 }
 
 type secret struct{ name, value string }
@@ -61,6 +65,14 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 	a.Account = cmp.Or(a.Account, "me")
 	if m == "connector.list" {
 		return h.connectors(), true, nil
+	}
+	if m == "connector.stop" {
+		connectorsOnMu.Lock()
+		defer connectorsOnMu.Unlock()
+		for _, end := range connectorsOn[a.Key] {
+			end()
+		}
+		return true, true, nil
 	}
 	if m == "connector.chats" {
 		v, err := h.connectorChats(a.Note, a.Readmes)
@@ -84,7 +96,7 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 	case "connector.keep":
 		err = h.keepSecrets(a.ID, a.Account, a.Set)
 	case "connector.use":
-		v, err = h.useConnector(a.ID, a.Account, a.Args)
+		v, err = h.useConnector(a.ID, a.Account, a.Args, a.Key)
 	case "connector.rename":
 		v, err = h.renameConnector(a.ID, a.To)
 	case "connector.remove":
@@ -135,6 +147,7 @@ func (h *host) connectorHome(id, account string) string {
 
 // renameConnector gives a connector's folder and its program another name. Where its own files and those of automations
 // say the old one to run it, or as a path, they say the new one. What else still says the old one, the page understands.
+// Asked again after it was cut off in the middle, it does the rest.
 func (h *host) renameConnector(id, to string) (any, error) {
 	if !plainName.MatchString(to) {
 		return nil, errBad
@@ -143,15 +156,18 @@ func (h *host) renameConnector(id, to string) (any, error) {
 	defer keepingSecrets.Unlock()
 	from, dir := h.connectorDir("connectors", id), h.connectorDir("connectors", to)
 	there := func(p string) bool { _, err := os.Lstat(p); return err == nil }
-	taken := id == to || slices.Contains(connectorOwn, to) || there(dir)
+	begun := !there(from) && there(dir)
+	taken := id == to || slices.Contains(connectorOwn, to) || !begun && there(dir)
 	for _, end := range []string{"", ".exe", ".cmd", ".bat"} {
 		taken = taken || there(filepath.Join(from, to+end))
 	}
 	if taken {
 		return nil, errors.New("There is something by that name already.")
 	}
-	if err := os.Rename(from, dir); err != nil {
-		return nil, err
+	if !begun {
+		if err := os.Rename(from, dir); err != nil {
+			return nil, err
+		}
 	}
 	for _, end := range []string{"", ".exe", ".cmd", ".bat"} {
 		was := filepath.Join(dir, id+end)
@@ -178,7 +194,8 @@ func (h *host) renameConnector(id, to string) (any, error) {
 // followName goes through texts alone, and writes each in place, so that a program can still be run.
 func followName(dir, id, to string, leaving ...string) {
 	calls := regexp.MustCompile(`(still-session(?:\.exe)?["']?\s+use\s+|connectors[/\\]+)` + id + `([^A-Za-z0-9-]|$)`)
-	uses := regexp.MustCompile(`(")` + id + `(\.[a-z0-9-])`)
+	uses := regexp.MustCompile(`(")` + id + `(\.[a-z0-9-])`) // in what an automation may use, and nowhere else there
+	list := regexp.MustCompile(`"use"\s*:\s*\[[^\]]*\]`)
 	told := regexp.MustCompile("(\\buse\\s+|`)" + id + `([^A-Za-z0-9-]|$)`) // how its README names it to agents
 	filepath.WalkDir(dir, func(p string, e os.DirEntry, err error) error {
 		if err != nil || p == dir {
@@ -203,7 +220,7 @@ func followName(dir, id, to string, leaving ...string) {
 			now = told.ReplaceAll(now, []byte("${1}"+to+"${2}"))
 		}
 		if e.Name() == "automation.json" {
-			now = uses.ReplaceAll(now, []byte("${1}"+to+"${2}"))
+			now = list.ReplaceAllFunc(now, func(l []byte) []byte { return uses.ReplaceAll(l, []byte("${1}"+to+"${2}")) })
 		}
 		if !bytes.Equal(now, was) {
 			os.WriteFile(p, now, st.Mode().Perm())
@@ -314,7 +331,7 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (h *host) useConnector(id, account string, args []string) (any, error) {
+func (h *host) useConnector(id, account string, args []string, key string) (any, error) {
 	exe, auth := h.connectorProgram(id), filepath.Join(h.connectorHome(id, account), "auth")
 	if exe == "" {
 		return nil, fmt.Errorf("There is no program %s to run in the connector’s folder.", id)
@@ -331,7 +348,22 @@ func (h *host) useConnector(id, account string, args []string) (any, error) {
 	defer done()
 	c := exec.CommandContext(ctx, exe, args...)
 	c.Dir, c.Env, c.WaitDelay = filepath.Dir(exe), h.env.For(false, extra), 2*time.Second
-	proc.NoWindow(c)
+	proc.Whole(c)
+	if key != "" {
+		connectorsOnMu.Lock()
+		if connectorsOn[key] == nil {
+			connectorsOn[key] = map[*exec.Cmd]context.CancelFunc{}
+		}
+		connectorsOn[key][c] = done
+		connectorsOnMu.Unlock()
+		defer func() {
+			connectorsOnMu.Lock()
+			defer connectorsOnMu.Unlock()
+			if delete(connectorsOn[key], c); len(connectorsOn[key]) == 0 {
+				delete(connectorsOn, key)
+			}
+		}()
+	}
 	out, errs := &capped{most: connectorMost}, &capped{most: 64 << 10}
 	c.Stdout, c.Stderr = out, errs
 	err, code := c.Run(), 0
@@ -353,7 +385,7 @@ func (h *host) useConnector(id, account string, args []string) (any, error) {
 		return strings.ToValidUTF8(s, "\uFFFD")
 	}
 	said := clean(errs.String())
-	if ctx.Err() != nil {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		code = 124
 		said += fmt.Sprintf("\nStopped after %d seconds.\n", int(connectorLimit.Seconds()))
 	}

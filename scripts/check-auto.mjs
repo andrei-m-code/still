@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 
 const { outputFiles: [out] } = await build({ entryPoints: [join(import.meta.dirname, '../ui/src/auto.ts')], bundle: true, write: false, format: 'esm', logLevel: 'error' })
-const { readAuto, readWhen, writeAuto, nextAt, isDue, mayUse, claudeRules, codexProfile, runPrompt, readResult } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
+const { readAuto, readWhen, writeAuto, nextAt, isDue, mayUse, claudeRules, codexProfile, runPrompt, readResult, tooWide } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
 
 const t = s => new Date(s).getTime(), local = ms => new Date(ms).toLocaleString('sv', { timeZone: 'Europe/Berlin' }).slice(0, 16)
 for (const [when, after, want] of [
@@ -54,6 +54,12 @@ assert.deepEqual(readAuto('{"name":"x","may":7,"workspaces":{}}').may, { run: []
 
 for (const [id, account, word, want] of [['telegram', 'me', 'send', true], ['telegram', 'me', 'read', false], ['telegram', 'work', 'send', false], ['gmail', 'private', 'read', true], ['gmail', 'me', 'read', false], ['gmail', 'private', 'send', false]])
   assert.equal(mayUse(a.may.use, id, account, word), want, `${id} ${account} ${word}`)
+
+// A folder that holds everything is one however it is written.
+const home = '/Users/me', own = '/Users/me/Library/Application Support/Still'
+for (const [path, want] of [[home, true], [home + '/', true], ['/users/ME', true], [home + '/Documents/..', true], [home + '/./', true], ['/', true], ['/Users', true], ['', true], [own, true], [own.toUpperCase() + '/automations/connectors', true],
+  [home + '/Documents/../Library/Application Support/Still/automations', true], [home + '/Library', true], [home + '/Documents', false], [home + '/Library/Mobile Documents/x', false], ['/Volumes/Work', false], ['/Users/me2', false]]) assert.equal(tooWide(path, home, own), want, path)
+for (const [path, want] of [['C:\\', true], ['c:/', true], ['C:\\Users\\Me', true], ['C:\\Users\\Me\\AppData\\Roaming\\Still\\runs', true], ['C:\\Users\\Me\\Invoices', false], ['D:\\Work', false]]) assert.equal(tooWide(path, 'C:/Users/me', 'C:/Users/me/AppData/Roaming/Still'), want, path)
 
 const dirs = [{ path: '/Users/a b/still', change: false, name: 'still' }, { path: 'C:\\Users\\a\\Invoices\\', change: true, name: 'Invoices' }]
 const rules = claudeRules(a, dirs, '/S/still-session')

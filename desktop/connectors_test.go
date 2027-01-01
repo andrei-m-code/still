@@ -103,6 +103,29 @@ func TestConnector(t *testing.T) {
 		t.Errorf("one that hangs: %v after %v", r, time.Since(at))
 	}
 
+	// What it started ends with it, also when its run is stopped: a message sent later would be sent all the same.
+	if runtime.GOOS != "windows" {
+		sent := filepath.Join(h.data, "sent")
+		program(t, h, "mail", "(sleep 2; echo late >> "+sent+") & wait", "")
+		use()
+		ended := make(chan any, 1)
+		go func() {
+			v, _ := said(t, h, "connector.use", map[string]any{"id": "mail", "key": "run1"})
+			ended <- v
+		}()
+		time.Sleep(300 * time.Millisecond)
+		at := time.Now()
+		said(t, h, "connector.stop", map[string]any{"key": "another"})
+		said(t, h, "connector.stop", map[string]any{"key": "run1"})
+		if v := (<-ended).(map[string]any); time.Since(at) > 600*time.Millisecond || v["code"] == 0 {
+			t.Error("it wasn’t stopped:", v, time.Since(at))
+		}
+		time.Sleep(2200 * time.Millisecond)
+		if _, err := os.Stat(sent); err == nil {
+			t.Error("what it had started went on")
+		}
+	}
+
 	list, _ := said(t, h, "connector.list", nil)
 	if l := list.([]map[string]any); len(l) != 1 || l[0]["runs"] != true || strings.Join(l[0]["has"].(map[string][]string)["me"], " ") != "KEY TOKEN" {
 		t.Errorf("the list is %v", l)
@@ -201,7 +224,7 @@ func TestSecretsAndInstructions(t *testing.T) {
 		}
 	}
 	print := func() string {
-		s, err := h.autoPrint("x", []string{"mail", "chat"})
+		s, err := h.autoPrint("x", []string{"mail", "chat"}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -267,7 +290,7 @@ func TestRenameConnector(t *testing.T) {
 	put("Run `still-session use i-got-mail new`, `i-got-mail` or `… use i-got-mail send`. I got mail; i-got-mail is what it was.", "connectors", "i-got-mail", "README.md")
 	put("#!"+at("connectors", "i-got-mail", "env", "bin", "python")+"\n", "connectors", "i-got-mail", "env", "bin", "tool")
 	put("\x00connectors/i-got-mail", "connectors", "i-got-mail", "blob")
-	put(`{"name":"i-got-mail","may":{"use":["i-got-mail.new","i-got-mail-2.new"]}}`, "brief", "automation.json")
+	put(`{"name":"i-got-mail","may":{"web":["i-got-mail.example.com"],"use":["i-got-mail.new","i-got-mail-2.new"],"run":["i-got-mail.sh"]}}`, "brief", "automation.json")
 	put("\"/A b/still-session\" use i-got-mail new\nstill-session use i-got-mail-2 new\n", "brief", "check")
 	put("still-session use i-got-mail new", "brief", "state", "seen")
 
@@ -281,10 +304,10 @@ func TestRenameConnector(t *testing.T) {
 		"Run `still-session use mailbox new`, `mailbox` or `… use mailbox send`. I got mail; i-got-mail is what it was.": {"connectors", "mailbox", "README.md"},
 		"#!" + at("connectors", "mailbox", "env", "bin", "python") + "\n":                                                {"connectors", "mailbox", "env", "bin", "tool"},
 		"\x00connectors/i-got-mail": {"connectors", "mailbox", "blob"},
-		`{"name":"i-got-mail","may":{"use":["mailbox.new","i-got-mail-2.new"]}}`:       {"brief", "automation.json"},
-		"\"/A b/still-session\" use mailbox new\nstill-session use i-got-mail-2 new\n": {"brief", "check"},
-		"still-session use i-got-mail new":                                             {"brief", "state", "seen"},
-		"KEY=connectors/i-got-mail\n":                                                  {"connectors", "mailbox", "secrets.env"},
+		`{"name":"i-got-mail","may":{"web":["i-got-mail.example.com"],"use":["mailbox.new","i-got-mail-2.new"],"run":["i-got-mail.sh"]}}`: {"brief", "automation.json"},
+		"\"/A b/still-session\" use mailbox new\nstill-session use i-got-mail-2 new\n":                                                    {"brief", "check"},
+		"still-session use i-got-mail new": {"brief", "state", "seen"},
+		"KEY=connectors/i-got-mail\n":      {"connectors", "mailbox", "secrets.env"},
 	} {
 		if raw, _ := os.ReadFile(at(parts...)); string(raw) != want {
 			t.Errorf("%v says %q", parts, raw)
@@ -298,6 +321,21 @@ func TestRenameConnector(t *testing.T) {
 	}
 	if r := call("connector.use", map[string]any{"id": "mailbox", "args": []string{"new"}}).(map[string]any); r["code"] != 0 || strings.TrimSpace(r["out"].(string)) != "•••" {
 		t.Errorf("it doesn’t run any more: %v", r)
+	}
+
+	// Cut off after the folder had its new name, the rest is done when it is asked again.
+	if err := os.Rename(at("connectors", "mailbox"), at("connectors", "post")); err != nil {
+		t.Fatal(err)
+	}
+	call("connector.rename", map[string]any{"id": "mailbox", "to": "post"})
+	if r := call("connector.use", map[string]any{"id": "post", "args": []string{"new"}}).(map[string]any); r["code"] != 0 {
+		t.Errorf("half renamed: %v", r)
+	}
+	if raw, _ := os.ReadFile(at("brief", "check")); !strings.Contains(string(raw), "use post new") {
+		t.Errorf("the check says %q", raw)
+	}
+	if _, err := said(t, h, "connector.rename", map[string]any{"id": "nobody", "to": "nothing"}); err == nil {
+		t.Error("one that isn’t there got a name")
 	}
 }
 

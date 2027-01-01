@@ -286,8 +286,7 @@ function boot(): void {
   if (store.unreadable()) void askStartOver()
   // Servers are asked for at once: what ran on this computer is brought back one session after another, and a
   // team's sessions don't wait for that.
-  void reconcile().finally(() => autos.startAutos())
-  void connectors.readConnectors()
+  void autos.beforeBack().then(reconcile).finally(() => autos.startAutos())
   connect.startConnect()
   startUpdates()
   for (const t of ['canvas', 'headers', 'toolbar'] as const) on(t, connect.tell)

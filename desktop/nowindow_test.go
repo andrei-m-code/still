@@ -136,7 +136,8 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 		"elsewhere001":{"kind":"shell","name":"theirs","cwd":"WORK","host":"h1","runs":[{"id":"oldrun000006","started":1}]},
 		"nofolder0001":{"kind":"shell","name":"lost","cwd":"WORK/gone","runs":[{"id":"oldrun000007","started":1}]},
 		"nofolder0002":{"kind":"claude","name":"lost too","cwd":"WORK/gone","claudeId":"c-gone","runs":[{"id":"oldrun000009","started":1}]},
-		"claudework01":{"kind":"claude","name":"Fix","cwd":"WORK","claudeId":"c-kept","runs":[{"id":"oldrun000008","started":1,"busy":"working","titled":true}]}
+		"claudework01":{"kind":"claude","name":"Fix","cwd":"WORK","claudeId":"c-kept","runs":[{"id":"oldrun000008","started":1,"busy":"working","titled":true}]},
+		"autorun00001":{"kind":"claude","name":"News","cwd":"WORK","claudeId":"c-kept","run":"r1","runs":[{"id":"oldrun000010","started":1,"busy":"working"}]}
 	}}`)
 	// Looking after the sessions marks nothing over that was cut off: the computer may be going down, and it is to
 	// come back after.
@@ -148,6 +149,14 @@ func TestSessionsComeBackWithNoWindow(t *testing.T) {
 	os.WriteFile(filepath.Join(n.data, "runs", "oldrun000003.exit"), []byte("0 0 5\n"), 0o600)
 	if err := n.inWorkspace((*absent).bringBack); err != nil {
 		t.Fatal(err)
+	}
+	// A run of an automation waits for the page, which knows what it may do. Without its limits it isn't started, here or by
+	// another device.
+	if s := n.session("autorun00001"); len(objects(s["runs"])) != 1 || lastRun(s)["ended"] != nil {
+		t.Errorf("an automation's run was touched: %v", s)
+	}
+	if err := n.inWorkspace(func(k *absent) error { return k.start("autorun00001", "resume", "") }); err != errNoWindow {
+		t.Errorf("an automation's run was started: %v", err)
 	}
 	for id, want := range map[string]string{"shellcutoff1": "live", "proccutoff01": "live", "claudework01": "live",
 		"procdone0001": "exited", "stopped00001": "none", "archived0001": "none", "elsewhere001": "none", "nofolder0001": "none", "nofolder0002": "none"} {
