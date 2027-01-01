@@ -2,11 +2,11 @@
 
 import { goBack, focusActive } from './actions'
 import { boot, mobile, mod, rpc, pc } from './bridge'
-import { doing } from './chat'
+import { doing, follow } from './chat'
 import { esc, highlight } from './highlight'
 import { groups, vkey } from './layout'
 import { isOnline } from './connect'
-import { type Agent, type Canvas, type View, basename, hostOf, rootById, sess, ws } from './store'
+import { type Agent, type Canvas, type View, afterRender, basename, hostOf, rootById, sess, ws } from './store'
 import { alert, h, icon, toast } from './ui'
 import { tr } from './words'
 
@@ -99,6 +99,15 @@ function redact(path: string, text: string): string | null {
   } catch { return null }
 }
 
+/** Taken out of the page and put in again, as a redraw of the tiles does, whatever scrolls starts at its top. This one
+ *  goes back to where it was; asked for as it is put in, before it shows. */
+export function keepPlace(el: HTMLElement): () => void {
+  let left = 0, top = 0
+  el.addEventListener('scroll', () => { if (el.clientHeight) { left = el.scrollLeft; top = el.scrollTop } }, { passive: true })
+  const back = () => { el.scrollLeft = left; el.scrollTop = top }
+  return () => afterRender(back)
+}
+
 abstract class Base implements DocView {
   el: HTMLElement
   protected body: HTMLElement
@@ -107,11 +116,15 @@ abstract class Base implements DocView {
   protected mtime = 0
   private poll = 0
   private find?: HTMLElement
+  /** For what grows at its end: stays with it until you scroll up. */
+  protected end?: ReturnType<typeof follow>
+  private readonly back: () => void
   /** Looks for what Find holds again, where it is: the lines it marked are gone when the view is drawn anew. */
   protected refind?: () => void
   constructor(readonly key: string, readonly root: string, readonly path: string) {
     this.body = h('div', { class: 'code' })
     this.el = h('div', { class: 'doc', tabindex: '-1' }, this.body)
+    this.back = keepPlace(this.el)
     this.el.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !e.metaKey) { e.preventDefault(); goBack(); focusActive() }
       // Find in Pane is Ctrl+Shift+F on Windows, so that it works in a terminal. In a file, Ctrl+F does as well.
@@ -121,7 +134,7 @@ abstract class Base implements DocView {
   abstract load(): Promise<void>
   abstract label(): string
   mount(parent: HTMLElement): void {
-    if (this.el.parentElement !== parent) parent.append(this.el)
+    if (this.el.parentElement !== parent) { parent.append(this.el); this.back(); if (this.end) afterRender(this.end.back) }
     if (this.find && this.find.parentElement !== parent) parent.append(this.find) // the find bar sits beside the view
     if (!this.loaded) { this.loaded = true; void this.load() }
     clearInterval(this.poll)
@@ -205,7 +218,10 @@ class FileView extends Base {
   private crlf = false
   dirty = false
   /** `of` is the session on another computer whose background command writes this file: it is read by way of that. */
-  constructor(root: string, path: string, private readonly of?: string) { super(vkey({ t: 'f', root, path }), root, path) }
+  constructor(root: string, path: string, private readonly of?: string) {
+    super(vkey({ t: 'f', root, path }), root, path)
+    if (root === '/') this.end = follow(this.el) // an output log
+  }
   private ask(path: string, max = 0): Promise<any> {
     if (this.of) return rpc<any>('session.output', { host: sess(this.of)?.host, session: this.of, path, max })
     return max ? rpc<any>('fs.read', { path, max, host: hostOf(this.root) }) : rpc<any>('fs.stat', { path, host: hostOf(this.root) })
@@ -244,8 +260,6 @@ class FileView extends Base {
     // What couldn't be read is read at the next look: a server that was away for a moment is back by then.
     if (r.error) { this.mtime = 0; this.note(r.error === 'Permission denied' ? tr('Still can’t read this file. Check its permissions.') : r.error); return }
     if (r.bin) { this.note(tr('Binary file · {size}. Open it in another app to view it.', { size: fmtSize(r.size) })); return }
-    // Output logs (root '/') follow their end while the view is scrolled to the bottom.
-    const tail = this.root === '/' && (!this.text || this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 4)
     const scroll = this.el.scrollTop
     this.text = r.text
     const hidden = this.reveal ? null : redact(this.path, r.text)
@@ -265,7 +279,8 @@ class FileView extends Base {
       this.drawn = shown
       this.refind?.()
     }
-    this.el.scrollTop = tail ? this.el.scrollHeight : scroll
+    if (this.end?.stuck()) this.end.settle()
+    else this.el.scrollTop = scroll
     const rt = rootById(this.root)?.root
     const wt = rt?.git?.worktree ? tr('Worktree {name}', { name: rt.name }) + (rt.git.branch ? ' · ' + rt.git.branch : '') : null
     if (hidden) {
@@ -365,6 +380,7 @@ class ChatView extends Base {
   constructor(path: string, private readonly name: string, private readonly of: true | Agent, private readonly sid?: string) {
     super(vkey({ t: 'f', root: '/', path }), '/', path)
     this.body.className = 'talk'
+    this.end = follow(this.el)
   }
   label(): string { return this.name }
   async load(): Promise<void> {
@@ -380,7 +396,6 @@ class ChatView extends Base {
       { ...(host ? { host, session: this.sid, id: this.path, kind: this.of === true ? undefined : this.of } : this.of === true ? { path: '/' + this.path } : { kind: this.of, id: this.path }), from: this.next }).catch((e: any) => { old = /doesn.t know/.test(String(e?.said ?? e?.message)); return null })
     if (old) { this.note(tr('{name} needs a newer Still for this. It gets it when Still opens there.', { name: ws.hosts?.[host!]?.name ?? tr('Server') })); return }
     if (!r || r.error) { if (!this.count) this.note(tr('This conversation isn’t on disk yet. It appears once the subagent starts writing.')); return }
-    const follow = !this.count || this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 12
     if (r.reset || !this.count) { this.body.replaceChildren(); this.count = 0; this.first = true }
     this.next = r.next
     if (!r.entries.length) return
@@ -390,7 +405,7 @@ class ChatView extends Base {
     this.body.append(frag)
     this.count += r.entries.length
     this.refind?.()
-    if (follow) this.el.scrollTop = this.el.scrollHeight
+    this.end!.settle()
   }
   private entry(e: ChatEntry): HTMLElement {
     if (e.r === 'mark') return h('div', { class: 'talk-mark' }, e.t ?? '')

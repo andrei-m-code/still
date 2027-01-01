@@ -7,7 +7,7 @@ import { shows } from './autos'
 import { markdown } from './markdown'
 import { basename, proj, tildify } from './store'
 import { h, ibtn, icon, menuAt, type MenuItem, setKids } from './ui'
-import type { DocView } from './views'
+import { type DocView, keepPlace } from './views'
 import { type Constant, tr } from './words'
 
 const ICONS = [...new Intl.Segmenter().segment('✉️💬✈️📨📣🔔📅⏰📰📝📚🔖🧾💳💰📈📊🛒📦🚚📁🗂️📎🖼️🎵🎬📷🎙️🏠💡🌡️🌦️🔒🔑🛡️🐞🚀⚙️🛠️🧪🤖🧠🐙🐘🐳☁️🌐🔗🎯✅⭐❤️🔥🌱☕🐱')].map(s => s.segment)
@@ -106,8 +106,10 @@ export abstract class OwnPage implements DocView {
   private area?: HTMLTextAreaElement
   private field?: HTMLInputElement
   private poll = 0
+  private readonly back: () => void
   constructor(readonly key: string) {
     this.el = h('div', { class: 'doc au', tabindex: '-1' }, this.body)
+    this.back = keepPlace(this.el)
     this.el.addEventListener('focus', () => this.area?.focus({ preventScroll: true })) // given to the page, the keyboard goes where one writes
   }
   abstract label(): string
@@ -118,7 +120,7 @@ export abstract class OwnPage implements DocView {
   protected abstract rewrite(text: string): void
 
   mount(parent: HTMLElement): void {
-    if (this.el.parentElement !== parent) parent.append(this.el)
+    if (this.el.parentElement !== parent) { parent.append(this.el); this.back() }
     this.read(true)
     this.draw()
     clearInterval(this.poll)
