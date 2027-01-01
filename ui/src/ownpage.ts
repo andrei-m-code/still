@@ -2,11 +2,8 @@
 // written over in place, and words of the person's that are edited there.
 
 import { EMOJI } from './emoji'
-import { rpc } from './bridge'
-import { shows } from './autos'
 import { markdown } from './markdown'
-import { basename, proj, tildify } from './store'
-import { h, ibtn, icon, menuAt, type MenuItem, setKids } from './ui'
+import { h, icon, setKids } from './ui'
 import { type DocView, keepPlace } from './views'
 import { type Constant, tr } from './words'
 
@@ -94,10 +91,6 @@ export function nameRow(fallback: string, hint: string): { el: HTMLElement; name
 
 const one = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 60)
 
-/** A workspace or folder that an automation works in. `key` is its id or its path. */
-export interface Linked { key: string; name: string; path: string; /** Where it lies: a workspace may have several folders. */ at: string[]; /** On another computer, where nothing can be revealed. */ far?: boolean; /** The workspace in the Sessions list that it is. Unset, it is only a folder. */ space?: string; note: string; change?: boolean; gone?: boolean }
-interface Links { hint: string; /** What there is to add. Unset, nothing can be changed now. */ menu?: () => MenuItem[]; remove: (key: string) => void; describe: (key: string, note: string) => void; allow: (key: string, change: boolean) => void }
-
 /** A page about one thing of Still's own, drawn anew whenever something of it changed. What is being written stays. */
 export abstract class OwnPage implements DocView {
   el: HTMLElement
@@ -140,8 +133,6 @@ export abstract class OwnPage implements DocView {
 
   /** Its icon, its name, and what there is to do with it. */
   protected top(face: HTMLElement, name: HTMLElement, ...acts: (HTMLElement | null)[]): HTMLElement { return h('header', { class: 'au-top' }, face, name, h('div', { class: 'own-do' }, ...acts)) }
-  /** The name of its folder, which a click reveals. */
-  protected folder(path: string): HTMLElement { return h('button', { class: 'own-at', title: tr('Reveal in {fileManager}'), onclick: () => void rpc('reveal', { path }) }, icon('folder'), basename(path)) }
   protected face(now: string, fallback: string, set: (icon: string) => void): HTMLElement {
     const b: HTMLButtonElement = h('button', { class: 'own-tile', title: tr('Change the icon'), onclick: () => pickIcon(b, now, set) }, now || icon(fallback))
     return b
@@ -187,37 +178,5 @@ export abstract class OwnPage implements DocView {
     return h('section', null, h('h4', null, tr('Instructions'), h('span', { class: 'grow' }), can && !this.area ? h('button', { class: 'au-link', onclick: () => this.edit() }, tr('Edit')) : null),
       this.area ?? h('div', { class: 'au-told' + (text ? '' : ' none') }, text ? h('div', { class: 'own-md' }, ...markdown(text)) : none),
       this.area ? h('div', { class: 'au-acts' }, h('button', { class: 'btn', onclick: () => this.leave() }, tr('Cancel')), h('button', { class: 'btn primary', onclick: () => this.keep() }, tr('Save'))) : null)
-  }
-  /** The workspaces and folders, each with a line on what it is, written in its place. */
-  protected workspaces(all: Linked[], o: Links): HTMLElement {
-    const { menu, allow } = o, plus: HTMLButtonElement | null = menu ? h('button', { class: 'au-link', onclick: () => void menuAt(plus!, menu()) }, tr('Add')) : null
-    const access = (x: Linked): HTMLElement => {
-      if (x.gone) return h('small', { class: 'warn' }, tr('Missing'))
-      const b: HTMLButtonElement = h('button', { class: 'conn-by', disabled: !menu, onclick: () => void menuAt(b, [{ label: tr('Can Look'), checked: !x.change, run: () => allow(x.key, false) }, { label: tr('Can Make Changes'), checked: !!x.change, run: () => allow(x.key, true) }]) }, x.change ? tr('can make changes') : tr('can look'), icon('updown', 'dim'))
-      return b
-    }
-    const go = (x: Linked) => { const p = x.space ? proj(x.space) : undefined; if (p) shows.workspace(p) }
-    return h('section', null, h('h4', null, tr('Workspaces'), h('span', { class: 'grow' }), plus),
-      all.length ? h('ul', { class: 'own-rows' }, ...all.map(x => h('li', { class: x.space ? 'space' : '', 'data-space': x.space ?? '' }, h('span', { class: 'own-ic' }, icon('folder')),
-        h('div', { class: 'grow' }, h('div', { class: 'own-title' }, x.space ? h('button', { title: tr('Open {name}', { name: x.name }), onclick: () => go(x) }, x.name) : h('b', null, x.name), h('small', null, x.space || x.gone ? tr('Workspace') : tr('Folder'))),
-          ...x.at.map(p => (x.far ? h('span', { class: 'own-path' }, p) : h('button', { class: 'own-path', title: tr('Reveal in {fileManager}'), onclick: () => void rpc('reveal', { path: p }) }, tildify(p)))),
-          this.noting?.key === x.key ? this.noting.field : menu || x.note ? h('button', { class: 'own-note' + (x.note ? '' : ' none'), disabled: !menu, onclick: () => this.describe(x, o) }, x.note || tr('Add a description…')) : null),
-        access(x), menu ? ibtn('close', tr('Take out {name}', { name: x.name }), () => o.remove(x.key)) : null, x.space ? h('button', { class: 'au-link', title: tr('Open {name}', { name: x.name }), onclick: () => go(x) }, tr('Open')) : null))) : null)
-  }
-  private noting?: { key: string; field: HTMLInputElement }
-  private describe(x: Linked, o: Links): void {
-    const field = h('input', { class: 'own-note', maxlength: '500', value: x.note, placeholder: o.hint, 'aria-label': o.hint })
-    const end = (keep: boolean) => {
-      if (this.noting?.field !== field) return
-      this.noting = undefined
-      const note = field.value.replace(/\s+/g, ' ').trim()
-      if (keep && note !== x.note) o.describe(x.key, note)
-      this.draw()
-    }
-    field.addEventListener('keydown', e => { e.stopPropagation(); if (!e.isComposing && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); end(e.key === 'Enter') } })
-    field.addEventListener('blur', () => { if (document.hasFocus()) end(true) })
-    this.noting = { key: x.key, field }
-    this.draw()
-    field.focus()
   }
 }

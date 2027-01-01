@@ -568,7 +568,6 @@ async function begin(id: string, runId: string): Promise<void> {
     const text = async (p: string) => (await rpc<{ text?: string }>('fs.read', { path: p, max: 200_000 }).catch(() => null))?.text?.replace(/^\uFEFF/, '').trim() ?? ''
     found = await text(file)
     did = (await text(`${a.path}/runs/${runId}/did.txt`)).replace(/\s+/g, ' ').slice(0, 400)
-    a.state.checked = Date.now()
     if (!on()) return
     if (code) throw new Error(code === 124 ? (a.about.agent ? 'Its check took longer than a minute.' : 'Its script took longer than 10 minutes.') : (await text(file + '.err')).split('\n').pop() || (a.about.agent ? 'Its check failed.' : 'Its script failed.'))
     if (!found && did && a.about.agent) { over(a, run, 'done', did); return } // the script did it all this time

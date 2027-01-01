@@ -30,7 +30,7 @@ class ConnectorPage extends OwnPage {
       this.top(this.face(c.icon, 'plug', x => giveIcon(now(), x)), this.title(c.project.name, x => callConnector(now(), x)),
         how === 'building' ? null : h('button', { class: 'btn', title: tr('An agent changes it with you, or takes a new password'), onclick: () => void talkTo(now()) }, tr('Editor Session')),
         h('button', { class: 'btn', onclick: () => void remove(now()) }, tr('Remove'))),
-      h('p', { class: 'au-sub' }, h('span', { class: 'own-state ' + how }, h('i'), says), this.folder(c.project.roots[0].path)),
+      h('p', { class: 'au-sub' }, h('span', { class: 'own-state ' + how }, h('i'), says)),
       how === 'building' ? h('section', { class: 'au-card' }, h('p', null, tr('Its agent is still building it.')), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => void talkTo(now()) }, tr('Go On')))) : null,
       how === 'locked' ? h('section', { class: 'au-card' }, h('p', null, tr('It can’t get in without its password.')), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => unlock(now()) }, tr('Enter Password…')))) : null,
       this.told(tr('Say what you want from it.')),

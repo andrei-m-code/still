@@ -799,7 +799,9 @@ async function tabMenu(c: Canvas, g: Group, v: View): Promise<MenuItem[]> {
     items.push({ label: tr('Hide'), key: keyLabel('hidePane'), run: () => closeTab(c, key) })
   } else {
     if (v.pre) items.push({ label: tr('Keep Open'), run: () => { v.pre = false; save(); invalidate('canvas') } })
-    items.push(
+    // The page of an automation or a connector is no file: what there is to do with it is on it, but for its folder.
+    if (v.t === 'f' && v.auto) items.push(...(rootById(v.root) && local(v.root) ? [{ label: tr('Reveal in {fileManager}'), run: () => rpc('reveal', { path: absPath(v.root, '') }) }, { sep: true }] : []), { label: tr('Close'), run: () => closeTab(c, key) })
+    else items.push(
       { label: tr('Copy Path'), run: () => copyPath(v.root, v.path) },
       { label: tr('Copy Relative Path'), run: () => copyPath(v.root, v.path, true) },
       ...(local(v.root) || (!boot.web && v.root === '/') ? [

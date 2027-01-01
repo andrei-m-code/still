@@ -13,7 +13,7 @@ import { isOnline } from './connect'
 import { connectors, dialog, newConnector, openConnector } from './connectors'
 import { currentView } from './layout'
 import { locale } from './lang'
-import { type AutoRun, type Session, agentName, basename, invalidate, isLive, on, rt, save, sess, tildify, visibleProjects, workspaceAt, ws } from './store'
+import { type AutoRun, type Session, agentName, basename, invalidate, isLive, on, proj, rt, save, sess, tildify, visibleProjects, workspaceAt, ws } from './store'
 import { effortName, effortNow, envInfo, lacking, modelNow, models } from './actions'
 import { alert, clock, h, ibtn, icon, kindIcon, menuAt, type MenuItem, popup, prompt, toast } from './ui'
 import { setAutoPage } from './views'
@@ -261,11 +261,10 @@ export class AutoPage extends OwnPage {
       h('button', { class: 'btn', disabled: away, onclick: () => void askToRemove(now()) }, tr('Remove')))
     const at: HTMLButtonElement = h('button', { class: 'au-when', onclick: () => void menuAt(at, whenMenu(now().about?.when, w => set(x => { x.when = w }))) }, whenSaid(about?.when), icon('updown'))
     const sub = h('p', { class: 'au-sub' }, at, next ? h('span', { title: fully(next) }, tr('Next: {time}', { time: soonSaid(next) })) : null, ...[
-      about?.check && a.state.checked && tr('Checked at {time}', { time: ago(a.state.checked) }),
       how === 'on' && about?.when && about.agent && (a.host ? a.spare : spare(agent)) && tr('Waiting: the last 20% of {agent}’s limits are left for you', { agent: agentName(agent) }),
-    ].filter((x): x is string => !!x).map(x => h('span', null, x)), a.host ? null : this.folder(a.path))
+    ].filter((x): x is string => !!x).map(x => h('span', null, x)))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
-    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Say what you want from it.'), !away), ...this.routes(a), this.linked(a, set, !away), card(tr('Settings'), this.ways(a), this.by(a), ...this.times(a)), this.past(a)]
+    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Say what you want from it.'), !away), ...this.routes(a), card(tr('Settings'), this.ways(a), ...this.linked(a, set, !away), this.by(a), ...this.times(a)), this.past(a)]
   }
 
   /** What it takes yet to turn it on, or why it was paused. */
@@ -301,7 +300,8 @@ export class AutoPage extends OwnPage {
     return [h('section', null, h('h4', null, tr('Automatic Routing'), h('span', { class: 'grow' }), a.host && !isOnline(a.host) ? null : h('button', { class: 'au-link', onclick: () => void edit() }, tr('Edit'))),
       h('div', { class: 'au-told' + (r ? '' : ' none') }, r || tr('Each message goes to the agent it is for. Add details to say how.')))]
   }
-  private linked(a: Automation, set: (f: (x: Auto) => void) => void, can: boolean): HTMLElement {
+  /** Its workspaces and folders, as rows of the card: what each is, where it lies, and a menu with what there is to do with it. */
+  private linked(a: Automation, set: (f: (x: Auto) => void) => void, can: boolean): (HTMLElement | null)[] {
     const all = a.about?.workspaces ?? [], of = (w: Linked) => (w.workspace ?? w.folder)!, put = (key: string, f: (w: Linked) => Linked[]) => set(x => { x.workspaces = x.workspaces.flatMap(w => (of(w) === key ? f(w) : [w])) })
     // Of another computer's workspaces only those that are shared say here where they lie.
     const lies = (w: Linked): string[] => {
@@ -309,11 +309,40 @@ export class AutoPage extends OwnPage {
       const shared = w.workspace && placesOf(a.host).find(p => p.id === w.workspace || p.name === w.workspace)?.shared
       return w.folder ? [w.folder] : shared ? visibleProjects().find(p => p.shared?.id === shared && p.roots[0]?.host === a.host)?.roots.map(r => r.path) ?? [] : []
     }
-    return this.workspaces(all.map(w => { const at = lies(w), p = at[0] ? workspaceAt(at[0], a.host || undefined) : undefined; return { key: of(w), name: w.folder ? p?.name ?? (basename(w.folder) || w.folder) : nameOf(w, a.host), space: p?.id, path: at[0] ?? '', at, far: !!a.host, note: w.note ?? '', change: w.change, gone: !!dirsOf([w], a.host).gone } }), {
-      hint: tr('What it is, and what this automation does there'),
-      menu: can ? () => workspaceMenu(all, w => set(x => { x.workspaces = [...x.workspaces, w] }), a.host) : undefined,
-      remove: key => put(key, () => []), describe: (key, note) => put(key, w => [{ ...w, note: note || undefined }]), allow: (key, change) => put(key, w => [{ ...w, change }]),
-    })
+    const plus: HTMLButtonElement = h('button', { class: 'conn-by', onclick: () => void menuAt(plus, workspaceMenu(all, w => set(x => { x.workspaces = [...x.workspaces, w] }), a.host)) }, icon('plus'), tr('Add'))
+    if (!can && !all.length) return []
+    const head = row(tr('Workspaces'), null, h('div', { class: 'au-vals' }, can ? plus : null))
+    if (all.length) head.classList.add('au-over')
+    return [head, ...all.map(w => {
+      const key = of(w), at = lies(w), space = at[0] ? workspaceAt(at[0], a.host || undefined)?.id : undefined, gone = !!dirsOf([w], a.host).gone
+      const name = w.folder ? (space && proj(space)?.name) || basename(w.folder) || w.folder : nameOf(w, a.host), go = () => { const p = space && proj(space); if (p) shows.workspace(p) }
+      const note = () => this.describe(key, w.note ?? '', t => put(key, x => [{ ...x, note: t || undefined }]))
+      const more: HTMLButtonElement = h('button', { class: 'conn-by' + (gone ? ' warn' : ''), disabled: !can, onclick: () => void menuAt(more, [
+        ...(gone ? [] : [{ label: tr('Can Look'), checked: !w.change, run: () => put(key, x => [{ ...x, change: false }]) }, { label: tr('Can Make Changes'), checked: !!w.change, run: () => put(key, x => [{ ...x, change: true }]) }, { sep: true }]),
+        ...(space ? [{ label: tr('Open {name}', { name }), run: go }] : []), ...(a.host ? [] : at.map(p => ({ label: at.length > 1 ? `${tr('Reveal in {fileManager}')}: ${basename(p)}` : tr('Reveal in {fileManager}'), run: () => void rpc('reveal', { path: p }) }))), { label: tr('Description…'), run: note }, { sep: true }, { label: tr('Remove'), run: () => put(key, () => []) }]) },
+      gone ? tr('Missing') : w.change ? tr('can make changes') : tr('can look'), can ? icon('updown', 'dim') : null)
+      return h('div', { class: 'set au-ws' + (space ? ' space' : ''), 'data-space': space ?? '' }, icon('folder'), h('div', { class: 'grow' },
+        space ? h('button', { class: 'au-name', title: tr('Open {name}', { name }), onclick: go }, name) : h('span', { class: 'au-name' }, name),
+        h('div', { class: 'au-where' }, h('span', null, space || w.workspace ? tr('Workspace') : tr('Folder')), ...at.map(p => h('span', null, a.host ? p : tildify(p)))),
+        this.noting?.key === key ? this.noting.field : w.note ? h('button', { class: 'au-note', disabled: !can, onclick: note }, w.note) : null), h('div', { class: 'au-vals' }, more))
+    })]
+  }
+  private noting?: { key: string; field: HTMLInputElement }
+  /** The line on what one is, written in its place. */
+  private describe(key: string, was: string, put: (note: string) => void): void {
+    const hint = tr('What it is, and what this automation does there'), field = h('input', { class: 'au-note', maxlength: '500', value: was, placeholder: hint, 'aria-label': hint })
+    const end = (keep: boolean) => {
+      if (this.noting?.field !== field) return
+      this.noting = undefined
+      const note = field.value.replace(/\s+/g, ' ').trim()
+      if (keep && note !== was) put(note)
+      this.draw()
+    }
+    field.addEventListener('keydown', e => { e.stopPropagation(); if (!e.isComposing && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); end(e.key === 'Enter') } })
+    field.addEventListener('blur', () => { if (document.hasFocus()) end(true) })
+    this.noting = { key, field }
+    this.draw()
+    field.focus()
   }
   private ways(a: Automation): HTMLElement | null {
     const used = [...new Set((a.about?.may.use ?? []).map(u => u.split('.')[0]))].map(id => {

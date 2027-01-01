@@ -62,8 +62,8 @@ export interface AutoState {
   on?: boolean
   /** The fingerprint of the files that were agreed to. */
   agreed?: string
-  /** Its time was last looked after then, and its check last found nothing. */
-  from?: number; checked?: number
+  /** Its time was last looked after then. */
+  from?: number
   runs: AutoRun[]
   /** The conversation with its agent, which sets it up, looks it over and changes it. */
   editor?: string
