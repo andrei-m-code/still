@@ -1367,11 +1367,6 @@ button.au-chip:hover { background: var(--press); }
 .own-name:focus, .own-any:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
 .sheet.own-new { width: 520px; }
 .conn-body .own-words { min-height: 150px; max-height: 300px; field-sizing: content; padding: 10px 12px; resize: vertical; line-height: 1.55; }
-textarea.busy { opacity: .55; }
-.own-ai { display: flex; align-items: center; gap: 14px; min-height: 22px; }
-.conn-body .own-ai { margin-top: 8px; }
-.own-write { display: inline-flex; align-items: center; gap: 5px; }
-.own-write svg { width: 13px; height: 13px; }
 .own-kinds { margin: 8px 0 0; }
 .own-steps { margin: 18px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--hover); list-style: none; }
 .own-steps li { display: flex; align-items: baseline; gap: 10px; font-size: 12px; line-height: 1.5; color: var(--text2); }

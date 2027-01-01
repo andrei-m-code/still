@@ -15,7 +15,6 @@ import { currentView, newGroup } from './layout'
 import { alert, h, ibtn, icon, kindIcon, menuAt, type MenuItem, toast } from './ui'
 import { nameRow } from './ownpage'
 import { setCanUse } from './reader'
-import { writer } from './write'
 import { type Constant, tr } from './words'
 
 interface There { id: string; path: string; about: string | null; readme?: string | null; instructions?: string | null; has: Record<string, string[]>; runs: boolean }
@@ -181,7 +180,6 @@ export function newConnector(words = ''): void {
   text.value = words
   const agents: Agent[] = ['claude', 'codex', 'agy']
   let agent: Agent = ws.settings.connectorAgent ?? 'claude', kind = ''
-  const ai = writer(text, 'connector', () => [head.name.value, kind && tr(kind as Constant)].filter(Boolean).join(', '))
   const kinds = h('div', { class: 'au-chips own-kinds' }), begun = () => !text.value.trim() || KINDS.some(k => tr(k[2]) === text.value)
   const by = h('button', { type: 'button', class: 'conn-by', title: tr('The agent that builds it'), onclick: () => void menuAt(by, agents.map(a => ({
     label: agentName(a), mark: kindIcon(a), checked: a === agent, note: lacking(a) ? tr('Not installed') : undefined, run: () => { ws.settings.connectorAgent = agent = a; save(); draw() } }))) })
@@ -196,11 +194,10 @@ export function newConnector(words = ''): void {
       draw()
       ;(head.name.value.trim() ? text : head.name).focus()
     } }, h('span', { class: 'conn-icon' }, face), h('span', null, tr(name)))))
-    ai.redraw()
     go.disabled = !head.name.value.trim() && begun() // a kind alone doesn't say which service
   }
   const step = (glyph: string, title: string, more: string) => h('li', null, icon(glyph), h('span', null, h('b', null, title), more))
-  const { sheet, close } = dialog(tr('New Connector'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), kinds, text, ai,
+  const { sheet, close } = dialog(tr('New Connector'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), kinds, text,
     h('ol', { class: 'own-steps' },
       step('chat', tr('An agent finds the way in'), tr('and leads you through it, one step at a time.')),
       step('key', tr('You paste a password or token'), tr('into Still’s own window, not into the conversation.')),

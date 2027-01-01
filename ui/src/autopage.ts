@@ -5,7 +5,6 @@ import { type Auto, type When, type Linked } from './auto'
 import { type Automation, type By, active, agentOf, automation, automations, change, dirsOf, farAutos, follow, look, lookAgain, make, missing, nextOf, open, placesOf, removeAuto, runNow, setBy, setUp, shows, spare, standsAs, stopRun, switchOn, takesWords, tells, tooWide, turnOff, turnOn, waysOf } from './autos'
 import { boot, rpc } from './bridge'
 import { OwnPage, nameRow } from './ownpage'
-import { writer } from './write'
 import { card, row } from './form'
 import { STILL } from './itself'
 import { pickFolder } from './admin'
@@ -129,9 +128,8 @@ export function newAutomation(words = '', o: { when?: When; workspaces?: Linked[
   }
   const line = (label: string, el: HTMLElement) => h('div', { class: 'au-line' }, h('label', null, label), el)
   const details = line(tr('Routing details'), how)
-  const head = nameRow('clock', tr('Morning brief')), ai = writer(text, 'automation', () => head.name.value)
-  head.name.addEventListener('input', () => ai.redraw())
-  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), text, ai, line(tr('When'), at), line(tr('Then'), then), details, line(tr('Workspaces'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
+  const head = nameRow('clock', tr('Morning brief'))
+  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), text, line(tr('When'), at), line(tr('Then'), then), details, line(tr('Workspaces'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
     h('p', { class: 'foot' }, tr('An agent sets it up with you and asks what isn’t clear. Nothing runs until you turn it on.'))], [asIs, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => close() }, tr('Cancel')), ok])
   sheet.classList.add('au-new')
   sheet.addEventListener('submit', e => { e.preventDefault(); go(false) })
