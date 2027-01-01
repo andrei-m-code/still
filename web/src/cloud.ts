@@ -142,6 +142,7 @@ async function answer(m: string, a: any): Promise<unknown> {
       })
       return describe(p)
     }
+    case 'cloud.here': return cloudRequest('here', { id: a.id, os: a.os, version: a.version })
     case 'cloud.computers': {
       const now = known ?? await look()
       known = undefined

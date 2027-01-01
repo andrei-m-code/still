@@ -179,6 +179,7 @@ final class Main: UIViewController, WKScriptMessageHandlerWithReply, WKScriptMes
       if a["cloud"] as? Bool == true { connect.open(computer: text("host"), reply: reply, fail: fail) }
       else { connect.open(host: text("host"), addrs: a["addrs"] as? [String] ?? [], device: text("device"), reply: reply, fail: fail) }
     case "cloud.signin": connect.cloudSignIn(url: text("url"), email: text("email"), password: text("password"), reply: reply, fail: fail)
+    case "cloud.here": connect.cloudHere(url: text("url"), id: text("id"), os: text("os"), version: text("version"), reply: reply)
     case "cloud.computers": connect.cloudComputers(reply: reply, fail: fail)
     case "cloud.changes": connect.cloudChanges(since: text("since"), reply: reply, fail: fail)
     case "cloud.signout": connect.cloudSignOut(reply: reply)

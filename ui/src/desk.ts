@@ -12,6 +12,7 @@ import { layOut } from './canvas'
 import { runCommand } from './commands'
 import { named, projectIn, sessionsIn } from './does'
 import { showSidebar } from './fit'
+import { counted, setCounted } from './here'
 import { LANGS } from './lang'
 import { commands } from './keymap'
 import { checkpoint, currentView, groups, newGroup } from './layout'
@@ -40,6 +41,7 @@ const settings: Record<string, Setting> = {
   language: { label: () => tr('Language'), is: 'Still speaks; auto follows the system', ...oneOf(['auto', ...LANGS.map(([id]) => id)], () => st.language ?? 'auto', v => { st.language = LANGS.find(([id]) => id === v)?.[0]; applyLanguage() }), show: v => LANGS.find(([id]) => id === v)?.[1] ?? tr('Auto') },
   notifications: { label: () => tr('Notifications'), is: 'when an agent needs the person', ...onOff(() => st.notifications, v => { st.notifications = v }) },
   usage_limit_notifications: { label: () => tr('Usage limit notifications'), is: 'when a session or weekly limit is used up; needs notifications on', ...onOff(() => st.limitNotes !== false, v => { st.limitNotes = v ? undefined : false }) },
+  say_still_is_in_use: { label: () => tr('Let us know Still is in use'), is: 'a word to Still’s makers every ten minutes: version, system, a random id, country', ...onOff(counted, setCounted) },
   ...(boot.web ? {} : {
     updates: { label: () => tr('Update automatically'), is: 'of Still itself', ...onOff(() => st.updates !== false, v => { st.updates = v ? undefined : false }) },
     keep_awake: { label: () => tr('Keep {computer} awake'), is: 'holds off sleep', ...oneOf(['never', 'working', 'always'], () => st.awake ? st.awakeWhen ?? 'working' : 'never', v => setAwake(v !== 'never', v === 'never' ? undefined : v === 'always')), show: v => v === 'never' ? tr('Never') : v === 'always' ? tr('Always') : tr('While Working') },

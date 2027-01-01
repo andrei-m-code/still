@@ -181,6 +181,8 @@ export interface Settings {
   hide?: string[]
   /** Off: Still doesn't update by itself, nor look for new versions. */
   updates?: false
+  /** Off: this copy doesn't tell Still Cloud that it is in use (here.ts). */
+  counted?: false
   /** What a session shows as until it is switched itself. Unset, an agent is its conversation, and a shell or a process
    *  its terminal. */
   agentView?: 'terminal'; shellView?: 'text'
@@ -273,6 +275,8 @@ export interface Workspace {
   tried?: string
   /** The version that ran here last. A newer one at a launch is an update that went in meanwhile, which is then said. */
   ran?: string
+  /** The random id this copy goes by when it says that it is in use (here.ts). It never leaves with an export. */
+  install?: string
 }
 
 export const defaultSettings: Settings = {

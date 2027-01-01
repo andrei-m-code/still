@@ -147,6 +147,22 @@ func (c *connector) cloudOffer(raw json.RawMessage) (any, error) {
 	return map[string]any{"trial": trial, "price": price, "free": free}, nil
 }
 
+// cloudHere says that this copy of Still is in use, by the id it goes by and by the account when it is signed in. A
+// hidden test copy says it to nobody but a Still Cloud on this computer.
+func (c *connector) cloudHere(raw json.RawMessage, test bool) (any, error) {
+	a := arg[struct{ URL, ID, OS, Version string }](raw)
+	token := ""
+	if at := c.signedIn(); at != nil {
+		a.URL, token = at.URL, at.Token
+	}
+	u, err := cloudURL(a.URL)
+	if err != nil || test && u.Scheme != "http" {
+		return false, nil
+	}
+	code, _, err := askCloud(u.String(), token, "/app/here", map[string]string{"id": a.ID, "os": a.OS, "version": a.Version})
+	return err == nil && code == http.StatusOK, nil
+}
+
 // enter takes what proves who someone is to Still Cloud, and keeps the token it gives.
 func (c *connector) enter(u *url.URL, path string, proof map[string]string) (any, error) {
 	code, out, err := askCloud(u.String(), "", path, proof)

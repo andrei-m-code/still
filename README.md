@@ -81,7 +81,7 @@ back. Hold the microphone to say it instead, or write *to session: run the tests
 
 ## Quiet by design
 
-- **Your agents, your accounts.** Still runs the CLIs you already have. It needs no sign-in, collects no telemetry and writes nothing to their settings.
+- **Your agents, your accounts.** Still runs the CLIs you already have. It needs no sign-in and writes nothing to their settings. While it is open it tells us that it is in use (its version, your system and country, and a random number), never what you do in it, and a switch in Settings turns that off.
 - **Small and native.** Swift and AppKit on the Mac, with no Electron and no UI framework.
 - **Everything comes back.** Quit, and the next launch resumes each conversation, even one cut off mid-turn, and restarts your shells and dev servers under their old output.
 - **Tiles or splits.** Watch a whole workspace as tiles you can drag and resize (<kbd>⌥⌘G</kbd>), or work in tabs and split panes.

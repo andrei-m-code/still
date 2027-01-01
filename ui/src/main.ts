@@ -27,6 +27,7 @@ import { terms } from './term'
 import * as transfer from './transfer'
 import { alert, h, ibtn, icon, menuAt, place } from './ui'
 import { startUpdates } from './update'
+import { startHere } from './here'
 import { tr } from './words'
 
 // WebKitGTK paints a turning SVG on the CPU, and a spark turning on every frame kept a Raspberry Pi 5's page
@@ -289,6 +290,7 @@ function boot(): void {
   void autos.beforeBack().then(reconcile).finally(() => autos.startAutos())
   connect.startConnect()
   startUpdates()
+  startHere()
   for (const t of ['canvas', 'headers', 'toolbar'] as const) on(t, connect.tell)
   for (const p of store.visibleProjects()) for (const r of p.roots) if (rootById(r.id)) void refreshRootInfo(r.id)
   invalidate('explorer', 'changes')

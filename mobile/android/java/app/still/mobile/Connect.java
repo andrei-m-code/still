@@ -304,6 +304,18 @@ final class Connect {
     });
   }
 
+  /** Says that this copy of Still is in use, by the id it goes by and by the account when it is signed in. */
+  void cloudHere(String url, String id, String os, String version, Reply reply) {
+    loop.execute(() -> {
+      Cloud at = signedIn();
+      String to = at == null ? cloudUrl(url) : at.url;
+      if (to == null) { reply.ok(false); return; }
+      try {
+        ask(to, at == null ? null : at.token, "/app/here", new JSONObject().put("id", id).put("os", os).put("version", version), (code, said) -> reply.ok(code == 200));
+      } catch (JSONException e) { reply.ok(false); }
+    });
+  }
+
   /** Account actions work from any phone; a computer need not be online to remove it. */
   void cloudUnlink(String id, Reply reply) {
     if (!id.matches("[A-Za-z0-9_-]{1,64}")) { reply.fail("Bad request"); return; }

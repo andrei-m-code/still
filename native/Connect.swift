@@ -174,6 +174,13 @@ final class Connect {
     }
   }
 
+  /// Says that this copy of Still is in use, by the id it goes by and by the account when it is signed in. A hidden
+  /// `test` copy says it to nobody but a Still Cloud on this computer.
+  func cloudHere(url: String, id: String, os: String, version: String, test: Bool = false, reply: @escaping (Any) -> Void) {
+    guard let u = cloud?.url ?? Connect.cloudURL(url), !test || u.scheme == "http" else { reply(false); return }
+    ask((u, cloud?.token), "app/here", post: ["id": id, "os": os, "version": version]) { res in reply(res?.0 == 200) }
+  }
+
   /// Takes what proves who someone is to Still Cloud, and keeps the token it gives.
   private func enter(_ u: URL, _ path: String, _ proof: [String: Any], reply: @escaping (Any) -> Void, fail: @escaping (String) -> Void) {
     ask((u, nil), path, post: proof) { [weak self] res in

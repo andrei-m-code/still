@@ -500,6 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                            reply: { r in if !hidden { NSApp.activate(ignoringOtherApps: true) }; reply(r) }, fail: fail)
     case "cloud.calloff": connect.cloudCallOff(); reply(true)
     case "cloud.offer": connect.cloudOffer(url: s("url"), reply: reply, fail: fail)
+    case "cloud.here": connect.cloudHere(url: s("url"), id: s("id"), os: s("os"), version: s("version"), test: hidden, reply: reply)
     case "cloud.computers": connect.cloudComputers(reply: reply, fail: fail)
     case "cloud.changes": connect.cloudChanges(since: s("since"), reply: reply, fail: fail)
     case "cloud.signout": connect.cloudSignOut(reply: reply)

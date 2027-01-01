@@ -1,6 +1,7 @@
 // Settings sheet.
 
 import { boot, rpc, send, windows, pc } from './bridge'
+import { canSay, counted, setCounted } from './here'
 import { bindingOf, commands, conflicts, eventKey, keyLabel, prettyKey, resetTable } from './keymap'
 import { type Kind, type Settings, invalidate, isAdmin, save, sayAgain, setShown, shown, syncBadge, ws } from './store'
 import { computersPage } from './computers'
@@ -296,7 +297,9 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         permission(),
         boot.web ? null : row(tr('Update automatically'), tr('You have Still {version}. A new version is downloaded from GitHub by itself and put in place when Still closes, or while you’re away: it then restarts by itself, within a day even if something runs in it.', { version: boot.version }),
           toggle(() => st.updates !== false, v => { st.updates = v ? undefined : false })),
-        ...atLogin()),
+        ...atLogin(),
+        canSay() ? row(tr('Let us know Still is in use'), tr('Every ten minutes while it is open, Still tells us its version, which system it runs on, a random number made for this copy and, when you’re signed in, your account. We keep that with your country and the time. It never says anything of your workspaces, sessions or files.'),
+          toggle(counted, setCounted)) : null),
       boot.web ? null : card(tr('Keep awake'),
         row(tr('Keep {computer} awake'), tr('Keeps the {computer} from going to sleep by itself while Still is open: always, or only while an agent works and isn’t waiting for you.'),
           choice<'working' | 'always' | undefined>([[undefined, tr('Never')], ['working', tr('While Working')], ['always', tr('Always')]],

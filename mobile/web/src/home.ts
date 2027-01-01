@@ -5,6 +5,7 @@ import { aboutStill } from '../../../ui/src/about'
 import { settle } from '../../../ui/src/actions'
 import { boot, rpc, send } from '../../../ui/src/bridge'
 import { CLOUD, cloudNow, cloudPlan, cloudSignIn, cloudSignOut, cloudState, isOnline, isSynced, join, known, present, setServer, whereabouts } from '../../../ui/src/connect'
+import { canSay, counted, setCounted } from '../../../ui/src/here'
 import { LANGS, type Lang, speak } from '../../../ui/src/lang'
 import { type Host, type Project, attention, invalidate, isAgent, isWorkspace, proj, save, sess, ws } from '../../../ui/src/store'
 import { terms } from '../../../ui/src/term'
@@ -281,6 +282,10 @@ export function settingsScreen(): Screen {
           installs ? h('button', { class: 'm-row', onclick: () => void installHere() }, h('span', { class: 'm-text' }, h('b', null, tr('Add Still to your Home Screen')), h('small', null, tr('It opens like an app, full screen.'))), icon('chev')) : null,
           h('button', { class: 'm-row', onclick: () => void rpc('web.view', { to: 'desktop' }) }, h('span', { class: 'm-text' }, h('b', null, tr('Desktop Layout')), h('small', null, tr('Panes, shells and processes. Made for a mouse and a keyboard.'))), icon('chev'))),
       ] : []),
+      canSay() ? h('div', { class: 'm-card m-set m-last', 'data-id': 'counted' + counted() }, h('div', { class: 'm-row plain' },
+        h('span', { class: 'm-text' }, h('b', null, tr('Let us know Still is in use'))),
+        h('button', { class: 'm-switch' + (counted() ? ' on' : ''), role: 'switch', 'aria-checked': String(counted()), 'aria-label': tr('Let us know Still is in use'), onclick: () => { setCounted(!counted()); draw() } }))) : null,
+      canSay() ? h('p', { class: 'm-note' }, tr('Every ten minutes while it is open, Still tells us its version, which system it runs on, a random number made for this copy and, when you’re signed in, your account. We keep that with your country and the time. It never says anything of your workspaces, sessions or files.')) : null,
       h('div', { class: 'm-card m-set m-last', 'data-id': 'about' }, h('button', { class: 'm-row', onclick: () => push(aboutScreen()) }, h('span', { class: 'm-text' }, h('b', null, tr('About Still'))), h('span', { class: 'meta' }, boot.version), icon('chev'))),
     ].filter(x => x !== null))
   }

@@ -36,6 +36,7 @@ type fakeCloud struct {
 	signouts  int
 	challenge string   // of the browser sign-in under way
 	devices   []string // who its server let in, by the name they gave
+	heard     []string // the copies that said they are in use
 	apps      []string // what it was told by a connection that then said it is the app
 }
 
@@ -58,6 +59,13 @@ func (f *fakeCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	account := map[string]any{"id": "a1", "name": "Ann", "email": "ann@example.com", "standing": "trial", "may": true, "left": 3}
 	switch r.Method + " " + r.URL.Path {
+	case "POST /app/here":
+		var in map[string]string
+		json.NewDecoder(r.Body).Decode(&in)
+		f.mu.Lock()
+		f.heard = append(f.heard, in["id"]+" "+in["os"]+" "+in["version"]+" "+r.Header.Get("Authorization"))
+		f.mu.Unlock()
+		say(http.StatusOK, map[string]any{})
 	case "GET /app/offer":
 		f.mu.Lock()
 		free := f.free
@@ -259,6 +267,21 @@ func TestStillCloud(t *testing.T) {
 		t.Fatalf("the offer while it is free is %v", got)
 	}
 	refused(c, "", "cloud.offer", map[string]any{"url": "http://example.com"}, "starts with https://")
+
+	// It says that it is in use, and a hidden copy says so to nobody else's Still Cloud.
+	word := map[string]any{"url": web.URL, "id": "one", "os": "linux", "version": "1.2.3"}
+	raw, _ := json.Marshal(word)
+	if said, _ := c.call("", "cloud.here", raw); said != true {
+		t.Fatalf("that it is in use came to %v", said)
+	}
+	if said, _ := c.cloudHere([]byte(`{"url": "https://127.0.0.1:1", "id": "one"}`), true); said != false {
+		t.Fatal("a hidden copy is counted")
+	}
+	fake.mu.Lock()
+	if len(fake.heard) != 1 || fake.heard[0] != "one linux 1.2.3 " {
+		t.Fatalf("heard %q", fake.heard)
+	}
+	fake.mu.Unlock()
 
 	// Signing in: the address has to be safe to send a password to, and what Still Cloud says is passed on.
 	refused(c, "", "cloud.signin", map[string]any{"url": "http://example.com", "email": "a", "password": "b"}, "starts with https://")

@@ -5,6 +5,7 @@ import { closeSheet } from './shim' // first: it puts the native side where brid
 import { reconcile, setStreams } from '../../../ui/src/actions'
 import { boot, native } from '../../../ui/src/bridge'
 import * as connect from '../../../ui/src/connect'
+import { startHere } from '../../../ui/src/here'
 import { onTalk } from '../../../ui/src/talk'
 import { afterRender, isAgent, mine, on, setShown, ws } from '../../../ui/src/store'
 import { h } from '../../../ui/src/ui'
@@ -88,5 +89,6 @@ document.addEventListener('visibilitychange', () => void refreshLook(true))
 push(homeScreen())
 if (boot.web) startWeb()
 void reconcile().then(() => connect.startConnect())
+startHere()
 
 if (boot.debug) (window as any).__s = { ws, connect, openSession, back }

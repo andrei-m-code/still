@@ -147,6 +147,7 @@ function readSettings(f: Rec): Partial<Settings> {
   if (f.closeSide === 'left') out.closeSide = 'left'
   if (f.projects === 'cards') out.projects = 'cards'
   if (f.updates === false) out.updates = false
+  if (f.counted === false) out.counted = false
   if (f.ask === false) out.ask = false
   if (f.askWhen === 'tab') out.askWhen = 'tab'
   if (f.askAgent === 'claude' || f.askAgent === 'codex') out.askAgent = f.askAgent
