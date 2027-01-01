@@ -523,9 +523,10 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .sess-list.icons .row.task > svg.i-elbow { width: 11px; height: 11px; margin: 0 2px 0 3px; }
 .row input.rename { flex: 1; min-width: 0; height: 22px; margin: 0 -4px; padding: 0 4px; border: 0; border-radius: 4px; outline: 2px solid var(--accent); background: var(--bg-raised); }
 
-/* A project is a heading, as in Finder's sidebar: small, quiet, with air above it, the arrow that folds it and a
+/* A project is a heading, as in Finder's sidebar: small, quiet, a little air above it, the arrow that folds it and a
    folder in the accent color. Its sessions stand under the folder. */
-.proj { height: 26px; margin-top: 8px; gap: 2px; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
+.proj { height: 26px; margin-top: 4px; gap: 2px; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
+.sess-list > .conn-head { margin-top: 12px; } /* what isn't a workspace stands apart: Automations, Connectors */
 .sess-list > .proj:first-child { margin-top: 2px; }
 /* A computer over its projects: an outlined bar, fainter than a selected session, so that what is on another computer
    stands apart from what is here. Its icon and its light say how it stands (the user's choice of colors): green while
@@ -628,7 +629,8 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 /* Cards (Layout in Settings › Sidebar, `settings.projects`): each workspace in a card of its own, a tone over the
    sidebar within a hairline. Its heading is the card's top and what is in it the rest: two siblings drawn as one,
    so dragging and redrawing go as in the list. The arrow that folds stands at the right edge. */
-.sess-list.cards > .row.proj { height: 30px; margin-top: 6px; padding: 0 7px 0 9px; border: .5px solid var(--sep-strong); border-radius: 10px; background: var(--card); }
+.sess-list.cards > .row.proj { height: 30px; margin-top: 3px; padding: 0 7px 0 9px; border: .5px solid var(--sep-strong); border-radius: 10px; background: var(--card); }
+.sess-list.cards > .row.conn-head { margin-top: 10px; }
 .sess-list.cards > .row.proj:first-child { margin-top: 2px; }
 .sess-list.cards > .row.proj.open { border-bottom: 0; border-radius: 10px 10px 0 0; }
 .sess-list.cards > .row.proj > .glyph { order: 9; margin: 0 -2px 0 2px; }
