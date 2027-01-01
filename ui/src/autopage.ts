@@ -103,10 +103,11 @@ export function newAutomation(words = '', o: { when?: string; workspaces?: Linke
   const dirs = h('div', { class: 'au-chips' }), ways = h('div', { class: 'au-chips' }), ok = setUpButton()
   const draw = () => {
     dirs.replaceChildren(...workspaceChips(list, l => { list = l; draw() }, host))
-    ways.replaceChildren(...waysOf(host).filter(c => c.can).map(c => {
-      const b: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip' + (use.has(c.id) ? ' on' : ''), 'aria-pressed': String(use.has(c.id)), onclick: () => { if (!use.delete(c.id)) use.add(c.id); draw() } }, wayIcon(c), h('span', null, c.name))
-      return b
-    }), host ? '' : h('button', { type: 'button', class: 'au-chip add', onclick: () => { close(); newConnector() } }, icon('plus'), h('span', null, tr('Connector'))))
+    const all = waysOf(host).filter(c => c.can), free = all.filter(c => !use.has(c.id))
+    const plus: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip add', onclick: () => void menuAt(plus, [
+      ...free.map((c): MenuItem => ({ label: c.name, note: c.id === STILL ? tr('Passes messages to your sessions, and starts new ones') : undefined, run: () => { use.add(c.id); draw() } })),
+      ...(host ? [] : [...(free.length ? [{ sep: true }] : []), { label: tr('New Connector…'), icon: 'plus', run: () => { close(); newConnector() } }])]) }, icon('plus'), h('span', null, tr('Connector')))
+    ways.replaceChildren(...all.filter(c => use.has(c.id)).map(c => h('button', { type: 'button', class: 'au-chip', title: tr('Remove {name}', { name: c.name }), onclick: () => { use.delete(c.id); draw() } }, wayIcon(c), h('span', null, c.name), icon('close'))), host && !free.length ? '' : plus)
     ok.disabled = !text.value.trim()
   }
   const line = (label: string, el: HTMLElement) => h('div', { class: 'au-line' }, h('label', null, label), el)
