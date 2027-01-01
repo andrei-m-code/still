@@ -1425,6 +1425,7 @@ textarea.busy { opacity: .55; }
 .au-list svg, .au-step svg { flex: none; width: 13px; height: 13px; color: var(--text2); }
 .au-step { margin-top: 10px; }
 .au-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.au-acts > .own-ai + .au-link { margin-left: 6px; }
 .au-link { color: var(--accent); font-weight: 500; }
 .au-link + .au-link { margin-left: 14px; }
 .au-told.none { color: var(--text3); }
@@ -1460,8 +1461,7 @@ input.own-note:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(-
 .own-md > * { margin: 0 0 9px; }
 .own-md > :last-child { margin-bottom: 0; }
 .own-md :is(h1, h2, h3, h4) { margin-top: 18px; font-size: 13px; font-weight: 600; }
-.own-under { display: flex; align-items: center; gap: 12px; }
-.own-under .au-link { font-size: 12px; margin: 0; }
+.own-under .au-link { font-size: 12px; }
 .au-edit { display: block; width: 100%; min-height: 180px; padding: 10px 12px; border: 0; border-radius: 8px; resize: vertical; background: var(--seg-bg); outline: 0; font-size: 13px; line-height: 1.55; }
 .au-edit:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
 .au-by { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 16px; padding-left: 6px; }

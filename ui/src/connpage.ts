@@ -4,11 +4,11 @@
 import { rpc } from './bridge'
 import { automations, open as openAuto } from './autos'
 import { gist } from './connector'
-import { type Connector, replaced, callConnector, connectorBy, connectorMenu, describeWorkspace, giveIcon, lookAgain, setWorkspaces, workspaceMenu, workspacesOf, readConnectors, reviewConnector, standsAs, takeBack, talkTo, setInstructions, unlock } from './connectors'
+import { type Connector, replaced, callConnector, connectorBy, connectorMenu, describeWorkspace, giveIcon, lookAgain, setWorkspaces, workspaceMenu, workspacesOf, readConnectors, reviewConnector, standsAs, talkTo, setInstructions, unlock } from './connectors'
 import { markdown } from './markdown'
 import { OwnPage } from './ownpage'
 import { on } from './store'
-import { h, ibtn, icon, menuAt, timeAgo, toast } from './ui'
+import { h, ibtn, icon, menuAt } from './ui'
 import { setConnectorPage } from './views'
 import { tr } from './words'
 
@@ -28,11 +28,10 @@ class ConnectorPage extends OwnPage {
   private whole = false
   protected shown(text: string): Node[] { return [h('div', { class: 'own-md' }, ...markdown(this.whole ? text : gist(text) || text))] }
   protected under(): HTMLElement | null {
-    const c = this.now(), text = this.instructions(), more = !!text && !!gist(text) && gist(text) !== text, b = c && replaced(c)
-    if (!more && !b) return null
-    return h('p', { class: 'foot own-under' }, more ? h('button', { class: 'au-link', onclick: () => { this.whole = !this.whole; this.draw() } }, this.whole ? tr('Show Less') : tr('Show All')) : null,
-      b ? h('span', null, tr('An agent brought this up to date: {when}', { when: timeAgo(b.at) })) : null, b ? h('button', { class: 'au-link', onclick: () => { const c = this.now(); if (c) takeBack(c).catch(e => toast(String((e as Error)?.message ?? e), true)) } }, tr('Undo')) : null)
+    const text = this.instructions(), all = gist(text)
+    return all && all !== text ? h('p', { class: 'foot own-under' }, h('button', { class: 'au-link', onclick: () => { this.whole = !this.whole; this.draw() } }, this.whole ? tr('Show Less') : tr('Show All'))) : null
   }
+  protected earlier(): { text: string; at: number } | undefined { const c = this.now(); return c && replaced(c) }
 
   protected show(): (HTMLElement | null)[] {
     const c = this.now()

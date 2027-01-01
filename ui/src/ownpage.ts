@@ -5,10 +5,10 @@ import { EMOJI } from './emoji'
 import { rpc } from './bridge'
 import { shows } from './autos'
 import { proj, tildify } from './store'
-import { h, ibtn, icon, menuAt, type MenuItem, setKids } from './ui'
+import { h, ibtn, icon, menuAt, type MenuItem, setKids, timeAgo } from './ui'
 import type { DocView } from './views'
 import { type Constant, tr } from './words'
-import { writer } from './write'
+import { fill, writer } from './write'
 
 const ICONS = [...new Intl.Segmenter().segment('✉️💬✈️📨📣🔔📅⏰📰📝📚🔖🧾💳💰📈📊🛒📦🚚📁🗂️📎🖼️🎵🎬📷🎙️🏠💡🌡️🌦️🔒🔑🛡️🐞🚀⚙️🛠️🧪🤖🧠🐙🐘🐳☁️🌐🔗🎯✅⭐❤️🔥🌱☕🐱')].map(s => s.segment)
 /** What one looks for some of them by, where Unicode calls them something else. */
@@ -180,12 +180,18 @@ export abstract class OwnPage implements DocView {
   /** How its words show, and what stands under them. */
   protected shown(text: string): (Node | string)[] { return [text] }
   protected under(): HTMLElement | null { return null }
+  /** What stood there before an agent wrote over it. It is offered while they are edited, and nowhere else. */
+  protected earlier(): { text: string; at: number } | undefined { return undefined }
+  private before(): HTMLElement | null {
+    const b = this.earlier()
+    return b ? h('button', { class: 'au-link', title: tr('As it was before an agent changed it, {when}', { when: timeAgo(b.at) }), onclick: () => { const a = this.area, x = this.earlier(); if (a && x && !a.readOnly) fill(a, x.text) } }, tr('Previous Version')) : null
+  }
   /** The person's words, with a way to change them and one to have an agent hold them against what is there. */
   protected told(title: string, none: string, review: { hint: string; run: () => void } | null, can = true): HTMLElement {
     const text = this.instructions(), open = can && !this.area
     return h('section', null, h('h4', null, title, h('span', { class: 'grow' }), open && review ? h('button', { class: 'au-link', title: review.hint, onclick: review.run }, tr('Review')) : null, open ? h('button', { class: 'au-link', onclick: () => this.edit() }, tr('Edit')) : null),
       this.area ?? h('div', { class: 'au-told' + (text ? '' : ' none') }, ...(text ? this.shown(text) : [none])), this.area ? null : this.under(),
-      this.area ? h('div', { class: 'au-acts' }, this.ai!, h('span', { class: 'grow' }), h('button', { class: 'btn', onclick: () => this.leave() }, tr('Cancel')), h('button', { class: 'btn primary', onclick: () => this.keep() }, tr('Save'))) : null)
+      this.area ? h('div', { class: 'au-acts' }, this.ai!, this.before(), h('span', { class: 'grow' }), h('button', { class: 'btn', onclick: () => this.leave() }, tr('Cancel')), h('button', { class: 'btn primary', onclick: () => this.keep() }, tr('Save'))) : null)
   }
   /** The workspaces and folders, each with a line on what it is, written in its place. */
   protected workspaces(all: Linked[], o: Links): HTMLElement {

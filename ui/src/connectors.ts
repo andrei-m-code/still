@@ -71,15 +71,6 @@ async function instruct(c: Connector, text: string): Promise<void> {
 /** How long what an agent wrote over is offered back. */
 const KEPT = 7 * 864e5
 export const replaced = (c: Connector): { text: string; at: number } | undefined => { const b = c.project.connector!.replaced; return b && Date.now() - b.at < KEPT ? b : undefined }
-export async function takeBack(c: Connector): Promise<void> {
-  const own = c.project.connector!, b = replaced(c)
-  if (!b) return
-  await instruct(c, b.text)
-  own.instructions = b.text
-  delete own.replaced
-  changed()
-  void keepNote()
-}
 function called(c: Connector, name: string): void {
   if (c.project.name === name) return
   for (const sid of c.project.sessions) { const s = sess(sid); if (s?.name === c.project.name) s.name = name }

@@ -16,13 +16,19 @@ const KINDS = {
   automation: 'It is for an automation: work that is done by itself, at set times or when they start it. What counts: what to look at, what to do with it, what to tell them and how, and when to say nothing.',
 }
 
+/** Puts a text in a box in place of what stands there, as if it had been typed, so ⌘Z takes it back. */
+export function fill(area: HTMLTextAreaElement, text: string): void {
+  area.focus()
+  area.select()
+  if (!document.execCommand('insertText', false, text) && area.value !== text) { area.value = text; area.dispatchEvent(new Event('input')) }
+}
+
 /** The button under a box that fills it in, or makes more of what is there. Undo brings back what stood there. */
 export function writer(area: HTMLTextAreaElement, what: keyof typeof KINDS, name: () => string): HTMLElement & { redraw: () => void } {
   let run: { off?: boolean; stop?: () => void } | undefined, before: string | undefined, after = ''
   const go = h('button', { type: 'button', class: 'au-link own-write', onclick: () => void (run ? halt() : write()) }), undo = h('button', { type: 'button', class: 'au-link', onclick: () => { const x = before; before = undefined; put(x ?? '') } }, tr('Undo'))
   const el = h('div', { class: 'own-ai' }, go, undo)
-  /** As if it had been typed, so ⌘Z takes it back as well. */
-  const put = (text: string) => { area.focus(); area.select(); if (!document.execCommand('insertText', false, text) && area.value !== text) { area.value = text; area.dispatchEvent(new Event('input')) } draw() }
+  const put = (text: string) => { fill(area, text); draw() }
   const halt = () => { if (run) { run.off = true; run.stop?.(); run = undefined } area.readOnly = false; draw() }
   const draw = () => {
     go.replaceChildren(run ? h('i', { class: 'spinner' }) : icon('spark'), run ? tr('Writing… Click to stop') : area.value.trim() ? tr('Improve with AI') : tr('Write with AI'))
