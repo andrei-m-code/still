@@ -1036,7 +1036,7 @@ function connectorRows(sel: string | undefined): HTMLElement[] {
     const says = how === 'ready' ? tr('Connected') : how === 'locked' ? tr('Needs a password') : tr('Not finished')
     const all = workspacesOf(c).map(p => p.name), of = all.join(', ')
     const row = h('div', { class: 'row sess conn' + (here ? ' sel' : ''), role: 'option', 'data-sid': keyOf(c), 'aria-selected': String(here),
-      title: [`${c.project.name} · ${says}`, ...(of ? [`${tr('Workspaces')}: ${of}`] : []), ...Object.values(c.about?.can ?? {})].join('\n') },
+      title: [`${c.project.name} · ${says}`, ...(of ? [`${tr('Workspaces')}: ${of}`] : [])].join('\n') },
       h('span', { class: 'conn-icon' }, c.icon || icon('plug')), h('span', { class: 'name' }, c.project.name),
       h('span', { class: 'meta' }, how !== 'ready' ? h('span', { class: 'st dead' }, says) : of ? h('span', { class: 'st dead of' }, h('span', null, all[0]), all.length > 1 ? `+${all.length - 1}` : null) : null))
     const now = () => connectors().find(x => x.project === c.project) ?? c // a row that looks the same is kept

@@ -1405,9 +1405,6 @@ textarea.busy { opacity: .55; }
 .own-at:hover { color: var(--accent); }
 .own-state.ready i { background: var(--ok); }
 .own-state.locked i { background: var(--warn); }
-.own-can small { flex: none; font-size: 12px; color: var(--text3); }
-.own-can small.warn { color: var(--warn); }
-.own-can .au-link { margin-left: 6px; font-size: 12px; }
 .au-page .foot { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--text2); }
 .doc.au { font: 13px/1.5 var(--ui); cursor: default; -webkit-user-select: none; user-select: none; }
 .au-page { max-width: 720px; margin: 0 auto; padding: 28px 32px 48px; }
