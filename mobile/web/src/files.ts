@@ -4,9 +4,10 @@
 import { rpc } from '../../../ui/src/bridge'
 import { looking } from '../../../ui/src/connect'
 import { type View, basename, dirname, rootById, ws } from '../../../ui/src/store'
+import { isOver } from '../../../ui/src/tasks'
 import { h, icon, setKids } from '../../../ui/src/ui'
 import { absPath, docFor, dropDoc } from '../../../ui/src/views'
-import { type Screen, bar, push, screen } from './nav'
+import { type Screen, bar, pop, push, screen, top } from './nav'
 import { tr } from './words'
 
 /** A part of a screen that reads something: told when it comes into view and when it leaves. */
@@ -54,10 +55,18 @@ export function docScreen(v: Exclude<View, { t: 's' }>): Screen {
   const box = h('div', { class: 'm-doc' })
   const doc = docFor(v)
   const el = screen(v.t === 'f' && v.chat ? bar(v.name ?? tr('Conversation'), tr('Subagent')) : v.t === 'f' && v.of ? bar(v.name ?? basename(v.path), tr('Background shell')) : bar(basename(v.path), dirname(v.path)), box)
-  return {
+  // Opened to follow a subagent or a command, it closes once that is over, unless it is being read just then.
+  let task = v.t === 'f' ? v.task : undefined, timer = 0
+  const look = () => {
+    if (!task || !isOver(task)) return
+    if (doc.isRead?.()) task = undefined
+    else if (top() === self) pop()
+  }
+  const self: Screen = {
     el, draw: () => {},
-    shown: () => { doc.mount(box); if (v.t === 'd' || !(v.chat || v.of)) looking({ path: v.path, diff: v.t === 'd' }) },
-    covered: () => { doc.unmount(); looking() },
+    shown: () => { clearInterval(timer); if (task) timer = window.setInterval(look, 1000); doc.mount(box); if (v.t === 'd' || !(v.chat || v.of)) looking({ path: v.path, diff: v.t === 'd' }) },
+    covered: () => { clearInterval(timer); doc.unmount(); looking() },
     closed: () => dropDoc(doc.key),
   }
+  return self
 }

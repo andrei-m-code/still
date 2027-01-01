@@ -16,6 +16,7 @@ import {
   type Canvas, type Group, type Kind, type Node, type Session, type Side, type Split, type View,
   afterRender, basename, canRun, cv, invalidate, isAgent, isLive, isWorking, on, proj, rootById, rt, save, sess, tildify, ws, local,
 } from './store'
+import { takeOff } from './over'
 import { showSession } from './reader'
 import { terms } from './term'
 import { type MenuItem, h, ibtn, icon, kindIcon, menuAt, midTrunc, popup, setKids, xbtn } from './ui'
@@ -414,9 +415,7 @@ function fillDocBar(bar: HTMLElement, c: Canvas, v: Exclude<View, { t: 's' }>): 
   if (!slim()) bar.title = tr('Drag to move · double-click to open in the panes')
   const close = xbtn(tr('Close'), async () => {
     if (!await mayClose(key)) return
-    c.gridViews = c.gridViews?.filter(x => vkey(x) !== key)
-    if (c.gridCustom) delete c.gridCustom.by[key]
-    if (c.gridFocus === key) c.gridFocus = undefined
+    takeOff(c, key)
     if (!locate(c, key)) dropDoc(key)
     save()
     invalidate('canvas', 'sidebar', 'explorer')

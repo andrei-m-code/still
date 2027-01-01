@@ -24,6 +24,8 @@ export interface DocView {
   edit?(): void
   /** Edits not saved yet. */
   dirty?: boolean
+  /** Somebody is in the middle of reading it: scrolled up from its end, something selected, or searched. */
+  isRead?(): boolean
 }
 
 const docs = new Map<string, DocView>()
@@ -58,6 +60,10 @@ export async function mayClose(key: string): Promise<boolean> {
   if (!d?.dirty) return true
   return await alert(tr('Discard your changes to {label}?', { label: d.label() }), tr('They haven’t been saved.'), [tr('Discard'), tr('Cancel')], 0) === 0
 }
+
+export const isRead = (key: string): boolean => !!docs.get(key)?.isRead?.()
+/** Whether the keyboard is in it. */
+export const hasKeys = (key: string): boolean => !!docs.get(key)?.el.contains(document.activeElement)
 
 /** Whether a document has edits that aren't saved. */
 export const unsaved = (): boolean => [...docs.values()].some(d => d.dirty)
@@ -147,6 +153,10 @@ abstract class Base implements DocView {
   unmount(): void { clearInterval(this.poll); this.el.remove(); this.find?.remove() }
   focus(): void { this.el.focus({ preventScroll: true }) }
   dispose(): void { this.unmount() }
+  isRead(): boolean {
+    const sel = getSelection()
+    return !!this.find || (!!this.end && !this.end.stuck()) || (!!sel && !sel.isCollapsed && this.el.contains(sel.anchorNode))
+  }
   refresh(): void { void this.load() }
   /** Every 3 s while it shows and Still is in front. On a slow line the look before may still be on its way. */
   protected tick(): void | Promise<void> { return this.load() }

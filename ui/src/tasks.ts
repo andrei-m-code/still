@@ -5,7 +5,7 @@
 import { rpc } from './bridge'
 import { cantTell, startsIn } from './below'
 import type { Entry } from './chat'
-import { type Agent, type BgTask, type Session, type View, agentName, isAgent, runningTasks, sess, ws } from './store'
+import { type Agent, type BgTask, type Session, type View, agentName, isAgent, isLive, online, rt, runningTasks, sess, ws } from './store'
 import { tr } from './words'
 
 /** A view of something to read: a conversation, or what a command prints. */
@@ -48,14 +48,16 @@ export const talks = (t: BgTask): boolean => t.kind === 'agent' && (!t.by || !!t
 /** What it prints. */
 export const outputOf = (s: Session, t: BgTask): Doc | undefined => {
   const by = makerOf(s, t)
-  return t.out ? { t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label || (by && agentName(by)), of: s.host && s.id } : undefined
+  // The shell it runs in may go on printing there when the agent is done.
+  const shell = runningTasks(s).find(x => x.kind === 'shell' && !x.by && !!x.out && x.out === t.out)
+  return t.out ? { t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label || (by && agentName(by)), of: s.host && s.id, task: on(s, shell ?? t) } : undefined
 }
 
 /** What it says and does: that of another agent by the conversation it was found to have, of a subagent by its own. */
 export async function talkOf(s: Session, t: BgTask): Promise<Doc | undefined> {
-  if (t.by) return t.talk ? { t: 'f', root: '/', path: t.talk, name: t.label || agentName(t.by), chat: t.by, of: s.host && s.id } : undefined
+  if (t.by) return t.talk ? { t: 'f', root: '/', path: t.talk, name: t.label || agentName(t.by), chat: t.by, of: s.host && s.id, task: on(s, t) } : undefined
   if (t.kind !== 'agent') return undefined
-  if (t.out && !s.host) return { t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat: true }
+  if (t.out && !s.host) return { t: 'f', root: '/', path: t.out.replace(/^\/+/, ''), name: t.label, chat: true, task: on(s, t) }
   const id = s.kind === 'agy' ? await agyHelper(s, t) : t.id
   return id ? helperOf(s.id, id, t.label) : undefined
 }
@@ -69,9 +71,12 @@ export function whyNot(s: Session, t: BgTask): string {
 /** A subagent's own conversation. Claude keeps those in a folder beside the session's, of the same name. */
 export async function helperOf(sid: string, id: string, name: string): Promise<Doc | undefined> {
   const s = sess(sid), kind = s?.kind
-  if (kind === 'codex' || kind === 'agy' || s?.host) return { t: 'f', root: '/', path: id, name, chat: kind === 'codex' || kind === 'agy' ? kind : true, of: s?.host && s.id }
+  // Antigravity's tasks go by what they are for, which a card may have cut shorter or not at all.
+  const bare = (x: string) => x.replace(/…$/, '').trim()
+  const own = s && runningTasks(s).find(t => t.kind === 'agent' && !t.by && (t.id === id || (kind === 'agy' && !!bare(name) && (bare(t.label).startsWith(bare(name)) || bare(name).startsWith(bare(t.label)))))), task = s && own && on(s, own)
+  if (kind === 'codex' || kind === 'agy' || s?.host) return { t: 'f', root: '/', path: id, name, chat: kind === 'codex' || kind === 'agy' ? kind : true, of: s?.host && s.id, task }
   const path = await rpc<string | null>('claude.transcript', { id: s?.claudeId }).catch(() => null)
-  return path ? { t: 'f', root: '/', path: `${path.replace(/^\/+|\.jsonl$/g, '')}/subagents/agent-${id}.jsonl`, name, chat: true } : undefined
+  return path ? { t: 'f', root: '/', path: `${path.replace(/^\/+|\.jsonl$/g, '')}/subagents/agent-${id}.jsonl`, name, chat: true, task } : undefined
 }
 
 /** Which conversation is that of a subagent Antigravity lists. Its list has no ids: a task's is its place among those
@@ -82,4 +87,32 @@ async function agyHelper(s: Session, t: BgTask): Promise<string | undefined> {
   const calls = all.filter(e => e.r === 'tool' && e.n === 'Agent' && want && name(e.a).startsWith(want))
   const ids = calls.flatMap(c => all.filter(e => e.r === 'res' && e.id === c.id && e.agent?.id).map(e => e.agent!.id)), nth = Number(t.id.split(' ')[0]) || 0
   return ids[nth] ?? ids.at(-1)
+}
+
+// ------------------------------------------------------------ once it is over
+
+const on = (s: Session, t: BgTask): [string, string] | undefined => runningTasks(s).some(x => x.id === t.id) ? [s.id, t.id] : undefined
+
+/** Whether it still runs; undefined where that can't be told now, its computer being out of reach. */
+function runs([sid, id]: [string, string]): boolean | undefined {
+  const s = sess(sid)
+  if (!s) return false
+  if ((s.host && !online.has(s.host)) || rt(sid).state === 'unreachable') return undefined
+  // Of several that Antigravity has for the same, the number says only how many are left, not which.
+  const name = (x: string) => s.kind === 'agy' ? x.replace(/^\d+ /, '') : x
+  return isLive(sid) && runningTasks(s).some(t => name(t.id) === name(id))
+}
+
+/** When each was last seen running, or first missed by a page that never saw it run. */
+const last = new Map<string, { at: number; seen: boolean }>()
+/** Long enough to see how it ended, and for a look that missed it. */
+const LINGER = 2500
+/** As Still opens it takes a while to know what runs under a session. */
+const UNSEEN = 20_000
+
+/** Whether what a view was opened to follow is over, and has been for a moment. Asked about once a second. */
+export function isOver(task: [string, string]): boolean {
+  const key = task.join(' '), now = Date.now(), r = runs(task), was = last.get(key)
+  if (r !== false || !was) { last.set(key, { at: now, seen: !!r || !!was?.seen }); return false }
+  return now - was.at > (was.seen ? LINGER : UNSEEN)
 }

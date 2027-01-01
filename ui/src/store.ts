@@ -137,7 +137,7 @@ export interface BgTask {
 }
 export type View =
   | { t: 's'; sid: string }
-  | { t: 'f'; root: string; path: string; pre?: boolean; name?: string; chat?: true | Agent; of?: string; /** An automation's page, by the name of its folder. */ auto?: string } // `of` is the session on another computer it belongs to; a subagent's conversation: `true` for Claude's by its file, any other, and one of another agent, by its id
+  | { t: 'f'; root: string; path: string; pre?: boolean; name?: string; chat?: true | Agent; of?: string; /** An automation's page, by the name of its folder. */ auto?: string; /** What it was opened to follow while that ran: the session, and the task's id there. */ task?: [string, string] } // `of` is the session on another computer it belongs to; a subagent's conversation: `true` for Claude's by its file, any other, and one of another agent, by its id
   /** A diff: of what is staged, unstaged or untracked, or (`kind` a commit's hash) of what that commit changed. */
   | { t: 'd'; root: string; path: string; kind: string; pre?: boolean }
 export interface Group { t: 'g'; id: string; tabs: View[]; active: number }
