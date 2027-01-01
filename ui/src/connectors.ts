@@ -232,7 +232,7 @@ export function newConnector(words = ''): void {
   }
   const step = (glyph: string, title: string, more: string) => h('li', null, icon(glyph), h('span', null, h('b', null, title), more))
   const { sheet, close } = dialog(tr('New Connector'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), kinds, text, ai,
-    h('div', { class: 'own-of' }, h('span', null, tr('Belongs to')), where), h('p', { class: 'foot' }, tr('Keeps customers and projects apart. Leave it empty if it’s for anything.')),
+    h('div', { class: 'own-of' }, h('span', null, tr('Workspaces')), where), h('p', { class: 'foot' }, tr('Keeps customers and projects apart. Leave it empty if it’s for anything.')),
     h('ol', { class: 'own-steps' },
       step('chat', tr('An agent finds the way in'), tr('and leads you through it, one step at a time.')),
       step('key', tr('You paste a password or token'), tr('into Still’s own window, not into the conversation.')),

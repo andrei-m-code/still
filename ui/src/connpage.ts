@@ -79,7 +79,7 @@ class ConnectorPage extends OwnPage {
   private places(c: Connector): HTMLElement {
     const all = placesFor(c), now = () => this.now() ?? c, set = (l: string[]) => setPlaces(now(), l), keys = all.map(x => x.key)
     const plus: HTMLButtonElement = h('button', { class: 'au-link', onclick: () => void menuAt(plus, placeMenu(keys, set)) }, tr('Add'))
-    return h('section', null, h('h4', null, tr('Belongs to'), h('span', { class: 'grow' }), plus),
+    return h('section', null, h('h4', null, tr('Workspaces'), h('span', { class: 'grow' }), plus),
       all.length ? h('ul', { class: 'own-rows' }, ...all.map(x => h('li', null, icon('folder'),
         h('div', { class: 'grow' }, h('b', { title: x.path }, x.name), this.noting?.key === x.key ? this.noting.field : h('button', { class: 'own-note' + (x.note ? '' : ' none'), onclick: () => this.describe(x) }, x.note || tr('Add a description…'))),
         ibtn('close', tr('Take out {name}', { name: x.name }), () => set(keys.filter(k => k !== x.key))))))
