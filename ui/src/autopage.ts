@@ -2,13 +2,13 @@
 // in autos.ts.
 
 import { type Auto, type When, type Linked } from './auto'
-import { type Automation, type By, active, agentOf, automation, automations, change, dirsOf, farAutos, look, lookAgain, make, missing, nextOf, open, placesOf, removeAuto, review, runNow, setBy, setUp, shows, spare, standsAs, stopRun, switchOn, takesWords, tells, tooWide, turnOff, turnOn, waysOf } from './autos'
+import { type Automation, type By, active, agentOf, automation, automations, change, dirsOf, farAutos, follow, look, lookAgain, make, missing, nextOf, open, placesOf, removeAuto, runNow, setBy, setUp, shows, spare, standsAs, stopRun, switchOn, takesWords, tells, tooWide, turnOff, turnOn, waysOf } from './autos'
 import { boot, rpc } from './bridge'
 import { OwnPage, nameRow } from './ownpage'
 import { writer } from './write'
 import { pickFolder } from './admin'
 import { isOnline } from './connect'
-import { connectors, dialog, newConnector } from './connectors'
+import { connectors, dialog, newConnector, openConnector } from './connectors'
 import { currentView } from './layout'
 import { locale } from './lang'
 import { type AutoRun, type Session, agentName, basename, invalidate, isLive, on, rt, save, sess, tildify, visibleProjects, workspaceAt, ws } from './store'
@@ -152,21 +152,19 @@ export async function askToRun(a: Automation): Promise<void> {
   runNow(a, r[0])
 }
 export const callIt = (a: Automation, name: string): void => { const x = name.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 60); if (a.about && x && x !== a.project.name) void change(a, { ...a.about, name: x }) }
+async function askToRemove(a: Automation): Promise<void> {
+  if (await alert(tr('Remove the automation “{name}”?', { name: a.project.name }), tr('Its folder goes with it: instructions, scripts, what it remembers, what is in its out folder, and its history. Its connectors stay.'), [tr('Remove'), tr('Cancel')], 0) === 0) await removeAuto(a)
+}
+/** What is wanted of one without going to its page, where the rest is. */
 export function autoMenu(a: Automation): MenuItem[] {
   const how = standsAs(a), run = active(a)
   return [
-    { label: tr('Open'), run: () => open(a) },
     ...(how !== 'setup' ? [{ label: takesWords(a) ? tr('Run Now…') : tr('Run Now'), icon: 'play', run: () => void askToRun(a) }] : []),
     ...(run ? [{ label: tr('Stop'), icon: 'stop', run: () => void stopRun(a, run) }] : []),
-    ...(how === 'on' ? [{ label: tr('Turn Off'), run: () => turnOff(a) }] : []),
-    { sep: true },
-    ...(a.about ? [{ label: tr('Automatic Routing'), checked: a.about.route !== undefined, run: () => void change(a, { ...a.about!, route: a.about!.route === undefined ? '' : undefined }) }] : []),
-    { label: tr('Editor Session'), icon: 'gear', run: () => void setUp(a) },
-    ...(a.host ? [] : [{ label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => void rpc('reveal', { path: a.path }) }]),
-    { sep: true },
-    { label: tr('Remove…'), icon: 'trash', run: async () => {
-      if (await alert(tr('Remove the automation “{name}”?', { name: a.project.name }), tr('Its folder goes with it: instructions, scripts, what it remembers, what is in its out folder, and its history. Its connectors stay.'), [tr('Remove'), tr('Cancel')], 0) === 0) await removeAuto(a)
-    } },
+    ...(how === 'on' && a.about!.when ? [{ label: tr('Turn Off'), run: () => turnOff(a) }] : how === 'off' && a.about!.when ? [{ label: tr('Turn On'), run: () => switchOn(a) }] : []),
+    ...(how === 'setup' ? [] : [{ sep: true }]),
+    ...(a.host ? [] : [{ label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => void rpc('reveal', { path: a.path }) }, { sep: true }]),
+    { label: tr('Remove'), icon: 'trash', run: () => void askToRemove(a) },
   ]
 }
 
@@ -231,7 +229,7 @@ export class AutoPage extends OwnPage {
     const other = t.trim() !== a.instructions.trim()
     await change(a, null, t)
     if (!other || !a.about?.check || a.about.agent) return
-    if (await alert(tr('Change its script as well?'), tr('It runs as a script, with no agent, so new instructions change nothing by themselves. An agent can bring the script in line with them. You turn it on again afterwards.'), [tr('Change Script'), tr('Not Now')]) === 0) void review(automation(this.id) ?? a, true)
+    if (await alert(tr('Change its script as well?'), tr('It runs as a script, with no agent, so new instructions change nothing by themselves. An agent can bring the script in line with them. You turn it on again afterwards.'), [tr('Change Script'), tr('Not Now')]) === 0) void follow(automation(this.id) ?? a)
   }
 
   protected show(): (HTMLElement | null)[] {
@@ -243,32 +241,31 @@ export class AutoPage extends OwnPage {
     this.name = a.project.name
     const about = a.about, how = standsAs(a), now = () => automation(this.id) ?? a
     const set = (f: (x: Auto) => void) => { const x = now(); if (!x.about) return; const copy = structuredClone(x.about); f(copy); void change(x, copy) }
-    const more: HTMLButtonElement = ibtn('more', tr('More'), () => void menuAt(more, autoMenu(now())))
     const next = nextOf(a), agent = agentOf(a)
-    const away = !!a.host && !isOnline(a.host), top = h('header', { class: 'au-top' }, this.face(about?.icon ?? '', 'clock', x => set(y => { y.icon = x })),
-      about && !away ? this.title(a.project.name, x => set(y => { y.name = x })) : h('h1', null, a.project.name), h('span', { class: 'grow' }),
+    const away = !!a.host && !isOnline(a.host), top = this.top(this.face(about?.icon ?? '', 'clock', x => set(y => { y.icon = x })),
+      about && !away ? this.title(a.project.name, x => set(y => { y.name = x })) : h('h1', null, a.project.name),
       how === 'setup' || !about?.when ? null : h('button', { class: 'toggle' + (how === 'on' ? ' on' : ''), role: 'switch', disabled: away, 'aria-checked': String(how === 'on'), title: how === 'on' ? tr('On') : tr('Off'), onclick: () => { const x = now(); if (standsAs(x) === 'on') turnOff(x); else switchOn(x) } }),
-      how === 'setup' ? null : h('button', { class: 'btn', disabled: away, onclick: () => void askToRun(now()) }, takesWords(a) ? tr('Run Now…') : tr('Run Now')), more)
+      how === 'setup' ? null : h('button', { class: 'btn', disabled: away, onclick: () => void askToRun(now()) }, takesWords(a) ? tr('Run Now…') : tr('Run Now')),
+      about?.ready ? h('button', { class: 'btn', disabled: away, title: tr('An agent changes it with you'), onclick: () => void setUp(now()) }, tr('Editor Session')) : null, // until then its card leads there
+      h('button', { class: 'btn', disabled: away, onclick: () => void askToRemove(now()) }, tr('Remove')))
     const at: HTMLButtonElement = h('button', { class: 'au-when', onclick: () => void menuAt(at, whenMenu(now().about?.when, w => set(x => { x.when = w }))) }, whenSaid(about?.when), icon('updown'))
     const sub = h('p', { class: 'au-sub' }, at, ...[
       next && tr('Next: {time}', { time: ago(next) }), about?.check && a.state.checked && tr('Checked at {time}', { time: ago(a.state.checked) }),
       how === 'on' && about?.when && about.agent && (a.host ? a.spare : spare(agent)) && tr('Waiting: the last 20% of {agent}’s limits are left for you', { agent: agentName(agent) }),
-    ].filter((x): x is string => !!x).map(x => h('span', null, x)))
+    ].filter((x): x is string => !!x).map(x => h('span', null, x)), a.host ? null : this.folder(a.path))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
-    const look = { hint: tr('An agent compares what it does with these instructions, and tells you what differs'), run: () => void review(now()) }
-    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Instructions'), '', !away, look), ...this.routes(a), this.linked(a, set, !away), this.ways(a), this.by(a), this.past(a)]
+    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Say what you want from it.'), !away), ...this.routes(a), this.linked(a, set, !away), this.ways(a), this.by(a), this.past(a)]
   }
 
   /** What it takes yet to turn it on, or why it was paused. */
   private standing(a: Automation): HTMLElement[] {
     const how = standsAs(a), lacks = missing(a), now = () => automation(this.id) ?? a
-    if (how === 'paused') return [h('section', { class: 'au-card warn' }, h('p', null, tr('Paused: {why}', { why: hear(a.state.paused!) })), ...this.agrees(a), h('div', { class: 'au-acts' }, h('button', { class: 'btn', onclick: () => void setUp(now()) }, tr('Editor Session')), h('button', { class: 'btn primary', onclick: () => void turnOn(now()) }, tr('Turn On'))))]
+    if (how === 'paused') return [h('section', { class: 'au-card warn' }, h('p', null, tr('Paused: {why}', { why: hear(a.state.paused!) })), ...this.agrees(a), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => void turnOn(now()) }, tr('Turn On'))))]
     const ways = lacks.map(id => { const c = waysOf(a.host).find(x => x.id === id); return h('div', { class: 'au-step' }, icon('plug'), h('span', { class: 'grow' }, a.host ? tr('{name} isn’t connected yet. Connect it on that computer.', { name: c?.name ?? id }) : tr('{name} isn’t connected yet', { name: c?.name ?? id })), a.host ? null : h('button', { class: 'btn', onclick: () => { const p = connectors().find(x => x.id === id)?.project; if (p?.sessions.length) openView({ t: 's', sid: p.sessions.at(-1)! }); else newConnector(id) } }, tr('Connect…'))) })
     if (how !== 'setup') return ways.length ? [h('section', { class: 'au-card' }, ...ways)] : []
     if (!a.about?.ready) return [h('section', { class: 'au-card' }, h('p', null, tr('Its agent is still setting it up.')), ...ways, h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => void setUp(now()) }, tr('Go On'))))]
     const tried = a.state.runs.filter(r => r.by === 'test').at(-1)
     return [h('section', { class: 'au-card' }, h('p', null, tr('It is ready. This is what you agree to:')), ...this.agrees(a), ...ways, h('div', { class: 'au-acts' },
-      h('button', { class: 'btn', onclick: () => void setUp(now()) }, tr('Editor Session')),
       h('button', { class: 'btn', title: a.about.agent ? tr('Runs it once. Its connectors only read, its workspaces and folders can’t be changed, and it says what it would have sent.') : tr('Runs its script once. Its connectors only read, and the script is told that this is a test.'), disabled: !!lacks.length || !!active(a), onclick: () => runNow(now(), '', true) }, tried ? tr('Try Again') : tr('Try It')),
       h('button', { class: 'btn primary', disabled: !!lacks.length, onclick: () => void turnOn(now()) }, tr('Turn On'))))]
   }
@@ -308,7 +305,7 @@ export class AutoPage extends OwnPage {
     })
   }
   private ways(a: Automation): HTMLElement | null {
-    const used = [...new Set((a.about?.may.use ?? []).map(u => u.split('.')[0]))].map(id => { const c = waysOf(a.host).find(x => x.id === id); return h('span', { class: 'au-chip still' }, h('span', { class: 'conn-icon' }, c?.icon || icon('plug')), h('span', null, c?.name ?? id)) })
+    const used = [...new Set((a.about?.may.use ?? []).map(u => u.split('.')[0]))].map(id => { const c = waysOf(a.host).find(x => x.id === id); const has = [h('span', { class: 'conn-icon' }, c?.icon || icon('plug')), h('span', null, c?.name ?? id)], mine = !a.host && connectors().some(x => x.id === id); return mine ? h('button', { class: 'au-chip', onclick: () => { const x = connectors().find(x => x.id === id); if (x) openConnector(x) } }, ...has) : h('span', { class: 'au-chip' }, ...has) })
     return used.length ? h('section', null, h('h4', null, tr('Connectors')), h('div', { class: 'au-chips' }, ...used)) : null
   }
   /** The agent, its model and effort, and what happens if a run is still going: one quiet line. */

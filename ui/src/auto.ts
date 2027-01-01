@@ -159,9 +159,7 @@ export function readResult(text: string | null | undefined): { outcome: Outcome;
 
 // ------------------------------------------------------------ setting one up
 
-/** What the agent is told that holds what an automation does against its instructions. */
-export const REVIEW = 'review this automation, and change nothing yet. Go by the files as they are now, not by what you remember of them. Hold what it really does (automation.json, the check, scripts/, and what its last runs left in runs/ and state/) against instructions.md: what the instructions ask for and it doesn’t do, what it does and they don’t say, what fails or is overlooked without a word, and what it may do and never needs. Say also what stands in instructions.md and isn’t what I want but how something is called: that belongs in scripts/README.md. Look also whether an agent does something that a script could. Run nothing that sends, changes or deletes. Then tell me in a few short lines whether it does what the instructions say, and what you would change. Change it only once I say so.'
-/** And after a person has changed the instructions of one that is a script. */
+/** What its agent is told once a person has changed the instructions of one that is a script. */
 export const FOLLOW = 'bring the check, scripts/ with its README.md, and automation.json in line with instructions.md, which I have changed: change nothing else, and tell me in a sentence or two what is different now.'
 
 /** The note in an automation's folder, for the agent that sets it up. */

@@ -4,7 +4,8 @@
 import { EMOJI } from './emoji'
 import { rpc } from './bridge'
 import { shows } from './autos'
-import { proj, tildify } from './store'
+import { markdown } from './markdown'
+import { basename, proj, tildify } from './store'
 import { h, ibtn, icon, menuAt, type MenuItem, setKids } from './ui'
 import type { DocView } from './views'
 import { type Constant, tr } from './words'
@@ -135,6 +136,10 @@ export abstract class OwnPage implements DocView {
     if (on instanceof HTMLElement && on !== document.activeElement && this.body.contains(on)) on.focus({ preventScroll: true }) // a field that was put in again
   }
 
+  /** Its icon, its name, and what there is to do with it. */
+  protected top(face: HTMLElement, name: HTMLElement, ...acts: (HTMLElement | null)[]): HTMLElement { return h('header', { class: 'au-top' }, face, name, h('div', { class: 'own-do' }, ...acts)) }
+  /** The name of its folder, which a click reveals. */
+  protected folder(path: string): HTMLElement { return h('button', { class: 'own-at', title: tr('Reveal in {fileManager}'), onclick: () => void rpc('reveal', { path }) }, icon('folder'), basename(path)) }
   protected face(now: string, fallback: string, set: (icon: string) => void): HTMLElement {
     const b: HTMLButtonElement = h('button', { class: 'own-tile', title: tr('Change the icon'), onclick: () => pickIcon(b, now, set) }, now || icon(fallback))
     return b
@@ -174,13 +179,11 @@ export abstract class OwnPage implements DocView {
   }
   private leave(): void { this.area = undefined; this.dirty = false; this.draw() }
   private keep(): void { const t = this.area?.value.trim(); this.leave(); if (t) this.rewrite(t) }
-  /** How its words show. */
-  protected shown(text: string): (Node | string)[] { return [text] }
-  /** The person's words, with a way to change them and, for an automation, one to have its agent hold them against what it does. */
-  protected told(title: string, none: string, can = true, review?: { hint: string; run: () => void }): HTMLElement {
-    const text = this.instructions(), open = can && !this.area
-    return h('section', null, h('h4', null, title, h('span', { class: 'grow' }), open && review ? h('button', { class: 'au-link', title: review.hint, onclick: review.run }, tr('Review')) : null, open ? h('button', { class: 'au-link', onclick: () => this.edit() }, tr('Edit')) : null),
-      this.area ?? h('div', { class: 'au-told' + (text ? '' : ' none') }, ...(text ? this.shown(text) : [none])),
+  /** The person's words, with a way to change them. */
+  protected told(none: string, can = true): HTMLElement {
+    const text = this.instructions()
+    return h('section', null, h('h4', null, tr('Instructions'), h('span', { class: 'grow' }), can && !this.area ? h('button', { class: 'au-link', onclick: () => this.edit() }, tr('Edit')) : null),
+      this.area ?? h('div', { class: 'au-told' + (text ? '' : ' none') }, text ? h('div', { class: 'own-md' }, ...markdown(text)) : none),
       this.area ? h('div', { class: 'au-acts' }, h('button', { class: 'btn', onclick: () => this.leave() }, tr('Cancel')), h('button', { class: 'btn primary', onclick: () => this.keep() }, tr('Save'))) : null)
   }
   /** The workspaces and folders, each with a line on what it is, written in its place. */

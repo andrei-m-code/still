@@ -439,11 +439,9 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-proj > span.m-open { pointer-events: none; }
 .m-scroll > .doc.au { position: static; height: auto; overflow: visible; background: none; font-size: 15px; line-height: 21px; letter-spacing: 0; }
 .m-scroll .au-page { padding: 8px 16px calc(32px + var(--bottom)); }
-.au-page .au-top { flex-wrap: wrap; }
-.au-page .au-top h1 { flex: 1; min-width: 60%; font-size: 22px; line-height: 28px; white-space: normal; }
-.au-page .au-top .grow { display: none; }
-.au-page .au-top .btn { margin-left: auto; }
-.au-page .au-top .ibtn { width: 44px; height: 44px; }
+.au-page .au-top h1 { flex: 1; min-width: 60%; max-width: none; font-size: 22px; line-height: 28px; white-space: normal; }
+.au-page .own-do { flex: 1 1 100%; }
+.au-page .own-do .btn { flex: 1; justify-content: center; white-space: nowrap; }
 .au-page .own-tile { width: 44px; height: 44px; }
 .au-page h4 { font-size: 13px; }
 .au-page .btn, .au-new .btn { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 15px; }
@@ -451,7 +449,8 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .au-page .au-acts .btn { flex: 1; justify-content: center; }
 .au-page .au-when, .au-page .au-sub, .au-page .conn-by { min-height: 36px; font-size: 14px; }
 .au-page .au-link { padding: 8px 0 8px 16px; font-size: 15px; }
-.au-page .au-run { flex-wrap: wrap; padding: 12px 8px; gap: 4px 10px; }
+.au-page .au-runs { display: block; }
+.au-page .au-run { display: flex; flex-wrap: wrap; padding: 12px 8px; gap: 4px 10px; }
 .au-page .au-run .grow { flex: 1 1 60%; }
 .au-page .au-at, .au-page .au-took, .au-page .au-run small { font-size: 13px; }
 .au-chip { height: 36px; padding: 0 13px; border-radius: 18px; font-size: 14px; }

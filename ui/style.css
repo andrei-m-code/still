@@ -1362,7 +1362,7 @@ button.au-chip:hover { background: var(--press); }
 .own-tile > svg { width: 24px; height: 24px; color: var(--text3); }
 .au-top > .own-tile { width: 42px; height: 42px; border-radius: 11px; font-size: 23px; }
 .own-name { display: block; width: 100%; height: 30px; padding: 0 9px; border: 0; border-radius: 7px; background: var(--seg-bg); outline: 0; }
-.own-name.big { flex: 0 1 340px; height: 32px; font-size: 20px; font-weight: 600; }
+.own-name.big { flex: 1 1 140px; max-width: 340px; height: 32px; font-size: 20px; font-weight: 600; }
 .own-name:focus, .own-any:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
 .sheet.own-new { width: 520px; }
 .conn-body .own-words { min-height: 150px; max-height: 300px; field-sizing: content; padding: 10px 12px; resize: vertical; line-height: 1.55; }
@@ -1404,8 +1404,9 @@ textarea.busy { opacity: .55; }
 .au-page { max-width: 720px; margin: 0 auto; padding: 28px 32px 48px; }
 .au-page section { margin-top: 24px; }
 .au-page h4 { display: flex; align-items: center; margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text2); }
-.au-top { display: flex; align-items: center; gap: 10px; }
-.au-top h1 { margin: 0; font-size: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.own-do { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.au-top h1 { flex: 1 1 140px; min-width: 0; max-width: max-content; margin: 0; font-size: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .au-when:hover { background: var(--hover); }
 .au-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 6px 0 0; font-size: 12px; color: var(--text2); }
 .au-when { display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-left: -6px; padding: 0 6px; border-radius: 6px; font-size: 13px; color: var(--text); }
@@ -1451,18 +1452,23 @@ button.own-note:hover { color: var(--accent); }
 input.own-note { width: 100%; height: 24px; margin: 3px 0 0 -8px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--seg-bg); color: var(--text); outline: 0; }
 input.own-note:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
 .own-md { white-space: normal; }
+.own-md > p { white-space: pre-line; } /* a person's own lines stay lines */
 .own-md > * { margin: 0 0 9px; }
 .own-md > :last-child { margin-bottom: 0; }
 .own-md :is(h1, h2, h3, h4) { margin-top: 18px; font-size: 13px; font-weight: 600; }
 .au-edit { display: block; width: 100%; height: max(340px, 100vh - 300px); min-height: 180px; padding: 10px 12px; border: 0; border-radius: 8px; resize: vertical; background: var(--seg-bg); outline: 0; font-size: 13px; line-height: 1.55; }
 .au-edit:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
-.au-by { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 16px; padding-left: 6px; }
+.au-by { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 16px; }
 .au-run { display: flex; align-items: baseline; gap: 10px; margin: 0 -8px; padding: 7px 8px; border-radius: 7px; line-height: 1.45; }
+@supports (grid-template-columns: subgrid) { /* what each says begins at one line, however long its time */
+  .au-runs { display: grid; grid-template-columns: auto auto 1fr auto; column-gap: 10px; }
+  .au-run { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+}
 .au-run > svg { flex: none; align-self: flex-start; margin-top: 3px; width: 13px; height: 13px; color: var(--text3); }
 .au-run > .spinner { align-self: center; }
 .au-run small { margin-left: 8px; color: var(--text2); }
 .au-at { flex: none; min-width: 64px; font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
-.au-took { flex: none; font-size: 12px; color: var(--text3); }
+.au-took { flex: none; text-align: end; font-size: 12px; color: var(--text3); }
 .au-run.failed .grow, .au-run.failed > svg, .au-run.asks .grow { color: var(--warn); }
 .sheet.secret { z-index: 90; width: 400px; max-width: calc(100% - 24px); top: 16vh; }
 .sheet.secret[hidden] { display: none; }

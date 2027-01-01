@@ -8,7 +8,7 @@
 
 import { afterRender, uuid, type AutoRun, type AutoState, type Agent, type Project, type Session, invalidate, isIdle, isLive, isAdmin, isWorking, lastRun, online, rt, save, sess, uid, visibleProjects, ws } from './store'
 import { activate, dropProject, forget, lacking, newSession, openView, raise, runAlone, setLeave, start } from './actions'
-import { type Auto, type Dir, type When, type Linked, FOLLOW, REVIEW, chatProfile, claudeRules, codexProfile, isDue, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, writeAuto } from './auto'
+import { type Auto, type Dir, type When, type Linked, FOLLOW, chatProfile, claudeRules, codexProfile, isDue, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, writeAuto } from './auto'
 import { boot, rpc, windows } from './bridge'
 import { autoLink } from './connect'
 import { caller, wordFor } from './connector'
@@ -162,7 +162,7 @@ async function askedFor(q: any): Promise<unknown> {
   switch (q.do) {
     case 'look': return
     case 'setup': await setUp(a, undefined, true); return { sid: a.state.editor }
-    case 'review': await review(a, q.follow === true, true); return { sid: a.state.editor }
+    case 'follow': await follow(a, true); return { sid: a.state.editor }
     case 'agree':
       if (!a.about?.ready || missing(a).length) throw new Error('It isn’t ready yet.')
       return agree(a)
@@ -278,7 +278,7 @@ export async function make(w: Wish, behind = false): Promise<Automation> {
     return a
   }
   const has = await rpc<There[]>('auto.list')
-  const id = wordFor(w.words, [...has.map(x => x.id), ...projects().map(p => p.auto!.id), 'connectors', 'sessions', 'connector'])
+  const id = wordFor(w.name?.trim() || w.words, [...has.map(x => x.id), ...projects().map(p => p.auto!.id), 'connectors', 'sessions', 'connector'])
   const about: Auto = { name: w.name?.trim() || titled(w.words), icon: w.icon ?? '', when: w.when, check: false, agent: true, route: w.route, may: { run: [], use: w.use ?? [], web: [] }, workspaces: w.workspaces ?? [], ready: !!w.asIs }
   const { path } = await rpc<{ path: string }>('auto.make', { id, note: noteFor(id) })
   await rpc('auto.write', { id, name: 'automation.json', text: writeAuto(about) })
@@ -312,17 +312,17 @@ export async function setUp(a: Automation, say = 'look at how this automation is
   a.state.editor = await newSession(agentOf(a), { rootId: a.project.roots[0].id, name: tr('Editor'), quiet: behind, behind, first: READ + say })
   changed()
 }
-/** Has that agent hold what it does against its instructions. `follow`: those were changed, and its scripts are to follow. */
-export async function review(a: Automation, follow = false, behind = false): Promise<void> {
+/** Has that agent bring its scripts in line with the instructions, which its person has changed. */
+export async function follow(a: Automation, behind = false): Promise<void> {
   if (a.host) {
-    try { await goTo((await tell<{ sid: string }>(a, { do: 'review', follow })).sid) } catch (e) { complain(e) }
+    try { await goTo((await tell<{ sid: string }>(a, { do: 'follow' })).sid) } catch (e) { complain(e) }
     return
   }
-  const sid = a.state.editor, say = follow ? FOLLOW : REVIEW
-  if (!sid || !sess(sid)) return setUp(a, say, behind)
+  const sid = a.state.editor
+  if (!sid || !sess(sid)) return setUp(a, FOLLOW, behind)
   if (!behind) shows.talk(sid)
   await rpc('auto.make', { id: a.id, note: noteFor(a.id) })
-  await tellAgain(sid, READ + say).catch(e => { if (behind) throw e; complain(e) })
+  await tellAgain(sid, READ + FOLLOW).catch(e => { if (behind) throw e; complain(e) })
 }
 export const agentOf = (a: Automation): 'claude' | 'codex' => a.agent ?? a.state.agent ?? (lacking('claude') && !lacking('codex') ? 'codex' : 'claude')
 
