@@ -8,7 +8,7 @@
 
 import { afterRender, alone, uuid, type AutoRun, type AutoState, type Agent, type Project, type Session, invalidate, isIdle, isLive, isAdmin, isWorking, kept, lastRun, online, rt, save, sess, uid, visibleProjects, ws } from './store'
 import { activate, dropProject, forget, lacking, newSession, openView, raise, runAlone, setGoesOn, setLeave, start } from './actions'
-import { type Auto, type Dir, type When, type Linked, FOLLOW, chatProfile, claudeRules, codexProfile, dueAt, MISSED, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, tooWide as wide, writeAuto } from './auto'
+import { type Auto, type Dir, type Linked, FOLLOW, chatProfile, claudeRules, codexProfile, dueAt, MISSED, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, tooWide as wide, writeAuto } from './auto'
 import { boot, rpc, windows } from './bridge'
 import { autoLink } from './connect'
 import { caller, wordFor } from './connector'
@@ -149,9 +149,9 @@ async function goTo(sid: string): Promise<void> {
 /** Does here what another device of its person asks for. Nobody may be here to see it, so the window stays as it is. */
 async function askedFor(q: any): Promise<unknown> {
   if (q?.do === 'make') {
-    const w = q.wish ?? {}, about = readAuto(JSON.stringify({ v: 1, name: typeof w.name === 'string' && w.name.trim() ? w.name : 'x', icon: w.icon, route: w.route, when: w.when, workspaces: w.workspaces ?? [], may: { run: [], use: w.use ?? [], web: [] } }))
+    const w = q.wish ?? {}, about = readAuto(JSON.stringify({ v: 1, name: typeof w.name === 'string' && w.name.trim() ? w.name : 'x', icon: w.icon, workspaces: w.workspaces ?? [], may: { run: [], use: w.use ?? [], web: [] } }))
     if (typeof w.words !== 'string' || !w.words.trim() || !about) throw new Error('The request wasn’t understood.')
-    const a = await make({ words: w.words, name: about.name === 'x' ? '' : about.name, icon: about.icon, when: about.when, workspaces: about.workspaces, use: about.may.use, route: about.route, agent: w.agent === 'codex' || w.agent === 'claude' ? w.agent : undefined, asIs: w.asIs === true }, true)
+    const a = await make({ words: w.words, name: about.name === 'x' ? '' : about.name, icon: about.icon, when: typeof w.when === 'string' ? w.when.slice(0, 1000) : '', workspaces: about.workspaces, use: about.may.use, agent: w.agent === 'codex' || w.agent === 'claude' ? w.agent : undefined }, true)
     return { id: a.id, sid: a.state.editor }
   }
   await readAutos()
@@ -282,8 +282,8 @@ setUses((sid, worker) => {
 
 // ------------------------------------------------------------ a new one
 
-/** `host` is another computer that is to have it. */
-export interface Wish { host?: string; words: string; name?: string; icon?: string; when?: When; workspaces?: Linked[]; use?: string[]; agent?: 'claude' | 'codex'; asIs?: boolean; /** Automatic routing, and how. */ route?: string }
+/** `host` is another computer that is to have it. `when` is in the person's words: its agent makes a time of it. */
+export interface Wish { host?: string; words: string; name?: string; icon?: string; when?: string; workspaces?: Linked[]; use?: string[]; agent?: 'claude' | 'codex' }
 /** What it is called until its agent names it: the first words of what was said. */
 const titled = (words: string): string => {
   const first = words.trim().split(/\n|[.!?;:](?=\s|$)/)[0].trim(), s = first.length <= 40 ? first : first.slice(0, 41).replace(/\s+\S*$/, '').replace(/[\s,–-]+$/, '') + '…'
@@ -302,7 +302,7 @@ export async function make(w: Wish, behind = false): Promise<Automation> {
   }
   const has = await rpc<There[]>('auto.list')
   const id = wordFor(w.name?.trim() || w.words, [...has.map(x => x.id), ...projects().map(p => p.auto!.id)], 'automation')
-  const about: Auto = { name: w.name?.trim() || titled(w.words), icon: w.icon ?? '', when: w.when, check: false, agent: true, route: w.route, may: { run: [], use: w.use ?? [], web: [] }, workspaces: w.workspaces ?? [], ready: !!w.asIs }
+  const about: Auto = { name: w.name?.trim() || titled(w.words), icon: w.icon ?? '', check: false, agent: true, may: { run: [], use: w.use ?? [], web: [] }, workspaces: w.workspaces ?? [], ready: false }
   const { path } = await rpc<{ path: string }>('auto.make', { id, note: noteFor(id) })
   await rpc('auto.write', { id, name: 'automation.json', text: writeAuto(about) })
   await rpc('auto.write', { id, name: 'instructions.md', text: w.words.trim() + '\n' })
@@ -312,8 +312,7 @@ export async function make(w: Wish, behind = false): Promise<Automation> {
   save()
   await readAutos()
   const a = automation(id)!
-  if (!w.asIs) await setUp(a, `set up this automation together with me. ${w.name?.trim() || w.icon ? 'Its name and icon in automation.json, as far as I chose them, stay as they are. ' : ''}What I want: ${w.words}${w.route === undefined ? '' : `\n\nWith automatic routing, which automation.json has already: SETUP.md says what that is.${w.route ? ` How I want it routed: ${w.route}` : ''}`}`, behind)
-  else if (!behind) open(a)
+  await setUp(a, `set up this automation together with me. ${w.name?.trim() || w.icon ? 'Its name and icon in automation.json, as far as I chose them, stay as they are. ' : ''}What I want: ${w.words}\n\n${w.when?.trim() ? `When it is to run: ${w.when.trim()}` : 'I left open when it is to run: on demand, unless what I want says otherwise.'}`, behind)
   return a
 }
 const noteFor = (id: string): string => setupNote(id, windows, caller(boot.worker), README, connectors().filter(c => c.about).map(c => {

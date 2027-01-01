@@ -19,7 +19,9 @@ export const README = `\`sessions\` prints the workspaces, each with its agents:
 \`route <text>\` hands over a message that says itself where it goes: \`workspace: …\`, \`workspace/session: …\` or, for a new agent, \`workspace new: …\`. It prints JSON: \`routed\`, and with it the agent's \`id\`, \`workspace\` and the \`text\` it was given, or \`why\` not. Any text is safe to try.
 \`start <workspace> [claude|codex|agy] <text>\` starts a new agent there with that as its task, and prints its id.
 \`answer <where>\` prints JSON: \`done\` (true once it has finished and asks nothing), \`state\`, \`asked\` (a list: the messages it answers now, more than one where it read several together) and \`answer\`, one text to all of those. Use the id that \`say\` printed as \`where\`: which agent was used last changes.
-Names are taken in any case. One that fits nothing, or several, fails and says what there is.`
+Names are taken in any case. One that fits nothing, or several, fails and says what there is.
+
+Where the instructions want messages brought to the agents they are for: look with \`sessions\` what there is, and hand each one over with \`say\`, whole and in its own words, without an address in front. Don't carry out what it asks, and don't add to it. Start a new agent only where the message asks for a new one, or a workspace that fits has none. One that names its workspace or session goes there and nowhere else: if it couldn't be delivered, try once more, and else say why. Where nothing fits, or several do, don't guess: ask back where the message came from, if a connector can, and say so in the summary, which names what went where.`
 
 const spaces = (): Space[] => visibleProjects().map(p => ({ id: p.id, name: p.name, sessions: p.sessions.flatMap(id => { const s = sess(id); return s && isAgent(s.kind) && mine(s) ? [{ id, name: s.name, used: usedAt(s), live: isLive(id) }] : [] }) }))
 

@@ -13,7 +13,7 @@ import { hear } from './lang'
 import { CAN, READS, STILL, asItself } from './itself'
 import { currentView, newGroup } from './layout'
 import { alert, h, ibtn, icon, kindIcon, menuAt, type MenuItem, toast } from './ui'
-import { nameRow } from './ownpage'
+import { field, nameRow, setUpButton } from './ownpage'
 import { setCanUse } from './reader'
 import { type Constant, tr } from './words'
 
@@ -176,14 +176,14 @@ const KINDS: [string, Constant, Constant][] = [
 
 export function newConnector(words = ''): void {
   if (boot.web) return
-  const head = nameRow('plug', 'Gmail'), text = h('textarea', { class: 'own-words', rows: 7, spellcheck: 'true', placeholder: tr('Read my new mail, and move messages between folders'), 'aria-label': tr('What should it do?') })
+  const head = nameRow('plug', 'Gmail'), text = h('textarea', { class: 'own-words', rows: 7, spellcheck: 'true', placeholder: tr('Read my new mail, and move messages between folders. Never send or delete anything.'), 'aria-label': tr('Instructions') })
   text.value = words
   const agents: Agent[] = ['claude', 'codex', 'agy']
   let agent: Agent = ws.settings.connectorAgent ?? 'claude', kind = ''
   const kinds = h('div', { class: 'au-chips own-kinds' }), begun = () => !text.value.trim() || KINDS.some(k => tr(k[2]) === text.value)
   const by = h('button', { type: 'button', class: 'conn-by', title: tr('The agent that builds it'), onclick: () => void menuAt(by, agents.map(a => ({
     label: agentName(a), mark: kindIcon(a), checked: a === agent, note: lacking(a) ? tr('Not installed') : undefined, run: () => { ws.settings.connectorAgent = agent = a; save(); draw() } }))) })
-  const go = h('button', { class: 'btn primary', type: 'submit' }, tr('Set Up'))
+  const go = setUpButton()
   const draw = () => {
     by.replaceChildren(icon(kindIcon(agent)), agentName(agent), icon('updown', 'dim'))
     kinds.replaceChildren(...KINDS.map(([face, name, says]) => h('button', { type: 'button', class: 'au-chip' + (kind === name ? ' on' : ''), 'aria-pressed': String(kind === name), onclick: () => {
@@ -196,12 +196,8 @@ export function newConnector(words = ''): void {
     } }, h('span', { class: 'conn-icon' }, face), h('span', null, tr(name)))))
     go.disabled = !head.name.value.trim() && begun() // a kind alone doesn't say which service
   }
-  const step = (glyph: string, title: string, more: string) => h('li', null, icon(glyph), h('span', null, h('b', null, title), more))
-  const { sheet, close } = dialog(tr('New Connector'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), kinds, text,
-    h('ol', { class: 'own-steps' },
-      step('chat', tr('An agent finds the way in'), tr('and leads you through it, one step at a time.')),
-      step('key', tr('You paste a password or token'), tr('into Still’s own window, not into the conversation.')),
-      step('check', tr('You try it together'), tr('and then any automation can use it.')))],
+  const { sheet, close } = dialog(tr('New Connector'), [head.el, field(tr('Instructions'), kinds, text),
+    h('p', { class: 'foot' }, tr('An agent finds the way in with you, one step at a time. Passwords go into Still’s own window, never into the conversation.'))],
   [by, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => close() }, tr('Cancel')), go])
   sheet.classList.add('own-new')
   sheet.addEventListener('submit', e => {

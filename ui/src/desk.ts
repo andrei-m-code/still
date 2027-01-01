@@ -5,7 +5,7 @@ import { activate, openView, setAwake, setWindows, wake, windowSessions } from '
 import { newAutomation as fillIn } from './autopage'
 import { type Connector, askConnector, connectorBy, connectors, openConnector, startWith, standsAs as connectorStands } from './connectors'
 import { type Automation, type By, active, automation, everyAuto, going, placeOf as placeThere, nextOf, open as openAuto, removeAuto, runNow, setBy, standsAs, stopRun, switchOn, takesWords, turnOff } from './autos'
-import { type Linked, readWhen } from './auto'
+import type { Linked } from './auto'
 import { type Args, type Did, type Plan, Slip, type Tool, type Undo, teachTools } from './ask'
 import { boot, pc } from './bridge'
 import { layOut } from './canvas'
@@ -193,11 +193,10 @@ const away = (run: () => void) => async (): Promise<Did> => { run(); return { aw
 
 teachTools({
   new_automation: {
-    takes: '{"words": what it should do, in the person’s own words and in full, with when, "when": {"every": 15, "unit": "minutes" | "hours"} or {"at": "07:30", "days": [1, 2, 3, 4, 5]} (0 is Sunday) or {"at": "07:30", "date": 1} (of the month), left out for on demand, "workspaces": [{"workspace": id, "change": true only if it has to change files there}]}: opens the form for a new automation with that filled in. With "route": text, new messages (from a bot, a mailbox) are handed to the agents they are for: it says how, "" if the person didn’t. The person sets it up from there. Use it for whatever is to happen again and again, by itself, or at the press of a button.',
+    takes: '{"words": what it should do, in the person’s own words and in full, "when": when it is to run, in their words ("every weekday at 8"), left out where they didn’t say, "workspaces": [{"workspace": id, "change": true only if it has to change files there}]}: opens the form for a new automation with that filled in. One can also bring messages (from a bot, a mailbox) to the sessions they are for: then the words say so, and which go where. The person sets it up from there. Use it for whatever is to happen again and again, by itself, or at the press of a button.',
     plan(a) {
-      const words = said(a.words, 4000), when = a.when === undefined || a.when === null ? undefined : readWhen(a.when, true)
+      const words = said(a.words, 4000), when = said(a.when, 1000)
       if (!words) throw new Slip('Say what it should do.')
-      if (a.when && !when) throw new Slip('That is no time it can run at.')
       const hosts = new Set<string>()
       const list = (Array.isArray(a.workspaces) ? a.workspaces : []).map((w): Linked => {
         const p = projectIn((w as Args)?.workspace), at = placeThere(p)
@@ -208,7 +207,7 @@ teachTools({
       if (hosts.size > 1) throw new Slip('Those workspaces are on different computers. An automation runs on one, and works with what is there.')
       const host = [...hosts][0] || undefined
       if (!host && boot.web) throw new Slip('Name a workspace it works with: it says on which computer the automation is to run.')
-      return { says: tr('New Automation'), quote: words, mild: true, run: away(() => fillIn(words, { when, workspaces: list, host, route: typeof a.route === 'string' ? said(a.route, 4000) : undefined })) }
+      return { says: tr('New Automation'), quote: words, mild: true, run: away(() => fillIn(words, { when, workspaces: list, host })) }
     },
   },
   automation: {

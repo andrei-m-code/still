@@ -4,7 +4,7 @@
 import { type Auto, type When, type Linked } from './auto'
 import { type Automation, type By, active, agentOf, automation, automations, change, dirsOf, farAutos, follow, look, lookAgain, make, missing, nextOf, open, placesOf, removeAuto, runNow, setBy, setUp, shows, spare, standsAs, stopRun, switchOn, takesWords, tells, tooWide, turnOff, turnOn, waysOf } from './autos'
 import { boot, rpc } from './bridge'
-import { OwnPage, nameRow } from './ownpage'
+import { OwnPage, field, nameRow, setUpButton } from './ownpage'
 import { card, row } from './form'
 import { STILL } from './itself'
 import { pickFolder } from './admin'
@@ -90,65 +90,43 @@ function workspaceChips(list: Linked[], set: (l: Linked[]) => void, host?: strin
 // ------------------------------------------------------------ a new one
 
 /** `host` is another computer of one's own that is to have it. */
-export function newAutomation(words = '', o: { when?: When; workspaces?: Linked[]; host?: string; route?: string } = {}): void {
+export function newAutomation(words = '', o: { when?: string; workspaces?: Linked[]; host?: string } = {}): void {
   const { host } = o
   if (host ? !isOnline(host) || !tells(host) : boot.web) return
-  let when = o.when, list = o.workspaces ?? [], routes = o.route !== undefined
-  const use = new Set<string>()
-  const text = h('textarea', { class: 'own-words', rows: 7, spellcheck: 'true', placeholder: tr('Every morning, tell me on Telegram what changed in my projects'), 'aria-label': tr('What should it do?') })
+  let list = o.workspaces ?? []
+  const use = new Set<string>(), head = nameRow('clock', tr('Morning brief'))
+  const when = h('textarea', { class: 'own-when', rows: 1, spellcheck: 'true', placeholder: tr('Every weekday at 8. Empty: only when I run it.'), 'aria-label': tr('When') })
+  const text = h('textarea', { class: 'own-words', rows: 7, spellcheck: 'true', 'aria-label': tr('Instructions'),
+    placeholder: `${tr('Look at what changed in my projects since yesterday, and send me a short summary on Telegram.')}\n\n${tr('Or: read what I write to my Telegram bot, and pass each message on to the session it is for. Invoices go to books. Ask me if it isn’t clear.')}` })
+  when.value = o.when ?? ''
   text.value = words
-  const at = h('button', { type: 'button', class: 'btn pick', onclick: () => void menuAt(at, whenMenu(when, w => { when = w; draw() })) })
-  const then = h('button', { type: 'button', class: 'btn pick', onclick: () => void menuAt(then, [
-    { label: tr('What I Said'), checked: !routes, run: () => { routes = false; draw() } },
-    { label: tr('Automatic Routing'), note: tr('Each message goes to the agent it is for'), checked: routes, run: () => { routes = true; draw(); how.focus() } }]) })
-  const how = h('textarea', { rows: 3, spellcheck: 'true', placeholder: tr('Invoices go to books. Ask me back if it isn’t clear.'), 'aria-label': tr('Routing details') })
-  how.value = o.route ?? ''
-  const dirs = h('div', { class: 'au-chips' }), ways = h('div', { class: 'au-chips' })
-  const asIs = h('button', { class: 'btn', type: 'button', title: tr('For what needs no scripts: your words are its instructions'), onclick: () => go(true) }, tr('Use As Is'))
-  const ok = h('button', { class: 'btn primary', type: 'submit' }, tr('Set Up'))
+  const dirs = h('div', { class: 'au-chips' }), ways = h('div', { class: 'au-chips' }), ok = setUpButton()
   const draw = () => {
-    at.replaceChildren(h('span', null, when ? whenSaid(when) : tr('As I said, or on demand')), icon('chev'))
-    then.replaceChildren(h('span', null, routes ? tr('Automatic Routing') : tr('What I Said')), icon('chev'))
-    details.hidden = !routes
-    text.placeholder = routes ? tr('Look for new messages from me on Telegram') : tr('Every morning, tell me on Telegram what changed in my projects')
     dirs.replaceChildren(...workspaceChips(list, l => { list = l; draw() }, host))
-    ways.replaceChildren(...waysOf(host).filter(c => c.can && !(routes && c.id === 'still')).map(c => {
+    ways.replaceChildren(...waysOf(host).filter(c => c.can).map(c => {
       const b: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip' + (use.has(c.id) ? ' on' : ''), 'aria-pressed': String(use.has(c.id)), onclick: () => { if (!use.delete(c.id)) use.add(c.id); draw() } }, wayIcon(c), h('span', null, c.name))
       return b
     }), host ? '' : h('button', { type: 'button', class: 'au-chip add', onclick: () => { close(); newConnector() } }, icon('plus'), h('span', null, tr('Connector'))))
     ok.disabled = !text.value.trim()
-    asIs.disabled = ok.disabled || routes // that takes a script that looks for messages
   }
-  const go = (plain: boolean) => {
+  const line = (label: string, el: HTMLElement) => h('div', { class: 'au-line' }, h('label', null, label), el)
+  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, field(tr('When'), when), field(tr('Instructions'), text), line(tr('Workspaces'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
+    h('p', { class: 'foot' }, tr('An agent sets it up with you and asks what isn’t clear. Nothing runs until you turn it on.'))], [h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => close() }, tr('Cancel')), ok])
+  sheet.classList.add('au-new')
+  sheet.addEventListener('submit', e => {
+    e.preventDefault()
     const said = text.value.trim()
     if (!said) return
     close()
     const all = waysOf(host).filter(c => use.has(c.id)).flatMap(c => Object.keys(c.can!).map(w => `${c.id}.${w}`))
-    void make({ host, words: said, name: head.name.value, icon: head.icon(), when, workspaces: list, use: plain ? all : [...new Set(all)], asIs: plain, route: routes ? how.value.trim() : undefined }).catch(e => toast(String((e as Error)?.message ?? e), true))
-  }
-  const line = (label: string, el: HTMLElement) => h('div', { class: 'au-line' }, h('label', null, label), el)
-  const details = line(tr('Routing details'), how)
-  const head = nameRow('clock', tr('Morning brief'))
-  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), text, line(tr('When'), at), line(tr('Then'), then), details, line(tr('Workspaces'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
-    h('p', { class: 'foot' }, tr('An agent sets it up with you and asks what isn’t clear. Nothing runs until you turn it on.'))], [asIs, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => close() }, tr('Cancel')), ok])
-  sheet.classList.add('au-new')
-  sheet.addEventListener('submit', e => { e.preventDefault(); go(false) })
+    void make({ host, words: said, name: head.name.value, icon: head.icon(), when: when.value.trim(), workspaces: list, use: all }).catch(e => toast(String((e as Error)?.message ?? e), true))
+  })
   text.addEventListener('input', draw)
-  text.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sheet.requestSubmit() } })
+  for (const x of [when, text]) x.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sheet.requestSubmit() } })
   void envInfo(host).catch(() => {})
   draw()
-  text.focus()
+  ;(words ? text : head.name).focus()
 }
-
-/** Asks for some lines of text. */
-const words = (title: string, was: string, hint: string): Promise<string | null> => new Promise(done => {
-  const text = h('textarea', { rows: 6, spellcheck: 'true', placeholder: hint, 'aria-label': title })
-  text.value = was
-  const { sheet, close } = dialog(title, [text], [h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => { close(); done(null) } }, tr('Cancel')), h('button', { class: 'btn primary', type: 'submit' }, tr('Save'))])
-  sheet.classList.add('au-new')
-  sheet.addEventListener('submit', e => { e.preventDefault(); close(); done(text.value.trim()) })
-  text.focus()
-})
 
 // ------------------------------------------------------------ running, and what there is to do with one
 
@@ -262,7 +240,7 @@ export class AutoPage extends OwnPage {
       how === 'on' && about?.when && about.agent && (a.host ? a.spare : spare(agent)) && tr('Waiting: the last 20% of {agent}’s limits are left for you', { agent: agentName(agent) }),
     ].filter((x): x is string => !!x).map(x => h('span', null, x)))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
-    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Say what you want from it.'), !away), ...this.routes(a), card(tr('Settings'), this.ways(a), ...this.linked(a, set, !away), this.by(a), ...this.times(a)), this.past(a)]
+    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Say what you want from it.'), !away), card(tr('Settings'), this.ways(a), ...this.linked(a, set, !away), this.by(a), ...this.times(a)), this.past(a)]
   }
 
   /** What it takes yet to turn it on, or why it was paused. */
@@ -286,17 +264,6 @@ export class AutoPage extends OwnPage {
     for (const r of may?.run ?? []) out.push(item('shell', r, true))
     if (may?.web.length) out.push(item('globe', may.web.join(', ')))
     return [h('ul', { class: 'au-list' }, ...out)]
-  }
-  /** How it routes, in the person's words: its agent reads them at each run, so they count from the next one on. */
-  private routes(a: Automation): HTMLElement[] {
-    const r = a.about?.route
-    if (r === undefined) return []
-    const edit = async () => {
-      const x = automation(this.id), t = x?.about && await words(tr('Routing details'), x.about.route ?? '', tr('Invoices go to books. Ask me back if it isn’t clear.')), y = automation(this.id)
-      if (typeof t === 'string' && y?.about) void change(y, { ...y.about, route: t })
-    }
-    return [h('section', null, h('h4', null, tr('Automatic Routing'), h('span', { class: 'grow' }), a.host && !isOnline(a.host) ? null : h('button', { class: 'au-link', onclick: () => void edit() }, tr('Edit'))),
-      h('div', { class: 'au-told' + (r ? '' : ' none') }, r || tr('Each message goes to the agent it is for. Add details to say how.')))]
   }
   /** Its workspaces and folders, as rows of the card: what each is, where it lies, and a menu with what there is to do with it. */
   private linked(a: Automation, set: (f: (x: Auto) => void) => void, can: boolean): (HTMLElement | null)[] {

@@ -43,14 +43,9 @@ assert.deepEqual(a.may, { run: ['./scripts/rename *'], use: ['telegram.send', 'g
 assert.deepEqual(a.workspaces, [{ workspace: 'w1', change: false, note: 'Our app' }, { folder: '~/Documents/Invoices', change: true }, { folder: '/x', change: false }])
 assert.equal(a.name, 'Invoices')
 assert.deepEqual(readAuto(writeAuto(a)), a)
-{ // routing brings its agent and its ways along, and its details are kept as they were written
-  const x = readAuto(JSON.stringify({ name: 'x', check: true, agent: false, route: ' Invoices go to books.\nElse ask.\u0007 ', may: { use: ['telegram.new', 'still.say'] } }))
-  assert.deepEqual([x.route, x.agent, x.may.use], ['Invoices go to books.\nElse ask.', true, ['telegram.new', 'still.say', 'still.sessions', 'still.route', 'still.start', 'still.answer']])
-  assert.deepEqual(readAuto(writeAuto(x)), x)
-  assert.equal(readAuto('{"name":"x","route":""}').route, '')
-  assert.equal(readAuto('{"name":"x","route":true}').route, undefined)
-  const told = runPrompt(x, 'Look.', { by: 'time', found: 'm1' }, 'r1', [], 'still-session', [])
-  assert.ok(told.includes('How I want it routed:\nInvoices go to books.') && told.includes('still-session use still sessions'))
+{ // messages are routed by the instructions and what Still says of itself: no field brings abilities along
+  const x = readAuto('{"name":"x","check":true,"agent":false,"route":"Invoices go to books.","may":{"use":["still.say"]}}')
+  assert.deepEqual([x.agent, x.may.use, 'route' in x], [false, ['still.say'], false])
 }
 // One that says it has no agent never starts one, and an older file says nothing of it.
 for (const [o, want] of [[{ check: true, agent: false }, false], [{ check: false, agent: false }, false], [{ check: true }, true], [{ check: true, agent: 'no' }, true]]) { const x = readAuto(JSON.stringify({ name: 'x', ...o })); assert.equal(x.agent, want); assert.ok(x.agent || x.check) }

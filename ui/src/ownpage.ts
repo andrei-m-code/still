@@ -86,8 +86,13 @@ export function nameRow(fallback: string, hint: string): { el: HTMLElement; name
   const name = h('input', { class: 'own-name', maxlength: '60', spellcheck: 'false', placeholder: hint, 'aria-label': tr('Name') })
   const draw = () => tile.replaceChildren(chosen || offered || icon(fallback))
   draw()
-  return { el: h('div', { class: 'own-head' }, tile, h('label', null, h('span', null, tr('Name')), name)), name, icon: () => chosen || offered, suggest: x => { offered = x; draw() } }
+  return { el: h('div', { class: 'own-head' }, tile, name), name, icon: () => chosen || offered, suggest: x => { offered = x; draw() } }
 }
+
+/** One part of those forms: what it is, and the box for it. */
+export const field = (label: string, ...el: HTMLElement[]): HTMLElement => h('div', { class: 'own-field' }, h('h4', null, label), ...el)
+/** What hands it to an agent, in the colors of the search field, where one asks. */
+export const setUpButton = (): HTMLButtonElement => h('button', { class: 'btn agentic', type: 'submit' }, h('i', { class: 'sp-star' }), tr('Set Up'))
 
 const one = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 60)
 

@@ -1329,7 +1329,7 @@ button.talk-ref:hover { background: var(--press); }
 .conn-body textarea { display: block; width: 100%; margin: 8px 0 0; padding: 7px 9px; border: 0; border-radius: 7px; resize: none; background: var(--seg-bg); outline: 0; line-height: 1.45; }
 .secret-body input { display: block; width: 100%; height: 32px; margin: 5px 0 0; padding: 0 9px; border: 0; border-radius: 7px; background: var(--seg-bg); outline: 0; }
 .conn-body textarea:focus, .secret-body input:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
-.conn-body .foot, .secret-body .foot { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--text2); }
+.conn-body .foot, .secret-body .foot { margin: 14px 0 0; text-wrap: pretty; font-size: 12px; line-height: 1.5; color: var(--text2); }
 .secret-body .foot.warn { color: var(--warn); }
 .secret-body .foot.warn:empty { display: none; }
 .sheet.conn-new footer, .sheet.secret footer { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--sep); }
@@ -1341,10 +1341,9 @@ button.conn-by:not(:disabled):hover { background: var(--hover); }
 .conn-icon svg { width: 13px; height: 13px; color: var(--text3); }
 .conn-icon img { width: 16px; height: 16px; }
 .sheet.au-new { width: 520px; }
-.au-line { display: flex; align-items: baseline; gap: 10px; margin-top: 12px; }
-.au-line > label { flex: none; width: 88px; font-size: 12px; color: var(--text2); }
-.au-line[hidden] { display: none; }
-.au-line > textarea { flex: 1; margin-top: 0; }
+.au-line { display: flex; gap: 10px; margin-top: 14px; }
+.au-line + .au-line { margin-top: 8px; }
+.au-line > label { flex: none; width: 88px; font-size: 12px; font-weight: 600; line-height: 26px; color: var(--text2); }
 .au-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .au-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 26px; padding: 0 9px; border-radius: 13px; background: var(--seg-bg); font-size: 12px; }
 .au-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1355,9 +1354,7 @@ button.au-chip:hover { background: var(--press); }
 .au-chip.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .au-chip.add { background: none; color: var(--text2); }
 .au-chip.warn, .au-chip.warn small { color: var(--warn); }
-.own-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-.own-head label { flex: 1; min-width: 0; }
-.own-head label > span { display: block; margin-bottom: 4px; font-size: 12px; color: var(--text2); }
+.own-head { display: flex; align-items: center; gap: 10px; }
 .own-tile { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 13px; background: var(--seg-bg); font-size: 28px; line-height: 1; }
 .own-tile:hover { background: var(--press); }
 .own-tile > svg { width: 24px; height: 24px; color: var(--text3); }
@@ -1367,12 +1364,18 @@ button.au-chip:hover { background: var(--press); }
 .own-name:focus, .own-any:focus { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
 .sheet.own-new { width: 520px; }
 .conn-body .own-words { min-height: 150px; max-height: 300px; field-sizing: content; padding: 10px 12px; resize: vertical; line-height: 1.55; }
-.own-kinds { margin: 8px 0 0; }
-.own-steps { margin: 18px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--hover); list-style: none; }
-.own-steps li { display: flex; align-items: baseline; gap: 10px; font-size: 12px; line-height: 1.5; color: var(--text2); }
-.own-steps li + li { margin-top: 7px; }
-.own-steps svg { flex: none; align-self: flex-start; width: 14px; height: 14px; margin-top: 2px; color: var(--text2); }
-.own-steps b { margin-right: 4px; font-weight: 600; color: var(--text); }
+.own-head .own-tile { width: 44px; height: 44px; border-radius: 11px; font-size: 24px; }
+.own-head .own-tile > svg { width: 20px; height: 20px; }
+.own-head .own-name { flex: 1; min-width: 0; height: 44px; padding: 0 13px; border-radius: 11px; font-size: 17px; font-weight: 600; }
+.own-head .own-name::placeholder, .own-field > textarea::placeholder { color: var(--text3); }
+.own-field { margin-top: 16px; }
+.own-field > h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--text2); }
+.conn-body .own-field > h4 + textarea { margin-top: 0; }
+.conn-body .own-when { min-height: 36px; max-height: 110px; field-sizing: content; padding: 8px 12px; line-height: 20px; }
+/* What hands something to an agent: the colors of --spell, deep enough for white words. */
+.btn.agentic { padding: 0 13px 0 10px; color: #fff; background: linear-gradient(105deg, #7a55ea, #4a70e4 50%, #a452a4); }
+.btn.agentic:hover:not(:disabled) { filter: brightness(1.08); }
+.btn.agentic .sp-star { width: 14px; height: 14px; background: #fff; }
 .upop.own-icons { z-index: 110; width: 322px; padding: 10px 0 0; gap: 6px; overflow: hidden; } /* over the form it is opened from */
 .own-icons > .own-foot, .own-tabs { padding: 0 10px; }
 .own-tabs { display: grid; grid-template-columns: repeat(9, 1fr); }
