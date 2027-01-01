@@ -15,7 +15,7 @@ import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
 import { autoRows, callIt, newAutomation } from './autopage'
 import { automation, automations, farAutos, open as openAuto, placeOf, tells } from './autos'
-import { callConnector, chats, connectorMenu, connectors, lookAgain, newConnector, openConnector, workspacesOf, standsAs, startWith, keyOf } from './connectors'
+import { callConnector, chats, connectorMenu, connectors, lookAgain, newConnector, openConnector, standsAs, startWith, keyOf } from './connectors'
 import { narrowActivity } from './activity'
 import { accountButton, cardOpen, cloudLine, compIcon, renderCloud, showComputer, standing } from './cloudpanel'
 import { invites, peopleOf } from './computers'
@@ -1034,9 +1034,8 @@ function connectorRows(sel: string | undefined): HTMLElement[] {
   for (const c of all) {
     const here = ws.active === c.project.canvas && !sel, how = standsAs(c)
     const says = how === 'ready' ? tr('Connected') : how === 'locked' ? tr('Needs a password') : tr('Not finished')
-    const of = workspacesOf(c).map(p => p.name).join(', ')
     const row = h('div', { class: 'row sess conn' + (here ? ' sel' : ''), role: 'option', 'data-sid': keyOf(c), 'aria-selected': String(here),
-      title: [`${c.project.name} · ${says}`, ...(of ? [`${tr('Workspaces')}: ${of}`] : [])].join('\n') },
+      title: `${c.project.name} · ${says}` },
       h('span', { class: 'conn-icon' }, c.icon || icon('plug')), h('span', { class: 'name' }, c.project.name),
       h('span', { class: 'meta' }, how !== 'ready' ? h('span', { class: 'st dead' }, says) : null))
     const now = () => connectors().find(x => x.project === c.project) ?? c // a row that looks the same is kept

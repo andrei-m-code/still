@@ -1371,8 +1371,6 @@ textarea.busy { opacity: .55; }
 .conn-body .own-ai { margin-top: 8px; }
 .own-write { display: inline-flex; align-items: center; gap: 5px; }
 .own-write svg { width: 13px; height: 13px; }
-.own-line { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
-.own-line > span { flex: none; font-size: 12px; font-weight: 500; color: var(--text2); }
 .own-kinds { margin: 8px 0 0; }
 .own-steps { margin: 18px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--hover); list-style: none; }
 .own-steps li { display: flex; align-items: baseline; gap: 10px; font-size: 12px; line-height: 1.5; color: var(--text2); }

@@ -1,10 +1,10 @@
-// A connector's page: what it is called, its instructions, its workspaces and which automations use it. The
+// A connector's page: what it is called, its instructions and which automations use it. The
 // conversation that built it is a button away.
 
 import { rpc } from './bridge'
 import { automations, open as openAuto } from './autos'
 import { gist } from './connector'
-import { type Connector, replaced, callConnector, connectorBy, connectorMenu, describeWorkspace, giveIcon, lookAgain, setWorkspaces, workspaceMenu, workspacesOf, readConnectors, reviewConnector, standsAs, talkTo, setInstructions, unlock } from './connectors'
+import { type Connector, replaced, callConnector, connectorBy, connectorMenu, giveIcon, lookAgain, readConnectors, reviewConnector, standsAs, talkTo, setInstructions, unlock } from './connectors'
 import { markdown } from './markdown'
 import { OwnPage } from './ownpage'
 import { on } from './store'
@@ -46,16 +46,8 @@ class ConnectorPage extends OwnPage {
       how === 'building' ? h('section', { class: 'au-card' }, h('p', null, tr('Its agent is still building it.')), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => void talkTo(now()) }, tr('Go On')))) : null,
       how === 'locked' ? h('section', { class: 'au-card' }, h('p', null, tr('It can’t get in without its password.')), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => unlock(now()) }, tr('Enter Password…')))) : null,
       this.told(tr('Instructions'), tr('Say what you want from it. An agent can then check it against that.'), c.about ? { hint: tr('An agent brings the instructions up to date, tries whether the connector still gets in, and tells you what differs'), run: () => void reviewConnector(now()) } : null),
-      this.linked(c), this.users(c),
+      this.users(c),
     ]
-  }
-
-  private linked(c: Connector): HTMLElement {
-    const all = workspacesOf(c), now = () => this.now() ?? c, set = (l: string[]) => setWorkspaces(now(), l), keys = all.map(x => x.key)
-    return this.workspaces(all, {
-      none: tr('Keeps customers and projects apart. Leave it empty if it’s for anything.'), hint: tr('What it is, and what this connector is there for'),
-      menu: () => workspaceMenu(keys, set), remove: key => set(keys.filter(k => k !== key)), describe: (key, note) => describeWorkspace(now(), key, note),
-    })
   }
 
   private users(c: Connector): HTMLElement | null {

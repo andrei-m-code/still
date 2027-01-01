@@ -94,11 +94,11 @@ export function nameRow(fallback: string, hint: string): { el: HTMLElement; name
 
 const one = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 60)
 
-/** A page about one thing of Still's own, drawn anew whenever something of it changed. What is being written stays. */
-/** A workspace or folder that a connector belongs to, or an automation works in. `key` is its id or its path. */
+/** A workspace or folder that an automation works in. `key` is its id or its path. */
 export interface Linked { key: string; name: string; path: string; /** Where it lies: a workspace may have several folders. */ at: string[]; /** On another computer, where nothing can be revealed. */ far?: boolean; /** The workspace in the Sessions list that it is. Unset, it is only a folder. */ space?: string; note: string; change?: boolean; gone?: boolean }
-interface Links { none: string; hint: string; /** What there is to add. Unset, nothing can be changed now. */ menu?: () => MenuItem[]; remove: (key: string) => void; describe: (key: string, note: string) => void; allow?: (key: string, change: boolean) => void }
+interface Links { none: string; hint: string; /** What there is to add. Unset, nothing can be changed now. */ menu?: () => MenuItem[]; remove: (key: string) => void; describe: (key: string, note: string) => void; allow: (key: string, change: boolean) => void }
 
+/** A page about one thing of Still's own, drawn anew whenever something of it changed. What is being written stays. */
 export abstract class OwnPage implements DocView {
   el: HTMLElement
   dirty = false
@@ -196,9 +196,8 @@ export abstract class OwnPage implements DocView {
   /** The workspaces and folders, each with a line on what it is, written in its place. */
   protected workspaces(all: Linked[], o: Links): HTMLElement {
     const { menu, allow } = o, plus: HTMLButtonElement | null = menu ? h('button', { class: 'au-link', onclick: () => void menuAt(plus!, menu()) }, tr('Add')) : null
-    const access = (x: Linked): HTMLElement | null => {
+    const access = (x: Linked): HTMLElement => {
       if (x.gone) return h('small', { class: 'warn' }, tr('Missing'))
-      if (!allow) return null
       const b: HTMLButtonElement = h('button', { class: 'conn-by', disabled: !menu, onclick: () => void menuAt(b, [{ label: tr('Can Look'), checked: !x.change, run: () => allow(x.key, false) }, { label: tr('Can Make Changes'), checked: !!x.change, run: () => allow(x.key, true) }]) }, x.change ? tr('can make changes') : tr('can look'), icon('updown', 'dim'))
       return b
     }

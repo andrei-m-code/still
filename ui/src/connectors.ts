@@ -3,17 +3,17 @@
 // desktop/connectors.go), so the agent that asks for either never has the secret. Each connector is a project that the
 // lists of workspaces leave out (`Project.connector`), and its conversation is a session as any other.
 
-import { agentName, basename, invalidate, isAgent, isLive, cv, lastRun, proj, rt, runningTasks, save, sess, uid, visibleProjects, workspaceAt, ws, type Agent, type Project, type Session } from './store'
+import { agentName, basename, invalidate, isAgent, isLive, cv, lastRun, proj, rt, runningTasks, save, sess, uid, ws, type Agent, type Project, type Session } from './store'
 import { activate, cutsOff, dropProject, envInfo, lacking, newSession, onAsked, openView, raise, resume, setConnectorRules, setWithConnectors, start, stop, wake } from './actions'
 import { boot, mobile, pc, rpc, send, windows } from './bridge'
-import { type About, FOLLOW, REVIEW, USING, apart, caller, sessionNote, fits, folderFor, free, linked, note, readAbout, readAsked, readBelongs, whichPlace, spoken, wordFor } from './connector'
+import { type About, FOLLOW, REVIEW, USING, caller, sessionNote, fits, folderFor, free, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
 import { rooted } from './auto'
 import { tell, tellAgain } from './does'
 import { hear } from './lang'
 import { CAN, READS, STILL, asItself } from './itself'
 import { currentView, newGroup } from './layout'
 import { alert, h, ibtn, icon, kindIcon, menuAt, type MenuItem, toast } from './ui'
-import { type Linked, nameRow } from './ownpage'
+import { nameRow } from './ownpage'
 import { setCanUse } from './reader'
 import { writer } from './write'
 import { type Constant, tr } from './words'
@@ -145,69 +145,6 @@ export function standsAs(c: Connector): 'building' | 'locked' | 'ready' {
 
 // ------------------------------------------------------------ a new one
 
-const isPath = (key: string): boolean => /^(?:\/|[A-Za-z]:\/)/.test(key)
-function found(key: string, note = ''): Linked[] {
-  const p = isPath(key) ? workspaceAt(key) : proj(key)
-  if (isPath(key)) return [{ key, name: p?.name ?? (basename(key) || key), path: key, at: [key], note, space: p?.id }]
-  return p?.roots[0] ? [{ key, name: p.name, path: p.roots[0].path, at: p.roots.map(r => r.path), note, space: p.id }] : []
-}
-/** The workspaces and folders it belongs to, as far as they are still there. */
-export const workspacesOf = (c: Connector): Linked[] => (c.project.connector!.workspaces ?? []).flatMap(k => found(k, c.project.connector!.notes?.[k]))
-export function setWorkspaces(c: Connector, keys: string[]): void {
-  const own = c.project.connector!
-  own.workspaces = keys.length ? keys : undefined
-  for (const k of Object.keys(own.notes ?? {})) if (!keys.includes(k)) delete own.notes![k]
-  changed()
-  void keepNote()
-}
-export function describeWorkspace(c: Connector, key: string, text: string): void {
-  const own = c.project.connector!, notes = own.notes ??= {}
-  text = text.replace(/\s+/g, ' ').trim().slice(0, 500)
-  if (text) notes[key] = text
-  else delete notes[key]
-  changed()
-  void keepNote()
-}
-/** The same for its agent, which is asked for it in words. */
-async function belongs(c: Connector, args: string[]): Promise<string> {
-  const a = readBelongs(args), all = workspacesOf(c), keys = all.map(x => x.key)
-  const others = visibleProjects().filter(p => p.roots[0] && !p.roots[0].host && !keys.includes(p.id)).flatMap(p => found(p.id))
-  if (a.what === 'nothing') throw new Error(a.why)
-  if (a.what !== 'list') {
-    const where = a.where.replace(/^~(?=\/|$)/, boot.home).replace(/(?<=.)\/$/, '')
-    let one = whichPlace(where, all)
-    if (a.what === 'remove') {
-      if (!one) throw new Error(`It doesn’t belong to ${JSON.stringify(a.where)}.`)
-      setWorkspaces(c, keys.filter(k => k !== one!.key))
-    } else {
-      one ??= whichPlace(where, others)
-      if (!one && isPath(where)) {
-        if (!(await rpc<{ dir?: boolean } | null>('fs.stat', { path: where }).catch(() => null))?.dir) throw new Error(`There is no folder ${where}`)
-        ;[one] = found(where)
-      }
-      if (!one) throw new Error(`There is no workspace ${JSON.stringify(a.where)}. There are: ${others.map(x => JSON.stringify(x.name)).join(', ') || 'no others'}. A folder is named by its whole path.`)
-      if (!keys.includes(one.key)) setWorkspaces(c, [...keys, one.key])
-      if (a.note !== undefined) describeWorkspace(c, one.key, a.note)
-    }
-    return belongs(c, ['workspaces'])
-  }
-  return JSON.stringify({ belongsTo: all.map(x => ({ name: x.name, folder: x.path, ...(x.note && { what: x.note }) })), others: others.map(x => ({ name: x.name, folder: x.path })) }, null, 1)
-}
-/** By which two are told apart: a folder within a workspace is that workspace's. */
-const worldsOf = (c: Connector): string[] => workspacesOf(c).map(x => (isPath(x.key) ? visibleProjects().find(p => p.roots.some(r => !r.host && (x.path === r.path || x.path.startsWith(r.path + '/'))))?.id : undefined) ?? x.key)
-/** What there is to add to those. */
-export function workspaceMenu(keys: string[], set: (keys: string[]) => void): MenuItem[] {
-  const rest = visibleProjects().filter(p => p.roots[0] && !p.roots[0].host && !keys.includes(p.id)), add = (k: string) => set([...new Set([...keys, k])])
-  return [...rest.map(p => ({ label: p.name, run: () => add(p.id) })), ...(rest.length ? [{ sep: true } as MenuItem] : []),
-    { label: tr('Choose Folder…'), icon: 'folder', run: () => void rpc<string | null>('dialog.folder', { message: tr('Choose a folder'), ok: tr('Add') }).then(path => { if (path) add(path) }, () => {}) }]
-}
-/** Those as chips, and one to add to them. */
-function workspaceChips(keys: string[], set: (keys: string[]) => void): HTMLElement[] {
-  const has = keys.flatMap(k => found(k))
-  const plus: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip add', onclick: () => void menuAt(plus, workspaceMenu(has.map(x => x.key), set)) }, icon('plus'), h('span', null, tr('Workspace or Folder')))
-  return [...has.map(x => h('button', { type: 'button', class: 'au-chip', title: tr('Take out {name}', { name: x.name }), onclick: () => set(has.map(y => y.key).filter(k => k !== x.key)) }, icon('folder'), h('span', null, x.name), icon('close'))), plus]
-}
-
 /** Kinds of things to connect, each with an icon and words to begin with. Nothing is built in: an agent makes each. */
 const KINDS: [string, Constant, Constant][] = [
   ['✉️', 'Mailbox', 'Read my new mail, and move messages between folders'],
@@ -225,8 +162,6 @@ export function newConnector(words = ''): void {
   let agent: Agent = ws.settings.connectorAgent ?? 'claude', kind = ''
   const ai = writer(text, 'connector', () => [head.name.value, kind && tr(kind as Constant)].filter(Boolean).join(', '))
   const kinds = h('div', { class: 'au-chips own-kinds' }), begun = () => !text.value.trim() || KINDS.some(k => tr(k[2]) === text.value)
-  let of: string[] = []
-  const where = h('div', { class: 'au-chips' })
   const by = h('button', { type: 'button', class: 'conn-by', title: tr('The agent that builds it'), onclick: () => void menuAt(by, agents.map(a => ({
     label: agentName(a), mark: kindIcon(a), checked: a === agent, note: lacking(a) ? tr('Not installed') : undefined, run: () => { ws.settings.connectorAgent = agent = a; save(); draw() } }))) })
   const go = h('button', { class: 'btn primary', type: 'submit' }, tr('Set Up'))
@@ -240,13 +175,11 @@ export function newConnector(words = ''): void {
       draw()
       ;(head.name.value.trim() ? text : head.name).focus()
     } }, h('span', { class: 'conn-icon' }, face), h('span', null, tr(name)))))
-    where.replaceChildren(...workspaceChips(of, l => { of = l; draw() }))
     ai.redraw()
     go.disabled = !head.name.value.trim() && begun() // a kind alone doesn't say which service
   }
   const step = (glyph: string, title: string, more: string) => h('li', null, icon(glyph), h('span', null, h('b', null, title), more))
   const { sheet, close } = dialog(tr('New Connector'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), kinds, text, ai,
-    h('div', { class: 'own-line' }, h('span', null, tr('Workspaces')), where), h('p', { class: 'foot' }, tr('Keeps customers and projects apart. Leave it empty if it’s for anything.')),
     h('ol', { class: 'own-steps' },
       step('chat', tr('An agent finds the way in'), tr('and leads you through it, one step at a time.')),
       step('key', tr('You paste a password or token'), tr('into Still’s own window, not into the conversation.')),
@@ -257,7 +190,7 @@ export function newConnector(words = ''): void {
     e.preventDefault()
     if (go.disabled) return
     close()
-    void begin({ words: text.value.trim(), name: head.name.value.trim(), icon: head.icon(), workspaces: of }, agent).catch(e => toast(String((e as Error)?.message ?? e), true))
+    void begin({ words: text.value.trim(), name: head.name.value.trim(), icon: head.icon() }, agent).catch(e => toast(String((e as Error)?.message ?? e), true))
   })
   text.addEventListener('input', draw)
   head.name.addEventListener('input', draw)
@@ -275,12 +208,12 @@ const writeNote = (id: string, name: string, instructions?: string): Promise<{ p
 const renote = (c: Connector): Promise<{ path: string }> => writeNote(c.id, c.project.connector!.name ?? '')
 
 /** Makes the folder and starts the conversation in it. */
-export async function begin(w: { words: string; name?: string; icon?: string; workspaces?: string[] }, agent: Agent): Promise<string | undefined> {
+export async function begin(w: { words: string; name?: string; icon?: string }, agent: Agent): Promise<string | undefined> {
   there = await rpc<There[]>('connector.list')
   const id = free(folderFor(w.name ?? '') || wordFor(w.words, []), taken())
   const { path } = await writeNote(id, w.name ?? '', w.words ? w.words + '\n' : undefined)
   const g = newGroup(), name = w.name || id.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')
-  const p: Project = { id: uid(), name, canvas: uid(), sessions: [], open: true, connector: { id, name: w.name || undefined, icon: w.icon || undefined, instructions: w.words || undefined, workspaces: w.workspaces?.length ? w.workspaces : undefined }, roots: [{ id: uid(), path, name: basename(path), git: null }] }
+  const p: Project = { id: uid(), name, canvas: uid(), sessions: [], open: true, connector: { id, name: w.name || undefined, icon: w.icon || undefined, instructions: w.words || undefined }, roots: [{ id: uid(), path, name: basename(path), git: null }] }
   ws.projects.push(p)
   ws.canvases[p.canvas] = { id: p.canvas, name, project: p.id, tree: g, focus: g.id }
   void readConnectors()
@@ -303,7 +236,7 @@ let noted = ''
 async function keepNote(first = false): Promise<string | undefined> {
   if (!first && !chats()) return
   const all = connectors(), readmes = Object.fromEntries(all.flatMap(c => { const t = there.find(x => x.id === c.id)?.readme; return t?.trim() ? [[c.id, t]] : [] }))
-  const text = sessionNote(all.map(c => ({ id: c.id, name: c.project.name, about: c.about, readme: readmes[c.id], accounts: Object.keys(c.has).filter(a => a !== ME), ready: standsAs(c) === 'ready', instructions: c.project.connector!.instructions, workspaces: workspacesOf(c) })), caller(boot.worker))
+  const text = sessionNote(all.map(c => ({ id: c.id, name: c.project.name, about: c.about, readme: readmes[c.id], accounts: Object.keys(c.has).filter(a => a !== ME), ready: standsAs(c) === 'ready', instructions: c.project.connector!.instructions })), caller(boot.worker))
   const all3 = JSON.stringify([text, readmes])
   if (!first && all3 === noted) return
   noted = all3
@@ -501,10 +434,6 @@ async function call(id: string, account: string, args: string[]): Promise<Said> 
 }
 async function use(c: Connector, run: string, ask: string, id: string, args: string[]): Promise<void> {
   await moving
-  if (id === STILL) {
-    try { answer(run, ask, 0, await belongs(c, args) + '\n') } catch (e) { answer(run, ask, 1, '', String((e as { said?: string }).said ?? (e as Error)?.message ?? e) + '\n') }
-    return
-  }
   if (connectorBy(id)?.project !== c.project) return answer(run, ask, 1, '', `This conversation is for the connector ${c.id} alone.\n`)
   id = c.project.connector!.id
   const account = args.length > 1 && args[0] !== ME && args[0] in c.has ? args.shift()! : ME
@@ -521,11 +450,8 @@ async function use(c: Connector, run: string, ask: string, id: string, args: str
 interface Wish { sid: string; run: string; ask: string; key: string; account: string; args: string[]; late?: boolean; el?: HTMLElement }
 let wishes: Wish[] = []
 const granted = new Set<string>() // for as long as Still is open
-/** The connectors whose contents this session has seen and that belong to other workspaces than the one it writes to. */
-function carries(y: Wish): Connector[] {
-  const all = connectors(), to = all.find(c => keyOf(c) === y.key), of = worldsOf
-  return to ? all.filter(c => sess(y.sid)?.read?.includes(keyOf(c)) && apart(of(c), of(to))) : []
-}
+/** The other connectors that this session has used: what it saw there may go out by this one. */
+const carries = (y: Wish): Connector[] => connectors().filter(c => keyOf(c) !== y.key && sess(y.sid)?.read?.includes(keyOf(c)))
 const grant = (y: Wish): string => [y.sid, y.key, y.account, y.args[0]].join(' ')
 
 /** A session that uses connectors: any of them, for whatever it can do. What only looks is done at once. */
@@ -563,7 +489,7 @@ function drop(y: Wish): void { y.el?.remove(); wishes = wishes.filter(x => x !==
 function wishWindow(y: Wish): HTMLElement {
   const c = connectors().find(c => keyOf(c) === y.key), name = c?.project.name ?? tr('Connector'), kind = sess(y.sid)!.kind, what = hear(c?.about?.can[y.args[0]] ?? y.args[0])
   const title = tr('Let {agent} use {name}?', { agent: isAgent(kind) ? agentName(kind) : tr('Session'), name })
-  const from = carries(y), of = (l: Connector[]) => [...new Set(l.flatMap(workspacesOf).map(p => p.name))].join(', ')
+  const from = carries(y)
   const end = (yes: boolean, always = false) => {
     drop(y)
     if (always) { granted.add(grant(y)); for (const x of wishes.filter(x => grant(x) === grant(y) && !carries(x).length)) { drop(x); void fulfil(x) } }
@@ -575,7 +501,7 @@ function wishWindow(y: Wish): HTMLElement {
     h('header', null, h('span', { class: 'conn-icon' }, c?.icon || icon('plug')), h('span', null, title)),
     h('div', { class: 'secret-body' }, h('p', { class: 'secret-why' }, what + (y.account === ME ? '' : ` (${y.account})`)),
       h('div', { class: 'wish-args' }, ...y.args.slice(1).map(a => h('p', null, a))),
-      from.length ? h('p', { class: 'foot warn' }, tr('This session has also used {from}, which belongs to {there}. {name} belongs to {here}.', { from: from.map(x => x.project.name).join(', '), there: of(from), name, here: of(c ? [c] : []) })) : null),
+      from.length ? h('p', { class: 'foot warn' }, tr('This session has also used {from}, so Still asks each time.', { from: from.map(x => x.project.name).join(', ') })) : null),
     h('footer', null, h('button', { class: 'btn', onclick: () => end(false) }, tr('Don’t Allow')), h('span', { class: 'grow' }),
       from.length ? null : h('button', { class: 'btn', title: tr('Doesn’t ask again for this in this session: {what}', { what }), onclick: () => end(true, true) }, tr('Allow in This Session')),
       h('button', { class: 'btn primary', onclick: () => end(true) }, tr('Allow'))))
