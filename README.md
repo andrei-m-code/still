@@ -71,6 +71,16 @@ agent in api to Opus*, *put the two reviews side by side*, *commit this with a g
 a request as you type, does it through your own Claude Code or Codex, and asks first before anything that can't be taken
 back. Hold the microphone to say it instead, or write *to session: run the tests* to send your words straight to the session in front.
 
+### Let it work without you
+
+Say what you want and when, such as *every weekday at 8, tell me which mail needs an answer*, and an agent sets it up as an
+automation: a script where one will do, which costs no tokens, and an agent only for what takes judgment. Automations run
+while Still is open, on a schedule or when you ask.
+
+To reach a mailbox, a messenger or any other service, describe it and an agent builds the connector with you. You type
+passwords into Still's own window, not into the chat. You agree once to what an automation may do, and in a conversation Still
+asks you before a connector sends or changes anything.
+
 <p align="center">
   <img src="docs/screenshots/themes.webp" alt="One Still window cut into eight slanted strips, each in another color theme" width="100%">
 </p>
