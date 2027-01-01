@@ -241,7 +241,7 @@ setLeave(s => {
   if (!x || !about) return
   const ok = x.run?.as?.dirs ?? dirsOf(about.workspaces).dirs.filter(d => !tooWide(d.path)).map(d => x.run?.by === 'test' ? { ...d, change: false } : d)
   if (!s.run) return { dirs: ok.map(d => d.path) }
-  const never = [`${ownFolder()}/automations/connectors`] // where the passwords are
+  const never = [`${ownFolder()}/connectors`] // where the passwords are
   return {
     dirs: [], rules: claudeRules(about, ok, caller(boot.worker), never),
     profile: s.kind === 'codex' ? socket => codexProfile(about, ok, never, socket) : undefined,
@@ -298,7 +298,7 @@ export async function make(w: Wish, behind = false): Promise<Automation> {
     return a
   }
   const has = await rpc<There[]>('auto.list')
-  const id = wordFor(w.name?.trim() || w.words, [...has.map(x => x.id), ...projects().map(p => p.auto!.id), 'connectors', 'sessions', 'connector'])
+  const id = wordFor(w.name?.trim() || w.words, [...has.map(x => x.id), ...projects().map(p => p.auto!.id)], 'automation')
   const about: Auto = { name: w.name?.trim() || titled(w.words), icon: w.icon ?? '', when: w.when, check: false, agent: true, route: w.route, may: { run: [], use: w.use ?? [], web: [] }, workspaces: w.workspaces ?? [], ready: !!w.asIs }
   const { path } = await rpc<{ path: string }>('auto.make', { id, note: noteFor(id) })
   await rpc('auto.write', { id, name: 'automation.json', text: writeAuto(about) })

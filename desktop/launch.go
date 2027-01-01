@@ -87,13 +87,13 @@ func usesConnectors(ws, s map[string]any) bool {
 // chatRules are Claude's permissions in such a session, and chatProfile Codex's (`setConnectorRules` and `chatProfile` in
 // the page). With no window nobody answers what a connector is asked for, so Codex isn't given the way to ask.
 func (h *host) chatRules(worker string) map[string]any {
-	at := "//" + strings.TrimPrefix(web(h.connectorDir("connectors")), "/")
+	at := "//" + strings.TrimPrefix(web(h.folder("connectors")), "/")
 	return map[string]any{"allow": []any{"Bash(" + callerOf(worker) + " use:*)", "Read(./guides/**)"},
 		"deny": []any{"Read(" + at + "/**)", "Edit(" + at + "/**)", "Edit(./CLAUDE.md)", "Edit(./AGENTS.md)", "Edit(./guides/**)"}}
 }
 
 func (h *host) chatProfile() string {
-	at, _ := json.Marshal(h.connectorDir("connectors"))
+	at, _ := json.Marshal(h.folder("connectors"))
 	return `{extends=":workspace",filesystem={` + string(at) + `="deny",":workspace_roots"={"."="write","CLAUDE.md"="read","AGENTS.md"="read","guides"="read"}},network={enabled=false}}`
 }
 

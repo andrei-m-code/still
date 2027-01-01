@@ -7,13 +7,11 @@ import Foundation
 ///
 ///     automations/<id>/  automation.json, instructions.md, SETUP.md, check, scripts/, state/, out/, runs/<run>/
 enum Automations {
-  /// The folders beside them that are no automation.
-  private static let taken: Set<String> = ["connectors", "sessions"]
   private static let texts: Set<String> = ["automation.json", "instructions.md"]
   private static var top: URL { Paths.support.appendingPathComponent("automations") }
 
   private static func folder(_ id: String) throws -> URL {
-    if !Connectors.plain(id) || taken.contains(id) { throw Fail("Bad request") }
+    if !Connectors.plain(id) { throw Fail("Bad request") }
     return top.appendingPathComponent(id)
   }
   private static func made(_ u: URL) throws { try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) }
@@ -48,7 +46,7 @@ enum Automations {
     try add(&sum, mine, "auto", leaving: texts.filter { _ in rest }.union(["state", "state.before", "out", "runs", "SETUP.md"]))
     for c in Set(use).sorted() {
       guard Connectors.plain(c) else { throw Fail("Bad request") }
-      try add(&sum, top.appendingPathComponent("connectors").appendingPathComponent(c), "connector " + c, leaving: Connectors.own.union(Connectors.told))
+      try add(&sum, Paths.support.appendingPathComponent("connectors").appendingPathComponent(c), "connector " + c, leaving: Connectors.own.union(Connectors.told))
     }
     return sum.finalize().map { String(format: "%02x", $0) }.joined()
   }

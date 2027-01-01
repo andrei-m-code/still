@@ -30,10 +30,6 @@ type autoArgs struct {
 	Paths []string `json:"paths"`
 }
 
-func isAutomation(id string) bool {
-	return plainName.MatchString(id) && id != "connectors" && id != "sessions"
-}
-
 func (h *host) autoCall(m string, raw json.RawMessage) (any, bool, error) {
 	if !strings.HasPrefix(m, "auto.") {
 		return nil, false, nil
@@ -45,10 +41,10 @@ func (h *host) autoCall(m string, raw json.RawMessage) (any, bool, error) {
 	if m == "auto.real" {
 		return realFolders(a.Paths), true, nil
 	}
-	if !isAutomation(a.ID) {
+	if !plainName.MatchString(a.ID) {
 		return nil, true, errBad
 	}
-	dir := h.connectorDir(a.ID)
+	dir := h.folder("automations", a.ID)
 	var v any = true
 	var err error
 	switch m {
@@ -98,12 +94,12 @@ func (h *host) autoCall(m string, raw json.RawMessage) (any, bool, error) {
 
 func (h *host) automations() []map[string]any {
 	out := []map[string]any{}
-	all, _ := os.ReadDir(h.connectorDir())
+	all, _ := os.ReadDir(h.folder("automations"))
 	for _, e := range all {
-		if !e.IsDir() || !isAutomation(e.Name()) {
+		if !e.IsDir() || !plainName.MatchString(e.Name()) {
 			continue
 		}
-		dir := h.connectorDir(e.Name())
+		dir := h.folder("automations", e.Name())
 		text := func(name string) any {
 			if raw, err := os.ReadFile(filepath.Join(dir, name)); err == nil && len(raw) <= 256<<10 {
 				return strings.ToValidUTF8(string(raw), "\uFFFD")
@@ -123,7 +119,7 @@ func (h *host) autoPrint(id string, use []string, rest bool) (string, error) {
 	if rest {
 		leaving = append(leaving, "automation.json", "instructions.md")
 	}
-	if err := addFiles(sum, h.connectorDir(id), "auto", leaving...); err != nil {
+	if err := addFiles(sum, h.folder("automations", id), "auto", leaving...); err != nil {
 		return "", err
 	}
 	use = slices.Clone(use)
@@ -132,7 +128,7 @@ func (h *host) autoPrint(id string, use []string, rest bool) (string, error) {
 		if !plainName.MatchString(c) {
 			return "", errBad
 		}
-		if err := addFiles(sum, h.connectorDir("connectors", c), "connector "+c, append(connectorTold, connectorOwn...)...); err != nil {
+		if err := addFiles(sum, h.folder("connectors", c), "connector "+c, append(connectorTold, connectorOwn...)...); err != nil {
 			return "", err
 		}
 	}

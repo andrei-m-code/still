@@ -34,7 +34,7 @@ func program(t *testing.T, h *host, id, unix, windows string) {
 	if runtime.GOOS == "windows" {
 		name, text = id+".cmd", "@echo off\r\n"+windows+"\r\n"
 	}
-	if err := os.WriteFile(filepath.Join(h.connectorDir("connectors", id), name), []byte(text), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(h.folder("connectors", id), name), []byte(text), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -65,7 +65,7 @@ func TestConnector(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	file := filepath.Join(h.connectorDir("connectors", "mail"), "secrets.env")
+	file := filepath.Join(h.folder("connectors", "mail"), "secrets.env")
 	if raw, _ := os.ReadFile(file); string(raw) != "KEY=abc=def==\nTOKEN=se cret-$HOME\n" {
 		t.Fatalf("kept %q", raw)
 	}
@@ -232,7 +232,7 @@ func TestSecretsAndInstructions(t *testing.T) {
 	}
 	put := func(text string, at ...string) {
 		t.Helper()
-		p := h.connectorDir(at...)
+		p := h.folder(at...)
 		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte(text), 0o600)); err != nil {
 			t.Fatal(err)
 		}
@@ -280,7 +280,7 @@ func TestRenameConnector(t *testing.T) {
 	}
 	call("connector.keep", map[string]any{"id": "i-got-mail", "set": map[string]string{"KEY": "connectors/i-got-mail"}})
 	program(t, h, "i-got-mail", `echo "$KEY"`, "echo %KEY%")
-	at := func(parts ...string) string { return h.connectorDir(parts...) }
+	at := func(parts ...string) string { return h.folder(parts...) }
 	put := func(text string, parts ...string) {
 		os.MkdirAll(filepath.Dir(at(parts...)), 0o700)
 		if err := os.WriteFile(at(parts...), []byte(text), 0o755); err != nil {
@@ -290,9 +290,9 @@ func TestRenameConnector(t *testing.T) {
 	put("Run `still-session use i-got-mail new`, `i-got-mail` or `… use i-got-mail send`. I got mail; i-got-mail is what it was.", "connectors", "i-got-mail", "README.md")
 	put("#!"+at("connectors", "i-got-mail", "env", "bin", "python")+"\n", "connectors", "i-got-mail", "env", "bin", "tool")
 	put("\x00connectors/i-got-mail", "connectors", "i-got-mail", "blob")
-	put(`{"name":"i-got-mail","may":{"web":["i-got-mail.example.com"],"use":["i-got-mail.new","i-got-mail-2.new"],"run":["i-got-mail.sh"]}}`, "brief", "automation.json")
-	put("\"/A b/still-session\" use i-got-mail new\nstill-session use i-got-mail-2 new\n", "brief", "check")
-	put("still-session use i-got-mail new", "brief", "state", "seen")
+	put(`{"name":"i-got-mail","may":{"web":["i-got-mail.example.com"],"use":["i-got-mail.new","i-got-mail-2.new"],"run":["i-got-mail.sh"]}}`, "automations", "brief", "automation.json")
+	put("\"/A b/still-session\" use i-got-mail new\nstill-session use i-got-mail-2 new\n", "automations", "brief", "check")
+	put("still-session use i-got-mail new", "automations", "brief", "state", "seen")
 
 	for _, to := range []string{"other", "auth", "i-got-mail", "blob", "../x", ""} {
 		if _, err := said(t, h, "connector.rename", map[string]any{"id": "i-got-mail", "to": to}); err == nil {
@@ -304,16 +304,16 @@ func TestRenameConnector(t *testing.T) {
 		"Run `still-session use mailbox new`, `mailbox` or `… use mailbox send`. I got mail; i-got-mail is what it was.": {"connectors", "mailbox", "README.md"},
 		"#!" + at("connectors", "mailbox", "env", "bin", "python") + "\n":                                                {"connectors", "mailbox", "env", "bin", "tool"},
 		"\x00connectors/i-got-mail": {"connectors", "mailbox", "blob"},
-		`{"name":"i-got-mail","may":{"web":["i-got-mail.example.com"],"use":["mailbox.new","i-got-mail-2.new"],"run":["i-got-mail.sh"]}}`: {"brief", "automation.json"},
-		"\"/A b/still-session\" use mailbox new\nstill-session use i-got-mail-2 new\n":                                                    {"brief", "check"},
-		"still-session use i-got-mail new": {"brief", "state", "seen"},
+		`{"name":"i-got-mail","may":{"web":["i-got-mail.example.com"],"use":["mailbox.new","i-got-mail-2.new"],"run":["i-got-mail.sh"]}}`: {"automations", "brief", "automation.json"},
+		"\"/A b/still-session\" use mailbox new\nstill-session use i-got-mail-2 new\n":                                                    {"automations", "brief", "check"},
+		"still-session use i-got-mail new": {"automations", "brief", "state", "seen"},
 		"KEY=connectors/i-got-mail\n":      {"connectors", "mailbox", "secrets.env"},
 	} {
 		if raw, _ := os.ReadFile(at(parts...)); string(raw) != want {
 			t.Errorf("%v says %q", parts, raw)
 		}
 	}
-	if st, err := os.Stat(at("brief", "check")); err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 {
+	if st, err := os.Stat(at("automations", "brief", "check")); err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 {
 		t.Error("the check can’t be run any more")
 	}
 	if _, err := os.Stat(at("connectors", "i-got-mail")); err == nil {
@@ -331,7 +331,7 @@ func TestRenameConnector(t *testing.T) {
 	if r := call("connector.use", map[string]any{"id": "post", "args": []string{"new"}}).(map[string]any); r["code"] != 0 {
 		t.Errorf("half renamed: %v", r)
 	}
-	if raw, _ := os.ReadFile(at("brief", "check")); !strings.Contains(string(raw), "use post new") {
+	if raw, _ := os.ReadFile(at("automations", "brief", "check")); !strings.Contains(string(raw), "use post new") {
 		t.Errorf("the check says %q", raw)
 	}
 	if _, err := said(t, h, "connector.rename", map[string]any{"id": "nobody", "to": "nothing"}); err == nil {
@@ -360,8 +360,8 @@ func TestSessionsWithConnectors(t *testing.T) {
 	if _, err := h.connectorChats("", map[string]string{"../out": "x"}); err == nil {
 		t.Error("a file was written outside the folder")
 	}
-	if isAutomation("sessions") {
-		t.Error("their folder was taken for an automation's")
+	if l := h.automations(); len(l) != 0 {
+		t.Error("their folder was taken for an automation's", l)
 	}
 	s := map[string]any{"project": "c"}
 	if ws := map[string]any{"projects": []any{map[string]any{"id": "c", "chats": true}}}; !usesConnectors(ws, s) || !asksStill(ws, s) {

@@ -4,9 +4,9 @@ import Foundation
 /// own in there, its secrets too. Still runs a connector's program itself and gives it the secrets, so no agent needs
 /// them. desktop/connectors.go does the same: a change to one goes into both.
 ///
-///     automations/connectors/<id>/                     instructions.md, connector.json, CONNECTOR.md, the program (named <id>)
-///     automations/connectors/<id>/                     secrets.env, auth/ of the account "me"
-///     automations/connectors/<id>/accounts/<account>/  secrets.env, auth/ of any other
+///     connectors/<id>/                     instructions.md, connector.json, CONNECTOR.md, the program (named <id>)
+///     connectors/<id>/                     secrets.env, auth/ of the account "me"
+///     connectors/<id>/accounts/<account>/  secrets.env, auth/ of any other
 enum Connectors {
   static let limit: TimeInterval = 90 // less than who asked waits for (ASK_WAIT in worker.c)
   private static let most = 2 << 20
@@ -17,7 +17,7 @@ enum Connectors {
   static func plain(_ s: String) -> Bool { s.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil }
   private static func variable(_ s: String) -> Bool { s.range(of: "^[A-Z][A-Z0-9_]{0,63}$", options: .regularExpression) != nil }
 
-  private static func folder(_ parts: String...) -> URL { parts.reduce(Paths.support.appendingPathComponent("automations")) { $0.appendingPathComponent($1) } }
+  private static func folder(_ parts: String...) -> URL { parts.reduce(Paths.support) { $0.appendingPathComponent($1) } }
   private static func made(_ u: URL) throws { try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) }
   private static func checked(_ id: String, _ account: String = "me") throws { if !plain(id) || !plain(account) { throw Fail("Bad request") } }
 
@@ -133,8 +133,8 @@ enum Connectors {
       do { try fm.moveItem(at: dir.appendingPathComponent(id), to: dir.appendingPathComponent(to)) } catch { try? fm.moveItem(at: dir, to: from); throw error }
     }
     follow(dir, id, to, leaving: ["secrets.env", "secrets.new"])
-    for a in (try? fm.contentsOfDirectory(atPath: folder().path)) ?? [] where plain(a) && !["connectors", "sessions"].contains(a) {
-      follow(folder(a), id, to, leaving: ["state", "state.before", "out", "runs"])
+    for a in (try? fm.contentsOfDirectory(atPath: folder("automations").path)) ?? [] where plain(a) {
+      follow(folder("automations", a), id, to, leaving: ["state", "state.before", "out", "runs"])
     }
     return ["path": dir.path]
   }

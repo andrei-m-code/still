@@ -85,7 +85,7 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 	var err error
 	switch m {
 	case "connector.make":
-		dir := h.connectorDir("connectors", a.ID)
+		dir := h.folder("connectors", a.ID)
 		if err = os.MkdirAll(dir, 0o700); err == nil {
 			err = os.WriteFile(filepath.Join(dir, "CONNECTOR.md"), []byte(a.Note), 0o600)
 		}
@@ -100,7 +100,7 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 	case "connector.rename":
 		v, err = h.renameConnector(a.ID, a.To)
 	case "connector.remove":
-		err = os.RemoveAll(h.connectorDir("connectors", a.ID))
+		err = os.RemoveAll(h.folder("connectors", a.ID))
 	default:
 		return nil, false, nil
 	}
@@ -110,7 +110,7 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 // connectorChats is the folder of the sessions that use connectors, with what they are told: the note, under the names by
 // which agents read it unasked, and how each connector wants to be called. The connectors' own folders are closed to them.
 func (h *host) connectorChats(note string, readmes map[string]string) (any, error) {
-	dir := h.connectorDir("sessions")
+	dir := h.folder("sessions")
 	about := filepath.Join(dir, "guides")
 	err := os.MkdirAll(about, 0o700)
 	for _, name := range []string{"CLAUDE.md", "AGENTS.md"} {
@@ -133,16 +133,17 @@ func (h *host) connectorChats(note string, readmes map[string]string) (any, erro
 	return map[string]string{"path": web(dir)}, err
 }
 
-func (h *host) connectorDir(parts ...string) string {
-	return filepath.Join(append([]string{h.data, "automations"}, parts...)...)
+// folder is one of the data folder: `automations` and `connectors` side by side, and `sessions` for those that use connectors.
+func (h *host) folder(parts ...string) string {
+	return filepath.Join(append([]string{h.data}, parts...)...)
 }
 
 // connectorHome is where an account's secrets lie, and what its program remembers for it.
 func (h *host) connectorHome(id, account string) string {
 	if account == "me" {
-		return h.connectorDir("connectors", id)
+		return h.folder("connectors", id)
 	}
-	return h.connectorDir("connectors", id, "accounts", account)
+	return h.folder("connectors", id, "accounts", account)
 }
 
 // renameConnector gives a connector's folder and its program another name. Where its own files and those of automations
@@ -154,7 +155,7 @@ func (h *host) renameConnector(id, to string) (any, error) {
 	}
 	keepingSecrets.Lock()
 	defer keepingSecrets.Unlock()
-	from, dir := h.connectorDir("connectors", id), h.connectorDir("connectors", to)
+	from, dir := h.folder("connectors", id), h.folder("connectors", to)
 	there := func(p string) bool { _, err := os.Lstat(p); return err == nil }
 	begun := !there(from) && there(dir)
 	taken := id == to || slices.Contains(connectorOwn, to) || !begun && there(dir)
@@ -182,10 +183,10 @@ func (h *host) renameConnector(id, to string) (any, error) {
 		}
 	}
 	followName(dir, id, to, "secrets.env", "secrets.new")
-	all, _ := os.ReadDir(h.connectorDir())
+	all, _ := os.ReadDir(h.folder("automations"))
 	for _, e := range all {
-		if isAutomation(e.Name()) {
-			followName(h.connectorDir(e.Name()), id, to, "state", "state.before", "out", "runs")
+		if e.IsDir() && plainName.MatchString(e.Name()) {
+			followName(h.folder("automations", e.Name()), id, to, "state", "state.before", "out", "runs")
 		}
 	}
 	return map[string]string{"path": web(dir)}, nil
@@ -231,7 +232,7 @@ func followName(dir, id, to string, leaving ...string) {
 
 // connectorProgram is a connector's program, if it is there and can be run.
 func (h *host) connectorProgram(id string) string {
-	base := filepath.Join(h.connectorDir("connectors", id), id)
+	base := filepath.Join(h.folder("connectors", id), id)
 	if runtime.GOOS != "windows" {
 		if runs.Executable(base) {
 			return base
@@ -248,13 +249,13 @@ func (h *host) connectorProgram(id string) string {
 
 func (h *host) connectors() []map[string]any {
 	out := []map[string]any{}
-	all, _ := os.ReadDir(h.connectorDir("connectors"))
+	all, _ := os.ReadDir(h.folder("connectors"))
 	for _, e := range all {
 		id := e.Name()
 		if !plainName.MatchString(id) {
 			continue
 		}
-		dir, has, accounts := h.connectorDir("connectors", id), map[string][]string{}, []string{"me"}
+		dir, has, accounts := h.folder("connectors", id), map[string][]string{}, []string{"me"}
 		others, _ := os.ReadDir(filepath.Join(dir, "accounts"))
 		for _, a := range others {
 			if plainName.MatchString(a.Name()) {

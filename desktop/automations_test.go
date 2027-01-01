@@ -38,7 +38,7 @@ func TestAutomation(t *testing.T) {
 
 	call("auto.make", map[string]any{"id": "news", "note": "read me"})
 	call("auto.write", map[string]any{"id": "news", "name": "automation.json", "text": `{"name":"News"}`})
-	os.MkdirAll(filepath.Join(h.data, "automations", "connectors", "telegram"), 0o700)
+	os.MkdirAll(filepath.Join(h.data, "connectors", "telegram"), 0o700)
 	if l := h.automations(); len(l) != 1 || l[0]["id"] != "news" || l[0]["about"] != `{"name":"News"}` || l[0]["instructions"] != nil {
 		t.Fatal(l)
 	}
@@ -60,7 +60,7 @@ func TestAutomation(t *testing.T) {
 			was = now
 		}
 	}
-	put("../connectors/telegram/telegram", "echo")
+	put("../../connectors/telegram/telegram", "echo")
 	if print() == was {
 		t.Fatal("its connector didn’t change the fingerprint")
 	}
@@ -114,11 +114,20 @@ func TestAutomation(t *testing.T) {
 		t.Fatal("the wrong runs went")
 	}
 
-	for _, id := range []string{"connectors", "sessions", "..", "", "a/b"} {
+	for _, id := range []string{"..", "", "a/b", "../connectors"} {
 		raw, _ := json.Marshal(map[string]any{"id": id})
 		if _, _, err := h.autoCall("auto.remove", raw); err == nil {
 			t.Fatal("removed", id)
 		}
+	}
+	// One may be called as the folders beside it are, and a connector too.
+	call("auto.make", map[string]any{"id": "connectors", "note": "read me"})
+	if l := h.automations(); len(l) != 2 || l[0]["id"] != "connectors" {
+		t.Fatal(l)
+	}
+	call("auto.remove", map[string]any{"id": "connectors"})
+	if _, err := os.Stat(filepath.Join(h.data, "connectors", "telegram", "telegram")); err != nil {
+		t.Fatal("it took the connectors with it")
 	}
 	call("auto.remove", map[string]any{"id": "news"})
 	if has("") || len(h.automations()) != 0 {

@@ -19,10 +19,10 @@ export function readAbout(text: string | null | undefined): About | undefined {
 }
 
 /** The name of a connector's folder, which is also the word it is run by, from what its person wants to connect. */
-export function wordFor(said: string, taken: string[]): string {
+export function wordFor(said: string, taken: string[], none = 'connector'): string {
   const first = said.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim()
     .replace(/^((please|connect|to|my|the|a|an)\s+)+/, '').split(/[,.;:!?()\n]| (?:so|to|for|and|that|which|with|in|on|from|account|mailbox)\b/)[0]
-  const word = first.split(/[^a-z0-9]+/).filter(Boolean).slice(0, 3).join('-').slice(0, 30).replace(/-+$/, '') || 'connector'
+  const word = first.split(/[^a-z0-9]+/).filter(Boolean).slice(0, 3).join('-').slice(0, 30).replace(/-+$/, '') || none
   return free(word, taken)
 }
 export function free(word: string, taken: string[]): string {
