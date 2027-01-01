@@ -393,6 +393,8 @@ export function devices(): Device[] {
 }
 /** The projects that show, in the list's order: this Mac's, then those of each server that is on. */
 export const visibleProjects = (): Project[] => (ws.hosts ? devices().flatMap(d => d.projects) : ws.projects.filter(isWorkspace))
+/** The workspace that is opened at a folder, here or on another computer: a folder somebody named may be one. */
+export const workspaceAt = (path: string, host?: string): Project | undefined => visibleProjects().find(p => p.roots.some(r => r.path === path && r.host === host))
 /** The canvas to show when the one in front goes away. */
 export const fallbackCanvas = (): string | null => visibleProjects()[0]?.canvas ?? Object.values(ws.canvases).find(c => !c.project)?.id ?? null
 /** The servers that answer right now. */

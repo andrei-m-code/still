@@ -3,7 +3,8 @@
 
 import { EMOJI } from './emoji'
 import { rpc } from './bridge'
-import { tildify } from './store'
+import { shows } from './autos'
+import { proj, tildify } from './store'
 import { h, ibtn, icon, menuAt, type MenuItem, setKids } from './ui'
 import type { DocView } from './views'
 import { type Constant, tr } from './words'
@@ -95,7 +96,7 @@ const one = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(
 
 /** A page about one thing of Still's own, drawn anew whenever something of it changed. What is being written stays. */
 /** A workspace or folder that a connector belongs to, or an automation works in. `key` is its id or its path. */
-export interface Linked { key: string; name: string; path: string; /** Where it lies: a workspace may have several folders. */ at: string[]; /** On another computer, where nothing can be revealed. */ far?: boolean; note: string; change?: boolean; gone?: boolean }
+export interface Linked { key: string; name: string; path: string; /** Where it lies: a workspace may have several folders. */ at: string[]; /** On another computer, where nothing can be revealed. */ far?: boolean; /** The workspace in the Sessions list that it is. Unset, it is only a folder. */ space?: string; note: string; change?: boolean; gone?: boolean }
 interface Links { none: string; hint: string; /** What there is to add. Unset, nothing can be changed now. */ menu?: () => MenuItem[]; remove: (key: string) => void; describe: (key: string, note: string) => void; allow?: (key: string, change: boolean) => void }
 
 export abstract class OwnPage implements DocView {
@@ -195,11 +196,13 @@ export abstract class OwnPage implements DocView {
       const b: HTMLButtonElement = h('button', { class: 'conn-by', disabled: !menu, onclick: () => void menuAt(b, [{ label: tr('Can Look'), checked: !x.change, run: () => allow(x.key, false) }, { label: tr('Can Make Changes'), checked: !!x.change, run: () => allow(x.key, true) }]) }, x.change ? tr('can make changes') : tr('can look'), icon('updown', 'dim'))
       return b
     }
+    const go = (x: Linked) => { const p = x.space ? proj(x.space) : undefined; if (p) shows.workspace(p) }
     return h('section', null, h('h4', null, tr('Workspaces'), h('span', { class: 'grow' }), plus),
-      all.length ? h('ul', { class: 'own-rows' }, ...all.map(x => h('li', null, icon('folder'),
-        h('div', { class: 'grow' }, h('b', null, x.name), ...x.at.map(p => (x.far ? h('span', { class: 'own-path' }, p) : h('button', { class: 'own-path', title: tr('Reveal in {fileManager}'), onclick: () => void rpc('reveal', { path: p }) }, tildify(p)))),
+      all.length ? h('ul', { class: 'own-rows' }, ...all.map(x => h('li', { class: x.space ? 'space' : '', 'data-space': x.space ?? '' }, h('span', { class: 'own-ic' }, icon('folder')),
+        h('div', { class: 'grow' }, h('div', { class: 'own-title' }, x.space ? h('button', { title: tr('Open {name}', { name: x.name }), onclick: () => go(x) }, x.name) : h('b', null, x.name), h('small', null, x.space || x.gone ? tr('Workspace') : tr('Folder'))),
+          ...x.at.map(p => (x.far ? h('span', { class: 'own-path' }, p) : h('button', { class: 'own-path', title: tr('Reveal in {fileManager}'), onclick: () => void rpc('reveal', { path: p }) }, tildify(p)))),
           this.noting?.key === x.key ? this.noting.field : menu || x.note ? h('button', { class: 'own-note' + (x.note ? '' : ' none'), disabled: !menu, onclick: () => this.describe(x, o) }, x.note || tr('Add a description…')) : null),
-        access(x), menu ? ibtn('close', tr('Take out {name}', { name: x.name }), () => o.remove(x.key)) : null)))
+        access(x), menu ? ibtn('close', tr('Take out {name}', { name: x.name }), () => o.remove(x.key)) : null, x.space ? h('button', { class: 'au-link', title: tr('Open {name}', { name: x.name }), onclick: () => go(x) }, tr('Open')) : null)))
         : h('p', { class: 'foot' }, o.none))
   }
   private noting?: { key: string; field: HTMLInputElement }

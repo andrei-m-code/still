@@ -6,7 +6,7 @@
 // Those of one's other computers are here too, with a `host`. They are kept, run and changed by the Still there: it says
 // what it has each time that changes (`publish`), and what is done to one here is asked of it (`tell`, `askedFor`).
 
-import { uuid, type AutoRun, type AutoState, type Agent, type Project, type Session, invalidate, isIdle, isLive, isAdmin, isWorking, lastRun, online, rt, save, sess, uid, visibleProjects, ws } from './store'
+import { afterRender, uuid, type AutoRun, type AutoState, type Agent, type Project, type Session, invalidate, isIdle, isLive, isAdmin, isWorking, lastRun, online, rt, save, sess, uid, visibleProjects, ws } from './store'
 import { activate, dropProject, forget, lacking, newSession, openView, raise, runAlone, setLeave, start } from './actions'
 import { type Auto, type Dir, type When, type Linked, FOLLOW, REVIEW, chatProfile, claudeRules, codexProfile, isDue, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, writeAuto } from './auto'
 import { boot, rpc, windows } from './bridge'
@@ -335,6 +335,11 @@ export const shows = {
     openView({ t: 'f', root: a.project.roots[0].id, path: a.host ? `${a.id.slice(a.host.length + 1)}/automation.json` : 'automation.json', name: a.project.name, auto: a.id })
   },
   talk: (sid: string): void => openView({ t: 's', sid }),
+  workspace: (p: Project): void => {
+    ws.sidebar.folded = ws.sidebar.folded?.filter(x => x !== (p.roots[0]?.host ?? '')) // its computer
+    activate(p.canvas)
+    afterRender(() => document.querySelector(`.sess-list [data-p="${CSS.escape(p.id)}"]`)?.scrollIntoView({ block: 'nearest' }))
+  },
 }
 
 // ------------------------------------------------------------ on, off, and changes

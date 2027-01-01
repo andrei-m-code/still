@@ -632,6 +632,7 @@ const table = {
   'Working': ['Trabajando', 'Au travail', '工作中', 'Работает'],
   'Running': ['En ejecución', 'En cours', '运行中', 'Запущено'],
   'Stopped': ['Detenida', 'Arrêtée', '已停止', 'Остановлено'],
+  'Folder': ['Carpeta', 'Dossier', '文件夹', 'Папка'],
   'Workspace': ['Espacio de trabajo', 'Espace de travail', '工作区', 'Рабочая область'],
   'Workspaces': ['Espacios de trabajo', 'Espaces de travail', '工作区', 'Рабочие области'],
   'Canvases': ['Lienzos', 'Canevas', '画布', 'Холсты'],

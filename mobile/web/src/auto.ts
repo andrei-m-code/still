@@ -6,11 +6,13 @@ import { type Automation, automation, farAutos, shows, tells } from '../../../ui
 import { isOnline } from '../../../ui/src/connect'
 import { h, icon, popup } from '../../../ui/src/ui'
 import { type Screen, bar, beside, hold, hostName, push, screen, top } from './nav'
+import { projectScreen } from './project'
 import { openSession } from './session'
 import { tr } from './words'
 
 shows.page = a => push(autoScreen(a.id))
 shows.talk = sid => openSession(sid)
+shows.workspace = p => push(projectScreen(p.id))
 
 function row(a: Automation): HTMLElement {
   const s = says(a), now = () => automation(a.id) ?? a

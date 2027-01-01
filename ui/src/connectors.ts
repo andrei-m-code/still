@@ -3,7 +3,7 @@
 // desktop/connectors.go), so the agent that asks for either never has the secret. Each connector is a project that the
 // lists of workspaces leave out (`Project.connector`), and its conversation is a session as any other.
 
-import { agentName, basename, invalidate, isAgent, isLive, cv, lastRun, proj, rt, runningTasks, save, sess, uid, visibleProjects, ws, type Agent, type Project, type Session } from './store'
+import { agentName, basename, invalidate, isAgent, isLive, cv, lastRun, proj, rt, runningTasks, save, sess, uid, visibleProjects, workspaceAt, ws, type Agent, type Project, type Session } from './store'
 import { activate, cutsOff, dropProject, envInfo, lacking, newSession, onAsked, openView, raise, resume, setConnectorRules, setWithConnectors, start, stop, wake } from './actions'
 import { boot, mobile, pc, rpc, send, windows } from './bridge'
 import { type About, FOLLOW, REVIEW, USING, apart, caller, sessionNote, fits, folderFor, free, linked, note, readAbout, readAsked, readBelongs, whichPlace, spoken, wordFor } from './connector'
@@ -156,9 +156,9 @@ export function standsAs(c: Connector): 'building' | 'locked' | 'ready' {
 
 const isPath = (key: string): boolean => /^(?:\/|[A-Za-z]:\/)/.test(key)
 function found(key: string, note = ''): Linked[] {
-  if (isPath(key)) return [{ key, name: basename(key) || key, path: key, at: [key], note }]
-  const p = proj(key)
-  return p?.roots[0] ? [{ key, name: p.name, path: p.roots[0].path, at: p.roots.map(r => r.path), note }] : []
+  const p = isPath(key) ? workspaceAt(key) : proj(key)
+  if (isPath(key)) return [{ key, name: p?.name ?? (basename(key) || key), path: key, at: [key], note, space: p?.id }]
+  return p?.roots[0] ? [{ key, name: p.name, path: p.roots[0].path, at: p.roots.map(r => r.path), note, space: p.id }] : []
 }
 /** The workspaces and folders it belongs to, as far as they are still there. */
 export const workspacesOf = (c: Connector): Linked[] => (c.project.connector!.workspaces ?? []).flatMap(k => found(k, c.project.connector!.notes?.[k]))

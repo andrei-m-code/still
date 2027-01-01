@@ -11,7 +11,7 @@ import { isOnline } from './connect'
 import { connectors, dialog, newConnector } from './connectors'
 import { currentView } from './layout'
 import { locale } from './lang'
-import { type AutoRun, type Session, agentName, basename, invalidate, isLive, on, rt, save, sess, tildify, visibleProjects, ws } from './store'
+import { type AutoRun, type Session, agentName, basename, invalidate, isLive, on, rt, save, sess, tildify, visibleProjects, workspaceAt, ws } from './store'
 import { effortName, effortNow, envInfo, lacking, modelNow, models, openView } from './actions'
 import { alert, clock, h, ibtn, icon, kindIcon, menuAt, type MenuItem, popup, prompt, toast } from './ui'
 import { setAutoPage } from './views'
@@ -302,7 +302,7 @@ export class AutoPage extends OwnPage {
       const shared = w.workspace && placesOf(a.host).find(p => p.id === w.workspace || p.name === w.workspace)?.shared
       return w.folder ? [w.folder] : shared ? visibleProjects().find(p => p.shared?.id === shared && p.roots[0]?.host === a.host)?.roots.map(r => r.path) ?? [] : []
     }
-    return this.workspaces(all.map(w => { const at = lies(w); return { key: of(w), name: w.folder ? basename(w.folder) || w.folder : nameOf(w, a.host), path: at[0] ?? '', at, far: !!a.host, note: w.note ?? '', change: w.change, gone: !!dirsOf([w], a.host).gone } }), {
+    return this.workspaces(all.map(w => { const at = lies(w), p = at[0] ? workspaceAt(at[0], a.host || undefined) : undefined; return { key: of(w), name: w.folder ? p?.name ?? (basename(w.folder) || w.folder) : nameOf(w, a.host), space: p?.id, path: at[0] ?? '', at, far: !!a.host, note: w.note ?? '', change: w.change, gone: !!dirsOf([w], a.host).gone } }), {
       none: tr('None. It works in a folder of its own.'), hint: tr('What it is, and what this automation does there'),
       menu: can ? () => workspaceMenu(all, w => set(x => { x.workspaces = [...x.workspaces, w] }), a.host) : undefined,
       remove: key => put(key, () => []), describe: (key, note) => put(key, w => [{ ...w, note: note || undefined }]), allow: (key, change) => put(key, w => [{ ...w, change }]),
