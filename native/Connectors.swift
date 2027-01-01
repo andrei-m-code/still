@@ -4,7 +4,7 @@ import Foundation
 /// own in there, its secrets too. Still runs a connector's program itself and gives it the secrets, so no agent needs
 /// them. desktop/connectors.go does the same: a change to one goes into both.
 ///
-///     automations/connectors/<id>/                     connector.json, CONNECTOR.md, the program (named <id>)
+///     automations/connectors/<id>/                     instructions.md, connector.json, CONNECTOR.md, the program (named <id>)
 ///     automations/connectors/<id>/                     secrets.env, auth/ of the account "me"
 ///     automations/connectors/<id>/accounts/<account>/  secrets.env, auth/ of any other
 enum Connectors {
@@ -25,6 +25,9 @@ enum Connectors {
   /// What in a connector's folder is its accounts': none of it says what the connector does.
   static let own: Set<String> = ["secrets.env", "secrets.new", "auth", "accounts"]
 
+  /// What is written about it, and changes nothing that it does.
+  static let told: Set<String> = ["CONNECTOR.md", "instructions.md"]
+
   /// Before January 2027 the secrets lay in `automations/accounts/<id>/<account>`: they move in. Nothing is written over.
   private static func moveIn(_ id: String) {
     let fm = FileManager.default, was = folder("accounts", id)
@@ -43,12 +46,14 @@ enum Connectors {
     rmdir(folder("accounts").path)
   }
 
-  /// Makes a connector's folder, with the note for the agent that builds it, or writes that note anew.
-  static func make(_ id: String, note: String) throws -> [String: Any] {
+  /// Makes a connector's folder, with the note for the agent that builds it, or writes that note anew. `words` are its
+  /// instructions, which that agent keeps up from then on: with none given, those that are there stay.
+  static func make(_ id: String, note: String, words: String?) throws -> [String: Any] {
     try checked(id)
     let dir = folder("connectors", id)
     try made(dir)
     try Data(note.utf8).write(to: dir.appendingPathComponent("CONNECTOR.md"), options: .atomic)
+    if let words { try Data(words.utf8).write(to: dir.appendingPathComponent("instructions.md"), options: .atomic) }
     return ["path": dir.path]
   }
 
@@ -73,7 +78,7 @@ enum Connectors {
       var has = ["me": secrets(id, "me").map(\.0)]
       for a in (try? fm.contentsOfDirectory(atPath: dir.appendingPathComponent("accounts").path)) ?? [] where plain(a) { has[a] = secrets(id, a).map(\.0) }
       func text(_ name: String) -> Any { (try? Data(contentsOf: dir.appendingPathComponent(name))).flatMap { $0.count <= 256 << 10 ? String(decoding: $0, as: UTF8.self) : nil } ?? NSNull() }
-      return ["id": id, "path": dir.path, "about": text("connector.json"), "readme": text("README.md"), "has": has, "runs": fm.isExecutableFile(atPath: dir.appendingPathComponent(id).path)]
+      return ["id": id, "path": dir.path, "about": text("connector.json"), "readme": text("README.md"), "words": text("instructions.md"), "has": has, "runs": fm.isExecutableFile(atPath: dir.appendingPathComponent(id).path)]
     }
   }
 

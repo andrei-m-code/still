@@ -31,15 +31,17 @@ export function writer(area: HTMLTextAreaElement, what: keyof typeof KINDS, name
     area.classList.toggle('busy', !!run)
   }
   const write = async () => {
-    const mine = run = {} as NonNullable<typeof run>, was = area.value
+    const mine = run = {} as NonNullable<typeof run>, all = area.value, cut = what === 'connector' ? all.search(/^#{1,6} /m) : -1
+    // How a connector is built stands under headings, which its agent keeps: that part stays as it is.
+    const was = cut > 0 ? all.slice(0, cut) : all, rest = cut > 0 ? '\n\n' + all.slice(cut) : ''
     area.readOnly = true
     draw()
     try {
       const text = (await askOnce(`${RULES}\n\n${KINDS[what]}`, [`Still speaks ${LANGS.find(([id]) => id === lang())![1]}.`, name().trim() && `# What they call it\n${name().trim()}`, was.trim() ? `# What they wrote\n${was.trim()}` : 'They have written nothing yet. Say in 60 words at most what most people would want from it first: looking things up, and of what changes something only the one or two things that are plainly part of it.', 'The text:'].filter(Boolean).join('\n\n'), mine)).trim().slice(0, 4000)
       if (run !== mine || !area.isConnected) return
       halt()
-      before = was
-      put(after = text)
+      before = all
+      put(after = text + rest)
       after = area.value
       draw()
     } catch (e) {

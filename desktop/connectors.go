@@ -36,12 +36,15 @@ var (
 	errBad         = errors.New("Bad request")
 	// What in a connector's folder is its accounts': none of it says what the connector does.
 	connectorOwn = []string{"secrets.env", "secrets.new", "auth", "accounts"}
+	// What is written about it, and changes nothing that it does.
+	connectorTold = []string{"CONNECTOR.md", "instructions.md"}
 )
 
 type connectorArgs struct {
 	ID      string            `json:"id"`
 	Account string            `json:"account"`
 	Note    string            `json:"note"`
+	Words   *string           `json:"words"` // its instructions: with none given, those that are there stay
 	To      string            `json:"to"`
 	Readmes map[string]string `json:"readmes"`
 	Set     map[string]string `json:"set"`
@@ -74,6 +77,9 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 		dir := h.connectorDir("connectors", a.ID)
 		if err = os.MkdirAll(dir, 0o700); err == nil {
 			err = os.WriteFile(filepath.Join(dir, "CONNECTOR.md"), []byte(a.Note), 0o600)
+		}
+		if err == nil && a.Words != nil {
+			err = os.WriteFile(filepath.Join(dir, "instructions.md"), []byte(*a.Words), 0o600)
 		}
 		v = map[string]string{"path": web(dir)}
 	case "connector.keep":
@@ -288,7 +294,7 @@ func (h *host) connectors() []map[string]any {
 			}
 			return nil
 		}
-		out = append(out, map[string]any{"id": id, "path": web(dir), "about": text("connector.json"), "readme": text("README.md"), "has": has, "runs": h.connectorProgram(id) != ""})
+		out = append(out, map[string]any{"id": id, "path": web(dir), "about": text("connector.json"), "readme": text("README.md"), "words": text("instructions.md"), "has": has, "runs": h.connectorProgram(id) != ""})
 	}
 	return out
 }

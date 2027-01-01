@@ -100,7 +100,10 @@ export abstract class OwnPage implements DocView {
   private ai?: HTMLElement
   private field?: HTMLInputElement
   private poll = 0
-  constructor(readonly key: string) { this.el = h('div', { class: 'doc au', tabindex: '-1' }, this.body) }
+  constructor(readonly key: string) {
+    this.el = h('div', { class: 'doc au', tabindex: '-1' }, this.body)
+    this.el.addEventListener('focus', () => this.area?.focus({ preventScroll: true })) // given to the page, the keyboard goes where one writes
+  }
   abstract label(): string
   /** Has what it shows read again: `now` for a person who came to look, else once in a while. */
   protected abstract read(now: boolean): void
@@ -167,11 +170,14 @@ export abstract class OwnPage implements DocView {
   }
   private leave(): void { this.area = undefined; this.dirty = false; this.draw() }
   private keep(): void { const t = this.area?.value.trim(); this.leave(); if (t) this.rewrite(t) }
+  /** How its words show, and what stands under them. */
+  protected shown(text: string): (Node | string)[] { return [text] }
+  protected under(): HTMLElement | null { return null }
   /** The person's words, with a way to change them and one to have an agent hold them against what is there. */
   protected told(title: string, none: string, review: { hint: string; run: () => void } | null, can = true): HTMLElement {
     const text = this.words(), open = can && !this.area
     return h('section', null, h('h4', null, title, h('span', { class: 'grow' }), open && review ? h('button', { class: 'au-link', title: review.hint, onclick: review.run }, tr('Review')) : null, open ? h('button', { class: 'au-link', onclick: () => this.edit() }, tr('Edit')) : null),
-      this.area ?? h('div', { class: 'au-told' + (text ? '' : ' none') }, text || none),
+      this.area ?? h('div', { class: 'au-told' + (text ? '' : ' none') }, ...(text ? this.shown(text) : [none])), this.area ? null : this.under(),
       this.area ? h('div', { class: 'au-acts' }, this.ai!, h('span', { class: 'grow' }), h('button', { class: 'btn', onclick: () => this.leave() }, tr('Cancel')), h('button', { class: 'btn primary', onclick: () => this.keep() }, tr('Save'))) : null)
   }
 }

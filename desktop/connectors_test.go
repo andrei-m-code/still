@@ -236,8 +236,23 @@ func TestSecretsMoveIn(t *testing.T) {
 	if raw, _ := os.ReadFile(h.connectorDir("accounts", "chat", "me", "secrets.env")); string(raw) != "KEY=old\n" {
 		t.Error("what couldn't move is gone")
 	}
+	put("Reads my mail, never sends any.\n", "connectors", "mail", "instructions.md")
+	if _, err := said(t, h, "connector.make", map[string]any{"id": "mail", "note": "# Another note"}); err != nil {
+		t.Fatal(err)
+	}
+	words := func() any {
+		list, _ := said(t, h, "connector.list", nil)
+		return list.([]map[string]any)[1]["words"]
+	}
+	if got := words(); got != "Reads my mail, never sends any.\n" {
+		t.Errorf("a new note wrote over the instructions: %v", got)
+	}
+	said(t, h, "connector.make", map[string]any{"id": "mail", "note": "# Note", "words": "Reads all.\n"})
+	if got := words(); got != "Reads all.\n" {
+		t.Errorf("instructions %v", got)
+	}
 	if print() != before {
-		t.Error("a secret counts as a change to the connector")
+		t.Error("a secret or the instructions count as a change to the connector")
 	}
 }
 

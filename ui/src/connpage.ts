@@ -3,9 +3,10 @@
 
 import { rpc } from './bridge'
 import { automations, open as openAuto } from './autos'
-import { spoken } from './connector'
-import { type Connector, ME, askConnector, asking, callConnector, connectorBy, connectorMenu, giveIcon, keyOf, lookAgain, placeChips, placesFor, setPlaces, readConnectors, recall, replace, reviewConnector, standsAs, talkTo, wantFor } from './connectors'
+import { gist, spoken } from './connector'
+import { type Connector, type Place, ME, before, callConnector, connectorBy, connectorMenu, describePlace, editing, giveIcon, keyOf, lookAgain, placeMenu, placesFor, setPlaces, readConnectors, recall, replace, reviewConnector, standsAs, takeBack, talkTo, wantFor } from './connectors'
 import { hear } from './lang'
+import { markdown } from './markdown'
 import { OwnPage } from './ownpage'
 import { isAgent, isLive, isWorking, lastRun, on, rt, sess, type Session } from './store'
 import { openView, wake } from './actions'
@@ -26,25 +27,21 @@ class ConnectorPage extends OwnPage {
   protected readonly what = 'connector'
   protected words(): string { return this.now()?.project.connector!.words?.trim() ?? '' }
   protected rewrite(t: string): void { const c = this.now(); if (c) void wantFor(c, t) }
-
-  // The box is made once: drawn anew it would lose the cursor.
-  private readonly text = h('textarea', { rows: 2, spellcheck: 'true', onkeydown: (e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.go() } }, oninput: () => this.sized() })
-  private readonly sends = ibtn('arrowUp', tr('Send'), () => this.go())
-  private readonly box = h('section', null, h('div', { class: 'own-ask' }, this.text, this.sends))
-  private sized(): void { this.dirty = !!this.text.value.trim(); this.sends.disabled = !this.dirty; this.text.style.height = 'auto'; this.text.style.height = `${Math.min(200, this.text.scrollHeight)}px` }
-  private go(): void {
-    const c = this.now(), words = this.text.value.trim()
-    if (!c || !words) return
-    this.text.value = ''
-    this.sized()
-    askConnector(c, words).catch(e => { this.text.value ||= words; this.sized(); toast(String((e as Error)?.message ?? e), true) })
+  /** What it is for shows, and how it is built once asked for. */
+  private whole = false
+  protected shown(text: string): Node[] { return [h('div', { class: 'own-md' }, ...markdown(this.whole ? text : gist(text) || text))] }
+  protected under(): HTMLElement | null {
+    const c = this.now(), text = this.words(), more = !!text && !!gist(text) && gist(text) !== text, b = c && before(c)
+    if (!more && !b) return null
+    return h('p', { class: 'foot own-under' }, more ? h('button', { class: 'au-link', onclick: () => { this.whole = !this.whole; this.draw() } }, this.whole ? tr('Show Less') : tr('Show All')) : null,
+      b ? h('span', null, tr('An agent brought this up to date: {when}', { when: timeAgo(b.at) })) : null, b ? h('button', { class: 'au-link', onclick: () => { const c = this.now(); if (c) takeBack(c).catch(e => toast(String((e as Error)?.message ?? e), true)) } }, tr('Undo')) : null)
   }
+
   draw(): void {
     super.draw()
-    if (this.asked()) this.text.focus()
+    const c = this.now()
+    if (c && editing.key === keyOf(c) && this.el.isConnected) { editing.key = ''; this.edit() }
   }
-  private asked(): boolean { const c = this.now(); return !!c && asking.key === keyOf(c) && this.text.isConnected }
-  focus(): void { if (this.asked()) this.text.focus(); else super.focus() }
 
   protected show(): (HTMLElement | null)[] {
     const c = this.now()
@@ -57,18 +54,12 @@ class ConnectorPage extends OwnPage {
         how === 'building' ? null : h('button', { class: 'btn', title: tr('An agent changes it with you'), onclick: () => void talkTo(now()) }, tr('Change Connector')), more),
       h('p', { class: 'au-sub' }, h('span', { class: 'own-state ' + how }, h('i'), says), h('button', { class: 'own-at', title: tr('Reveal in {fileManager}'), onclick: () => void rpc('reveal', { path: now().project.roots[0].path }) }, icon('folder'), c.id)),
       how === 'building' ? h('section', { class: 'au-card' }, h('p', null, tr('Its agent is still building it.')), h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => void talkTo(now()) }, tr('Go On')))) : null,
-      how === 'ready' ? this.chat() : null, this.talks(c),
-      this.told(tr('What it’s for'), tr('Say what you want from it. An agent can then check it against that.'), c.about ? { hint: tr('An agent tries whether it still gets in, compares it with these words, and tells you what differs'), run: () => void reviewConnector(now()) } : null),
-      this.places(c), this.can(c), this.secrets(c), this.users(c),
+      this.told(tr('Instructions'), tr('Say what you want from it. An agent can then check it against that.'), c.about ? { hint: tr('An agent brings the instructions up to date, tries whether the connector still gets in, and tells you what differs'), run: () => void reviewConnector(now()) } : null),
+      this.places(c), this.can(c), this.secrets(c), this.users(c), this.talks(c),
     ]
   }
 
-  private chat(): HTMLElement {
-    const says = tr('Ask it something, or tell it what to do')
-    if (this.text.placeholder !== says) { this.text.placeholder = says; this.text.setAttribute('aria-label', says); this.sized() }
-    return this.box
-  }
-  /** Every conversation in its folder: chats with it, the one that built it, and the review. */
+  /** The conversations in its folder: the one that built it, and the review. */
   private talks(c: Connector): HTMLElement | null {
     const at = (s: Session) => lastRun(s)?.ended ?? lastRun(s)?.started ?? s.created
     const all = c.project.sessions.map(sess).filter((s): s is Session => !!s).sort((a, b) => Number(isLive(b.id)) - Number(isLive(a.id)) || at(b) - at(a))
@@ -84,11 +75,31 @@ class ConnectorPage extends OwnPage {
     })))
   }
 
-  private places(c: Connector): HTMLElement | null {
-    const ids = placesFor(c).map(p => p.id), chips = placeChips(ids, l => setPlaces(this.now() ?? c, l))
-    if (!chips.length) return null
-    return h('section', null, h('h4', null, tr('Belongs to')), h('div', { class: 'au-chips' }, ...chips),
-      h('p', { class: 'foot' }, ids.length ? tr('Still warns you before a session brings something here from another workspace.') : tr('Keeps customers and projects apart. Leave it empty if it’s for anything.')))
+  /** What it belongs to, each with a line on what it is, written in its place. */
+  private places(c: Connector): HTMLElement {
+    const all = placesFor(c), now = () => this.now() ?? c, set = (l: string[]) => setPlaces(now(), l), keys = all.map(x => x.key)
+    const plus: HTMLButtonElement = h('button', { class: 'au-link', onclick: () => void menuAt(plus, placeMenu(keys, set)) }, tr('Add'))
+    return h('section', null, h('h4', null, tr('Belongs to'), h('span', { class: 'grow' }), plus),
+      all.length ? h('ul', { class: 'own-rows' }, ...all.map(x => h('li', null, icon('folder'),
+        h('div', { class: 'grow' }, h('b', { title: x.path }, x.name), this.noting?.key === x.key ? this.noting.field : h('button', { class: 'own-note' + (x.note ? '' : ' none'), onclick: () => this.describe(x) }, x.note || tr('Add a description…'))),
+        ibtn('close', tr('Take out {name}', { name: x.name }), () => set(keys.filter(k => k !== x.key))))))
+        : h('p', { class: 'foot' }, tr('Keeps customers and projects apart. Leave it empty if it’s for anything.')))
+  }
+  private noting: { key: string; field: HTMLInputElement } | undefined
+  private describe(x: Place): void {
+    const field = h('input', { class: 'own-note', maxlength: '500', value: x.note, placeholder: tr('What it is, and what this connector is there for'), 'aria-label': tr('What it is, and what this connector is there for') })
+    const end = (keep: boolean) => {
+      if (this.noting?.field !== field) return
+      this.noting = undefined
+      const c = this.now()
+      if (keep && c && field.value.trim() !== x.note) describePlace(c, x.key, field.value)
+      this.draw()
+    }
+    field.addEventListener('keydown', e => { e.stopPropagation(); if (!e.isComposing && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); end(e.key === 'Enter') } })
+    field.addEventListener('blur', () => { if (document.hasFocus()) end(true) })
+    this.noting = { key: x.key, field }
+    this.draw()
+    field.focus()
   }
 
   private can(c: Connector): HTMLElement | null {
@@ -111,14 +122,13 @@ class ConnectorPage extends OwnPage {
     if (!rows.length) return null
     return h('section', null, h('h4', null, tr('Passwords and tokens')),
       h('ul', { class: 'au-list own-can' }, ...rows),
-      h('p', { class: 'foot' }, tr('Still keeps them in secrets.env in the connector’s folder, for your account alone, and hands them to the connector whenever it runs. Agents that work on it are told not to read that file.')))
+      h('p', { class: 'foot' }, tr('Kept in secrets.env in the connector’s folder, which only your account can read.')))
   }
 
-  private users(c: Connector): HTMLElement {
+  private users(c: Connector): HTMLElement | null {
     const all = automations().filter(a => a.about?.may.use.some(u => u.split('.')[0] === c.id))
-    return h('section', null, h('h4', null, tr('Used by')), all.length
-      ? h('div', { class: 'au-chips' }, ...all.map(a => h('button', { class: 'au-chip', onclick: () => openAuto(a) }, h('span', { class: 'conn-icon' }, a.about?.icon || icon('clock')), h('span', null, a.project.name))))
-      : h('p', { class: 'foot' }, tr('No automation uses it yet.')))
+    if (!all.length) return null
+    return h('section', null, h('h4', null, tr('Used by')), h('div', { class: 'au-chips' }, ...all.map(a => h('button', { class: 'au-chip', onclick: () => openAuto(a) }, h('span', { class: 'conn-icon' }, a.about?.icon || icon('clock')), h('span', null, a.project.name)))))
   }
 }
 on('sidebar', () => { for (const p of pages) p.draw() })

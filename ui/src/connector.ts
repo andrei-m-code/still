@@ -98,14 +98,21 @@ export const OPENING = /^(?:Read (?:CONNECTOR|SETUP)\.md in this folder, then [\
 export const LOOKS = /^Read (?:CONNECTOR|SETUP)\.md in this folder, which says[^.]*\. Then review this [\s\S]*$/
 
 /** What an agent is asked that looks one over. */
-export const REVIEW = 'review this connector, and change nothing yet. Hold what the program, connector.json and README.md really do against what I want it for: what is missing, what it does beyond that, and what fails without a word. See that `reads` names what only looks, and nothing that sends, changes or deletes. Try it through Still with one of the abilities under `reads`, if there is one, to see whether it still gets in, and with none of the others. Then tell me in a few short lines whether it works and does what I want, and what you would change. Change it only once I say so.'
+export const REVIEW = 'review this connector. Begin with instructions.md: bring it up to date with what the program, connector.json and README.md really do and with what I have told you, and complete it, so that by it alone somebody could build this connector again, as CONNECTOR.md says. Do that without asking, and keep every wish and limit of mine in it. Where the connector does less or more than I want, don’t write that in as my wish: tell me. Change no other file yet. Then see that `reads` names what only looks, and nothing that sends, changes or deletes. Try it through Still with one of the abilities under `reads`, if there is one, to see whether it still gets in, and with none of the others. Then tell me in a few short lines what you changed in the instructions, whether the connector works and follows them, and what you would change in it. Change the connector only once I say so.'
 /** And after a person has changed what they want it for. */
-export const FOLLOW = 'I have changed what I want this connector for, as it says there. Bring the program, connector.json and README.md in line with it, change nothing else, try it through Still, and tell me in a sentence or two what is different now.'
+export const FOLLOW = 'I have changed instructions.md. Bring the program, connector.json and README.md in line with it, complete it where that adds something, change nothing else, try the connector through Still, and tell me in a sentence or two what is different now.'
+
+/** The first part of a connector's instructions, before its first heading: what it is for and what it must never do. The
+ *  rest says how it is built. */
+export function gist(text: string): string {
+  const t = text.trim().replace(/^#{1,6} .*\n+/, ''), at = t.search(/^#{1,6} /m)
+  return (at > 0 ? t.slice(0, at) : t).trim()
+}
 
 /** What an agent is asked from a connector's page: the rest it knows from the note in its folder (`sessionNote`). */
 export const USING = (id: string, words: string): string => `This is about my connector ${id}. What I want: ${words}`
 
-export interface Known { id: string; name: string; about?: About; readme?: string | null; accounts: string[]; ready: boolean; /** What its person wrote it is for, and the workspaces it belongs to. */ words?: string; places: { name: string; path: string }[] }
+export interface Known { id: string; name: string; about?: About; readme?: string | null; accounts: string[]; ready: boolean; /** Its instructions, and the workspaces it belongs to. */ words?: string; places: { name: string; path: string; note?: string }[] }
 /** Whether what came from one may not simply go out by the other: each belongs to workspaces, and to none in common. */
 export const apart = (a: string[] = [], b: string[] = []): boolean => a.length > 0 && b.length > 0 && !a.some(x => b.includes(x))
 /** The note in the folder of the sessions that use connectors: which there are, and what holds there. Every agent reads it
@@ -119,7 +126,7 @@ connectors change: read this file again when something doesn’t fit.
 ## What there is
 
 ${all.map(c => `### ${line(c.name, 60)}: \`${c.id}\`
-${c.places.length ? `Belongs to: ${c.places.map(p => `${line(p.name, 60)} (${p.path})`).join(', ')}.` : 'Belongs to no workspace in particular.'}${c.words?.trim() ? `\nWhat I want it for, in my words:\n${c.words.trim().split('\n').map(l => '> ' + l).join('\n')}` : ''}
+${c.places.length ? `Belongs to:\n${c.places.map(p => `- ${line(p.name, 60)} (${p.path})${p.note ? `: ${line(p.note, 500)}` : ''}`).join('\n')}` : 'Belongs to no workspace in particular.'}${c.words && gist(c.words) ? `\nWhat it is for:\n${gist(c.words).slice(0, 3000).split('\n').map(l => '> ' + l).join('\n')}` : ''}
 ${c.ready ? `Run it as \`${tool} use ${c.id} <word> …\`.${c.readme?.trim() ? ` How it wants to be called: \`guides/${c.id}.md\`.` : ''}
 ${Object.entries(c.about?.can ?? {}).map(([k, says]) => `- \`${k}\`: ${line(says, 200)} (${c.about!.reads.includes(k) ? 'only looks' : 'Still asks me first'})`).join('\n')}${c.accounts.length ? `\nIt has further accounts: ${c.accounts.map(a => `\`${a}\``).join(', ')}. Put one before the word to use it.` : ''}` : 'It isn’t finished, or lacks a password. I go on with it on its page in Still.'}`).join('\n\n') || 'No connectors yet. I make one in Still, with New Connector….'}
 
@@ -144,16 +151,17 @@ ${Object.entries(c.about?.can ?? {}).map(([k, says]) => `- \`${k}\`: ${line(says
 `
 
 /** The note in a connector's folder, for the agent that builds it. */
-export const note = (id: string, windows: boolean, tool: string, name = '', words = ''): string => `# Building the connector \`${id}\`
+export const note = (id: string, windows: boolean, tool: string, name = ''): string => `# Building the connector \`${id}\`
 
 You are in the folder of a connector of Still, an app that runs coding agents. A connector is a small program that gets
 into one service (a mailbox, a messenger, an accounting site) for its person. Automations will use it later, so it has
 to be small, dependable and careful. Your one task here is to build this one together with the person you talk to, who
 may not be a programmer. Speak their language, plainly, and go one step at a time.
-${name || words ? `
+
 ## What they want
 
-${name ? `They call it ${JSON.stringify(name)}: use that as its name.\n` : ''}${words ? `${name ? '\n' : ''}In their words:\n\n${words.split('\n').map(l => ('> ' + l).trimEnd()).join('\n')}\n` : ''}` : ''}
+${name ? `They call it ${JSON.stringify(name)}: use that as its name. ` : ''}What they want is in \`instructions.md\`, as far as they wrote it down. Read it first. From then on you keep it: see below.
+
 ## How to go about it
 
 1. Find out what they want to do with the service, if it isn't clear. Ask one or two short questions at most.
@@ -163,7 +171,8 @@ ${name ? `They call it ${JSON.stringify(name)}: use that as its name.\n` : ''}${
 3. Ask for what is secret with Still's window, as below, never in the conversation. Its words lead them there: which page
    to open, what to press, what to copy. What takes more than that, explain in the conversation first.
 4. Write the files, and try the program through Still.
-5. End with a real try of something harmless, and ask whether it worked: "I have sent you a message. Did it arrive?"
+5. Do a real try of something harmless, and ask whether it worked: "I have sent you a message. Did it arrive?"
+6. Complete \`instructions.md\`. The connector isn't done before that.
 
 ## Secrets
 
@@ -181,8 +190,31 @@ person needs longer, the command says so: end your turn then, and Still writes t
 If somebody pastes a secret into the conversation all the same, tell them that it is on record there now, advise
 making a new one, and open the window for that one. Don't use the one that was pasted.
 
+## The instructions
+
+\`instructions.md\` is the one place that says what this connector is. The person reads it on the connector's page and
+changes it there. It has to be enough to build the connector again from nothing: another agent, with that file and the
+passwords and without this folder or this conversation, would make one that does the same. You keep it so: whenever you
+learn, decide or change something that belongs in it, write it in before you end your turn, without asking.
+
+- It begins with a few lines with no heading, in the person's language and voice: what they want it for, what it may do,
+  what it must never do, and the background that somebody who uses it should have. Sessions that use the connector are
+  told this part alone. Every wish and every limit of theirs stays, in their words where they wrote them. Only they
+  take one back.
+- Then, under headings (\`## \`), what it takes to build it:
+  - how it gets in: the service and which of its interfaces, the addresses, the way of signing in, what had to be set up
+    there and allowed, and why this way was taken;
+  - all that isn't secret by itself, in full: servers, account names, a tenant's or client's ID, folders;
+  - its secrets by name alone, with where to get each: never a secret itself, nor a part of one;
+  - each ability: what it takes, what it does, what it prints, and whether it only looks;
+  - what was found out the hard way: limits, odd answers, what doesn't work.
+- Short and exact, with no history of how it came about, and nothing out of the mails or messages that it reads.
+- Where the connector falls short of it, change the connector or tell them. Never make a wish smaller to fit.
+- The program never reads it.
+
 ## The files
 
+- \`instructions.md\`: as above.
 - \`connector.json\`: what it is. \`can\` lists what it can do, each by the first word the program is called with. Keep
   these few and small, and keep reading apart from sending, changing and deleting, since each is allowed by itself.
   \`reads\` names those of them that only look and change nothing, there or for anybody: a test of an automation may do

@@ -48,7 +48,7 @@ enum Automations {
     try add(&sum, mine, "auto", leaving: ["state", "state.before", "out", "runs", "SETUP.md"])
     for c in Set(use).sorted() {
       guard Connectors.plain(c) else { throw Fail("Bad request") }
-      try add(&sum, top.appendingPathComponent("connectors").appendingPathComponent(c), "connector " + c, leaving: Connectors.own.union(["CONNECTOR.md"]))
+      try add(&sum, top.appendingPathComponent("connectors").appendingPathComponent(c), "connector " + c, leaving: Connectors.own.union(Connectors.told))
     }
     return sum.finalize().map { String(format: "%02x", $0) }.joined()
   }
