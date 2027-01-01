@@ -40,6 +40,12 @@ function until(t: number): string {
   const m = Math.max(1, Math.round((t - Date.now()) / 60e3))
   return m < 60 ? tr('in {n} min', { n: m }) : m < 48 * 60 ? tr('in {n} h', { n: Math.round(m / 60) }) : tr('in {n} d', { n: Math.round(m / 1440) })
 }
+/** The same as one would say it: in 20 minutes, in 3 hours, tomorrow, in 3 days. */
+function soonSaid(t: number): string {
+  const now = Date.now(), m = Math.max(1, Math.round((t - now) / 60e3)), midnight = (x: number) => new Date(x).setHours(0, 0, 0, 0), days = Math.round((midnight(t) - midnight(now)) / 864e5), say = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' })
+  return m < 60 ? say.format(m, 'minute') : !days || m < 12 * 60 ? say.format(Math.round(m / 60), 'hour') : say.format(days, 'day')
+}
+const fully = (t: number): string => new Date(t).toLocaleString(locale(), { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })
 const ago = (t: number): string => new Date(t).toDateString() === new Date().toDateString() ? clock(t) : `${new Date(t).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${new Date(t).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })}`
 
 function whenMenu(now: When | undefined, set: (w: When | undefined) => void): MenuItem[] {
@@ -206,8 +212,8 @@ export function autoRows(sel: string | undefined, host: string, talks: (ids: (st
   for (const a of all) {
     // Those of another computer share one canvas: there it is the page or the conversation in front that says which.
     const here = host ? (v?.t === 'f' ? v.auto === a.id : !!sel && (a.state.editor === sel || a.state.runs.some(r => r.sid === sel))) : ws.active === a.project.canvas && !(sel && sess(sel)?.project !== a.project.id), s = says(a), now = () => automation(a.id) ?? a
-    const under = talks([a.state.editor]), own = under.some(r => r.dataset.sid === sel)
-    const row = h('div', { class: 'row sess conn' + (here && !own ? ' sel' : '') + (off ? ' off' : ''), role: 'option', 'data-sid': 'auto:' + a.id, 'aria-selected': String(here && !own), title: `${a.project.name} · ${whenSaid(a.about?.when)}` },
+    const next = standsAs(a) === 'on' ? nextOf(a) : undefined, under = talks([a.state.editor]), own = under.some(r => r.dataset.sid === sel)
+    const row = h('div', { class: 'row sess conn' + (here && !own ? ' sel' : '') + (off ? ' off' : ''), role: 'option', 'data-sid': 'auto:' + a.id, 'aria-selected': String(here && !own), title: [a.project.name, whenSaid(a.about?.when), next && tr('Next: {time}', { time: fully(next) })].filter(Boolean).join(' · ') },
       iconOf(a), h('span', { class: 'name' }, a.project.name),
       h('span', { class: 'meta' }, s.ring ? h('span', { class: 'st working', title: s.text }, h('i', { class: 'spinner' })) : s.text ? h('span', { class: 'st ' + (s.cls ?? 'dead') }, s.text) : null))
     row.addEventListener('click', () => open(now()))
@@ -254,8 +260,8 @@ export class AutoPage extends OwnPage {
       about?.ready ? h('button', { class: 'btn', disabled: away, title: tr('An agent changes it with you'), onclick: () => void setUp(now()) }, tr('Editor Session')) : null, // until then its card leads there
       h('button', { class: 'btn', disabled: away, onclick: () => void askToRemove(now()) }, tr('Remove')))
     const at: HTMLButtonElement = h('button', { class: 'au-when', onclick: () => void menuAt(at, whenMenu(now().about?.when, w => set(x => { x.when = w }))) }, whenSaid(about?.when), icon('updown'))
-    const sub = h('p', { class: 'au-sub' }, at, ...[
-      next && tr('Next: {time}', { time: ago(next) }), about?.check && a.state.checked && tr('Checked at {time}', { time: ago(a.state.checked) }),
+    const sub = h('p', { class: 'au-sub' }, at, next ? h('span', { title: fully(next) }, tr('Next: {time}', { time: soonSaid(next) })) : null, ...[
+      about?.check && a.state.checked && tr('Checked at {time}', { time: ago(a.state.checked) }),
       how === 'on' && about?.when && about.agent && (a.host ? a.spare : spare(agent)) && tr('Waiting: the last 20% of {agent}’s limits are left for you', { agent: agentName(agent) }),
     ].filter((x): x is string => !!x).map(x => h('span', null, x)), a.host ? null : this.folder(a.path))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
