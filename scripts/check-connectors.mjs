@@ -71,8 +71,9 @@ assert.deepEqual([apart(), apart(['a']), apart([], ['a']), apart(['a'], ['a', 'b
   for (const x of ['`/s/still-session use mail <word> …`', '`recent`: Lists (only looks)', '`send`: Sends (Still asks me first)', '`work`', '> Only invoices', '- Harbor (/w/harbor): A customer', '`chat`\nBelongs to no workspace', 'isn’t finished']) assert.ok(t.includes(x), x)
 }
 for (const [args, want] of [
-  [['workspaces'], { what: 'list' }], [['workspaces', 'add', 'harbor'], { what: 'add', where: 'harbor', note: '' }],
-  [['workspaces', 'add', '/w/harbor', 'a', 'customer'], { what: 'add', where: '/w/harbor', note: 'a customer' }], [['workspaces', 'remove', 'harbor'], { what: 'remove', where: 'harbor', note: '' }],
+  [['workspaces'], { what: 'list' }], [['workspaces', 'add', 'harbor'], { what: 'add', where: 'harbor', note: undefined }],
+  [['workspaces', 'add', 'harbor', ''], { what: 'add', where: 'harbor', note: '' }],
+  [['workspaces', 'add', '/w/harbor', 'a', 'customer'], { what: 'add', where: '/w/harbor', note: 'a customer' }], [['workspaces', 'remove', 'harbor'], { what: 'remove', where: 'harbor', note: undefined }],
 ]) assert.deepEqual(readBelongs(args), want)
 for (const args of [[], ['sessions'], ['workspaces', 'add'], ['workspaces', 'add', ' '], ['workspaces', 'remove', 'a', 'b'], ['workspaces', 'drop', 'a']]) assert.equal(readBelongs(args).what, 'nothing', args.join(' '))
 {

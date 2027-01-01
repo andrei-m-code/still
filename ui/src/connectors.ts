@@ -196,7 +196,7 @@ async function belongs(c: Connector, args: string[]): Promise<string> {
       }
       if (!one) throw new Error(`There is no workspace ${JSON.stringify(a.where)}. There are: ${others.map(x => JSON.stringify(x.name)).join(', ') || 'no others'}. A folder is named by its whole path.`)
       if (!keys.includes(one.key)) setWorkspaces(c, [...keys, one.key])
-      if (a.note) describeWorkspace(c, one.key, a.note)
+      if (a.note !== undefined) describeWorkspace(c, one.key, a.note)
     }
     return belongs(c, ['workspaces'])
   }
