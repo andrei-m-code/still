@@ -156,9 +156,9 @@ export function standsAs(c: Connector): 'building' | 'locked' | 'ready' {
 
 const isPath = (key: string): boolean => /^(?:\/|[A-Za-z]:\/)/.test(key)
 function found(key: string, note = ''): Linked[] {
-  if (isPath(key)) return [{ key, name: basename(key) || key, path: key, note }]
+  if (isPath(key)) return [{ key, name: basename(key) || key, path: key, at: [key], note }]
   const p = proj(key)
-  return p?.roots[0] ? [{ key, name: p.name, path: p.roots[0].path, note }] : []
+  return p?.roots[0] ? [{ key, name: p.name, path: p.roots[0].path, at: p.roots.map(r => r.path), note }] : []
 }
 /** The workspaces and folders it belongs to, as far as they are still there. */
 export const workspacesOf = (c: Connector): Linked[] => (c.project.connector!.workspaces ?? []).flatMap(k => found(k, c.project.connector!.notes?.[k]))

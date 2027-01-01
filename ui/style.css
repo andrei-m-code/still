@@ -1440,6 +1440,8 @@ textarea.busy { opacity: .55; }
 @media (hover: none) { .own-rows .ibtn { opacity: 1; } }
 .own-rows small.warn { flex: none; margin-top: 2px; font-size: 11px; color: var(--warn); }
 .own-rows .conn-by { flex: none; }
+.own-path { display: block; max-width: 100%; margin-top: 1px; font-size: 12px; line-height: 1.5; text-align: start; overflow-wrap: anywhere; color: var(--text3); user-select: text; }
+button.own-path:hover { color: var(--accent); }
 .own-note { display: block; max-width: 100%; margin-top: 1px; font-size: 12px; line-height: 1.5; text-align: start; overflow-wrap: anywhere; color: var(--text2); }
 .own-note.none { color: var(--text3); }
 button.own-note:hover { color: var(--accent); }

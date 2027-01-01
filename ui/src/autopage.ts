@@ -11,7 +11,7 @@ import { isOnline } from './connect'
 import { connectors, dialog, newConnector } from './connectors'
 import { currentView } from './layout'
 import { locale } from './lang'
-import { type AutoRun, type Session, agentName, invalidate, isLive, on, rt, save, sess, tildify, ws } from './store'
+import { type AutoRun, type Session, agentName, basename, invalidate, isLive, on, rt, save, sess, tildify, visibleProjects, ws } from './store'
 import { effortName, effortNow, envInfo, lacking, modelNow, models, openView } from './actions'
 import { alert, clock, h, ibtn, icon, kindIcon, menuAt, type MenuItem, popup, prompt, toast } from './ui'
 import { setAutoPage } from './views'
@@ -296,7 +296,13 @@ export class AutoPage extends OwnPage {
   }
   private linked(a: Automation, set: (f: (x: Auto) => void) => void, can: boolean): HTMLElement {
     const all = a.about?.workspaces ?? [], of = (w: Linked) => (w.workspace ?? w.folder)!, put = (key: string, f: (w: Linked) => Linked[]) => set(x => { x.workspaces = x.workspaces.flatMap(w => (of(w) === key ? f(w) : [w])) })
-    return this.workspaces(all.map(w => ({ key: of(w), name: nameOf(w, a.host), path: w.folder ?? '', note: w.note ?? '', change: w.change, gone: !!dirsOf([w], a.host).gone })), {
+    // Of another computer's workspaces only those that are shared say here where they lie.
+    const lies = (w: Linked): string[] => {
+      if (!a.host) return dirsOf([w]).dirs.map(d => d.path)
+      const shared = w.workspace && placesOf(a.host).find(p => p.id === w.workspace || p.name === w.workspace)?.shared
+      return w.folder ? [w.folder] : shared ? visibleProjects().find(p => p.shared?.id === shared && p.roots[0]?.host === a.host)?.roots.map(r => r.path) ?? [] : []
+    }
+    return this.workspaces(all.map(w => { const at = lies(w); return { key: of(w), name: w.folder ? basename(w.folder) || w.folder : nameOf(w, a.host), path: at[0] ?? '', at, far: !!a.host, note: w.note ?? '', change: w.change, gone: !!dirsOf([w], a.host).gone } }), {
       none: tr('None. It works in a folder of its own.'), hint: tr('What it is, and what this automation does there'),
       menu: can ? () => workspaceMenu(all, w => set(x => { x.workspaces = [...x.workspaces, w] }), a.host) : undefined,
       remove: key => put(key, () => []), describe: (key, note) => put(key, w => [{ ...w, note: note || undefined }]), allow: (key, change) => put(key, w => [{ ...w, change }]),
