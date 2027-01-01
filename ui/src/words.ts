@@ -1502,7 +1502,6 @@ const table = {
   'Say what you want from it.': ['Di qué quieres de él.', 'Dites ce que vous en attendez.', '说明你想用它做什么。', 'Напишите, чего вы от него хотите.'],
   'Add a description…': ['Añadir una descripción…', 'Ajouter une description…', '添加说明…', 'Добавить описание…'],
   'What it is, and what this automation does there': ['Qué es y qué hace ahí esta automatización', 'Ce que c’est, et ce qu’y fait cette automatisation', '它是什么，这个自动化在其中做什么', 'Что это и что здесь делает эта автоматизация'],
-  'None. It works in a folder of its own.': ['Ninguno. Trabaja en su propia carpeta.', 'Aucun. Elle travaille dans son propre dossier.', '无。它在自己的文件夹中工作。', 'Нет. Она работает в собственной папке.'],
   'Used by': ['Lo usan', 'Utilisé par', '使用者', 'Кто пользуется'],
   'Set Up': ['Configurar', 'Configurer', '设置', 'Настроить'],
   'Remove the connector “{name}”?': ['¿Quitar el conector «{name}»?', 'Retirer le connecteur « {name} » ?', '移除连接器“{name}”？', 'Убрать коннектор «{name}»?'],

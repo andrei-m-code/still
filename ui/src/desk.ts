@@ -266,8 +266,8 @@ function automate(x: Args): Plan {
       return { says: tr('Stop {sessions}', { sessions: name }), run: async () => { for (const r of going(a)) await stopRun(a, r) } }
     case 'set': {
       const by: By = {}, does: string[] = []
-      if (x.closed === 'once' || x.closed === 'skip') { by.missed = x.closed === 'skip' ? 'skip' : undefined; does.push(`${tr('If Still was closed')}: ${x.closed === 'skip' ? tr('Skip') : tr('Catch Up Once')}`) }
-      if (x.meet === 'wait' || x.meet === 'skip' || x.meet === 'together') { by.meet = x.meet === 'wait' ? undefined : x.meet; does.push(`${tr('If a run is still going')}: ${x.meet === 'wait' ? tr('Wait') : x.meet === 'skip' ? tr('Skip') : tr('Run in Parallel')}`) }
+      if (x.closed === 'once' || x.closed === 'skip') { by.missed = x.closed === 'once' ? 'once' : undefined; does.push(`${tr('If Still was closed')}: ${x.closed === 'skip' ? tr('Skip') : tr('Catch Up Once')}`) }
+      if (x.meet === 'wait' || x.meet === 'skip' || x.meet === 'together') { by.meet = x.meet === 'skip' ? undefined : x.meet; does.push(`${tr('If a run is still going')}: ${x.meet === 'wait' ? tr('Wait') : x.meet === 'skip' ? tr('Skip') : tr('Run in Parallel')}`) }
       if (!does.length) throw new Slip('Say what to set: "closed" or "meet".')
       return { says: `${name}: ${does.join(', ')}`, run: async () => setBy(a, by) }
     }

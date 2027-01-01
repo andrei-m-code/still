@@ -96,7 +96,7 @@ const one = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(
 
 /** A workspace or folder that an automation works in. `key` is its id or its path. */
 export interface Linked { key: string; name: string; path: string; /** Where it lies: a workspace may have several folders. */ at: string[]; /** On another computer, where nothing can be revealed. */ far?: boolean; /** The workspace in the Sessions list that it is. Unset, it is only a folder. */ space?: string; note: string; change?: boolean; gone?: boolean }
-interface Links { none: string; hint: string; /** What there is to add. Unset, nothing can be changed now. */ menu?: () => MenuItem[]; remove: (key: string) => void; describe: (key: string, note: string) => void; allow: (key: string, change: boolean) => void }
+interface Links { hint: string; /** What there is to add. Unset, nothing can be changed now. */ menu?: () => MenuItem[]; remove: (key: string) => void; describe: (key: string, note: string) => void; allow: (key: string, change: boolean) => void }
 
 /** A page about one thing of Still's own, drawn anew whenever something of it changed. What is being written stays. */
 export abstract class OwnPage implements DocView {
@@ -202,8 +202,7 @@ export abstract class OwnPage implements DocView {
         h('div', { class: 'grow' }, h('div', { class: 'own-title' }, x.space ? h('button', { title: tr('Open {name}', { name: x.name }), onclick: () => go(x) }, x.name) : h('b', null, x.name), h('small', null, x.space || x.gone ? tr('Workspace') : tr('Folder'))),
           ...x.at.map(p => (x.far ? h('span', { class: 'own-path' }, p) : h('button', { class: 'own-path', title: tr('Reveal in {fileManager}'), onclick: () => void rpc('reveal', { path: p }) }, tildify(p)))),
           this.noting?.key === x.key ? this.noting.field : menu || x.note ? h('button', { class: 'own-note' + (x.note ? '' : ' none'), disabled: !menu, onclick: () => this.describe(x, o) }, x.note || tr('Add a description…')) : null),
-        access(x), menu ? ibtn('close', tr('Take out {name}', { name: x.name }), () => o.remove(x.key)) : null, x.space ? h('button', { class: 'au-link', title: tr('Open {name}', { name: x.name }), onclick: () => go(x) }, tr('Open')) : null)))
-        : h('p', { class: 'foot' }, o.none))
+        access(x), menu ? ibtn('close', tr('Take out {name}', { name: x.name }), () => o.remove(x.key)) : null, x.space ? h('button', { class: 'au-link', title: tr('Open {name}', { name: x.name }), onclick: () => go(x) }, tr('Open')) : null))) : null)
   }
   private noting?: { key: string; field: HTMLInputElement }
   private describe(x: Linked, o: Links): void {

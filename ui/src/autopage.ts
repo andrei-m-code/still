@@ -310,7 +310,7 @@ export class AutoPage extends OwnPage {
       return w.folder ? [w.folder] : shared ? visibleProjects().find(p => p.shared?.id === shared && p.roots[0]?.host === a.host)?.roots.map(r => r.path) ?? [] : []
     }
     return this.workspaces(all.map(w => { const at = lies(w), p = at[0] ? workspaceAt(at[0], a.host || undefined) : undefined; return { key: of(w), name: w.folder ? p?.name ?? (basename(w.folder) || w.folder) : nameOf(w, a.host), space: p?.id, path: at[0] ?? '', at, far: !!a.host, note: w.note ?? '', change: w.change, gone: !!dirsOf([w], a.host).gone } }), {
-      none: tr('None. It works in a folder of its own.'), hint: tr('What it is, and what this automation does there'),
+      hint: tr('What it is, and what this automation does there'),
       menu: can ? () => workspaceMenu(all, w => set(x => { x.workspaces = [...x.workspaces, w] }), a.host) : undefined,
       remove: key => put(key, () => []), describe: (key, note) => put(key, w => [{ ...w, note: note || undefined }]), allow: (key, change) => put(key, w => [{ ...w, change }]),
     })
@@ -343,11 +343,11 @@ export class AutoPage extends OwnPage {
     }
     return [
       timed ? pick(tr('If Still was closed'), tr('Or the computer was asleep'), st.missed, [
-        { label: tr('Catch Up Once'), note: tr('One run, however many were missed'), by: { missed: undefined } },
-        { as: 'skip', label: tr('Skip'), note: tr('It waits for its next time'), by: { missed: 'skip' } }]) : null,
+        { label: tr('Skip'), note: tr('It waits for its next time'), by: { missed: undefined } },
+        { as: 'once', label: tr('Catch Up Once'), note: tr('One run, however many were missed'), by: { missed: 'once' } }]) : null,
       pick(tr('If a run is still going'), '', st.meet, [
-        { label: tr('Wait'), note: tr('One more run starts afterwards'), by: { meet: undefined } },
-        ...(timed ? [{ as: 'skip', label: tr('Skip'), note: tr('This time is left out'), by: { meet: 'skip' } as By }] : []),
+        ...(timed ? [{ label: tr('Skip'), note: tr('This time is left out'), by: { meet: undefined } as By }] : []),
+        { as: 'wait', label: tr('Wait'), note: tr('One more run starts afterwards'), by: { meet: 'wait' } },
         { as: 'together', label: tr('Run in Parallel'), note: tr('It starts right away, up to three at once'), by: { meet: 'together' } }])]
   }
   private past(a: Automation): HTMLElement {

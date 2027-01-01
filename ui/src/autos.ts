@@ -178,8 +178,8 @@ async function askedFor(q: any): Promise<unknown> {
       if ('agent' in b) by.agent = b.agent === 'codex' ? 'codex' : 'claude'
       if ('model' in b) by.model = word(b.model)
       if ('effort' in b) by.effort = word(b.effort)
-      if ('meet' in b) by.meet = b.meet === 'skip' || b.meet === 'together' ? b.meet : undefined
-      if ('missed' in b) by.missed = b.missed === 'skip' ? 'skip' : undefined
+      if ('meet' in b) by.meet = b.meet === 'wait' || b.meet === 'together' ? b.meet : undefined
+      if ('missed' in b) by.missed = b.missed === 'once' ? 'once' : undefined
       return setBy(a, by)
     }
     case 'run':
@@ -504,8 +504,8 @@ export async function tick(): Promise<void> {
       const due = standsAs(a) === 'on' && a.about!.when ? dueAt(a.about!.when, a.state.from ?? now, now) : undefined
       if (due) {
         a.state.from = now
-        const has = a.state.runs.filter(r => r.stage !== 'over'), missed = a.state.missed === 'skip' && now - due > MISSED
-        if (!missed && !has.some(r => r.stage === 'waiting' && r.by === 'time') && !(has.length && a.state.meet === 'skip')) a.state.runs.push({ id: uid().toLowerCase(), at: now, by: 'time', stage: 'waiting' })
+        const has = a.state.runs.filter(r => r.stage !== 'over'), missed = a.state.missed !== 'once' && now - due > MISSED
+        if (!missed && !has.some(r => r.stage === 'waiting' && r.by === 'time') && !(has.length && a.state.meet !== 'wait' && a.state.meet !== 'together')) a.state.runs.push({ id: uid().toLowerCase(), at: now, by: 'time', stage: 'waiting' })
         save()
       }
       tidy(a, now)
@@ -704,7 +704,7 @@ export async function beforeBack(): Promise<void> {
 export async function startAutos(): Promise<void> {
   if (boot.web) return
   for (const a of automations()) for (const r of a.state.runs.slice()) {
-    if (r.stage === 'waiting' && r.by === 'time' && a.state.missed === 'skip' && Date.now() - r.at > MISSED) a.state.runs = a.state.runs.filter(x => x !== r)
+    if (r.stage === 'waiting' && r.by === 'time' && a.state.missed !== 'once' && Date.now() - r.at > MISSED) a.state.runs = a.state.runs.filter(x => x !== r)
     else if (r.stage === 'check') {
       if (r.worker) await ended(r.worker)
       if (r.acted || r.worker && (r.as?.about ?? a.about)?.agent === false) over(a, r, 'failed', r.acted ? 'Still was closed after it had begun to do something. Look at what it did: it isn’t done again by itself.' : 'Still was closed while it ran.')

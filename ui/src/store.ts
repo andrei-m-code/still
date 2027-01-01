@@ -68,10 +68,10 @@ export interface AutoState {
   /** The conversation with its agent, which sets it up, looks it over and changes it. */
   editor?: string
   agent?: 'claude' | 'codex'; model?: string; effort?: string
-  /** If a run is still going when it is time again: one more waits, unless this says to leave it out, or to run them together. */
-  meet?: 'skip' | 'together'
-  /** If its time passed while Still was closed or the computer slept: it runs once, unless this says to leave that out. */
-  missed?: 'skip'
+  /** If a run is still going when it is time again, that time is left out, unless one more is to wait, or to run beside it. */
+  meet?: 'wait' | 'together'
+  /** If its time passed while Still was closed or the computer slept, that is left out, unless it is to run once for it. */
+  missed?: 'once'
   /** Why Still turned it off for now, in English (`hear`), and the failures in a row that lead to that. */
   paused?: string; failed?: number[]
 }
