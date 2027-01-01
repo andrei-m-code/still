@@ -1374,6 +1374,8 @@ const table = {
   'An agent sets it up with you and asks what isn’t clear. Nothing runs until you turn it on.': ['Un agente la configura contigo y pregunta lo que no esté claro. No se ejecuta nada hasta que la actives.', 'Un agent la configure avec vous et demande ce qui n’est pas clair. Rien ne s’exécute avant que vous l’activiez.', '智能体会和你一起设置，并询问不清楚的地方。在你开启之前不会运行任何内容。', 'Агент настроит её вместе с вами и спросит, если что-то неясно. Пока вы её не включите, ничего не запустится.'],
   'Run “{name}” now': ['Ejecutar «{name}» ahora', 'Exécuter « {name} » maintenant', '立即运行“{name}”', 'Запустить «{name}» сейчас'],
   'It needs to know a little more.': ['Necesita saber algo más.', 'Elle a besoin d’une précision.', '它还需要一点信息。', 'Нужно чуть больше подробностей.'],
+  'Add something for this run, or leave it empty': ['Añade algo para esta ejecución o déjalo vacío', 'Ajoutez une précision pour cette exécution, ou laissez vide', '为本次运行补充说明，或留空', 'Добавьте что-нибудь для этого запуска или оставьте пустым'],
+  'It runs a script that takes no message.': ['Ejecuta un script que no admite mensajes.', 'Elle exécute un script qui n’accepte pas de message.', '它运行的脚本不接收消息。', 'Запускает скрипт, который не принимает сообщений.'],
   'Add something for this run, or leave it empty.': ['Añade algo para esta ejecución o déjalo vacío.', 'Ajoutez une précision pour cette exécution, ou laissez vide.', '为本次运行补充说明，或留空。', 'Добавьте что-нибудь для этого запуска или оставьте пустым.'],
   'Just the ones from July': ['Solo las de julio', 'Seulement celles de juillet', '只要七月的', 'Только за июль'],
   'Run Now': ['Ejecutar ahora', 'Exécuter maintenant', '立即运行', 'Запустить'],

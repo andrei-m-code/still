@@ -11,7 +11,7 @@ import { chatView } from './askview'
 import { boot, pc, rpc } from './bridge'
 import { current as inFront, tell } from './does'
 import { askToRun } from './autopage'
-import { type Automation, everyAuto, open as openAuto, standsAs } from './autos'
+import { type Automation, everyAuto, open as openAuto, runNow, standsAs, takesWords } from './autos'
 import { runCommand } from './commands'
 import { openPreview, resolveRoot } from './explorer'
 import { type Reading, addressed, guess } from './guess'
@@ -28,8 +28,8 @@ import { tr } from './words'
 
 type Mode = 'sessions' | 'commands' | 'files'
 const CAP: Record<string, number> = { Sessions: 10, Projects: 5, Canvases: 5, Files: 8, Settings: 6, Themes: 12, Usage: 1, Commands: 6, Chats: 4 }
-/** Whom one can write to from the field: an agent, or a connector, with which that begins a session. */
-interface Whom { id: string; name: string; glyph: string; /** An emoji, in place of the glyph. */ mark?: string; /** Where it is, or what it begins. */ at: string; says: string; send: (words: string, typed?: string, to?: string) => void; go: () => void }
+/** Whom one can write to from the field: an agent, a connector, with which that begins a session, or an automation, which runs with the words. */
+interface Whom { id: string; name: string; glyph: string; /** An emoji, in place of the glyph. */ mark?: string; /** Where it is, or what it begins. */ at: string; says: string; send: (words: string, typed?: string, to?: string) => void; go: () => void; /** What Return does, where that isn't to send, and whether it does it with nothing written. */ does?: string; bare?: boolean }
 interface Item { /** An emoji, in place of the glyph. */ mark?: string; glyph: string; title: string; sub?: string; kbd?: string; score: number; idx: number[]; run: () => void; group?: string; /** It asks what is typed. */ asks?: boolean; /** It says it to the session of this name. */ says?: string; /** It leaves the panel open. */ stays?: boolean; chat?: AskChat; /** The agent that Tab takes into the field. */ to?: Whom }
 
 /** What a row of an automation says it is: with its computer, where that is another one. */
@@ -138,7 +138,20 @@ const ofConnector = (c: Connector): Whom => ({
   send: (words, typed, to) => void begin(c, words, typed, to), go: () => openConnector(c),
 })
 const ready = (): Connector[] => connectors().filter(c => standsAsConnector(c) === 'ready')
-const whomBy = (id: string): Whom | undefined => { const s = sess(id), c = s ? undefined : ready().find(c => keyOf(c) === id); return s ? ofSession(s) : c && ofConnector(c) }
+const ofAuto = (a: Automation): Whom => ({
+  id: 'auto:' + a.id, name: a.project.name, glyph: 'clock', mark: a.about?.icon, at: whose(a), does: tr('Run Now'), bare: !a.about?.words,
+  says: takesWords(a) ? a.about?.words ?? tr('Add something for this run, or leave it empty') : tr('It runs a script that takes no message.'),
+  send: (words, typed = words, to) => {
+    if (words && !takesWords(a)) { returned(a.project.name, tr('It runs a script that takes no message.'), typed, to); return }
+    openAuto(a)
+    runNow(a, words)
+  },
+  go: () => openAuto(a),
+})
+const runnable = (): Automation[] => everyAuto().filter(a => standsAs(a) !== 'setup')
+const whomBy = (id: string): Whom | undefined => { const s = sess(id); return s ? ofSession(s) : [...ready().map(ofConnector), ...runnable().map(ofAuto)].find(w => w.id === id) }
+/** Whether what is typed begins a word of this name: then it leads there, and not to the sessions it was named in. */
+const leads = (q: string, name: string): boolean => ` ${name.toLowerCase()}`.includes(` ${q.trim().toLowerCase()}`)
 
 export function openPalette(mode: Mode = 'sessions', words = '', to?: string): void {
   const overlay = document.getElementById('overlay')!
@@ -169,7 +182,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
   /** Whom words are addressed to ("to current: …", "to Indexer: …", "to Gmail: …"), and what is to be said to it. */
   const aimed = (q: string): { to: Whom; words: string } | undefined => {
     if (!ai || turned === 'search' || !q) return
-    const agents = [...visibleProjects().flatMap(p => p.sessions.map(id => ws.sessions[id])).filter(s => s && isAgent(s.kind)).map(ofSession), ...ready().map(ofConnector)]
+    const agents = [...visibleProjects().flatMap(p => p.sessions.map(id => ws.sessions[id])).filter(s => s && isAgent(s.kind)).map(ofSession), ...ready().map(ofConnector), ...runnable().map(ofAuto)]
     const a = addressed(q, spoken, agents.map(s => s.name)), here = current()
     if (!a) return
     const all = a.name ? agents.filter(s => s.name.toLowerCase() === a.name.toLowerCase()) : here ? [here] : []
@@ -225,14 +238,13 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
         if (f) out.push({ glyph: 'folder', title: p.name, sub: tr('Workspace'), ...f, score: f.score - 1, run: () => activate(p.canvas), group: tr('Workspaces') })
       }
       if (q.trim()) for (const a of everyAuto()) {
-        const name = a.project.name, f = fuzzy(q, name), g = standsAs(a) === 'setup' ? null : fuzzy(q, tr('Run “{name}” now', { name }))
-        if (f) out.push({ glyph: 'clock', title: name, sub: whose(a), ...f, score: f.score - 1, run: () => openAuto(a), group: tr('Automations') })
-        if (g) out.push({ glyph: 'play', title: tr('Run “{name}” now', { name }), sub: whose(a), ...g, score: g.score - 2, run: () => void askToRun(a), group: tr('Automations') })
+        const name = a.project.name, f = fuzzy(q, name), to = standsAs(a) === 'setup' ? undefined : ofAuto(a), g = to && fuzzy(q, tr('Run “{name}” now', { name }))
+        if (f) out.push({ glyph: 'clock', mark: a.about?.icon, title: name, sub: whose(a), ...f, score: f.score + (leads(q, name) ? 6 : -1), to, run: () => openAuto(a), group: tr('Automations') })
+        if (g) out.push({ glyph: 'play', title: tr('Run “{name}” now', { name }), sub: whose(a), ...g, score: g.score - 2, to, run: () => void askToRun(a), group: tr('Automations') })
       }
       if (q.trim()) for (const c of connectors()) {
         const name = c.project.name, f = fuzzy(q, name)
-        // Its name leads to it, and not to the sessions it was named in.
-        if (f) out.push({ glyph: 'plug', mark: c.icon, title: name, sub: tr('Connector'), ...f, score: f.score + (name.toLowerCase().startsWith(q.trim().toLowerCase()) ? 6 : -1), to: standsAsConnector(c) === 'ready' ? ofConnector(c) : undefined, run: () => openConnector(c), group: tr('Connectors') })
+        if (f) out.push({ glyph: 'plug', mark: c.icon, title: name, sub: tr('Connector'), ...f, score: f.score + (leads(q, name) ? 6 : -1), to: standsAsConnector(c) === 'ready' ? ofConnector(c) : undefined, run: () => openConnector(c), group: tr('Connectors') })
       }
       for (const c of Object.values(ws.canvases)) {
         if (c.project) continue
@@ -405,11 +417,11 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
       ...(card ? [hint('↩', card.all.length > 1 ? tr('Do All') : card.all[0].ok), hint('esc', tr('Cancel'))]
         : view === 'chat' ? [hint('↩', tr('Ask~verb')), ...(front ? [hint(SAY, tr('Say to “{name}”', { name: front.name }))] : []), hint('esc', tr('Back'))]
         : view === 'history' ? [hint('↩', tr('Open')), hint('esc', tr('Back'))]
-        : view === 'say' ? [hint('↩', input.value.trim() ? tr('Send') : tr('Open')), hint('esc', tr('Back'))]
+        : view === 'say' ? [hint('↩', input.value.trim() || whom!.bare ? whom!.does ?? tr('Send') : tr('Open')), hint('esc', tr('Back'))]
         : [hint('↩', to ? tr('Say to “{name}”', { name: to }) : on ? tr('Ask~verb') : tr('Open')), hint('⇥', tabs ? tr('Message {name}', { name: tabs.name }) : on ? tr('Search') : tr('Ask~verb'))]))
   }
 
-  /** The agent or connector in the row that is chosen, which Tab takes into the field. With nothing typed the first row is nobody's choice yet. */
+  /** The agent, connector or automation in the row that is chosen, which Tab takes into the field. With nothing typed the first row is nobody's choice yet. */
   const named = (): Whom | undefined => view === 'search' && (chosen || input.value.trim()) ? items[sel]?.to : undefined
   const write = (to: Whom, words = '') => {
     mic.hush()
@@ -453,7 +465,7 @@ export function openPalette(mode: Mode = 'sessions', words = '', to?: string): v
   /** What Return does. */
   const enter = () => {
     if (mic.on) { void mic.finish(); return }
-    if (view === 'say') { const to = whom!, q = input.value.trim(); close(); if (q) to.send(q, q, to.id); else to.go() }
+    if (view === 'say') { const to = whom!, q = input.value.trim(); close(); if (q || to.bare) to.send(q, q, to.id); else to.go() }
     else if (view !== 'chat') pick(items[sel])
     else if (input.value.trim()) { if (aimed(input.value.trim())) say(); else put(input.value) }
   }

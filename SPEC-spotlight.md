@@ -62,6 +62,10 @@ Esc take it out again, with what was searched for back. It can be spoken as well
 **To a connector.** The same on a connector's row, or *to Gmail: …*: what is written begins a new session that has the connectors, and
 goes there. With nothing written Return opens the connector's page.
 
+**To an automation.** The same again on an automation's row, or *to Morning brief: …*: it runs now, with what is written for
+that run alone, and its page opens, where the run is. With nothing written it runs as it is, unless it has to be told
+something. One that is only a script takes no words, and says so.
+
 ## Search or question
 
 Decided on every key, on the device, by rules (`guess` in `guess.ts`): asking a model would be slow, and would send off
