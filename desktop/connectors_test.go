@@ -192,8 +192,8 @@ func TestAskingFromASession(t *testing.T) {
 	}
 }
 
-// What lay beside the connectors moves into them, once and over nothing, and is no part of what an automation agreed to.
-func TestSecretsMoveIn(t *testing.T) {
+// A password, a sign-in and the instructions say nothing of what a connector does: they pause no automation.
+func TestSecretsAndInstructions(t *testing.T) {
 	h := &host{data: t.TempDir(), env: runs.NewEnv()}
 	for _, id := range []string{"mail", "chat"} {
 		if _, err := said(t, h, "connector.make", map[string]any{"id": id, "note": "# Note"}); err != nil {
@@ -215,40 +215,26 @@ func TestSecretsMoveIn(t *testing.T) {
 		}
 	}
 	before := print()
-	put("KEY=old\n", "accounts", "mail", "me", "secrets.env")
-	put("7", "accounts", "mail", "me", "auth", "chat-id")
-	put("KEY=work\n", "accounts", "mail", "work", "secrets.env")
-	put("KEY=old\n", "accounts", "chat", "me", "secrets.env")
-	put("KEY=new\n", "connectors", "chat", "secrets.env")
-	os.MkdirAll(h.connectorDir("connectors", "mail", "auth"), 0o700)
+	put("KEY=mine\n", "connectors", "mail", "secrets.env")
+	put("7", "connectors", "mail", "auth", "chat-id")
+	put("KEY=work\n", "connectors", "mail", "accounts", "work", "secrets.env")
 	list, _ := said(t, h, "connector.list", nil)
 	if got, _ := json.Marshal(list.([]map[string]any)[1]["has"]); string(got) != `{"me":["KEY"],"work":["KEY"]}` {
 		t.Errorf("has %s", got)
-	}
-	for want, at := range map[string][]string{"KEY=old\n": {"mail", "secrets.env"}, "7": {"mail", "auth", "chat-id"}, "KEY=work\n": {"mail", "accounts", "work", "secrets.env"}, "KEY=new\n": {"chat", "secrets.env"}} {
-		if raw, _ := os.ReadFile(h.connectorDir(append([]string{"connectors"}, at...)...)); string(raw) != want {
-			t.Errorf("%v has %q", at, raw)
-		}
-	}
-	if _, err := os.Stat(h.connectorDir("accounts", "mail")); err == nil {
-		t.Error("the old folder is still there")
-	}
-	if raw, _ := os.ReadFile(h.connectorDir("accounts", "chat", "me", "secrets.env")); string(raw) != "KEY=old\n" {
-		t.Error("what couldn't move is gone")
 	}
 	put("Reads my mail, never sends any.\n", "connectors", "mail", "instructions.md")
 	if _, err := said(t, h, "connector.make", map[string]any{"id": "mail", "note": "# Another note"}); err != nil {
 		t.Fatal(err)
 	}
-	words := func() any {
+	instructions := func() any {
 		list, _ := said(t, h, "connector.list", nil)
-		return list.([]map[string]any)[1]["words"]
+		return list.([]map[string]any)[1]["instructions"]
 	}
-	if got := words(); got != "Reads my mail, never sends any.\n" {
+	if got := instructions(); got != "Reads my mail, never sends any.\n" {
 		t.Errorf("a new note wrote over the instructions: %v", got)
 	}
-	said(t, h, "connector.make", map[string]any{"id": "mail", "note": "# Note", "words": "Reads all.\n"})
-	if got := words(); got != "Reads all.\n" {
+	said(t, h, "connector.make", map[string]any{"id": "mail", "note": "# Note", "instructions": "Reads all.\n"})
+	if got := instructions(); got != "Reads all.\n" {
 		t.Errorf("instructions %v", got)
 	}
 	if print() != before {

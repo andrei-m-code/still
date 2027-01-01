@@ -3,7 +3,7 @@
 // and how it is done, by the functions behind the buttons. What only a desktop has is in desk.ts.
 
 import {
-  effortNow, modelNow, modelOf, models, newSession, promptText, refreshCodexUsage, refreshUsage, rename, resume, setLaunch, start, stop, stopAndRemove, follow,
+  effortNow, hasTranscript, modelNow, modelOf, models, newConversation, newSession, promptText, refreshCodexUsage, refreshUsage, rename, resume, setLaunch, start, stop, stopAndRemove, follow,
 } from './actions'
 import { type Model } from './agy'
 import { type Args, type Ask, type Plan, Slip, type Tool, describeBy, teachTools } from './ask'
@@ -126,6 +126,13 @@ export async function tell(sid: string, words: string, off: () => boolean, patie
     await sleep(400)
   }
   throw new Error('stopped')
+}
+/** The same for one that may have ended: it goes on with its conversation first, or begins anew where that is gone. */
+export async function tellAgain(sid: string, words: string): Promise<void> {
+  if (!isLive(sid)) await resume(sid, true)
+  const s = sess(sid)
+  if (s && !isLive(sid) && s.claudeId && !await hasTranscript(s)) await newConversation(sid)
+  await tell(sid, words, () => false, 15_000)
 }
 async function once(sid: string, words: string): Promise<string> {
   const s = sess(sid), run = s && lastRun(s), r = rt(sid)

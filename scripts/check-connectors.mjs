@@ -60,13 +60,13 @@ for (const [name, want] of [['Mailbox Blue Harbor', 'mailbox-blue-harbor'], ['  
 assert.equal(free('mail', ['mail', 'mail-2']), 'mail-3')
 assert.ok(fits('mail', 'mail') && fits('mail-2', 'mail') && !fits('mail-x', 'mail') && !fits('mailbox', 'mail'))
 for (const [text, want] of [['Reads mail', 'Reads mail'], ['', ''], ['Reads\n\n## How\nx', 'Reads'], ['## What for\nReads\n\n## How\nx', 'Reads'], ['- one\n- #2 of them', '- one\n- #2 of them']]) assert.equal(gist(text), want)
-assert.ok(LOOKS.test(`Read CONNECTOR.md in this folder, which says how a connector is made. Then ${REVIEW}`) && !LOOKS.test(`Read CONNECTOR.md in this folder, which says how a connector is made. Then ${FOLLOW}`))
+assert.ok(LOOKS.test(`Read CONNECTOR.md in this folder, then ${REVIEW}`) && !LOOKS.test(`Read CONNECTOR.md in this folder, then ${FOLLOW}`))
 assert.equal(USING('mail', 'what is new?\nWhat I want: x').replace(OPENING, ''), 'what is new?\nWhat I want: x')
 assert.equal('This is about my connector and what I want: x'.replace(OPENING, ''), 'This is about my connector and what I want: x')
 assert.deepEqual([apart(), apart(['a']), apart([], ['a']), apart(['a'], ['a', 'b']), apart(['a'], ['b'])], [false, false, false, false, true])
 {
   const about = readAbout(JSON.stringify({ name: 'Mail', can: { recent: 'Lists', send: 'Sends' }, reads: ['recent'] }))
-  const t = sessionNote([{ id: 'mail', name: 'Mail', about, readme: 'x', accounts: ['work'], ready: true, words: '# Mail\n\nOnly invoices\n\n## How it gets in\n\nBy IMAP', places: [{ name: 'Harbor', path: '/w/harbor', note: 'A customer' }] }, { id: 'chat', name: 'Chat', accounts: [], ready: false, places: [] }], '/s/still-session')
+  const t = sessionNote([{ id: 'mail', name: 'Mail', about, readme: 'x', accounts: ['work'], ready: true, instructions: '# Mail\n\nOnly invoices\n\n## How it gets in\n\nBy IMAP', workspaces: [{ name: 'Harbor', path: '/w/harbor', note: 'A customer' }] }, { id: 'chat', name: 'Chat', accounts: [], ready: false, workspaces: [] }], '/s/still-session')
   assert.ok(!t.includes('IMAP'), 'how it is built is not told to sessions')
   for (const x of ['`/s/still-session use mail <word> …`', '`recent`: Lists (only looks)', '`send`: Sends (Still asks me first)', '`work`', '> Only invoices', '- Harbor (/w/harbor): A customer', '`chat`\nBelongs to no workspace', 'isn’t finished']) assert.ok(t.includes(x), x)
 }

@@ -2,7 +2,7 @@
 // written over in place, and words of the person's that are edited there.
 
 import { EMOJI } from './emoji'
-import { h, icon, setKids } from './ui'
+import { h, ibtn, icon, menuAt, type MenuItem, setKids } from './ui'
 import type { DocView } from './views'
 import { type Constant, tr } from './words'
 import { writer } from './write'
@@ -24,7 +24,7 @@ function emoji(): [string, string][][] {
 }
 
 /** The icons to choose from, by `at`: every emoji, found by its name or by its group. One can be typed or pasted too. */
-export function pickIcon(at: HTMLElement, now: string, set: (icon: string) => void): void {
+function pickIcon(at: HTMLElement, now: string, set: (icon: string) => void): void {
   if (shut) { shut(); return }
   const r = at.getBoundingClientRect(), up = innerHeight - r.bottom < 410 && r.top > innerHeight - r.bottom
   const field = h('input', { class: 'own-any', maxlength: '40', spellcheck: 'false', placeholder: tr('Search, or paste an emoji'), 'aria-label': tr('Search, or paste an emoji') })
@@ -92,6 +92,10 @@ export function nameRow(fallback: string, hint: string): { el: HTMLElement; name
 const one = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 60)
 
 /** A page about one thing of Still's own, drawn anew whenever something of it changed. What is being written stays. */
+/** A workspace or folder that a connector belongs to, or an automation works in. `key` is its id or its path. */
+export interface Linked { key: string; name: string; path: string; note: string; change?: boolean; gone?: boolean }
+interface Links { none: string; hint: string; /** What there is to add. Unset, nothing can be changed now. */ menu?: () => MenuItem[]; remove: (key: string) => void; describe: (key: string, note: string) => void; allow?: (key: string, change: boolean) => void }
+
 export abstract class OwnPage implements DocView {
   el: HTMLElement
   dirty = false
@@ -109,7 +113,7 @@ export abstract class OwnPage implements DocView {
   protected abstract read(now: boolean): void
   protected abstract show(): (HTMLElement | null)[]
   protected abstract readonly what: 'automation' | 'connector'
-  protected abstract words(): string
+  protected abstract instructions(): string
   protected abstract rewrite(text: string): void
 
   mount(parent: HTMLElement): void {
@@ -157,7 +161,7 @@ export abstract class OwnPage implements DocView {
   edit(): void {
     if (this.area) return
     const a = this.area = h('textarea', { class: 'au-edit', spellcheck: 'true', 'aria-label': tr('Instructions') })
-    a.value = this.words()
+    a.value = this.instructions()
     this.ai = writer(a, this.what, () => this.label())
     a.addEventListener('input', () => { this.dirty = true })
     a.addEventListener('keydown', e => {
@@ -175,9 +179,40 @@ export abstract class OwnPage implements DocView {
   protected under(): HTMLElement | null { return null }
   /** The person's words, with a way to change them and one to have an agent hold them against what is there. */
   protected told(title: string, none: string, review: { hint: string; run: () => void } | null, can = true): HTMLElement {
-    const text = this.words(), open = can && !this.area
+    const text = this.instructions(), open = can && !this.area
     return h('section', null, h('h4', null, title, h('span', { class: 'grow' }), open && review ? h('button', { class: 'au-link', title: review.hint, onclick: review.run }, tr('Review')) : null, open ? h('button', { class: 'au-link', onclick: () => this.edit() }, tr('Edit')) : null),
       this.area ?? h('div', { class: 'au-told' + (text ? '' : ' none') }, ...(text ? this.shown(text) : [none])), this.area ? null : this.under(),
       this.area ? h('div', { class: 'au-acts' }, this.ai!, h('span', { class: 'grow' }), h('button', { class: 'btn', onclick: () => this.leave() }, tr('Cancel')), h('button', { class: 'btn primary', onclick: () => this.keep() }, tr('Save'))) : null)
+  }
+  /** The workspaces and folders, each with a line on what it is, written in its place. */
+  protected workspaces(all: Linked[], o: Links): HTMLElement {
+    const { menu, allow } = o, plus: HTMLButtonElement | null = menu ? h('button', { class: 'au-link', onclick: () => void menuAt(plus!, menu()) }, tr('Add')) : null
+    const access = (x: Linked): HTMLElement | null => {
+      if (x.gone) return h('small', { class: 'warn' }, tr('Missing'))
+      if (!allow) return null
+      const b: HTMLButtonElement = h('button', { class: 'conn-by', disabled: !menu, onclick: () => void menuAt(b, [{ label: tr('Can Look'), checked: !x.change, run: () => allow(x.key, false) }, { label: tr('Can Make Changes'), checked: !!x.change, run: () => allow(x.key, true) }]) }, x.change ? tr('can make changes') : tr('can look'), icon('updown', 'dim'))
+      return b
+    }
+    return h('section', null, h('h4', null, tr('Workspaces'), h('span', { class: 'grow' }), plus),
+      all.length ? h('ul', { class: 'own-rows' }, ...all.map(x => h('li', null, icon('folder'),
+        h('div', { class: 'grow' }, h('b', { title: x.path }, x.name), this.noting?.key === x.key ? this.noting.field : menu || x.note ? h('button', { class: 'own-note' + (x.note ? '' : ' none'), disabled: !menu, onclick: () => this.describe(x, o) }, x.note || tr('Add a description…')) : null),
+        access(x), menu ? ibtn('close', tr('Take out {name}', { name: x.name }), () => o.remove(x.key)) : null)))
+        : h('p', { class: 'foot' }, o.none))
+  }
+  private noting?: { key: string; field: HTMLInputElement }
+  private describe(x: Linked, o: Links): void {
+    const field = h('input', { class: 'own-note', maxlength: '500', value: x.note, placeholder: o.hint, 'aria-label': o.hint })
+    const end = (keep: boolean) => {
+      if (this.noting?.field !== field) return
+      this.noting = undefined
+      const note = field.value.replace(/\s+/g, ' ').trim()
+      if (keep && note !== x.note) o.describe(x.key, note)
+      this.draw()
+    }
+    field.addEventListener('keydown', e => { e.stopPropagation(); if (!e.isComposing && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); end(e.key === 'Enter') } })
+    field.addEventListener('blur', () => { if (document.hasFocus()) end(true) })
+    this.noting = { key: x.key, field }
+    this.draw()
+    field.focus()
   }
 }

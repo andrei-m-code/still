@@ -1,14 +1,14 @@
 // How automations look: the page of one, the form for a new one, and their rows in the Sessions list. What they do is
 // in autos.ts.
 
-import { type Auto, type When, type With } from './auto'
+import { type Auto, type When, type Linked } from './auto'
 import { type Automation, type By, active, agentOf, automation, automations, change, dirsOf, farAutos, look, lookAgain, make, missing, nextOf, open, placesOf, removeAuto, review, runNow, setBy, setUp, shows, spare, standsAs, stopRun, switchOn, takesWords, tells, tooWide, turnOff, turnOn, waysOf } from './autos'
 import { boot, rpc } from './bridge'
 import { OwnPage, nameRow } from './ownpage'
 import { writer } from './write'
 import { pickFolder } from './admin'
 import { isOnline } from './connect'
-import { connectors, dialog, newConnector, renames } from './connectors'
+import { connectors, dialog, newConnector } from './connectors'
 import { currentView } from './layout'
 import { locale } from './lang'
 import { type AutoRun, type Session, agentName, invalidate, isLive, on, rt, save, sess, tildify, ws } from './store'
@@ -51,9 +51,9 @@ function whenMenu(now: When | undefined, set: (w: When | undefined) => void): Me
     } }]
 }
 
-const nameOf = (w: With, host?: string): string => (w.workspace ? placesOf(host).find(p => p.id === w.workspace || p.name === w.workspace)?.name ?? w.workspace : host ? w.folder! : tildify(dirsOf([w]).dirs[0].path))
+const nameOf = (w: Linked, host?: string): string => (w.workspace ? placesOf(host).find(p => p.id === w.workspace || p.name === w.workspace)?.name ?? w.workspace : host ? w.folder! : tildify(dirsOf([w]).dirs[0].path))
 /** The menu that adds a workspace or a folder. */
-function addMenu(has: With[], add: (w: With) => void, host?: string): MenuItem[] {
+function workspaceMenu(has: Linked[], add: (w: Linked) => void, host?: string): MenuItem[] {
   const free = placesOf(host).filter(p => !has.some(w => w.workspace === p.id || w.workspace === p.name))
   return [...free.map((p): MenuItem => ({ label: p.name, run: () => add({ workspace: p.id, change: false }) })), ...(free.length ? [{ sep: true }] : []),
     { label: tr('Choose Folder…'), icon: 'folder', run: async () => {
@@ -63,27 +63,27 @@ function addMenu(has: With[], add: (w: With) => void, host?: string): MenuItem[]
       if (!has.some(w => w.folder === path)) add({ folder: path, change: false })
     } }]
 }
-/** What an automation works with, as chips: a click on one says whether it may be changed. */
-function withChips(list: With[], set: (l: With[]) => void, host?: string): HTMLElement[] {
+/** The workspaces and folders of a new one, as chips: a click on one says whether it may be changed. */
+function workspaceChips(list: Linked[], set: (l: Linked[]) => void, host?: string): HTMLElement[] {
   const chips = list.map((w, i) => {
-    const put = (x: With | null) => set(list.flatMap((y, j) => (j === i ? (x ? [x] : []) : [y]))), gone = !!dirsOf([w], host).gone
+    const put = (x: Linked | null) => set(list.flatMap((y, j) => (j === i ? (x ? [x] : []) : [y]))), gone = !!dirsOf([w], host).gone
     const b: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip' + (gone ? ' warn' : ''), onclick: () => void menuAt(b, [
       { label: tr('Can Look'), checked: !w.change, run: () => put({ ...w, change: false }) }, { label: tr('Can Make Changes'), checked: w.change, run: () => put({ ...w, change: true }) },
       { sep: true }, { label: tr('Remove'), run: () => put(null) }]) },
     icon('folder'), h('span', null, nameOf(w, host)), h('small', null, gone ? tr('Missing') : w.change ? tr('can make changes') : tr('can look')))
     return b
   })
-  const plus: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip add', onclick: () => void menuAt(plus, addMenu(list, w => set([...list, w]), host)) }, icon('plus'), h('span', null, tr('Workspace or Folder')))
+  const plus: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip add', onclick: () => void menuAt(plus, workspaceMenu(list, w => set([...list, w]), host)) }, icon('plus'), h('span', null, tr('Workspace or Folder')))
   return [...chips, plus]
 }
 
 // ------------------------------------------------------------ a new one
 
 /** `host` is another computer of one's own that is to have it. */
-export function newAutomation(words = '', o: { when?: When; with?: With[]; host?: string; route?: string } = {}): void {
+export function newAutomation(words = '', o: { when?: When; workspaces?: Linked[]; host?: string; route?: string } = {}): void {
   const { host } = o
   if (host ? !isOnline(host) || !tells(host) : boot.web) return
-  let when = o.when, list = o.with ?? [], routes = o.route !== undefined
+  let when = o.when, list = o.workspaces ?? [], routes = o.route !== undefined
   const use = new Set<string>()
   const text = h('textarea', { class: 'own-words', rows: 7, spellcheck: 'true', placeholder: tr('Every morning, tell me on Telegram what changed in my projects'), 'aria-label': tr('What should it do?') })
   text.value = words
@@ -101,7 +101,7 @@ export function newAutomation(words = '', o: { when?: When; with?: With[]; host?
     then.replaceChildren(h('span', null, routes ? tr('Automatic Routing') : tr('What I Said')), icon('chev'))
     details.hidden = !routes
     text.placeholder = routes ? tr('Look for new messages from me on Telegram') : tr('Every morning, tell me on Telegram what changed in my projects')
-    dirs.replaceChildren(...withChips(list, l => { list = l; draw() }, host))
+    dirs.replaceChildren(...workspaceChips(list, l => { list = l; draw() }, host))
     ways.replaceChildren(...waysOf(host).filter(c => c.can && !(routes && c.id === 'still')).map(c => {
       const b: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip' + (use.has(c.id) ? ' on' : ''), 'aria-pressed': String(use.has(c.id)), onclick: () => { if (!use.delete(c.id)) use.add(c.id); draw() } }, h('span', { class: 'conn-icon' }, c.icon || icon('plug')), h('span', null, c.name))
       return b
@@ -114,13 +114,13 @@ export function newAutomation(words = '', o: { when?: When; with?: With[]; host?
     if (!said) return
     close()
     const all = waysOf(host).filter(c => use.has(c.id)).flatMap(c => Object.keys(c.can!).map(w => `${c.id}.${w}`))
-    void make({ host, words: said, name: head.name.value, icon: head.icon(), when, with: list, use: plain ? all : [...new Set(all)], asIs: plain, route: routes ? how.value.trim() : undefined }).catch(e => toast(String((e as Error)?.message ?? e), true))
+    void make({ host, words: said, name: head.name.value, icon: head.icon(), when, workspaces: list, use: plain ? all : [...new Set(all)], asIs: plain, route: routes ? how.value.trim() : undefined }).catch(e => toast(String((e as Error)?.message ?? e), true))
   }
   const line = (label: string, el: HTMLElement) => h('div', { class: 'au-line' }, h('label', null, label), el)
   const details = line(tr('Routing details'), how)
   const head = nameRow('clock', tr('Morning brief')), ai = writer(text, 'automation', () => head.name.value)
   head.name.addEventListener('input', () => ai.redraw())
-  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), text, ai, line(tr('When'), at), line(tr('Then'), then), details, line(tr('Works with'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
+  const { sheet, close } = dialog(host ? tr('New automation on {name}', { name: ws.hosts?.[host]?.name ?? '' }) : tr('New Automation'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), text, ai, line(tr('When'), at), line(tr('Then'), then), details, line(tr('Workspaces'), dirs), ...(host && !waysOf(host).some(c => c.can) ? [] : [line(tr('Connectors'), ways)]),
     h('p', { class: 'foot' }, tr('An agent sets it up with you and asks what isn’t clear. Nothing runs until you turn it on.'))], [asIs, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: () => close() }, tr('Cancel')), ok])
   sheet.classList.add('au-new')
   sheet.addEventListener('submit', e => { e.preventDefault(); go(false) })
@@ -151,12 +151,6 @@ export async function askToRun(a: Automation): Promise<void> {
   if (a.about?.words && !r[0].trim()) { toast(a.about.words, true); return }
   runNow(a, r[0])
 }
-/** Its name, written over in the list where there is one. */
-async function nameAuto(a: Automation): Promise<void> {
-  if (renames.begin) { renames.begin('auto:' + a.id); return }
-  const r = await prompt(tr('Rename'), '', [{ value: a.project.name }], tr('Rename'))
-  if (r) callIt(a, r[0])
-}
 export const callIt = (a: Automation, name: string): void => { const x = name.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 60); if (a.about && x && x !== a.project.name) void change(a, { ...a.about, name: x }) }
 export function autoMenu(a: Automation): MenuItem[] {
   const how = standsAs(a), run = active(a)
@@ -167,8 +161,7 @@ export function autoMenu(a: Automation): MenuItem[] {
     ...(how === 'on' ? [{ label: tr('Turn Off'), run: () => turnOff(a) }] : []),
     { sep: true },
     ...(a.about ? [{ label: tr('Automatic Routing'), checked: a.about.route !== undefined, run: () => void change(a, { ...a.about!, route: a.about!.route === undefined ? '' : undefined }) }] : []),
-    ...(a.about ? [{ label: tr('Rename…'), icon: 'pencil', run: () => void nameAuto(a) }] : []),
-    { label: tr('Change…'), icon: 'gear', run: () => void setUp(a) },
+    { label: tr('Editor Session'), icon: 'gear', run: () => void setUp(a) },
     ...(a.host ? [] : [{ label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => void rpc('reveal', { path: a.path }) }]),
     { sep: true },
     { label: tr('Remove…'), icon: 'trash', run: async () => {
@@ -181,10 +174,10 @@ const iconOf = (a: Automation): HTMLElement => h('span', { class: 'conn-icon' },
 /** What a row says at its right: what a run is at, when the next one is, or what is missing. */
 export function says(a: Automation): { text: string; cls?: string; ring?: boolean } {
   if (a.host && !isOnline(a.host)) return { text: tr('Offline') }
-  const run = active(a), r = run?.sid ? rt(run.sid) : undefined, how = standsAs(a), setup = a.state.setup ? rt(a.state.setup) : undefined
+  const run = active(a), r = run?.sid ? rt(run.sid) : undefined, how = standsAs(a), setup = a.state.editor ? rt(a.state.editor) : undefined
   if ((r?.attn && !r.attn.acked) || (how === 'setup' && setup?.attn && !setup.attn.acked)) return { text: tr('Needs input'), cls: 'input' }
   if (run) return { text: tr('Running'), ring: true }
-  if (how === 'setup') return a.state.setup && isLive(a.state.setup) && setup?.agent === 'working' ? { text: tr('Setting up'), ring: true } : { text: a.about?.ready ? tr('Ready to turn on') : tr('Not finished') }
+  if (how === 'setup') return a.state.editor && isLive(a.state.editor) && setup?.agent === 'working' ? { text: tr('Setting up'), ring: true } : { text: a.about?.ready ? tr('Ready to turn on') : tr('Not finished') }
   if (how === 'paused') return { text: tr('Paused'), cls: 'failed' }
   const next = nextOf(a)
   return { text: how === 'on' ? (next ? until(next) : '') : a.about?.when ? tr('Off') : '' }
@@ -209,8 +202,8 @@ export function autoRows(sel: string | undefined, host: string, talks: (ids: (st
   const kids = h('div', { class: 'kids' }), v = ws.active && ws.canvases[ws.active] ? currentView(ws.canvases[ws.active]) : undefined
   for (const a of all) {
     // Those of another computer share one canvas: there it is the page or the conversation in front that says which.
-    const here = host ? (v?.t === 'f' ? v.auto === a.id : !!sel && (a.state.setup === sel || a.state.review === sel || a.state.runs.some(r => r.sid === sel))) : ws.active === a.project.canvas && !(sel && sess(sel)?.project !== a.project.id), s = says(a), now = () => automation(a.id) ?? a
-    const under = talks([a.state.setup, a.state.review]), own = under.some(r => r.dataset.sid === sel)
+    const here = host ? (v?.t === 'f' ? v.auto === a.id : !!sel && (a.state.editor === sel || a.state.runs.some(r => r.sid === sel))) : ws.active === a.project.canvas && !(sel && sess(sel)?.project !== a.project.id), s = says(a), now = () => automation(a.id) ?? a
+    const under = talks([a.state.editor]), own = under.some(r => r.dataset.sid === sel)
     const row = h('div', { class: 'row sess conn' + (here && !own ? ' sel' : '') + (off ? ' off' : ''), role: 'option', 'data-sid': 'auto:' + a.id, 'aria-selected': String(here && !own), title: `${a.project.name} · ${whenSaid(a.about?.when)}` },
       iconOf(a), h('span', { class: 'name' }, a.project.name),
       h('span', { class: 'meta' }, s.ring ? h('span', { class: 'st working', title: s.text }, h('i', { class: 'spinner' })) : s.text ? h('span', { class: 'st ' + (s.cls ?? 'dead') }, s.text) : null))
@@ -232,7 +225,7 @@ export class AutoPage extends OwnPage {
   dispose(): void { pages.delete(this); super.dispose() }
   protected read(now: boolean): void { if (now) look(automation(this.id)); else if (!this.id.includes('/')) lookAgain() }
   protected readonly what = 'automation'
-  protected words(): string { return automation(this.id)?.instructions.trim() ?? '' }
+  protected instructions(): string { return automation(this.id)?.instructions.trim() ?? '' }
   protected rewrite(t: string): void { const a = automation(this.id); if (a) void this.instruct(a, t) }
   /** A script does what it did, whatever its instructions say now. */
   private async instruct(a: Automation, t: string): Promise<void> {
@@ -264,19 +257,19 @@ export class AutoPage extends OwnPage {
     ].filter((x): x is string => !!x).map(x => h('span', null, x)))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
     const look = { hint: tr('An agent compares what it does with these instructions, and tells you what differs'), run: () => void review(now()) }
-    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Instructions'), '', look, !away), ...this.routes(a), this.works(a, set), this.by(a), this.past(a)]
+    return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Instructions'), '', look, !away), ...this.routes(a), this.linked(a, set, !away), this.ways(a), this.by(a), this.past(a)]
   }
 
   /** What it takes yet to turn it on, or why it was paused. */
   private standing(a: Automation): HTMLElement[] {
     const how = standsAs(a), lacks = missing(a), now = () => automation(this.id) ?? a
-    if (how === 'paused') return [h('section', { class: 'au-card warn' }, h('p', null, tr('Paused: {why}', { why: hear(a.state.paused!) })), ...this.agrees(a), h('div', { class: 'au-acts' }, h('button', { class: 'btn', onclick: () => void setUp(now()) }, tr('Change…')), h('button', { class: 'btn primary', onclick: () => void turnOn(now()) }, tr('Turn On'))))]
+    if (how === 'paused') return [h('section', { class: 'au-card warn' }, h('p', null, tr('Paused: {why}', { why: hear(a.state.paused!) })), ...this.agrees(a), h('div', { class: 'au-acts' }, h('button', { class: 'btn', onclick: () => void setUp(now()) }, tr('Editor Session')), h('button', { class: 'btn primary', onclick: () => void turnOn(now()) }, tr('Turn On'))))]
     const ways = lacks.map(id => { const c = waysOf(a.host).find(x => x.id === id); return h('div', { class: 'au-step' }, icon('plug'), h('span', { class: 'grow' }, a.host ? tr('{name} isn’t connected yet. Connect it on that computer.', { name: c?.name ?? id }) : tr('{name} isn’t connected yet', { name: c?.name ?? id })), a.host ? null : h('button', { class: 'btn', onclick: () => { const p = connectors().find(x => x.id === id)?.project; if (p?.sessions.length) openView({ t: 's', sid: p.sessions.at(-1)! }); else newConnector(id) } }, tr('Connect…'))) })
     if (how !== 'setup') return ways.length ? [h('section', { class: 'au-card' }, ...ways)] : []
     if (!a.about?.ready) return [h('section', { class: 'au-card' }, h('p', null, tr('Its agent is still setting it up.')), ...ways, h('div', { class: 'au-acts' }, h('button', { class: 'btn primary', onclick: () => void setUp(now()) }, tr('Go On'))))]
     const tried = a.state.runs.filter(r => r.by === 'test').at(-1)
     return [h('section', { class: 'au-card' }, h('p', null, tr('It is ready. This is what you agree to:')), ...this.agrees(a), ...ways, h('div', { class: 'au-acts' },
-      h('button', { class: 'btn', onclick: () => void setUp(now()) }, tr('Change…')),
+      h('button', { class: 'btn', onclick: () => void setUp(now()) }, tr('Editor Session')),
       h('button', { class: 'btn', title: a.about.agent ? tr('Runs it once. Its connectors only read, its workspaces and folders can’t be changed, and it says what it would have sent.') : tr('Runs its script once. Its connectors only read, and the script is told that this is a test.'), disabled: !!lacks.length || !!active(a), onclick: () => runNow(now(), '', true) }, tried ? tr('Try Again') : tr('Try It')),
       h('button', { class: 'btn primary', disabled: !!lacks.length, onclick: () => void turnOn(now()) }, tr('Turn On'))))]
   }
@@ -284,7 +277,7 @@ export class AutoPage extends OwnPage {
     const may = a.about?.may, all = waysOf(a.host), item = (glyph: string, text: string, mono = false) => h('li', null, icon(glyph), h('span', { class: mono ? 'mono' : '' }, text))
     const out = [item('clock', whenSaid(a.about?.when))]
     if (a.about && !a.about.agent) out.push(item('shell', tr('Runs its script, with no agent and no tokens')))
-    for (const w of a.about?.with ?? []) out.push(item('folder', w.change ? tr('Reads and changes {name}', { name: nameOf(w, a.host) }) : tr('Reads {name}', { name: nameOf(w, a.host) })))
+    for (const w of a.about?.workspaces ?? []) out.push(item('folder', w.change ? tr('Reads and changes {name}', { name: nameOf(w, a.host) }) : tr('Reads {name}', { name: nameOf(w, a.host) })))
     for (const u of may?.use ?? []) { const p = u.split('.'), c = all.find(x => x.id === p[0]); out.push(item('plug', `${c?.name ?? p[0]}${p.length === 3 ? ` (${p[1]})` : ''}: ${hear(c?.can?.[p.at(-1)!] ?? p.at(-1)!)}`)) }
     for (const r of may?.run ?? []) out.push(item('shell', r, true))
     if (may?.web.length) out.push(item('globe', may.web.join(', ')))
@@ -301,9 +294,17 @@ export class AutoPage extends OwnPage {
     return [h('section', null, h('h4', null, tr('Automatic Routing'), h('span', { class: 'grow' }), a.host && !isOnline(a.host) ? null : h('button', { class: 'au-link', onclick: () => void edit() }, tr('Edit'))),
       h('div', { class: 'au-told' + (r ? '' : ' none') }, r || tr('Each message goes to the agent it is for. Add details to say how.')))]
   }
-  private works(a: Automation, set: (f: (x: Auto) => void) => void): HTMLElement {
+  private linked(a: Automation, set: (f: (x: Auto) => void) => void, can: boolean): HTMLElement {
+    const all = a.about?.workspaces ?? [], of = (w: Linked) => (w.workspace ?? w.folder)!, put = (key: string, f: (w: Linked) => Linked[]) => set(x => { x.workspaces = x.workspaces.flatMap(w => (of(w) === key ? f(w) : [w])) })
+    return this.workspaces(all.map(w => ({ key: of(w), name: nameOf(w, a.host), path: w.folder ?? '', note: w.note ?? '', change: w.change, gone: !!dirsOf([w], a.host).gone })), {
+      none: tr('None. It works in a folder of its own.'), hint: tr('What it is, and what this automation does there'),
+      menu: can ? () => workspaceMenu(all, w => set(x => { x.workspaces = [...x.workspaces, w] }), a.host) : undefined,
+      remove: key => put(key, () => []), describe: (key, note) => put(key, w => [{ ...w, note: note || undefined }]), allow: (key, change) => put(key, w => [{ ...w, change }]),
+    })
+  }
+  private ways(a: Automation): HTMLElement | null {
     const used = [...new Set((a.about?.may.use ?? []).map(u => u.split('.')[0]))].map(id => { const c = waysOf(a.host).find(x => x.id === id); return h('span', { class: 'au-chip still' }, h('span', { class: 'conn-icon' }, c?.icon || icon('plug')), h('span', null, c?.name ?? id)) })
-    return h('section', null, h('h4', null, tr('Works with')), h('div', { class: 'au-chips' }, ...used, ...withChips(a.about?.with ?? [], l => set(x => { x.with = l }), a.host)))
+    return used.length ? h('section', null, h('h4', null, tr('Connectors')), h('div', { class: 'au-chips' }, ...used)) : null
   }
   /** The agent, its model and effort, and what happens if a run is still going: one quiet line. */
   private by(a: Automation): HTMLElement {

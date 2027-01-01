@@ -28,32 +28,14 @@ enum Connectors {
   /// What is written about it, and changes nothing that it does.
   static let told: Set<String> = ["CONNECTOR.md", "instructions.md"]
 
-  /// Before January 2027 the secrets lay in `automations/accounts/<id>/<account>`: they move in. Nothing is written over.
-  private static func moveIn(_ id: String) {
-    let fm = FileManager.default, was = folder("accounts", id)
-    guard fm.fileExists(atPath: was.path), fm.fileExists(atPath: folder("connectors", id).path) else { return }
-    writing.lock(); defer { writing.unlock() }
-    for a in (try? fm.contentsOfDirectory(atPath: was.path)) ?? [] where plain(a) {
-      let from = was.appendingPathComponent(a), to = home(id, a)
-      guard (try? made(to)) != nil else { continue }
-      for n in ["secrets.env", "auth"] {
-        rmdir(to.appendingPathComponent(n).path) // an empty one is in the way
-        if !fm.fileExists(atPath: to.appendingPathComponent(n).path) { try? fm.moveItem(at: from.appendingPathComponent(n), to: to.appendingPathComponent(n)) }
-      }
-      rmdir(from.path)
-    }
-    rmdir(was.path)
-    rmdir(folder("accounts").path)
-  }
-
-  /// Makes a connector's folder, with the note for the agent that builds it, or writes that note anew. `words` are its
-  /// instructions, which that agent keeps up from then on: with none given, those that are there stay.
-  static func make(_ id: String, note: String, words: String?) throws -> [String: Any] {
+  /// Makes a connector's folder, with the note for the agent that builds it, or writes that note anew. `instructions` are what
+  /// that agent keeps up from then on: with none given, those that are there stay.
+  static func make(_ id: String, note: String, instructions: String?) throws -> [String: Any] {
     try checked(id)
     let dir = folder("connectors", id)
     try made(dir)
     try Data(note.utf8).write(to: dir.appendingPathComponent("CONNECTOR.md"), options: .atomic)
-    if let words { try Data(words.utf8).write(to: dir.appendingPathComponent("instructions.md"), options: .atomic) }
+    if let instructions { try Data(instructions.utf8).write(to: dir.appendingPathComponent("instructions.md"), options: .atomic) }
     return ["path": dir.path]
   }
 
@@ -73,12 +55,11 @@ enum Connectors {
   static func list() -> [[String: Any]] {
     let fm = FileManager.default
     return ((try? fm.contentsOfDirectory(atPath: folder("connectors").path)) ?? []).filter(plain).sorted().map { id in
-      moveIn(id)
       let dir = folder("connectors", id)
       var has = ["me": secrets(id, "me").map(\.0)]
       for a in (try? fm.contentsOfDirectory(atPath: dir.appendingPathComponent("accounts").path)) ?? [] where plain(a) { has[a] = secrets(id, a).map(\.0) }
       func text(_ name: String) -> Any { (try? Data(contentsOf: dir.appendingPathComponent(name))).flatMap { $0.count <= 256 << 10 ? String(decoding: $0, as: UTF8.self) : nil } ?? NSNull() }
-      return ["id": id, "path": dir.path, "about": text("connector.json"), "readme": text("README.md"), "words": text("instructions.md"), "has": has, "runs": fm.isExecutableFile(atPath: dir.appendingPathComponent(id).path)]
+      return ["id": id, "path": dir.path, "about": text("connector.json"), "readme": text("README.md"), "instructions": text("instructions.md"), "has": has, "runs": fm.isExecutableFile(atPath: dir.appendingPathComponent(id).path)]
     }
   }
 
@@ -93,7 +74,6 @@ enum Connectors {
   static func keep(_ id: String, _ account: String, _ set: [String: String]) throws -> Bool {
     try checked(id, account)
     for (k, v) in set where !variable(k) || v.isEmpty || v.contains(where: { $0.isNewline || $0 == "\0" }) { throw Fail("Bad request") }
-    moveIn(id)
     writing.lock(); defer { writing.unlock() }
     let dir = home(id, account), file = dir.appendingPathComponent("secrets.env"), next = dir.appendingPathComponent("secrets.new")
     try made(dir)
@@ -109,7 +89,6 @@ enum Connectors {
   /// taken out: that keeps one from an agent's record by accident, not from a program made to give it away.
   static func use(_ id: String, _ account: String, _ args: [String]) throws -> [String: Any] {
     try checked(id, account)
-    moveIn(id)
     let dir = folder("connectors", id), exe = dir.appendingPathComponent(id).path, auth = home(id, account).appendingPathComponent("auth")
     guard FileManager.default.isExecutableFile(atPath: exe) else { throw Fail("There is no program \(id) to run in the connector’s folder.") }
     try made(auth)
@@ -129,7 +108,6 @@ enum Connectors {
   /// one to run it, or as a path, they say the new one. What else still says the old one, the page understands.
   static func rename(_ id: String, _ to: String) throws -> [String: Any] {
     try checked(id, to)
-    moveIn(id)
     writing.lock(); defer { writing.unlock() }
     let fm = FileManager.default, from = folder("connectors", id), dir = folder("connectors", to)
     if id == to || own.contains(to) || fm.fileExists(atPath: dir.path) || fm.fileExists(atPath: from.appendingPathComponent(to).path) { throw Fail("There is something by that name already.") }
@@ -139,7 +117,7 @@ enum Connectors {
       do { try fm.moveItem(at: dir.appendingPathComponent(id), to: dir.appendingPathComponent(to)) } catch { try? fm.moveItem(at: dir, to: from); throw error }
     }
     follow(dir, id, to, leaving: ["secrets.env", "secrets.new"])
-    for a in (try? fm.contentsOfDirectory(atPath: folder().path)) ?? [] where plain(a) && !["connectors", "accounts", "sessions"].contains(a) {
+    for a in (try? fm.contentsOfDirectory(atPath: folder().path)) ?? [] where plain(a) && !["connectors", "sessions"].contains(a) {
       follow(folder(a), id, to, leaving: ["state", "state.before", "out", "runs"])
     }
     return ["path": dir.path]
@@ -166,7 +144,8 @@ enum Connectors {
   /// Takes a connector away, its secrets with it.
   static func remove(_ id: String) throws -> Bool {
     try checked(id)
-    for u in [folder("accounts", id), folder("connectors", id)] where FileManager.default.fileExists(atPath: u.path) { try FileManager.default.removeItem(at: u) }
+    let dir = folder("connectors", id)
+    if FileManager.default.fileExists(atPath: dir.path) { try FileManager.default.removeItem(at: dir) }
     return true
   }
 }

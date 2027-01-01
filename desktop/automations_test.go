@@ -77,7 +77,7 @@ func TestAutomation(t *testing.T) {
 		t.Fatal("the wrong runs went")
 	}
 
-	for _, id := range []string{"connectors", "accounts", "..", "", "a/b"} {
+	for _, id := range []string{"connectors", "sessions", "..", "", "a/b"} {
 		raw, _ := json.Marshal(map[string]any{"id": id})
 		if _, _, err := h.autoCall("auto.remove", raw); err == nil {
 			t.Fatal("removed", id)

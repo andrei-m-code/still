@@ -95,12 +95,12 @@ export const caller = (worker: string): string => (/^[\w@%+=:,./-]+$/.test(worke
 export const OPENING = /^(?:Read (?:CONNECTOR|SETUP)\.md in this folder, then [\s\S]*?|This is about my connector [a-z0-9-]+\. )What I want(?: to connect)?: /
 
 /** And one that looks something over, which shows by its name alone. */
-export const LOOKS = /^Read (?:CONNECTOR|SETUP)\.md in this folder, which says[^.]*\. Then review this [\s\S]*$/
+export const LOOKS = /^Read (?:CONNECTOR|SETUP)\.md in this folder, then review this [\s\S]*$/
 
 /** What an agent is asked that looks one over. */
-export const REVIEW = 'review this connector. Begin with instructions.md: bring it up to date with what the program, connector.json and README.md really do and with what I have told you, and complete it, so that by it alone somebody could build this connector again, as CONNECTOR.md says. Do that without asking, and keep every wish and limit of mine in it. Where the connector does less or more than I want, don’t write that in as my wish: tell me. Change no other file yet. Then see that `reads` names what only looks, and nothing that sends, changes or deletes. Try it through Still with one of the abilities under `reads`, if there is one, to see whether it still gets in, and with none of the others. Then tell me in a few short lines what you changed in the instructions, whether the connector works and follows them, and what you would change in it. Change the connector only once I say so.'
+export const REVIEW = 'review this connector. Begin with instructions.md: bring it up to date with what I have told you and with how the connector really gets in, and complete it as CONNECTOR.md says. How the connector is called doesn’t belong in it: take that out, and see that README.md has all of it. Do that without asking, and keep every wish and limit of mine. Where the connector does less or more than I want, don’t write that in as my wish: tell me. Change no file but these two yet. Go by the files as they are now, not by what you remember of them. Then see that `reads` names what only looks, and nothing that sends, changes or deletes. Try it through Still with one of the abilities under `reads`, if there is one, to see whether it still gets in, and with none of the others. Then tell me in a few short lines what you changed in the two, whether the connector works and follows them, and what you would change in it. Change the connector only once I say so.'
 /** And after a person has changed what they want it for. */
-export const FOLLOW = 'I have changed instructions.md. Bring the program, connector.json and README.md in line with it, complete it where that adds something, change nothing else, try the connector through Still, and tell me in a sentence or two what is different now.'
+export const FOLLOW = 'bring the program, connector.json and README.md in line with instructions.md, which I have changed: complete it where that adds something, change nothing else, try the connector through Still, and tell me in a sentence or two what is different now.'
 
 /** The first part of a connector's instructions, before its first heading: what it is for and what it must never do. The
  *  rest says how it is built. */
@@ -112,7 +112,7 @@ export function gist(text: string): string {
 /** What an agent is asked from a connector's page: the rest it knows from the note in its folder (`sessionNote`). */
 export const USING = (id: string, words: string): string => `This is about my connector ${id}. What I want: ${words}`
 
-export interface Known { id: string; name: string; about?: About; readme?: string | null; accounts: string[]; ready: boolean; /** Its instructions, and the workspaces it belongs to. */ words?: string; places: { name: string; path: string; note?: string }[] }
+export interface Known { id: string; name: string; about?: About; readme?: string | null; accounts: string[]; ready: boolean; instructions?: string; /** Those it belongs to. */ workspaces: { name: string; path: string; note?: string }[] }
 /** Whether what came from one may not simply go out by the other: each belongs to workspaces, and to none in common. */
 export const apart = (a: string[] = [], b: string[] = []): boolean => a.length > 0 && b.length > 0 && !a.some(x => b.includes(x))
 /** The note in the folder of the sessions that use connectors: which there are, and what holds there. Every agent reads it
@@ -126,7 +126,7 @@ connectors change: read this file again when something doesn’t fit.
 ## What there is
 
 ${all.map(c => `### ${line(c.name, 60)}: \`${c.id}\`
-${c.places.length ? `Belongs to:\n${c.places.map(p => `- ${line(p.name, 60)} (${p.path})${p.note ? `: ${line(p.note, 500)}` : ''}`).join('\n')}` : 'Belongs to no workspace in particular.'}${c.words && gist(c.words) ? `\nWhat it is for:\n${gist(c.words).slice(0, 3000).split('\n').map(l => '> ' + l).join('\n')}` : ''}
+${c.workspaces.length ? `Workspaces it belongs to:\n${c.workspaces.map(p => `- ${line(p.name, 60)} (${p.path})${p.note ? `: ${line(p.note, 500)}` : ''}`).join('\n')}` : 'Belongs to no workspace in particular.'}${c.instructions && gist(c.instructions) ? `\nWhat it is for:\n${gist(c.instructions).slice(0, 3000).split('\n').map(l => '> ' + l).join('\n')}` : ''}
 ${c.ready ? `Run it as \`${tool} use ${c.id} <word> …\`.${c.readme?.trim() ? ` How it wants to be called: \`guides/${c.id}.md\`.` : ''}
 ${Object.entries(c.about?.can ?? {}).map(([k, says]) => `- \`${k}\`: ${line(says, 200)} (${c.about!.reads.includes(k) ? 'only looks' : 'Still asks me first'})`).join('\n')}${c.accounts.length ? `\nIt has further accounts: ${c.accounts.map(a => `\`${a}\``).join(', ')}. Put one before the word to use it.` : ''}` : 'It isn’t finished, or lacks a password. I go on with it on its page in Still.'}`).join('\n\n') || 'No connectors yet. I make one in Still, with New Connector….'}
 
@@ -184,7 +184,8 @@ accounts), and gives them to the program. Never open, print or change those file
 
 Still opens a window where the person pastes it, and keeps it. Open it as soon as you know what is needed, without asking
 first: it shows them how to get it and waits while they do. The command prints \`saved\`, or fails if they cancelled.
-Several names at once share one window.${windows && tool.startsWith('"') ? ' (In PowerShell, put an & in front of the command.)' : ''} The words after --why are shown in it: say what it is and where to get it. If the
+When the person says that one has changed, or the service takes it no longer, run the same again: the new one replaces
+the old. Several names at once share one window.${windows && tool.startsWith('"') ? ' (In PowerShell, put an & in front of the command.)' : ''} The words after --why are shown in it: say what it is and where to get it. If the
 person needs longer, the command says so: end your turn then, and Still writes to you once it is saved.
 
 If somebody pastes a secret into the conversation all the same, tell them that it is on record there now, advise
@@ -193,9 +194,10 @@ making a new one, and open the window for that one. Don't use the one that was p
 ## The instructions
 
 \`instructions.md\` is the one place that says what this connector is. The person reads it on the connector's page and
-changes it there. It has to be enough to build the connector again from nothing: another agent, with that file and the
-passwords and without this folder or this conversation, would make one that does the same. You keep it so: whenever you
-learn, decide or change something that belongs in it, write it in before you end your turn, without asking.
+changes it there, so it holds what they told you and what that takes, and no noise. How the connector is called stands in
+\`README.md\` and nowhere else. Those two have to be enough to build it again from nothing: another agent, with them and the
+passwords and without this folder or this conversation, would make one that does the same. You keep them so: whenever you
+learn, decide or change something that belongs in one, write it in before you end your turn, without asking.
 
 - It begins with a few lines with no heading, in the person's language and voice: what they want it for, what it may do,
   what it must never do, and the background that somebody who uses it should have. Sessions that use the connector are
@@ -206,8 +208,9 @@ learn, decide or change something that belongs in it, write it in before you end
     there and allowed, and why this way was taken;
   - all that isn't secret by itself, in full: servers, account names, a tenant's or client's ID, folders;
   - its secrets by name alone, with where to get each: never a secret itself, nor a part of one;
-  - each ability: what it takes, what it does, what it prints, and whether it only looks;
   - what was found out the hard way: limits, odd answers, what doesn't work.
+- Never how it is called: no words of the program, arguments, examples of calls, what is printed, or code. What it can do is
+  said as the person would say it ("move a mail to another folder").
 - Short and exact, with no history of how it came about, and nothing out of the mails or messages that it reads.
 - Where the connector falls short of it, change the connector or tell them. Never make a wish smaller to fit.
 - The program never reads it.
@@ -230,7 +233,8 @@ learn, decide or change something that belongs in it, write it in before you end
       }
 
 - \`${id}${windows ? '.cmd' : ''}\`: the program, called with one of those words and what belongs to it: \`${id} send "Hello"\`.${windows ? ' A .cmd file that calls PowerShell or another program beside it.' : ' It is a script\n  or a program that can be run (chmod +x), with its interpreter in the first line.'}
-- \`README.md\`: how an agent uses it: each word, what it takes, what it prints. Short.
+- \`README.md\`: how an agent calls it, and the one place for that: each word, what it takes, what it prints, with an example
+  where it isn't plain. Short, with nothing on how it is built or why.
 
 The program:
 

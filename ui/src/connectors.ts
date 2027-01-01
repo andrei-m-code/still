@@ -3,22 +3,22 @@
 // desktop/connectors.go), so the agent that asks for either never has the secret. Each connector is a project that the
 // lists of workspaces leave out (`Project.connector`), and its conversation is a session as any other.
 
-import { agentName, basename, invalidate, isAgent, isIdle, isLive, cv, lastRun, proj, rt, runningTasks, save, sess, uid, visibleProjects, ws, type Agent, type Project, type Session } from './store'
-import { activate, cutsOff, dropProject, envInfo, forget, lacking, newSession, onAsked, openView, raise, resume, setConnectorRules, setWithConnectors, start, stop, wake } from './actions'
+import { agentName, basename, invalidate, isAgent, isLive, cv, lastRun, proj, rt, runningTasks, save, sess, uid, visibleProjects, ws, type Agent, type Project, type Session } from './store'
+import { activate, cutsOff, dropProject, envInfo, lacking, newSession, onAsked, openView, raise, resume, setConnectorRules, setWithConnectors, start, stop, wake } from './actions'
 import { boot, mobile, pc, rpc, send, windows } from './bridge'
-import { type About, FOLLOW, OPENING, REVIEW, USING, apart, caller, sessionNote, fits, folderFor, free, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
+import { type About, FOLLOW, REVIEW, USING, apart, caller, sessionNote, fits, folderFor, free, linked, note, readAbout, readAsked, spoken, wordFor } from './connector'
 import { rooted } from './auto'
-import { tell } from './does'
+import { tell, tellAgain } from './does'
 import { hear } from './lang'
 import { CAN, READS, STILL, asItself } from './itself'
 import { currentView, newGroup } from './layout'
-import { alert, h, ibtn, icon, kindIcon, menuAt, type MenuItem, prompt, toast } from './ui'
-import { nameRow } from './ownpage'
+import { alert, h, ibtn, icon, kindIcon, menuAt, type MenuItem, toast } from './ui'
+import { type Linked, nameRow } from './ownpage'
 import { setCanUse } from './reader'
 import { writer } from './write'
 import { type Constant, tr } from './words'
 
-interface There { id: string; path: string; about: string | null; readme?: string | null; /** Its instructions. */ words?: string | null; has: Record<string, string[]>; runs: boolean }
+interface There { id: string; path: string; about: string | null; readme?: string | null; instructions?: string | null; has: Record<string, string[]>; runs: boolean }
 export interface Connector { id: string; project: Project; about?: About; has: Record<string, string[]>; /** Its program is there. */ runs: boolean; icon: string }
 
 let there: There[] = [], asked = 0
@@ -52,31 +52,31 @@ export async function readConnectors(): Promise<void> {
  *  had back for a while. */
 function heed(now: There[]): void {
   for (const c of connectors()) {
-    const own = c.project.connector!, x = now.find(x => x.id === c.id), text = x?.words?.trim(), was = own.words?.trim()
+    const own = c.project.connector!, x = now.find(x => x.id === c.id), text = x?.instructions?.trim(), was = own.instructions?.trim()
     if (!x || text === was) continue
     if (text) {
-      if (was && !(own.before && Date.now() - own.before.at < 36e5)) own.before = { words: was, at: 0 }
-      if (own.before) own.before.at = Date.now()
-      own.words = text
+      if (was && !(own.replaced && Date.now() - own.replaced.at < 36e5)) own.replaced = { text: was, at: 0 }
+      if (own.replaced) own.replaced.at = Date.now()
+      own.instructions = text
       changed()
-    } else if (was && x.words === null) void instruct(c, was).catch(() => {}) // from before they were a file
+    } else if (was && x.instructions === null) void instruct(c, was).catch(() => {}) // the file is gone
   }
 }
 /** Counts what is written here, so that a reading from before it isn't taken for news. */
 let wrote = 0
-async function instruct(c: Connector, words: string): Promise<void> {
+async function instruct(c: Connector, text: string): Promise<void> {
   wrote++
-  try { await writeNote(c.id, c.project.connector!.name ?? '', words + '\n') } finally { wrote++ }
+  try { await writeNote(c.id, c.project.connector!.name ?? '', text + '\n') } finally { wrote++ }
 }
 /** How long what an agent wrote over is offered back. */
 const KEPT = 7 * 864e5
-export const before = (c: Connector): { words: string; at: number } | undefined => { const b = c.project.connector!.before; return b && Date.now() - b.at < KEPT ? b : undefined }
+export const replaced = (c: Connector): { text: string; at: number } | undefined => { const b = c.project.connector!.replaced; return b && Date.now() - b.at < KEPT ? b : undefined }
 export async function takeBack(c: Connector): Promise<void> {
-  const own = c.project.connector!, b = before(c)
+  const own = c.project.connector!, b = replaced(c)
   if (!b) return
-  await instruct(c, b.words)
-  own.words = b.words
-  delete own.before
+  await instruct(c, b.text)
+  own.instructions = b.text
+  delete own.replaced
   changed()
   void keepNote()
 }
@@ -142,36 +142,34 @@ async function move(c: Connector, word: string): Promise<void> {
 }
 export function giveIcon(c: Connector, icon: string): void { c.project.connector!.icon = icon || undefined; changed() }
 const changed = (): void => { save(); invalidate('sidebar', 'toolbar', 'headers') }
-/** Set by the sidebar: begins to write a name over in the list, by its row. */
-export const renames: { begin?: (key: string) => void } = {}
 /** The list is drawn whenever its agents get on with something, so that is when their folders are looked at. */
 export const lookAgain = (): void => { if (Date.now() - asked > 3000) void readConnectors() }
 
 /** How one stands: being built, waiting for a secret, or it has worked. */
+const lacksOf = (c: Connector) => (c.about?.needs ?? []).filter(n => !c.has[ME]?.includes(n.secret))
 export function standsAs(c: Connector): 'building' | 'locked' | 'ready' {
-  if (c.about?.needs.some(n => !c.has[ME]?.includes(n.secret))) return 'locked'
+  if (lacksOf(c).length) return 'locked'
   return c.about && c.runs && c.project.connector!.ok ? 'ready' : 'building'
 }
 
 // ------------------------------------------------------------ a new one
 
-export interface Place { /** A workspace's id, or a folder's path. */ key: string; name: string; path: string; note: string }
 const isPath = (key: string): boolean => /^(?:\/|[A-Za-z]:\/)/.test(key)
-function placeOf(key: string, note = ''): Place[] {
+function found(key: string, note = ''): Linked[] {
   if (isPath(key)) return [{ key, name: basename(key) || key, path: key, note }]
   const p = proj(key)
   return p?.roots[0] ? [{ key, name: p.name, path: p.roots[0].path, note }] : []
 }
-/** What one belongs to, as far as it is still there. */
-export const placesFor = (c: Connector): Place[] => (c.project.connector!.for ?? []).flatMap(k => placeOf(k, c.project.connector!.notes?.[k]))
-export function setPlaces(c: Connector, keys: string[]): void {
+/** The workspaces and folders it belongs to, as far as they are still there. */
+export const workspacesOf = (c: Connector): Linked[] => (c.project.connector!.workspaces ?? []).flatMap(k => found(k, c.project.connector!.notes?.[k]))
+export function setWorkspaces(c: Connector, keys: string[]): void {
   const own = c.project.connector!
-  own.for = keys.length ? keys : undefined
+  own.workspaces = keys.length ? keys : undefined
   for (const k of Object.keys(own.notes ?? {})) if (!keys.includes(k)) delete own.notes![k]
   changed()
   void keepNote()
 }
-export function describePlace(c: Connector, key: string, text: string): void {
+export function describeWorkspace(c: Connector, key: string, text: string): void {
   const own = c.project.connector!, notes = own.notes ??= {}
   text = text.replace(/\s+/g, ' ').trim().slice(0, 500)
   if (text) notes[key] = text
@@ -180,17 +178,17 @@ export function describePlace(c: Connector, key: string, text: string): void {
   void keepNote()
 }
 /** By which two are told apart: a folder within a workspace is that workspace's. */
-const worldsOf = (c: Connector): string[] => placesFor(c).map(x => (isPath(x.key) ? visibleProjects().find(p => p.roots.some(r => !r.host && (x.path === r.path || x.path.startsWith(r.path + '/'))))?.id : undefined) ?? x.key)
+const worldsOf = (c: Connector): string[] => workspacesOf(c).map(x => (isPath(x.key) ? visibleProjects().find(p => p.roots.some(r => !r.host && (x.path === r.path || x.path.startsWith(r.path + '/'))))?.id : undefined) ?? x.key)
 /** What there is to add to those. */
-export function placeMenu(keys: string[], set: (keys: string[]) => void): MenuItem[] {
+export function workspaceMenu(keys: string[], set: (keys: string[]) => void): MenuItem[] {
   const rest = visibleProjects().filter(p => p.roots[0] && !p.roots[0].host && !keys.includes(p.id)), add = (k: string) => set([...new Set([...keys, k])])
   return [...rest.map(p => ({ label: p.name, run: () => add(p.id) })), ...(rest.length ? [{ sep: true } as MenuItem] : []),
     { label: tr('Choose Folder…'), icon: 'folder', run: () => void rpc<string | null>('dialog.folder', { message: tr('Choose a folder'), ok: tr('Add') }).then(path => { if (path) add(path) }, () => {}) }]
 }
 /** Those as chips, and one to add to them. */
-export function placeChips(keys: string[], set: (keys: string[]) => void): HTMLElement[] {
-  const has = keys.flatMap(k => placeOf(k))
-  const plus: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip add', onclick: () => void menuAt(plus, placeMenu(has.map(x => x.key), set)) }, icon('plus'), h('span', null, tr('Workspace or Folder')))
+function workspaceChips(keys: string[], set: (keys: string[]) => void): HTMLElement[] {
+  const has = keys.flatMap(k => found(k))
+  const plus: HTMLButtonElement = h('button', { type: 'button', class: 'au-chip add', onclick: () => void menuAt(plus, workspaceMenu(has.map(x => x.key), set)) }, icon('plus'), h('span', null, tr('Workspace or Folder')))
   return [...has.map(x => h('button', { type: 'button', class: 'au-chip', title: tr('Take out {name}', { name: x.name }), onclick: () => set(has.map(y => y.key).filter(k => k !== x.key)) }, icon('folder'), h('span', null, x.name), icon('close'))), plus]
 }
 
@@ -226,13 +224,13 @@ export function newConnector(words = ''): void {
       draw()
       ;(head.name.value.trim() ? text : head.name).focus()
     } }, h('span', { class: 'conn-icon' }, face), h('span', null, tr(name)))))
-    where.replaceChildren(...placeChips(of, l => { of = l; draw() }))
+    where.replaceChildren(...workspaceChips(of, l => { of = l; draw() }))
     ai.redraw()
     go.disabled = !head.name.value.trim() && begun() // a kind alone doesn't say which service
   }
   const step = (glyph: string, title: string, more: string) => h('li', null, icon(glyph), h('span', null, h('b', null, title), more))
   const { sheet, close } = dialog(tr('New Connector'), [head.el, h('p', { class: 'conn-ask' }, tr('What should it do?')), kinds, text, ai,
-    h('div', { class: 'own-of' }, h('span', null, tr('Workspaces')), where), h('p', { class: 'foot' }, tr('Keeps customers and projects apart. Leave it empty if it’s for anything.')),
+    h('div', { class: 'own-line' }, h('span', null, tr('Workspaces')), where), h('p', { class: 'foot' }, tr('Keeps customers and projects apart. Leave it empty if it’s for anything.')),
     h('ol', { class: 'own-steps' },
       step('chat', tr('An agent finds the way in'), tr('and leads you through it, one step at a time.')),
       step('key', tr('You paste a password or token'), tr('into Still’s own window, not into the conversation.')),
@@ -243,7 +241,7 @@ export function newConnector(words = ''): void {
     e.preventDefault()
     if (go.disabled) return
     close()
-    void begin({ words: text.value.trim(), name: head.name.value.trim(), icon: head.icon(), for: of }, agent).catch(e => toast(String((e as Error)?.message ?? e), true))
+    void begin({ words: text.value.trim(), name: head.name.value.trim(), icon: head.icon(), workspaces: of }, agent).catch(e => toast(String((e as Error)?.message ?? e), true))
   })
   text.addEventListener('input', draw)
   head.name.addEventListener('input', draw)
@@ -256,33 +254,29 @@ export function newConnector(words = ''): void {
   ;(words ? text : head.name).focus()
 }
 
-const writeNote = (id: string, name: string, words?: string): Promise<{ path: string }> => rpc<{ path: string }>('connector.make', { id, note: note(id, windows, caller(boot.worker), name), words })
+const writeNote = (id: string, name: string, instructions?: string): Promise<{ path: string }> => rpc<{ path: string }>('connector.make', { id, note: note(id, windows, caller(boot.worker), name), instructions })
 /** The note as this Still has it. */
 const renote = (c: Connector): Promise<{ path: string }> => writeNote(c.id, c.project.connector!.name ?? '')
 
 /** Makes the folder and starts the conversation in it. */
-export async function begin(w: { words: string; name?: string; icon?: string; for?: string[] }, agent: Agent): Promise<string | undefined> {
+export async function begin(w: { words: string; name?: string; icon?: string; workspaces?: string[] }, agent: Agent): Promise<string | undefined> {
   there = await rpc<There[]>('connector.list')
   const id = free(folderFor(w.name ?? '') || wordFor(w.words, []), taken())
   const { path } = await writeNote(id, w.name ?? '', w.words ? w.words + '\n' : undefined)
   const g = newGroup(), name = w.name || id.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')
-  const p: Project = { id: uid(), name, canvas: uid(), sessions: [], open: true, connector: { id, name: w.name || undefined, icon: w.icon || undefined, words: w.words || undefined, for: w.for?.length ? w.for : undefined }, roots: [{ id: uid(), path, name: basename(path), git: null }] }
+  const p: Project = { id: uid(), name, canvas: uid(), sessions: [], open: true, connector: { id, name: w.name || undefined, icon: w.icon || undefined, instructions: w.words || undefined, workspaces: w.workspaces?.length ? w.workspaces : undefined }, roots: [{ id: uid(), path, name: basename(path), git: null }] }
   ws.projects.push(p)
   ws.canvases[p.canvas] = { id: p.canvas, name, project: p.id, tree: g, focus: g.id }
   void readConnectors()
   openPage(connectors().find(c => c.project === p)!) // its tab stands beside the conversation
-  return newSession(agent, { rootId: p.roots[0].id, name: tr('Setup'), first: `Read CONNECTOR.md in this folder, then build this connector together with me. What I want to connect: ${[w.name, w.words].filter(Boolean).join(': ')}` })
+  return newSession(agent, { rootId: p.roots[0].id, name: tr('Editor'), first: `${READ}build this connector together with me. What I want to connect: ${[w.name, w.words].filter(Boolean).join(': ')}` })
 }
 
-/** Its page, in the canvas of its own. `edit`: with its instructions open to be changed. */
-export function openPage(c: Connector, edit = false): void {
-  if (edit) { editing.key = keyOf(c); setTimeout(() => { editing.key = '' }, 1000) }
+/** Its page, in the canvas of its own. */
+function openPage(c: Connector): void {
   activate(c.project.canvas)
   openView({ t: 'f', root: c.project.roots[0].id, path: 'connector.json', name: c.project.name, auto: keyOf(c) })
-  if (edit) invalidate('sidebar') // its page draws itself with that, also one that was open
 }
-/** The page whose instructions are to be changed, once it is there. */
-export const editing = { key: '' }
 
 // ------------------------------------------------------------ the sessions that use them
 
@@ -293,7 +287,7 @@ let noted = ''
 async function keepNote(first = false): Promise<string | undefined> {
   if (!first && !chats()) return
   const all = connectors(), readmes = Object.fromEntries(all.flatMap(c => { const t = there.find(x => x.id === c.id)?.readme; return t?.trim() ? [[c.id, t]] : [] }))
-  const text = sessionNote(all.map(c => ({ id: c.id, name: c.project.name, about: c.about, readme: readmes[c.id], accounts: Object.keys(c.has).filter(a => a !== ME), ready: standsAs(c) === 'ready', words: c.project.connector!.words, places: placesFor(c) })), caller(boot.worker))
+  const text = sessionNote(all.map(c => ({ id: c.id, name: c.project.name, about: c.about, readme: readmes[c.id], accounts: Object.keys(c.has).filter(a => a !== ME), ready: standsAs(c) === 'ready', instructions: c.project.connector!.instructions, workspaces: workspacesOf(c) })), caller(boot.worker))
   const all3 = JSON.stringify([text, readmes])
   if (!first && all3 === noted) return
   noted = all3
@@ -334,68 +328,48 @@ setConnectorRules((s, tool, socket) => {
   return { permissions, ...(!pc && !mobile ? { sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
     filesystem: { denyRead: [kept[0]], denyWrite: kept }, network: { allowUnixSockets: [socket] } } } : {}) }
 })
-/** The conversation that built it: not the one that looks it over. */
-export const builtIn = (c: Connector): string | undefined => c.project.sessions.filter(sid => sid !== c.project.connector!.review && sess(sid)).at(-1)
+/** Its agent: one conversation builds it, looks it over and changes it. */
+const agentIn = (c: Connector): string | undefined => c.project.sessions.filter(sid => sess(sid)).at(-1)
 /** While it is being built what matters is the conversation, and later its page. */
-export function openConnector(c: Connector): void { if (standsAs(c) === 'building' && builtIn(c)) void talkTo(c); else openPage(c) }
+export function openConnector(c: Connector): void { if (standsAs(c) === 'building' && agentIn(c)) void talkTo(c); else openPage(c) }
 
-/** Its conversation, or a new one where that was removed. */
+/** That conversation, or a new one where it was removed. */
 export async function talkTo(c: Connector): Promise<void> {
-  const sid = builtIn(c)
-  if (sid) { activate(c.project.canvas); openView({ t: 's', sid }); wake(sid); return }
-  await renote(c)
-  await newSession(ws.settings.connectorAgent ?? 'claude', { rootId: c.project.roots[0].id, name: tr('Setup'), first: 'Read CONNECTOR.md in this folder. This connector is there already: look at what it does, and ask me what to change.' })
+  const sid = agentIn(c)
+  if (sid) { activate(c.project.canvas); openView({ t: 's', sid }); wake(sid) } else await begins(c, 'look at what this connector does, which is there already, and ask me what to change.')
 }
-
-/** Has an agent bring its instructions up to date, and look whether it still gets in and follows them, in a conversation of its own. `follow`: what
- *  it is wanted for was changed, and it is to do that. */
+const READ = 'Read CONNECTOR.md in this folder, then '
+async function begins(c: Connector, say: string): Promise<void> {
+  await renote(c)
+  await newSession(ws.settings.connectorAgent ?? 'claude', { rootId: c.project.roots[0].id, name: tr('Editor'), first: READ + say })
+}
+/** Has its agent bring the instructions up to date, and look whether it still gets in and follows them. `follow`: what it
+ *  is wanted for was changed, and it is to do that. */
 export async function reviewConnector(c: Connector, follow = false): Promise<void> {
-  const own = c.project.connector!, old = own.review
-  if (old && sess(old)) {
-    if (isLive(old) && !isIdle(old)) { activate(c.project.canvas); openView({ t: 's', sid: old }); return }
-    if (isLive(old)) await gone([old])
-    forget(old)
-  }
+  const sid = agentIn(c), say = follow ? FOLLOW : REVIEW
+  if (!sid) return begins(c, say)
+  activate(c.project.canvas)
+  openView({ t: 's', sid })
   await renote(c)
-  own.review = await newSession(ws.settings.connectorAgent ?? 'claude', { rootId: c.project.roots[0].id, name: tr('Review'), first: `Read CONNECTOR.md in this folder, which says how a connector is made. Then ${follow ? FOLLOW : REVIEW}` })
-  save()
+  await tellAgain(sid, READ + say).catch(e => toast(String((e as Error)?.message ?? e), true))
 }
-/** One made before its person's words were kept has them in its first message. */
-export async function recall(c: Connector): Promise<void> {
-  const own = c.project.connector!, s = sess(builtIn(c) ?? '')
-  if (own.words !== undefined || !s?.claudeId) return
-  const r = await rpc<{ entries?: { k: string; t?: string }[]; more?: boolean }>('session.chat', { session: s.id, kind: s.kind, id: s.claudeId, from: 0, tail: 32 << 20 }).catch(() => null)
-  const first = r?.entries?.map(e => e.t ?? '').find(t => OPENING.test(t))
-  if (own.words !== undefined || !first) return
-  own.words = first.replace(OPENING, '').trim()
-  changed()
-}
-export async function wantFor(c: Connector, words: string): Promise<void> {
-  if (words === c.project.connector!.words) return
-  try { await instruct(c, words) } catch (e) { toast(String((e as Error)?.message ?? e), true); return }
-  c.project.connector!.words = words
-  delete c.project.connector!.before
+/** What its person writes on its page. */
+export async function setInstructions(c: Connector, text: string): Promise<void> {
+  if (text === c.project.connector!.instructions) return
+  try { await instruct(c, text) } catch (e) { toast(String((e as Error)?.message ?? e), true); return }
+  c.project.connector!.instructions = text
+  delete c.project.connector!.replaced
   changed()
   void keepNote()
   if (c.about && await alert(tr('Change the connector as well?'), tr('What you wrote changes nothing by itself. An agent can bring its program in line with it. Automations that use it pause until you agree to it again.'), [tr('Change Connector'), tr('Not Now')]) === 0) await reviewConnector(c, true)
 }
-/** Its name, written over in the list. */
-async function nameConnector(c: Connector): Promise<void> {
-  if (renames.begin) { renames.begin(keyOf(c)); return }
-  const r = await prompt(tr('Rename'), '', [{ value: c.project.name }], tr('Rename'))
-  if (r) callConnector(c, r[0])
-}
 
 export function connectorMenu(c: Connector): MenuItem[] {
-  const needs = c.about?.needs.map(n => n.secret) ?? [], names = needs.length ? needs : c.has[ME] ?? []
   return [
     { label: tr('Open'), run: () => openPage(c) },
-    { label: tr('Edit Instructions…'), icon: 'doc', run: () => openPage(c, true) },
-    { label: c.about ? tr('Change Connector') : tr('Go On'), icon: 'gear', run: () => void talkTo(c) },
-    { label: tr('Rename…'), icon: 'pencil', run: () => void nameConnector(c) },
+    { label: c.about ? tr('Editor Session') : tr('Go On'), icon: 'gear', run: () => void talkTo(c) },
     ...(c.about ? [{ label: tr('Review'), icon: 'check', run: () => void reviewConnector(c) }] : []),
     { sep: true },
-    ...(names.length ? [{ label: tr('Replace Passwords…'), icon: 'key', run: () => replace(c, names) }] : []),
     { label: tr('Reveal in {fileManager}'), icon: 'folder', run: () => void rpc('reveal', { path: c.project.roots[0].path }) },
     { sep: true },
     { label: tr('Remove…'), icon: 'trash', run: () => void remove(c) },
@@ -569,7 +543,7 @@ function drop(y: Wish): void { y.el?.remove(); wishes = wishes.filter(x => x !==
 function wishWindow(y: Wish): HTMLElement {
   const c = connectors().find(c => keyOf(c) === y.key), name = c?.project.name ?? tr('Connector'), kind = sess(y.sid)!.kind, what = hear(c?.about?.can[y.args[0]] ?? y.args[0])
   const title = tr('Let {agent} use {name}?', { agent: isAgent(kind) ? agentName(kind) : tr('Session'), name })
-  const from = carries(y), of = (l: Connector[]) => [...new Set(l.flatMap(placesFor).map(p => p.name))].join(', ')
+  const from = carries(y), of = (l: Connector[]) => [...new Set(l.flatMap(workspacesOf).map(p => p.name))].join(', ')
   const end = (yes: boolean, always = false) => {
     drop(y)
     if (always) { granted.add(grant(y)); for (const x of wishes.filter(x => grant(x) === grant(y) && !carries(x).length)) { drop(x); void fulfil(x) } }
@@ -641,10 +615,11 @@ function windowFor(w: Wanted): HTMLElement {
     set => rpc('connector.keep', { id: w.connector, account: w.account, set }), done)
 }
 
-export function replace(c: Connector, names: string[], account = ME): void {
+/** Asks for the passwords it lacks. One that is there is replaced through its agent, which opens the same window. */
+export function unlock(c: Connector): void {
   document.querySelector('.secret.by-hand')?.remove()
-  const why = c.about?.needs.filter(n => names.includes(n.secret)).map(n => n.why).filter(Boolean).join('\n') ?? ''
-  const el = secretWindow(c, names, why, '', set => rpc('connector.keep', { id: c.id, account, set }), saved => { el.remove(); if (saved) { toast(tr('Saved')); void readConnectors() } })
+  const lacks = lacksOf(c)
+  const el = secretWindow(c, lacks.map(n => n.secret), lacks.map(n => n.why).filter(Boolean).join('\n'), '', set => rpc('connector.keep', { id: c.id, account: ME, set }), saved => { el.remove(); if (saved) { toast(tr('Saved')); void readConnectors() } })
   el.classList.add('by-hand')
 }
 
@@ -690,4 +665,3 @@ export function dialog(title: string, body: (Node | string)[], foot: (Node | str
   return { sheet, close }
 }
 
-export const connectorOf = (sid: string): Connector | undefined => { const p = proj(sess(sid)?.project); return p?.connector ? connectors().find(c => c.project === p) : undefined }

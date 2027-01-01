@@ -26,7 +26,7 @@ export interface Project {
   paused?: boolean
   /** No workspace but a connector (connectors.ts): the name of its folder, and when it last did what it is for. The
    *  lists of workspaces leave it out. */
-  connector?: { id: string; /** What it belongs to: workspaces by id, folders by path. None: it is for anything. */ for?: string[]; /** What its person says of each of those, for context. */ notes?: Record<string, string>; /** What its folder was called before, the first first. */ was?: string[]; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** Its instructions, as in its folder, and those an agent wrote over, for a while. */ words?: string; before?: { words: string; at: number }; /** The conversation that looks it over. */ review?: string }
+  connector?: { id: string; /** The workspaces it belongs to, by id, and folders by path. None: it is for anything. */ workspaces?: string[]; /** What its person says of each of those, for context. */ notes?: Record<string, string>; /** What its folder was called before, the first first. */ was?: string[]; ok?: number; /** As its person calls it, and the icon they chose: what it says of itself comes after. */ name?: string; icon?: string; /** Its instructions, as in its folder, and those an agent wrote over, for a while. */ instructions?: string; replaced?: { text: string; at: number } }
   /** No workspace but an automation (autos.ts). */
   auto?: AutoState
   /** No workspace but where the sessions are that use connectors (connectors.ts), all in one folder. */
@@ -53,10 +53,8 @@ export interface AutoState {
   /** Its time was last looked after then, and its check last found nothing. */
   from?: number; checked?: number
   runs: AutoRun[]
-  /** The conversation it was set up in. */
-  setup?: string
-  /** The one in which an agent held it against its instructions last. */
-  review?: string
+  /** The conversation with its agent, which sets it up, looks it over and changes it. */
+  editor?: string
   agent?: 'claude' | 'codex'; model?: string; effort?: string
   /** If a run is still going when it is time again: one more waits, unless this says to leave it out. */
   meet?: 'skip'

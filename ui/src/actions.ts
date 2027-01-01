@@ -400,7 +400,7 @@ function switchModel(sid: string): void {
   void stop(sid)
 }
 
-const hasTranscript = (s: Session): Promise<boolean> =>
+export const hasTranscript = (s: Session): Promise<boolean> =>
   s.host ? Promise.resolve(true) : // it is on the server, where the agent will look for it
   rpc<unknown>(conversationCall(s.kind), { id: s.claudeId }).then(t => !!t, () => false)
 /** The request that finds an agent's conversation on this computer. */

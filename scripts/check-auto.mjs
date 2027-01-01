@@ -33,9 +33,9 @@ for (const [o, check, want] of [
 
 const a = readAuto(JSON.stringify({ name: 'Invoices\n', icon: '🧾', when: { every: 15, unit: 'minutes' }, check: true, ready: true,
   may: { run: ['./scripts/rename *', '*', '**', ' * && x', 3], use: ['telegram.send', 'gmail.private.read', '../x.y', 'telegram'], web: ['example.com', '*.example.org', 'http://x.y', '*'] },
-  with: [{ workspace: 'w1' }, { folder: '~/Documents/Invoices', change: true }, { folder: 'relative' }, { folder: '/x', change: 'yes' }, null] }))
+  workspaces: [{ workspace: 'w1', note: ' Our\n app ' }, { folder: '~/Documents/Invoices', change: true }, { folder: 'relative' }, { folder: '/x', change: 'yes' }, null] }))
 assert.deepEqual(a.may, { run: ['./scripts/rename *'], use: ['telegram.send', 'gmail.private.read'], web: ['example.com', '*.example.org'] })
-assert.deepEqual(a.with, [{ workspace: 'w1', change: false }, { folder: '~/Documents/Invoices', change: true }, { folder: '/x', change: false }])
+assert.deepEqual(a.workspaces, [{ workspace: 'w1', change: false, note: 'Our app' }, { folder: '~/Documents/Invoices', change: true }, { folder: '/x', change: false }])
 assert.equal(a.name, 'Invoices')
 assert.deepEqual(readAuto(writeAuto(a)), a)
 { // routing brings its agent and its ways along, and its details are kept as they were written
@@ -50,7 +50,7 @@ assert.deepEqual(readAuto(writeAuto(a)), a)
 // One that says it has no agent never starts one, and an older file says nothing of it.
 for (const [o, want] of [[{ check: true, agent: false }, false], [{ check: false, agent: false }, false], [{ check: true }, true], [{ check: true, agent: 'no' }, true]]) { const x = readAuto(JSON.stringify({ name: 'x', ...o })); assert.equal(x.agent, want); assert.ok(x.agent || x.check) }
 for (const bad of ['', '{', '[]', 'null', '{"name":3}', null]) assert.equal(readAuto(bad), undefined)
-assert.deepEqual(readAuto('{"name":"x","may":7,"with":{}}').may, { run: [], use: [], web: [] })
+assert.deepEqual(readAuto('{"name":"x","may":7,"workspaces":{}}').may, { run: [], use: [], web: [] })
 
 for (const [id, account, word, want] of [['telegram', 'me', 'send', true], ['telegram', 'me', 'read', false], ['telegram', 'work', 'send', false], ['gmail', 'private', 'read', true], ['gmail', 'me', 'read', false], ['gmail', 'private', 'send', false]])
   assert.equal(mayUse(a.may.use, id, account, word), want, `${id} ${account} ${word}`)

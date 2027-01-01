@@ -15,7 +15,7 @@ import { changes, scanChanges, uncommitted } from './changes'
 import { cloudHere, connecting, invite, isOnline, oneName, pauseProject, present, self, shareHere, stopSharing, whereabouts } from './connect'
 import { autoRows, callIt, newAutomation } from './autopage'
 import { automation, automations, farAutos, open as openAuto, placeOf, tells } from './autos'
-import { callConnector, chats, connectorMenu, connectors, lookAgain, newConnector, openConnector, placesFor, renames, standsAs, startWith, keyOf } from './connectors'
+import { callConnector, chats, connectorMenu, connectors, lookAgain, newConnector, openConnector, workspacesOf, standsAs, startWith, keyOf } from './connectors'
 import { narrowActivity } from './activity'
 import { accountButton, cardOpen, cloudLine, compIcon, renderCloud, showComputer, standing } from './cloudpanel'
 import { invites, peopleOf } from './computers'
@@ -849,8 +849,8 @@ const addMenu = (host: string): MenuItem[] => host ? [
 function automating(p: Project): MenuItem[] {
   const at = placeOf(p)
   if (!at) return []
-  const add: MenuItem = { label: tr('Automate This Workspace…'), icon: 'clock', run: () => newAutomation('', { host: at.host, with: [{ workspace: at.id, change: false }] }) }
-  const all = (at.host ? farAutos(at.host) : automations()).filter(a => a.about?.with.some(w => w.workspace === at.id || w.workspace === p.name))
+  const add: MenuItem = { label: tr('Automate This Workspace…'), icon: 'clock', run: () => newAutomation('', { host: at.host, workspaces: [{ workspace: at.id, change: false }] }) }
+  const all = (at.host ? farAutos(at.host) : automations()).filter(a => a.about?.workspaces.some(w => w.workspace === at.id || w.workspace === p.name))
   return [all.length ? { label: tr('Automations'), icon: 'clock', sub: [...all.map(a => ({ label: a.about?.icon ? `${a.about.icon} ${a.project.name}` : a.project.name, run: () => openAuto(a) })), { sep: true }, add] } : add, { sep: true }]
 }
 
@@ -990,19 +990,17 @@ function moveSessions(): void {
   folding = false
 }
 
-/** Automations and connectors are renamed in the list as sessions are: by a double-click, or from their menu. */
+/** Automations and connectors are renamed in the list as sessions are, by a double-click. */
 let renamingOwn: string | null = null
-renames.begin = key => {
-  if (ws.sidebar.mode !== 'sessions') setMode('sessions')
+function renameOwn(key: string): void {
   renamingOwn = key
   renderSessions()
-  sessionsEl.querySelector(`[data-sid="${key}"]`)?.scrollIntoView({ block: 'nearest' })
 }
 function nameable(els: HTMLElement[]): HTMLElement[] {
   for (const row of els.flatMap(el => [...el.querySelectorAll<HTMLElement>('.row.conn')])) {
     const key = row.dataset.sid!, c = connectors().find(c => keyOf(c) === key), a = c ? undefined : automation(key.slice(5))
     if (!c && !a?.about) continue
-    row.addEventListener('dblclick', () => renames.begin!(key))
+    row.addEventListener('dblclick', () => renameOwn(key))
     if (renamingOwn === key) row.querySelector('.name')!.replaceWith(nameField((c ?? a)!.project.name, v => {
       renamingOwn = null
       if (v?.trim()) { if (c) callConnector(c, v); else callIt(a!, v) }
@@ -1012,9 +1010,10 @@ function nameable(els: HTMLElement[]): HTMLElement[] {
   return els
 }
 
-/** The conversations of a connector or an automation, under its row: those that run or are open somewhere. Its page has them all. */
+/** The conversations of a connector or an automation, under its row: the one with its agent, the last, while it runs or is
+ *  open somewhere, since a button leads to it, and any other always, since nothing else does. */
 const talksOf = (sel: string | undefined) => (ids: (string | undefined)[]): HTMLElement[] =>
-  ids.map(id => (id ? sess(id) : undefined)).filter((s): s is Session => !!s && (isLive(s.id) || !!rt(s.id).attn || onCanvasAnywhere(s.id))).map(s => sessionRow(s, sel, true))
+  ids.map(id => (id ? sess(id) : undefined)).filter((s): s is Session => !!s).filter((s, i, all) => i < all.length - 1 || isLive(s.id) || !!rt(s.id).attn || onCanvasAnywhere(s.id)).map(s => sessionRow(s, sel, true))
 /** The connectors, under the workspaces: each with how it stands, and its conversations under it. */
 function connectorRows(sel: string | undefined): HTMLElement[] {
   const all = connectors(), own = chats()
@@ -1035,7 +1034,7 @@ function connectorRows(sel: string | undefined): HTMLElement[] {
   for (const c of all) {
     const here = ws.active === c.project.canvas && !sel, how = standsAs(c)
     const says = how === 'ready' ? tr('Connected') : how === 'locked' ? tr('Needs a password') : tr('Not finished')
-    const of = placesFor(c).map(p => p.name).join(', ')
+    const of = workspacesOf(c).map(p => p.name).join(', ')
     const row = h('div', { class: 'row sess conn' + (here ? ' sel' : ''), role: 'option', 'data-sid': keyOf(c), 'aria-selected': String(here),
       title: [`${c.project.name} · ${says}`, ...(of ? [`${tr('Workspaces')}: ${of}`] : []), ...Object.values(c.about?.can ?? {})].join('\n') },
       h('span', { class: 'conn-icon' }, c.icon || icon('plug')), h('span', { class: 'name' }, c.project.name),

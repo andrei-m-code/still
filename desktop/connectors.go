@@ -41,14 +41,14 @@ var (
 )
 
 type connectorArgs struct {
-	ID      string            `json:"id"`
-	Account string            `json:"account"`
-	Note    string            `json:"note"`
-	Words   *string           `json:"words"` // its instructions: with none given, those that are there stay
-	To      string            `json:"to"`
-	Readmes map[string]string `json:"readmes"`
-	Set     map[string]string `json:"set"`
-	Args    []string          `json:"args"`
+	ID           string            `json:"id"`
+	Account      string            `json:"account"`
+	Note         string            `json:"note"`
+	Instructions *string           `json:"instructions"` // with none given, those that are there stay
+	To           string            `json:"to"`
+	Readmes      map[string]string `json:"readmes"`
+	Set          map[string]string `json:"set"`
+	Args         []string          `json:"args"`
 }
 
 type secret struct{ name, value string }
@@ -69,7 +69,6 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 	if !plainName.MatchString(a.ID) || !plainName.MatchString(a.Account) {
 		return nil, true, errBad
 	}
-	h.moveIn(a.ID)
 	var v any = true
 	var err error
 	switch m {
@@ -78,8 +77,8 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 		if err = os.MkdirAll(dir, 0o700); err == nil {
 			err = os.WriteFile(filepath.Join(dir, "CONNECTOR.md"), []byte(a.Note), 0o600)
 		}
-		if err == nil && a.Words != nil {
-			err = os.WriteFile(filepath.Join(dir, "instructions.md"), []byte(*a.Words), 0o600)
+		if err == nil && a.Instructions != nil {
+			err = os.WriteFile(filepath.Join(dir, "instructions.md"), []byte(*a.Instructions), 0o600)
 		}
 		v = map[string]string{"path": web(dir)}
 	case "connector.keep":
@@ -89,7 +88,7 @@ func (h *host) connectorCall(m string, raw json.RawMessage) (any, bool, error) {
 	case "connector.rename":
 		v, err = h.renameConnector(a.ID, a.To)
 	case "connector.remove":
-		err = errors.Join(os.RemoveAll(h.connectorDir("accounts", a.ID)), os.RemoveAll(h.connectorDir("connectors", a.ID)))
+		err = os.RemoveAll(h.connectorDir("connectors", a.ID))
 	default:
 		return nil, false, nil
 	}
@@ -132,42 +131,6 @@ func (h *host) connectorHome(id, account string) string {
 		return h.connectorDir("connectors", id)
 	}
 	return h.connectorDir("connectors", id, "accounts", account)
-}
-
-// moveIn brings the secrets into the connector's folder: before January 2027 they lay in automations/accounts/<id>/<account>.
-// Nothing is written over.
-func (h *host) moveIn(id string) {
-	was := h.connectorDir("accounts", id)
-	all, err := os.ReadDir(was)
-	if err != nil {
-		return
-	}
-	if _, err := os.Stat(h.connectorDir("connectors", id)); err != nil {
-		return
-	}
-	keepingSecrets.Lock()
-	defer keepingSecrets.Unlock()
-	for _, e := range all {
-		if !plainName.MatchString(e.Name()) {
-			continue
-		}
-		from, to := filepath.Join(was, e.Name()), h.connectorHome(id, e.Name())
-		if os.MkdirAll(to, 0o700) != nil {
-			continue
-		}
-		for _, n := range []string{"secrets.env", "auth"} {
-			next := filepath.Join(to, n)
-			if st, err := os.Stat(next); err == nil && st.IsDir() {
-				os.Remove(next) // an empty one is in the way
-			}
-			if _, err := os.Lstat(next); errors.Is(err, os.ErrNotExist) {
-				os.Rename(filepath.Join(from, n), next)
-			}
-		}
-		os.Remove(from) // only where it is empty, as those below
-	}
-	os.Remove(was)
-	os.Remove(h.connectorDir("accounts"))
 }
 
 // renameConnector gives a connector's folder and its program another name. Where its own files and those of automations
@@ -274,7 +237,6 @@ func (h *host) connectors() []map[string]any {
 		if !plainName.MatchString(id) {
 			continue
 		}
-		h.moveIn(id)
 		dir, has, accounts := h.connectorDir("connectors", id), map[string][]string{}, []string{"me"}
 		others, _ := os.ReadDir(filepath.Join(dir, "accounts"))
 		for _, a := range others {
@@ -294,7 +256,7 @@ func (h *host) connectors() []map[string]any {
 			}
 			return nil
 		}
-		out = append(out, map[string]any{"id": id, "path": web(dir), "about": text("connector.json"), "readme": text("README.md"), "words": text("instructions.md"), "has": has, "runs": h.connectorProgram(id) != ""})
+		out = append(out, map[string]any{"id": id, "path": web(dir), "about": text("connector.json"), "readme": text("README.md"), "instructions": text("instructions.md"), "has": has, "runs": h.connectorProgram(id) != ""})
 	}
 	return out
 }

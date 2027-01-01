@@ -8,11 +8,12 @@
 
 import { uuid, type AutoRun, type AutoState, type Agent, type Project, type Session, invalidate, isIdle, isLive, isAdmin, isWorking, lastRun, online, rt, save, sess, uid, visibleProjects, ws } from './store'
 import { activate, dropProject, forget, lacking, newSession, openView, raise, runAlone, setLeave, start } from './actions'
-import { type Auto, type Dir, type When, type With, FOLLOW, REVIEW, chatProfile, claudeRules, codexProfile, isDue, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, writeAuto } from './auto'
+import { type Auto, type Dir, type When, type Linked, FOLLOW, REVIEW, chatProfile, claudeRules, codexProfile, isDue, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, writeAuto } from './auto'
 import { boot, rpc, windows } from './bridge'
 import { autoLink } from './connect'
 import { caller, wordFor } from './connector'
 import { closed as closedTo, connectors, gone, readConnectors, setAround, setUses } from './connectors'
+import { tellAgain } from './does'
 import { CAN, README, STILL } from './itself'
 import { groups, newGroup, removeKey, vkey } from './layout'
 import { readMenu } from './menu'
@@ -49,7 +50,7 @@ const changed = (): void => { save(); publish(); invalidate('sidebar', 'canvas',
 const said = (e: unknown): string => String((e as { said?: string })?.said ?? (e as Error)?.message ?? e)
 
 /** Reads the folders again, and takes over what they are called. */
-export async function readAutos(): Promise<void> {
+async function readAutos(): Promise<void> {
   if (boot.web || !projects().length) return
   read = Date.now()
   const now = await rpc<There[]>('auto.list').catch(() => null)
@@ -121,7 +122,7 @@ export function publish(): void {
   if (!ready || telling || !ownServer()) return
   telling = window.setTimeout(async () => {
     telling = 0
-    const host = ownServer(), all = automations(), uses = new Set(all.flatMap(a => a.about?.with.map(w => w.workspace) ?? []))
+    const host = ownServer(), all = automations(), uses = new Set(all.flatMap(a => a.about?.workspaces.map(w => w.workspace) ?? []))
     if (!host) return
     const shown: Shown = {
       autos: all.map(a => ({ id: a.id, name: a.project.name, path: a.path, about: a.text, instructions: a.instructions, next: soon(nextOf(a)), spare: spare(agentOf(a)), agent: agentOf(a), state: { ...a.state, agreed: a.state.agreed && 'yes', runs: a.state.runs.slice(-RUNS) } })),
@@ -148,10 +149,10 @@ async function goTo(sid: string): Promise<void> {
 /** Does here what another device of its person asks for. Nobody may be here to see it, so the window stays as it is. */
 async function askedFor(q: any): Promise<unknown> {
   if (q?.do === 'make') {
-    const w = q.wish ?? {}, about = readAuto(JSON.stringify({ v: 1, name: typeof w.name === 'string' && w.name.trim() ? w.name : 'x', icon: w.icon, route: w.route, when: w.when, with: w.with ?? [], may: { run: [], use: w.use ?? [], web: [] } }))
+    const w = q.wish ?? {}, about = readAuto(JSON.stringify({ v: 1, name: typeof w.name === 'string' && w.name.trim() ? w.name : 'x', icon: w.icon, route: w.route, when: w.when, workspaces: w.workspaces ?? [], may: { run: [], use: w.use ?? [], web: [] } }))
     if (typeof w.words !== 'string' || !w.words.trim() || !about) throw new Error('The request wasn’t understood.')
-    const a = await make({ words: w.words, name: about.name === 'x' ? '' : about.name, icon: about.icon, when: about.when, with: about.with, use: about.may.use, route: about.route, agent: w.agent === 'codex' || w.agent === 'claude' ? w.agent : undefined, asIs: w.asIs === true }, true)
-    return { id: a.id, sid: a.state.setup }
+    const a = await make({ words: w.words, name: about.name === 'x' ? '' : about.name, icon: about.icon, when: about.when, workspaces: about.workspaces, use: about.may.use, route: about.route, agent: w.agent === 'codex' || w.agent === 'claude' ? w.agent : undefined, asIs: w.asIs === true }, true)
+    return { id: a.id, sid: a.state.editor }
   }
   await readAutos()
   const a = automations().find(a => a.id === q?.id)
@@ -160,8 +161,8 @@ async function askedFor(q: any): Promise<unknown> {
   if ((q.do === 'agree' || q.do === 'change') && (q.was !== a.text || (q.said !== undefined && q.said !== a.instructions))) { publish(); throw new Error('It has changed in the meantime. Look at it again.') }
   switch (q.do) {
     case 'look': return
-    case 'setup': await setUp(a, undefined, true); return { sid: a.state.setup }
-    case 'review': return { sid: await review(a, q.follow === true, true) }
+    case 'setup': await setUp(a, undefined, true); return { sid: a.state.editor }
+    case 'review': await review(a, q.follow === true, true); return { sid: a.state.editor }
     case 'agree':
       if (!a.about?.ready || missing(a).length) throw new Error('It isn’t ready yet.')
       return agree(a)
@@ -209,20 +210,20 @@ export function missing(a: Automation): string[] {
 
 /** The folders it works with, or the name of one that is gone. A workspace is known by its id, and by its name where an
  *  agent wrote that. */
-export function dirsOf(list: With[], host?: string): { dirs: Dir[]; gone?: string } {
+export function dirsOf(list: Linked[], host?: string): { dirs: Dir[]; gone?: string } {
   const dirs: Dir[] = []
   for (const w of list) {
     if (host) {
       const p = placesOf(host).find(p => p.id === w.workspace || p.name === w.workspace)
       if (w.workspace && !p) return { dirs, gone: w.workspace }
-      dirs.push({ path: w.folder ?? '', change: w.change, name: p?.name ?? w.folder!.split('/').pop()! })
+      dirs.push({ path: w.folder ?? '', change: w.change, note: w.note, name: p?.name ?? w.folder!.split('/').pop()! })
     } else if (w.workspace) {
       const p = visibleProjects().find(p => !p.roots[0]?.host && (p.id === w.workspace || p.name === w.workspace))
       if (!p) return { dirs, gone: w.workspace }
-      dirs.push(...p.roots.map(r => ({ path: r.path, change: w.change, name: p.name })))
+      dirs.push(...p.roots.map(r => ({ path: r.path, change: w.change, note: w.note, name: p.name })))
     } else {
       const path = w.folder!.replace(/^~(?=\/|$)/, boot.home).replace(/(.)\/+$/, '$1')
-      dirs.push({ path, change: w.change, name: path.split('/').pop() || path })
+      dirs.push({ path, change: w.change, note: w.note, name: path.split('/').pop() || path })
     }
   }
   return { dirs }
@@ -241,7 +242,7 @@ setLeave(s => {
   if (c) return { dirs: [], profile: s.kind === 'codex' ? socket => chatProfile(c.never, c.fixed, socket) : undefined }
   const x = ofRun(s)
   if (!x?.a.about) return
-  const { dirs } = dirsOf(x.a.about.with), ok = dirs.filter(d => !tooWide(d.path)).map(d => x.run?.by === 'test' ? { ...d, change: false } : d)
+  const { dirs } = dirsOf(x.a.about.workspaces), ok = dirs.filter(d => !tooWide(d.path)).map(d => x.run?.by === 'test' ? { ...d, change: false } : d)
   if (!s.run) return { dirs: ok.map(d => d.path) }
   const about = x.a.about, never = [`${ownFolder()}/automations/connectors`] // where the passwords are
   return {
@@ -259,7 +260,7 @@ setUses((sid, run) => {
 // ------------------------------------------------------------ a new one
 
 /** `host` is another computer that is to have it. */
-export interface Wish { host?: string; words: string; name?: string; icon?: string; when?: When; with?: With[]; use?: string[]; agent?: 'claude' | 'codex'; asIs?: boolean; /** Automatic routing, and how. */ route?: string }
+export interface Wish { host?: string; words: string; name?: string; icon?: string; when?: When; workspaces?: Linked[]; use?: string[]; agent?: 'claude' | 'codex'; asIs?: boolean; /** Automatic routing, and how. */ route?: string }
 /** What it is called until its agent names it: the first words of what was said. */
 const titled = (words: string): string => {
   const first = words.trim().split(/\n|[.!?;:](?=\s|$)/)[0].trim(), s = first.length <= 40 ? first : first.slice(0, 41).replace(/\s+\S*$/, '').replace(/[\s,–-]+$/, '') + '…'
@@ -277,8 +278,8 @@ export async function make(w: Wish, behind = false): Promise<Automation> {
     return a
   }
   const has = await rpc<There[]>('auto.list')
-  const id = wordFor(w.words, [...has.map(x => x.id), ...projects().map(p => p.auto!.id), 'connectors', 'accounts', 'connector'])
-  const about: Auto = { name: w.name?.trim() || titled(w.words), icon: w.icon ?? '', when: w.when, check: false, agent: true, route: w.route, may: { run: [], use: w.use ?? [], web: [] }, with: w.with ?? [], ready: !!w.asIs }
+  const id = wordFor(w.words, [...has.map(x => x.id), ...projects().map(p => p.auto!.id), 'connectors', 'sessions', 'connector'])
+  const about: Auto = { name: w.name?.trim() || titled(w.words), icon: w.icon ?? '', when: w.when, check: false, agent: true, route: w.route, may: { run: [], use: w.use ?? [], web: [] }, workspaces: w.workspaces ?? [], ready: !!w.asIs }
   const { path } = await rpc<{ path: string }>('auto.make', { id, note: noteFor(id) })
   await rpc('auto.write', { id, name: 'automation.json', text: writeAuto(about) })
   await rpc('auto.write', { id, name: 'instructions.md', text: w.words.trim() + '\n' })
@@ -297,35 +298,31 @@ const noteFor = (id: string): string => setupNote(id, windows, caller(boot.worke
   return `- ${c.id}: ${c.project.name}${more.length ? ` (accounts: ${more.join(', ')})` : ''}. ${Object.entries(c.about!.can).map(([k, v]) => `\`${k}\`: ${v}`).join('; ')}`
 }).join('\n'))
 
-/** Opens the conversation it is set up in, with something to say where that is new. */
+const READ = 'Read SETUP.md in this folder, then '
+/** Opens the conversation with its agent, the one that sets it up, looks it over and changes it, with something to say
+ *  where that is new. */
 export async function setUp(a: Automation, say = 'look at how this automation is set up, and ask me what to change', behind = false): Promise<void> {
-  const sid = a.state.setup
+  const sid = a.state.editor
   if (a.host) {
     try { await goTo(sid && sess(sid) ? sid : (await tell<{ sid: string }>(a, { do: 'setup' })).sid) } catch (e) { complain(e) }
     return
   }
   if (sid && sess(sid)) { if (!behind) shows.talk(sid); return }
   await rpc('auto.make', { id: a.id, note: noteFor(a.id) }) // as this Still has it
-  a.state.setup = await newSession(agentOf(a), { rootId: a.project.roots[0].id, name: tr('Setup'), quiet: behind, behind, first: `Read SETUP.md in this folder, then ${say}` })
+  a.state.editor = await newSession(agentOf(a), { rootId: a.project.roots[0].id, name: tr('Editor'), quiet: behind, behind, first: READ + say })
   changed()
 }
-/** Has an agent look at one in a conversation of its own: one that built it would find it right, and has a long memory to
- *  pay for. `follow`: the instructions were changed, and its scripts are to follow. */
-export async function review(a: Automation, follow = false, behind = false): Promise<string | undefined> {
+/** Has that agent hold what it does against its instructions. `follow`: those were changed, and its scripts are to follow. */
+export async function review(a: Automation, follow = false, behind = false): Promise<void> {
   if (a.host) {
     try { await goTo((await tell<{ sid: string }>(a, { do: 'review', follow })).sid) } catch (e) { complain(e) }
     return
   }
-  const old = a.state.review
-  if (old && sess(old)) {
-    if (isLive(old) && !isIdle(old)) { if (!behind) shows.talk(old); return old }
-    if (isLive(old)) await gone([old])
-    forget(old)
-  }
+  const sid = a.state.editor, say = follow ? FOLLOW : REVIEW
+  if (!sid || !sess(sid)) return setUp(a, say, behind)
+  if (!behind) shows.talk(sid)
   await rpc('auto.make', { id: a.id, note: noteFor(a.id) })
-  a.state.review = await newSession(agentOf(a), { rootId: a.project.roots[0].id, name: tr('Review'), quiet: behind, behind, first: `Read SETUP.md in this folder, which says how an automation is made. Then ${follow ? FOLLOW : REVIEW}` })
-  changed()
-  return a.state.review
+  await tellAgain(sid, READ + say).catch(e => { if (behind) throw e; complain(e) })
 }
 export const agentOf = (a: Automation): 'claude' | 'codex' => a.agent ?? a.state.agent ?? (lacking('claude') && !lacking('codex') ? 'codex' : 'claude')
 
@@ -451,7 +448,7 @@ export async function tick(): Promise<void> {
   const now = Date.now(), since = last ? Math.min(now - last, 60e3) : 0
   last = now
   try {
-    if (automations().some(a => [a.state.setup, a.state.review].some(x => x && isLive(x)))) await readAutos() // what its agent has written shows, here and elsewhere
+    if (automations().some(a => a.state.editor && isLive(a.state.editor))) await readAutos() // what its agent has written shows, here and elsewhere
     for (const a of automations()) {
       for (const run of a.state.runs) if (run.stage === 'running') await watch(a, run, since)
       if (standsAs(a) === 'on' && a.about!.when && isDue(a.about!.when, a.state.from ?? now, now)) {
@@ -466,8 +463,8 @@ export async function tick(): Promise<void> {
       const run = a.state.runs.find(r => r.stage === 'waiting')
       if (!run || active(a) || settling.has(a.id) || automations().filter(active).length >= MOST) continue
       if (run.by === 'time' && (standsAs(a) !== 'on' || (a.about!.agent && spare(agentOf(a))))) continue
-      const mine = dirsOf(a.about?.with ?? []).dirs.filter(d => d.change).map(d => d.path)
-      if (automations().some(b => active(b) && dirsOf(b.about?.with ?? []).dirs.some(d => d.change && mine.some(p => p === d.path || p.startsWith(d.path + '/') || d.path.startsWith(p + '/'))))) continue
+      const mine = dirsOf(a.about?.workspaces ?? []).dirs.filter(d => d.change).map(d => d.path)
+      if (automations().some(b => active(b) && dirsOf(b.about?.workspaces ?? []).dirs.some(d => d.change && mine.some(p => p === d.path || p.startsWith(d.path + '/') || d.path.startsWith(p + '/'))))) continue
       run.stage = 'check'
       run.began = now
       changed()
@@ -491,7 +488,7 @@ async function begin(id: string, runId: string): Promise<void> {
     pause(a, 'Its files have changed.')
     throw new Error('Its files have changed.')
   }
-  const { dirs, gone: lost } = dirsOf(a.about.with), wide = dirs.find(d => tooWide(d.path))
+  const { dirs, gone: lost } = dirsOf(a.about.workspaces), wide = dirs.find(d => tooWide(d.path))
   if (lost || wide) {
     const why = lost ? 'A workspace it works with is gone.' : 'It can’t be given a folder that holds everything.'
     pause(a, why)
@@ -505,7 +502,7 @@ async function begin(id: string, runId: string): Promise<void> {
     const argv = windows
       ? ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', '$ErrorActionPreference="Stop"; $LASTEXITCODE=0; & ./check.ps1 | Out-File -Encoding utf8 $env:STILL_FOUND; exit $LASTEXITCODE']
       : ['/bin/sh', '-c', 'exec ./check > "$STILL_FOUND" 2> "$STILL_FOUND.err"']
-    const code = await runAlone(argv, a.path, { STILL_FOUND: file, STILL_DID: `${a.path}/runs/${runId}/did.txt`, STILL_WORDS: run.words ?? '', STILL_TEST: run.by === 'test' ? '1' : '', ...Object.fromEntries(dirs.map((d, i) => [`STILL_WITH_${i + 1}`, d.path])) }, a.about.agent ? CHECK : WORK, at => { checks.set(at, id) })
+    const code = await runAlone(argv, a.path, { STILL_FOUND: file, STILL_DID: `${a.path}/runs/${runId}/did.txt`, STILL_WORDS: run.words ?? '', STILL_TEST: run.by === 'test' ? '1' : '', ...Object.fromEntries(dirs.map((d, i) => [`STILL_WORKSPACE_${i + 1}`, d.path])) }, a.about.agent ? CHECK : WORK, at => { checks.set(at, id) })
     const text = async (p: string) => (await rpc<{ text?: string }>('fs.read', { path: p, max: 200_000 }).catch(() => null))?.text?.replace(/^\uFEFF/, '').trim() ?? ''
     found = await text(file)
     did = (await text(`${a.path}/runs/${runId}/did.txt`)).replace(/\s+/g, ' ').slice(0, 400)
