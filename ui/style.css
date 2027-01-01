@@ -497,10 +497,6 @@ svg.i.i-agy { fill: #3186ff; stroke: none; }
 .row.sess.off > svg.kind { opacity: .5; }
 /* History folds what has ended: a short quiet row, its arrow where a session has its icon. */
 .sess-list .kids > .row.sess.conn ~ .row.sess.nest.shared, .sess-list .kids > .row.sess.hist.shared { padding-left: 23px; } /* they belong to no connector */
-.row.sess.conn:has(.of) .name { flex: 1 1 auto; }
-.row.sess.conn:has(.of) .meta { flex: 0 1000 auto; min-width: 0; }
-.row.sess.conn .st.of { gap: 4px; min-width: 0; white-space: nowrap; }
-.row.sess.conn .st.of > span { max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
 .row.sess.hist { height: 24px; gap: 5px; font-size: 12px; }
 .row.sess.hist > .glyph { flex: none; width: 10px; justify-content: center; color: var(--text3); }
 .row.sess.hist > .glyph svg { width: 10px; height: 10px; }
