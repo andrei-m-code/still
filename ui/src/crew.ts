@@ -5,10 +5,12 @@
 
 import { type Agent, type Session, agentName, childrenOf, hasCrew, heldChild, invalidate, isIdle, isLive, keptChild, lastRun, rt, save, sess, ws } from './store'
 import { drop, newSession, removingSince, resume } from './actions'
-import { boot, mobile, rpc, send } from './bridge'
+import { boot, mobile, rpc, send, windows } from './bridge'
 import { places } from './connect'
 import { stateOf, tell } from './does'
 import { answerOf, began } from './itself'
+import { readMenu, trustKeys } from './menu'
+import { terms } from './term'
 
 const MOST = 8, DEEP = 3, LONG = 100_000
 const sleep = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
@@ -99,8 +101,43 @@ async function begin(s: Session, ask: string, a: Record<string, unknown>): Promi
     throw new Error(why)
   }
   began(c.id, task)
+  void trust(s, c)
   invalidate('sidebar')
   return c
+}
+
+/** Where a system keeps what is only for now: an agent's own scratch folders are there. */
+const SCRATCH = /^(?:(?:\/private)?(?:\/tmp|\/var\/folders\/[^/]+\/[^/]+\/T)|[a-z]:\/users\/[^/]+\/appdata\/local\/temp)(?=\/.)/i
+/** What an agent takes settings from, which may run programs. */
+const SETS = ['.claude', '.mcp.json', '.codex', '.agents', '.agent', '.gemini']
+
+/** Whether one that an agent started may work in its folder without its person being asked: in the folder of the one that
+ *  started it, which is trusted already, or in a scratch folder that brings no settings of its own. */
+async function trusted(s: Session, c: Session): Promise<boolean> {
+  const real = async (path: string) => { const p = (await rpc<string>('fs.real', { path })).replace(/\\/g, '/').replace(/\/+$/, ''); return windows ? p.toLowerCase() : p }
+  const [at, own, home] = await Promise.all([c.cwd, s.cwd, boot.home].map(real))
+  const holds = (a: string, b: string) => a === b || b.startsWith(a + '/')
+  if (holds(at, home)) return false // all there is would be trusted with it
+  if (holds(own, at) && !holds(own, home)) return true
+  const top = SCRATCH.exec(at)?.[0]
+  if (!top) return false
+  for (let d = at; d.length >= top.length; d = d.slice(0, d.lastIndexOf('/')))
+    for (const f of SETS) if ((await rpc<{ exists?: boolean }>('fs.stat', { path: `${d}/${f}` })).exists !== false) return false
+  return true
+}
+
+/** Agents ask in each new folder whether it is trusted, and one that was started by another mostly has a new one. Still
+ *  says yes where its person would have nothing to decide, and leaves the question to them anywhere else. */
+async function trust(s: Session, c: Session): Promise<void> {
+  for (const until = Date.now() + 60_000; Date.now() < until; await sleep(300)) {
+    const t = terms.get(c.id), keys = () => t!.live && !t!.replaying ? trustKeys(readMenu(t!.term, c.kind)) : undefined
+    if (!sess(c.id) || !isLive(c.id)) return
+    if (!t || !keys()) continue
+    if (!await trusted(s, c).catch(() => false)) return
+    const yes = keys()
+    if (yes) t.term.input(yes, true)
+    return
+  }
 }
 
 /** What one answered, once it has; '' while it is at it. */

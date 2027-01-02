@@ -51,6 +51,12 @@ export function readMenu(term: Terminal, kind: string): Menu | null {
 export const menuIn = (lines: string[], kind: string, cols: number): Menu | null =>
   dialog(lines, kind, cols) ?? (kind === 'agy' ? blockMenu(lines) ?? viewMenu(lines) : null)
 
+/** The keys that say yes, where an agent asks whether it may work in a folder at all. */
+export function trustKeys(m: Menu | null): string | undefined {
+  const n = m && /^(Trust this folder|Do you trust the contents of this \w+)\?/.test(m.title) ? m.options.findIndex(o => /^(Yes, I trust this folder|Trust and continue)$/.test(o.label)) : -1
+  return n < 0 ? undefined : m!.keys?.[n] ?? String(n + 1)
+}
+
 /** Whether these keys say no to what Claude wants to do, or leave its question: either ends its turn. */
 export function declines(term: Terminal, keys: string): boolean {
   const m = readMenu(term, 'claude'), n = keys === '\r' ? m?.at : Number(keys)
