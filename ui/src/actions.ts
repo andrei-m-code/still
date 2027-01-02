@@ -1724,7 +1724,7 @@ export function spin(sid: string): { cls: '' | 'working' | 'settling'; until?: n
 
 // ------------------------------------------------------------ tiles view
 
-/** The sessions a project shows as windows: the ones its list shows above History, terminals and processes too. */
+/** The sessions a project shows as windows: those that run, wait to be started or are open somewhere, terminals and processes too. */
 export function windowSessions(projectId: string | null): Session[] {
   const p = projectId ? proj(projectId) : undefined
   if (!p) return []

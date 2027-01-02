@@ -734,7 +734,7 @@ function taskRow(s: Session, t: BgTask, deep = 0): HTMLElement {
   return row
 }
 
-// Sessions above History reorder by dragging within their project. Dragged on over the panes, a row opens there.
+// Sessions reorder by dragging within their project. Dragged on over the panes, a row opens there.
 function reorder(s: Session, row: HTMLElement): DragSide {
   const line = h('div', { class: 'proj-drop' })
   let before: string | null | undefined // the session to land in front of; null for the end; undefined when not over the list
@@ -1050,13 +1050,11 @@ function connectorRows(sel: string | undefined): HTMLElement[] {
 }
 /** The sessions that use the connectors, whichever: under all of them, since they belong to none. */
 function sharedRows(p: Project, sel: string | undefined): HTMLElement[] {
-  const all = p.sessions.map(sess).filter((s): s is Session => !!s), open = all.filter(s => isLive(s.id) || !!rt(s.id).attn || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
-  const old = all.filter(s => !open.includes(s)).sort((a, b) => (lastRun(b)?.ended ?? 0) - (lastRun(a)?.ended ?? 0))
-  const head = (name: string, on: boolean, turn: () => void, n: number, more = '') => h('div', { class: 'row sess off hist' + more + (on ? ' open' : ''), onclick: () => { turn(); save(); fold() } },
-    h('span', { class: 'glyph' }, icon('chev')), h('span', { class: 'name' }, name), on && !more ? null : h('span', { class: 'meta' }, n))
+  const all = p.sessions.map(sess).filter((s): s is Session => !!s)
+  const head = h('div', { class: 'row sess off hist' + (p.open ? ' open' : ''), onclick: () => { p.open = !p.open; save(); fold() } },
+    h('span', { class: 'glyph' }, icon('chev')), h('span', { class: 'name' }, tr('Sessions')), p.open ? null : h('span', { class: 'meta' }, all.length))
   const row = (s: Session) => { const el = sessionRow(s, sel, true); el.classList.add('shared'); return el }
-  return [head(tr('Sessions'), p.open, () => { p.open = !p.open }, all.length), ...(!p.open ? [] : [...open.map(row),
-    ...(old.length ? [head(tr('History'), !!p.historyOpen, () => { p.historyOpen = !p.historyOpen }, old.length, ' shared'), ...(p.historyOpen ? old.map(row) : [])] : [])])]
+  return [head, ...(p.open ? all.map(row) : [])]
 }
 /** What the + beside Connectors offers: another one, or an agent that uses those there are. */
 const besideConnectors = (): MenuItem[] => [
@@ -1102,28 +1100,24 @@ function renderSessions(): void {
   // Uncommitted files beside each project: the checkouts not read yet are read now.
   const marks = shown('git.changes')
   if (marks) void scanChanges()
-  // A project's sessions: those that show, and those under History.
+  // All of a project's sessions, also one that ended: it keeps its place until it is removed.
   const list = (p: Project) => p.sessions.map(id => ws.sessions[id]).filter((s): s is Session => !!s)
-  const parts = (p: Project) => {
-    const all = list(p), active = all.filter(s => isLive(s.id) || onCanvasAnywhere(s.id) || s.pinned || !lastRun(s))
-    return { active, history: all.filter(s => !active.includes(s)) }
-  }
   for (const d of devs) {
-   out.push(deviceRow(d, d.projects.reduce((n, p) => n + parts(p).active.length, 0)))
+   out.push(deviceRow(d, d.projects.reduce((n, p) => n + list(p).length, 0)))
    if (ws.sidebar.folded?.includes(d.host)) continue
    if (!d.projects.length) out.push(none())
    for (const p of d.projects) {
     const root = p.roots[0]
     const loose = marks && root?.git ? uncommitted(root.id) : 0
-    const { active, history } = parts(p)
+    const all = list(p)
     // Everyone is one bubble, where they are: on the row of the session they have in front, and here on the heading
-    // when no row below is theirs (they read a file, their session is under History, or the project is folded).
-    const onRow = new Set(!p.open ? [] : [...active, ...(p.historyOpen ? history : [])].map(s => s.id))
+    // when no row below is theirs (they read a file, or the project is folded).
+    const onRow = new Set(!p.open ? [] : all.map(s => s.id))
     const elsewhere = p.shared ? whereabouts(p).filter(w => !w.sid || !onRow.has(w.sid)) : []
     const at = self(), own = at.p === p && !onRow.has(at.sid) ? ownFace(p) : null
     // The arrow that folds it, a folder and its name, as in a file list (the user's wish). Its + shows under the
     // pointer, and stays on a project with nothing in it, which has no other way to begin.
-    const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (active.length ? '' : ' bare'), title: root ? tildify(root.path) : '', 'data-dev': d.host, 'data-p': p.id },
+    const head = h('div', { class: 'row proj' + (p.open ? ' open' : '') + (all.length ? '' : ' bare'), title: root ? tildify(root.path) : '', 'data-dev': d.host, 'data-p': p.id },
       h('span', { class: 'glyph', title: p.open ? tr('Fold') : tr('Unfold'), onclick: (e: MouseEvent) => { e.stopPropagation(); p.open = !p.open; save(); fold() } }, icon('chev', 'chev')),
       icon('folder'),
       renamingProject === p.id
@@ -1137,7 +1131,7 @@ function renderSessions(): void {
         f.onclick = () => { if (w.sid) openView({ t: 's', sid: w.sid }) }
         return f
       })], elsewhere.slice(4).map(w => tr('{name} is {what}', { name: w.name, what: w.what })), p.id),
-      p.open ? null : talkMark(list(p)),
+      p.open ? null : talkMark(all),
       loose ? h('span', { class: 'proj-changes', title: `${tr('{n} uncommitted {n#file|files}', { n: loose })}\n${tr('Click to show Changes')}`,
         onclick: (e: MouseEvent) => { e.stopPropagation(); activate(p.canvas); setMode('changes') } }, loose > 999 ? '999+' : String(loose)) : null,
       h('span', { class: 'acts' }, ibtn('plus', tr('New session'), e => void menuAt(e.currentTarget as Element, newMenu(p)))))
@@ -1149,25 +1143,10 @@ function renderSessions(): void {
     out.push(head)
     if (!p.open) continue
     const kids = h('div', { class: 'kids' })
-    for (const [s, deep] of nested(active)) {
+    for (const [s, deep] of nested(all)) {
       const row = sessionRow(s, sel, deep > 0), tasks = taskRows(s)
       if (deep) for (const el of [row, tasks]) { el?.classList.add('crew'); el?.style.setProperty('--deep', String(deep)) }
       kids.append(row, tasks ?? '')
-    }
-    if (history.length) {
-      // In a card it is the card's foot, and says how many there are.
-      kids.append(h('div', { class: 'row sess off hist' + (p.historyOpen ? ' open' : ''), onclick: () => { p.historyOpen = !p.historyOpen; save(); fold() } },
-        h('span', { class: 'glyph' }, icon('chev')), ...(cards ? [h('span', { class: 'name' }, tr('{n} in history', { n: history.length })), p.historyOpen ? null : talkMark(history)]
-          : [h('span', { class: 'name' }, tr('History')), p.historyOpen ? null : talkMark(history), h('span', { class: 'meta' }, history.length)])))
-      if (p.historyOpen) {
-        for (const s of history.sort((a, b) => (lastRun(b)?.ended ?? 0) - (lastRun(a)?.ended ?? 0))) {
-          const row = sessionRow(s, sel, true)
-          const ended = lastRun(s)?.ended
-          const meta = row.querySelector('.meta')
-          if (meta && ended) meta.replaceChildren(h('span', { class: 'st dead' }, timeAgo(ended)))
-          kids.append(row)
-        }
-      }
     }
     out.push(kids)
    }

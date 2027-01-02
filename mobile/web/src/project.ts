@@ -3,13 +3,13 @@
 import { REMOVE_MS, cancelRemove, envInfo, lacking, newSession, removingSince, settle } from '../../../ui/src/actions'
 import { rpc } from '../../../ui/src/bridge'
 import { invite as byEmail, isOnline, pauseProject, present, stopSharing, whereabouts } from '../../../ui/src/connect'
-import { type Kind, type Project, type Session, invalidate, isAdmin, isAgent, isLive, lastRun, nested, person, proj, rt, save, sess, ws } from '../../../ui/src/store'
+import { type Kind, type Project, type Session, invalidate, isAdmin, isAgent, nested, person, proj, sess, ws } from '../../../ui/src/store'
 import { h, icon, kindIcon, popup, prompt, setKids, toast } from '../../../ui/src/ui'
 import { computerScreen, ownComputer } from './computer'
 import { type Pane, filesPane } from './files'
 import { changesPane } from './git'
 import { followGlances } from './glance'
-import { type Screen, bar, barButton, face, hostName, pop, push, redraw, screen, sessionRow, setRows, unasked } from './nav'
+import { type Screen, bar, barButton, face, hostName, pop, push, redraw, screen, sessionRow, setRows } from './nav'
 import { openSession, sessionMenu } from './session'
 import { sheet } from './shim'
 import { tr } from './words'
@@ -67,26 +67,17 @@ export async function addSession(pid: string): Promise<void> {
   if (kind) await create(pid, kind)
 }
 
-/** A project's sessions as the desktop's sidebar lists them: what runs, waits or was never started, and the
- *  ended ones folded into History. */
-const agents = (p: Project): Session[] => p.sessions.map(sess).filter((s): s is Session => !!s && isAgent(s.kind))
-const current = (s: Session) => { const r = rt(s.id); return isLive(s.id) || r.state === 'unreachable' || unasked(s) || !lastRun(s) || !!s.pinned || !!r.unseen || (!!r.attn && !r.attn.acked) || !!removingSince(s.id) }
-
-/** Those a list of the project has rows for. */
-export const listed = (p: Project): Session[] => agents(p).filter(s => !!p.historyOpen || current(s))
+/** A project's sessions as the desktop's sidebar lists them: all of them, also those that ended. */
+export const listed = (p: Project): Session[] => p.sessions.map(sess).filter((s): s is Session => !!s && isAgent(s.kind))
 
 export function sessionRows(p: Project): HTMLElement[] {
-  const all = agents(p)
   const under = ([s, deep]: [Session, number]): HTMLElement => { const r = row(s); if (deep) { r.classList.add('crew'); r.style.setProperty('--deep', String(deep)) } return r }
   const row = (s: Session): HTMLElement => removingSince(s.id)
     ? h('div', { class: 'm-row plain', 'data-id': s.id },
       h('span', { class: 'm-text' }, h('b', null, s.name), h('small', null, tr('Removing in {n} {n#second|seconds}', { n: Math.ceil(REMOVE_MS / 1000) }))),
       h('button', { class: 'btn', onclick: () => cancelRemove(s.id) }, tr('Undo')))
     : sessionRow(s, () => openSession(s.id), () => void sessionMenu(s.id))
-  const old = all.filter(s => !current(s)).sort((a, b) => (lastRun(b)?.ended ?? 0) - (lastRun(a)?.ended ?? 0))
-  const history = h('button', { class: 'm-row m-history', 'data-id': 'history:' + p.id, 'aria-expanded': String(!!p.historyOpen), onclick: () => { p.historyOpen = !p.historyOpen; save(); redraw() } },
-    h('span', { class: 'glyph' }, icon(p.historyOpen ? 'down' : 'chev')), h('span', { class: 'm-text' }, h('b', null, tr('History'))), h('span', { class: 'meta' }, String(old.length)))
-  return [...nested(all.filter(current)).map(under), ...(old.length ? [history, ...(p.historyOpen ? old.map(row) : [])] : [])]
+  return nested(listed(p)).map(under)
 }
 
 export function projectScreen(pid: string): Screen {

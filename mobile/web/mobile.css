@@ -133,10 +133,6 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 .m-under small.failed { color: var(--danger); }
 .m-under .face { flex: none; min-width: 18px; height: 18px; font-size: 9px; }
 .m-ava.off + .m-text b { color: var(--text2); }
-.m-row.m-history { min-height: 44px; gap: 12px; padding: 0 14px; color: var(--text3); }
-.m-history .m-text b { font-size: 14px; font-weight: 500; color: var(--text2); }
-.m-row.m-history > .glyph { width: 40px; }
-.m-row.m-history svg.i { width: 13px; height: 13px; }
 
 /* What waits for you, set apart in amber. */
 .m-needs { margin: 6px 0 0; padding: 4px; border-radius: 14px; background: color-mix(in srgb, var(--warn) 8%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 24%, transparent); }

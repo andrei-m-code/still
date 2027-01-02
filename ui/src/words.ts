@@ -862,7 +862,6 @@ const table = {
   'How the Sessions list shows workspaces: as a list under headings, or each in a card of its own.': ['Cómo muestra los espacios de trabajo la lista Sesiones: como una lista bajo encabezados o cada uno en su propia tarjeta.', 'Comment la liste Sessions présente les espaces de travail : en liste sous des titres, ou chacun dans sa propre carte.', '“会话”列表显示工作区的方式：标题下的列表，或每个工作区一张卡片。', 'Как список «Сессии» показывает рабочие области: списком под заголовками или каждую в своей карточке.'],
   'List': ['Lista', 'Liste', '列表', 'Список'],
   'Cards': ['Tarjetas', 'Cartes', '卡片', 'Карточки'],
-  '{n} in history': ['{n} en el historial', '{n} dans l’historique', '历史记录中有 {n} 个', '{n} в истории'],
   'Uncommitted files': ['Archivos sin commit', 'Fichiers non validés', '未提交的文件', 'Незакоммиченные файлы'],
   'Marks a workspace in a Git repository with how many of its files have changes that aren’t committed.': ['Indica en cada espacio de trabajo de un repositorio Git cuántos de sus archivos tienen cambios sin commit.', 'Indique, pour un espace de travail dans un dépôt Git, combien de fichiers ont des modifications sans commit.', '在 Git 仓库中的工作区旁标出有多少个文件的更改尚未提交。', 'Показывает у рабочей области в репозитории Git, в скольких файлах есть незакоммиченные изменения.'],
   'Compact view': ['Vista compacta', 'Vue compacte', '紧凑视图', 'Компактный вид'],

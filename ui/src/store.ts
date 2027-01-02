@@ -16,7 +16,7 @@ export type Side = 'left' | 'right' | 'top' | 'bottom'
 /** `host` names the server a folder is on (Still Connect). Unset, it is on this Mac. */
 export interface Root { id: string; path: string; name: string; host?: string; git?: { top: string; branch?: string; worktree?: boolean } | null }
 export interface Project {
-  id: string; name: string; roots: Root[]; canvas: string; sessions: string[]; open: boolean; historyOpen?: boolean
+  id: string; name: string; roots: Root[]; canvas: string; sessions: string[]; open: boolean
   /** A project that lives on a server a team shares: the server, and its id there. Everyone with an account
    *  there has it. */
   shared?: { host: string; id: string; /** For one of this computer's own: the name last agreed with its server. */ name?: string }
@@ -330,7 +330,7 @@ function load(): Workspace {
         const old = w.settings as Settings & { claudeUsage?: boolean }
         if (old.claudeUsage === false) old.hide = [...new Set([...(old.hide ?? []), ...USAGE_ROWS])]
         delete old.claudeUsage
-        // Sessions could be archived once. Those are ordinary ones again, under History, to keep or to remove.
+        // Sessions could be archived once. Those are ordinary ones again, to keep or to remove.
         for (const s of Object.values(w.sessions) as (Session & { archived?: number })[]) {
           const r = s.archived && s.runs.at(-1)
           if (r && !r.ended) r.ended = s.archived // or it would be started again

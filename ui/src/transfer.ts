@@ -25,7 +25,7 @@ interface PackedSession {
   /** What its agent goes on from: the latest part of its conversation. */
   talk?: Rec[]
 }
-interface PackedProject { id: string; name: string; roots: { id: string; path: string }[]; sessions: PackedSession[]; canvas?: Rec; open?: boolean; historyOpen?: boolean }
+interface PackedProject { id: string; name: string; roots: { id: string; path: string }[]; sessions: PackedSession[]; canvas?: Rec; open?: boolean }
 export interface Pack { projects: PackedProject[]; canvases: Rec[]; settings?: Rec; skipped: number }
 
 /** Never in a file, and never taken from one: arguments can turn off an agent's permission prompts, and the editor
@@ -54,12 +54,12 @@ const mine = (): Project[] => ws.projects.filter(p => isWorkspace(p) && (!p.shar
 export async function pack(): Promise<string> {
   const chosen = mine()
   const talks = new Map<string, Rec[]>()
-  for (const s of chosen.flatMap(p => windowSessions(p.id))) { // those at hand, not the ones under History
+  for (const s of chosen.flatMap(p => windowSessions(p.id))) { // those at hand, not the ones that ended and are open nowhere
     const talk = s.kind === 'claude' && s.claudeId && !s.host && await takeAlong(s.claudeId)
     if (talk) talks.set(s.id, talk)
   }
   const projects = chosen.map(p => ({
-    id: p.id, name: p.name, open: p.open, historyOpen: p.historyOpen,
+    id: p.id, name: p.name, open: p.open,
     roots: p.roots.map(r => ({ id: r.id, path: tildify(r.path) })),
     sessions: p.sessions.map(sess).filter((s): s is Session => !!s && !s.host && !removingSince(s.id)).map(s => ({
       id: s.id, root: s.root, kind: s.kind, name: s.name,
@@ -124,7 +124,7 @@ export function readPack(text: string): Pack {
         terminal: typeof s.terminal === 'boolean' ? s.terminal : undefined, talk: kind === 'claude' ? sift(s.talk) : undefined,
       })
     }
-    projects.push({ id: ident(p.id), name: line(p.name) || basename(roots[0].path), roots, sessions, canvas: isRec(p.canvas) ? p.canvas : undefined, open: p.open !== false, historyOpen: p.historyOpen === true || undefined })
+    projects.push({ id: ident(p.id), name: line(p.name) || basename(roots[0].path), roots, sessions, canvas: isRec(p.canvas) ? p.canvas : undefined, open: p.open !== false })
   }
   if (!projects.length) throw new Error(tr('There are no workspaces in this file.'))
   return { projects, canvases: recs(f.canvases), settings: isRec(f.settings) ? f.settings : undefined, skipped }
@@ -266,7 +266,7 @@ export function addPacked(f: Pack, items: Item[], settings = false): { projects:
     const main = it.at[it.src.roots[0].id]
     if (!it.on || !main) continue
     const into = ws.projects.find(p => (!p.shared || p.own) && p.roots.some(r => r.path === main))
-    const p: Project = into ?? { id: uid(), name: it.src.name, canvas: '', sessions: [], open: it.src.open !== false, historyOpen: it.src.historyOpen, roots: [] }
+    const p: Project = into ?? { id: uid(), name: it.src.name, canvas: '', sessions: [], open: it.src.open !== false, roots: [] }
     for (const r of it.src.roots) {
       const at = it.at[r.id]
       if (!at) continue
