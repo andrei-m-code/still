@@ -193,7 +193,7 @@ const away = (run: () => void) => async (): Promise<Did> => { run(); return { aw
 
 teachTools({
   new_automation: {
-    takes: '{"words": what it should do, in the person’s own words and in full, "when": when it is to run, in their words ("every weekday at 8"), left out where they didn’t say, "workspaces": [{"workspace": id, "change": true only if it has to change files there}]}: opens the form for a new automation with that filled in. One can also bring messages (from a bot, a mailbox) to the sessions they are for: then the words say so, and which go where. The person sets it up from there. Use it for whatever is to happen again and again, by itself, or at the press of a button.',
+    takes: '{"words": what it should do, in the person’s own words and in full, "when": when it is to run, in their words ("every weekday at 8", "when a PDF lands in Downloads"), left out where they didn’t say, "workspaces": [{"workspace": id, "change": true only if it has to change files there}]}: opens the form for a new automation with that filled in. One can also bring messages (from a bot, a mailbox) to the sessions they are for: then the words say so, and which go where. The person sets it up from there. Use it for whatever is to happen again and again, by itself, or at the press of a button.',
     plan(a) {
       const words = said(a.words, 4000), when = said(a.when, 1000)
       if (!words) throw new Slip('Say what it should do.')

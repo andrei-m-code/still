@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/andrei-m-code/still/shared/files"
@@ -46,6 +49,7 @@ func TestAutomation(t *testing.T) {
 	// What runs write themselves changes nothing; what decides what they do does.
 	was := print()
 	put("state/seen", "1")
+	put("seen.json", "{}")
 	put("out/a.md", "a")
 	put("runs/r1/result.json", "{}")
 	put("scripts/__pycache__/x.pyc", "x")
@@ -132,5 +136,91 @@ func TestAutomation(t *testing.T) {
 	call("auto.remove", map[string]any{"id": "news"})
 	if has("") || len(h.automations()) != 0 {
 		t.Fatal("still there")
+	}
+}
+
+func TestWatchedFolder(t *testing.T) {
+	top, kept := t.TempDir(), filepath.Join(t.TempDir(), "seen.json")
+	put := func(name, text string) {
+		t.Helper()
+		p := filepath.Join(top, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := watched{Folder: top, Key: "1", Names: []string{"*.PDF"}, Inside: true}
+	look := func(want string, take map[string]*string) [][3]string {
+		t.Helper()
+		x := w
+		x.Names, x.Take = slices.Clone(w.Names), take
+		r, err := filesIn(kept, x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r["away"] != nil {
+			if r["away"] != want {
+				t.Fatal(r["away"], "instead of", want)
+			}
+			return nil
+		}
+		all, says := r["changes"].([][3]string), []string{}
+		for _, c := range all {
+			says = append(says, c[1]+" "+c[0])
+		}
+		if got := strings.Join(says, ", "); got != want {
+			t.Fatalf("%q instead of %q", got, want)
+		}
+		return all
+	}
+
+	put("old.pdf", "was there")
+	look("", nil) // what is there at first is no news
+	for _, n := range []string{"a.pdf", "in/B.pdf", "in/node_modules/c.pdf", ".hidden.pdf", "~$a.pdf", "d.pdf.part", "e.txt", ".git/f.pdf"} {
+		put(n, "x")
+	}
+	put("empty.pdf", "")
+	all := look("new a.pdf, new in/B.pdf", nil)
+	look("new in/B.pdf", map[string]*string{"a.pdf": &all[0][2]}) // looked after
+	put("a.pdf", "longer")
+	look("changed a.pdf, new in/B.pdf", nil)
+	look("changed a.pdf, new in/B.pdf", map[string]*string{"old.pdf": nil})
+	look("", map[string]*string{"a.pdf": nil, "in/B.pdf": nil}) // as they are, whatever they were
+
+	// One that is moved out and comes back is new, unless what goes counts too.
+	os.Rename(filepath.Join(top, "a.pdf"), filepath.Join(top, "a.out"))
+	look("", nil)
+	os.Rename(filepath.Join(top, "a.out"), filepath.Join(top, "a.pdf"))
+	look("new a.pdf", map[string]*string{})
+	look("", map[string]*string{"a.pdf": nil})
+	w.Gone = true
+	os.Remove(filepath.Join(top, "a.pdf"))
+	look("gone a.pdf", nil)
+	look("", map[string]*string{"a.pdf": nil})
+
+	w.Inside, w.Key = false, "2" // another question: all that is there is known
+	put("new.pdf", "x")
+	look("", nil)
+	put("in/later.pdf", "x")
+	look("", nil)
+
+	was := top
+	top, w.Folder = filepath.Join(top, "nowhere"), filepath.Join(top, "nowhere")
+	look("gone", nil)
+	w.Folder = filepath.Join(was, "old.pdf")
+	look("gone", nil)
+	w.Folder = was
+	look("", nil) // and nothing was forgotten meanwhile
+
+	if runtime.GOOS != "windows" && os.Getuid() != 0 {
+		os.Chmod(was, 0)
+		look("denied", nil)
+		os.Chmod(was, 0o700)
+	}
+	// A disk that was here left an empty folder.
+	raw, _ := os.ReadFile(kept)
+	os.WriteFile(kept, []byte(strings.Replace(string(raw), `"dev":`, `"dev":9`, 1)), 0o600)
+	w.Folder = t.TempDir()
+	if runtime.GOOS != "windows" {
+		look("gone", nil)
 	}
 }

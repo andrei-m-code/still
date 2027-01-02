@@ -385,3 +385,9 @@ func reason(err error) string {
 	}
 	return err.Error()
 }
+
+// Device is the disk that a file is on, where the system numbers them.
+func Device(st fs.FileInfo) uint64 {
+	dev, _ := identity(st)
+	return dev
+}

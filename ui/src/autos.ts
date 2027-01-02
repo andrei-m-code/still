@@ -6,9 +6,9 @@
 // Those of one's other computers are here too, with a `host`. They are kept, run and changed by the Still there: it says
 // what it has each time that changes (`publish`), and what is done to one here is asked of it (`tell`, `askedFor`).
 
-import { afterRender, alone, uuid, type AutoRun, type AutoState, type Agent, type Project, type Session, invalidate, isIdle, isLive, isAdmin, isWorking, kept, lastRun, online, rt, save, sess, uid, visibleProjects, ws } from './store'
+import { afterRender, alone, uuid, type AutoRun, type AutoState, type Agent, type Project, type Seen, type Session, invalidate, isIdle, isLive, isAdmin, isWorking, kept, lastRun, online, rt, save, sess, uid, visibleProjects, ws } from './store'
 import { activate, dropProject, forget, lacking, newSession, openView, raise, runAlone, setGoesOn, setLeave, start } from './actions'
-import { type Auto, type Dir, type Linked, FOLLOW, chatProfile, claudeRules, codexProfile, dueAt, MISSED, mayUse, nextAt, readAuto, readResult, runPrompt, setupNote, tooWide as wide, writeAuto } from './auto'
+import { type Auto, type Change, type Dir, type Linked, type Quiet, type Watch, FOLLOW, chatProfile, claudeRules, codexProfile, dueAt, MISSED, mayUse, nextAt, quiet, readAuto, readResult, runPrompt, setupNote, timed, tooWide as wide, watches, writeAuto } from './auto'
 import { boot, rpc, windows } from './bridge'
 import { autoLink } from './connect'
 import { caller, wordFor } from './connector'
@@ -125,7 +125,7 @@ export function publish(): void {
     const host = ownServer(), all = automations(), uses = new Set(all.flatMap(a => a.about?.workspaces.map(w => w.workspace) ?? []))
     if (!host) return
     const shown: Shown = {
-      autos: all.map(a => ({ id: a.id, name: a.project.name, path: a.path, about: a.text, instructions: a.instructions, next: soon(nextOf(a)), spare: spare(agentOf(a)), agent: agentOf(a), state: { ...a.state, agreed: a.state.agreed && 'yes', runs: a.state.runs.slice(-RUNS).map(({ as: _, worker: __, ...run }) => run) } })),
+      autos: all.map(a => ({ id: a.id, name: a.project.name, path: a.path, about: a.text, instructions: a.instructions, next: soon(nextOf(a)), spare: spare(agentOf(a)), agent: agentOf(a), state: { ...a.state, agreed: a.state.agreed && 'yes', runs: a.state.runs.slice(-RUNS).map(({ as: _, worker: __, files: ___, ...run }) => run) } })),
       ways: waysOf(), places: visibleProjects().filter(p => !p.roots[0]?.host && (p.shared || uses.has(p.id) || uses.has(p.name))).map(p => ({ id: p.id, name: p.name, shared: p.shared?.id })),
     }
     const now = JSON.stringify(shown)
@@ -204,7 +204,7 @@ export const going = (a: Automation): AutoRun[] => a.state.runs.filter(r => r.st
 export const active = (a: Automation): AutoRun | undefined => going(a)[0]
 /** `setup`: it isn't ready, or was never agreed to. */
 export const standsAs = (a: Automation): 'setup' | 'paused' | 'on' | 'off' => (!a.about?.ready || !a.state.agreed ? 'setup' : a.state.paused ? 'paused' : a.state.on ? 'on' : 'off')
-export const nextOf = (a: Automation): number | undefined => (a.host ? a.next : standsAs(a) === 'on' && a.about!.when ? Math.max(Date.now(), nextAt(a.about!.when, a.state.from ?? Date.now())) : undefined)
+export const nextOf = (a: Automation): number | undefined => (a.host ? a.next : standsAs(a) === 'on' && timed(a.about!.when) ? Math.max(Date.now(), nextAt(timed(a.about!.when)!, a.state.from ?? Date.now())) : undefined)
 /** The connectors it wants that aren't there, or can't do it yet, by name. */
 export function missing(a: Automation): string[] {
   const all = waysOf(a.host)
@@ -231,6 +231,13 @@ export function dirsOf(list: Linked[], host?: string): { dirs: Dir[]; gone?: str
   }
   return { dirs }
 }
+/** What a run gets: those, and the folder it watches, to look at, where that isn't in one of them. */
+function given(about: Auto): { dirs: Dir[]; gone?: string; watched?: string } {
+  const w = watches(about.when), all = dirsOf(about.workspaces)
+  if (!w) return all
+  const [d] = dirsOf([{ folder: w.folder, change: false, note: 'The folder whose files set this automation off.' }]).dirs
+  return { ...all, dirs: all.dirs.some(x => d.path === x.path || d.path.startsWith(x.path + '/')) ? all.dirs : [...all.dirs, d], watched: d.path }
+}
 /** As far as its spelling tells: where it really is, a run looks itself. */
 export const tooWide = (path: string): boolean => wide(path, boot.home, ownFolder())
 const ownFolder = (): string => boot.runs.replace(/\/runs\/?$/, '')
@@ -242,7 +249,7 @@ setLeave(s => {
   if (c) return { dirs: [], bare: true, profile: s.kind === 'codex' ? socket => chatProfile(c.never, c.fixed, socket) : undefined }
   const x = ofRun(s), about = x?.run?.as?.about ?? x?.a.about
   if (!x || !about) return
-  const ok = x.run?.as?.dirs ?? dirsOf(about.workspaces).dirs.filter(d => !tooWide(d.path)).map(d => x.run?.by === 'test' ? { ...d, change: false } : d)
+  const ok = x.run?.as?.dirs ?? given(about).dirs.filter(d => !tooWide(d.path)).map(d => x.run?.by === 'test' ? { ...d, change: false } : d)
   if (!s.run) return { dirs: ok.map(d => d.path) }
   const never = [`${ownFolder()}/connectors`] // where the passwords are
   return {
@@ -412,7 +419,7 @@ export function switchOn(a: Automation): void {
 export function turnOff(a: Automation): void {
   if (a.host) { ask(a, { do: 'off' }); return }
   a.state.on = false
-  a.state.runs = a.state.runs.filter(r => !(r.stage === 'waiting' && r.by === 'time'))
+  a.state.runs = a.state.runs.filter(r => !(r.stage === 'waiting' && byItself(r)))
   changed()
 }
 function pause(a: Automation, why: string): void {
@@ -441,7 +448,7 @@ async function alter(a: Automation, about: Auto | null, instructions?: string): 
         on.forEach((r, i) => { if (r.as) r.as.print = each[i] })
       }
     }
-    if (about && now) now.state.from = Date.now()
+    if (about && now && JSON.stringify(about.when) !== JSON.stringify(a.about?.when)) Object.assign(now.state, { from: Date.now(), owed: undefined, lost: undefined })
   } finally { changed() }
 }
 /** What it runs on, and what becomes of a run while another one is going. A key that is there without a value is unset. */
@@ -488,6 +495,72 @@ export async function stopRun(a: Automation, run: AutoRun): Promise<void> {
   await Promise.all([worker && rpc('run.signal', { id: worker, sig: 9 }).catch(() => {}), rpc('connector.stop', { key: run.id }).catch(() => {}), sid && gone([sid].filter(isLive))])
 }
 
+/** Set off by its time or by files, with nobody asking for it. */
+const byItself = (r: AutoRun): boolean => r.by === 'time' || r.by === 'files'
+
+// ------------------------------------------------------------ the folder one watches
+
+interface Look { away?: 'gone' | 'denied'; changes?: [string, Change['how'], string][]; newest?: string[]; ms?: number }
+/** What is known of each between two looks: when the next one is due, what has to come to rest, and how many runs in a row
+ *  were set off by what came while the one before was going. */
+const looks = new Map<string, { next: number; wait?: Quiet; busy?: Promise<Look>; after?: boolean; chain: number }>()
+const looksOf = (id: string) => looks.get(id) ?? looks.set(id, { next: 0, chain: 0 }).get(id)!
+/** One look at a time, as each writes down what it saw. Turned on anew, or for another folder, what is there is known. */
+function lookIn(a: Automation, w: Watch, take: Record<string, string | null> = {}): Promise<Look> {
+  const s = looksOf(a.id), args = { id: a.id, ...w, folder: dirsOf([{ folder: w.folder, change: false }]).dirs[0].path, key: `${a.state.from ?? 0} ${JSON.stringify(w)}`, take }
+  return s.busy = (s.busy ?? Promise.resolve()).catch(() => {}).then(() => rpc<Look>('auto.files', args))
+}
+const merged = (a: Seen[] = [], b: Seen[] = []): Seen[] => [...new Map([...a, ...b].map(f => [f.path, { path: f.path, how: f.how }])).values()]
+const asNow = (files: Seen[]): Record<string, null> => Object.fromEntries(files.map(f => [f.path, null]))
+
+/** Looks into the folder of one that is on, and has it run for what is new there. Not while a run goes: what that does to
+ *  the files it was given is its own doing, and whatever else comes meanwhile is found afterwards. */
+async function watchFolder(id: string): Promise<void> {
+  const s = looksOf(id), may = (): { a: Automation; w: Watch } | undefined => {
+    const a = automation(id), w = a && standsAs(a) === 'on' && watches(a.about!.when)
+    return a && w && !going(a).length && !settling.has(id) ? { a, w } : undefined
+  }
+  const x = may(), from = x?.a.state.from
+  if (!x || Date.now() < s.next) return
+  s.next = Infinity
+  let ms = 0
+  try {
+    if (tooWide(dirsOf([{ folder: x.w.folder, change: false }]).dirs[0].path)) { pause(x.a, 'It can’t be given a folder that holds everything.'); return }
+    const r = await lookIn(x.a, x.w), now = may()
+    ms = r.ms ?? 0
+    if (!now || now.a.state.from !== from) return
+    const { a, w } = now
+    if (a.state.lost !== r.away) { a.state.lost = r.away; changed() }
+    if (r.away) { s.wait = undefined; return }
+    const { wait, due } = quiet(s.wait, r.changes!.map(([path, how, mark]) => ({ path, how, mark })), Date.now())
+    if (s.after) { s.after = false; s.chain = r.changes!.length ? s.chain + 1 : 0 }
+    s.wait = wait
+    if (!due.length) return
+    if (s.chain >= 10) { s.chain = 0; pause(a, 'Ten runs in a row were set off by files that came while the one before was running, so it may be setting itself off.'); return }
+    const waits = a.state.runs.find(r => r.stage === 'waiting' && r.by === 'files')
+    if (waits) waits.files = merged(waits.files, due)
+    else a.state.runs.push({ id: uid().toLowerCase(), at: Date.now(), by: 'files', stage: 'waiting', files: merged(a.state.owed, due) })
+    a.state.owed = undefined
+    changed()
+    // Saved first: cut off in between, they are found twice rather than never.
+    if (await kept()) await lookIn(a, w, Object.fromEntries(due.map(c => [c.path, c.mark])))
+  } catch (e) {
+    const a = automation(id)
+    if (a && standsAs(a) === 'on' && a.state.from === from) pause(a, said(e))
+  } finally { s.next = Date.now() + Math.min(60e3, Math.max(4e3, ms * 100)) } // a hundredth of the time at most
+  void tick()
+}
+/** The files of a run that somebody asked for: what has come and was not looked after, or for a test, if there is none, the
+ *  newest ones. */
+async function filesFor(a: Automation, run: AutoRun, w: Watch): Promise<Seen[]> {
+  const r = await lookIn(a, w), test = run.by === 'test', now = merged(a.state.owed, r.changes?.map(([path, how]) => ({ path, how })))
+  if (test) return now.length ? now : (r.newest ?? []).map(path => ({ path, how: 'new' }))
+  a.state.owed = undefined
+  looksOf(a.id).wait = undefined
+  if (r.changes?.length) await lookIn(a, w, Object.fromEntries(r.changes.map(([path, , mark]) => [path, mark])))
+  return now
+}
+
 const worked = new Set<string>(), still = new Map<string, number>() // runs whose agent was seen at work, and since when one rests
 let ticking = false, last = 0
 /** Looks what is due, starts what can start, and ends what is done. Every few seconds; out of sight, once a minute. */
@@ -500,21 +573,22 @@ export async function tick(): Promise<void> {
     if (automations().some(a => a.state.editor && isLive(a.state.editor))) await readAutos() // what its agent has written shows, here and elsewhere
     for (const a of automations()) {
       for (const run of a.state.runs) if (run.stage === 'running') await watch(a, run, since)
-      const due = standsAs(a) === 'on' && a.about!.when ? dueAt(a.about!.when, a.state.from ?? now, now) : undefined
+      const when = standsAs(a) === 'on' ? a.about!.when : undefined, due = timed(when) ? dueAt(timed(when)!, a.state.from ?? now, now) : undefined
       if (due) {
         a.state.from = now
         const has = a.state.runs.filter(r => r.stage !== 'over'), missed = a.state.missed !== 'once' && now - due > MISSED
         if (!missed && !has.some(r => r.stage === 'waiting' && r.by === 'time') && !(has.length && a.state.meet !== 'wait' && a.state.meet !== 'together')) a.state.runs.push({ id: uid().toLowerCase(), at: now, by: 'time', stage: 'waiting' })
         save()
       }
+      if (watches(when)) void watchFolder(a.id)
       tidy(a, now)
     }
     for (const a of automations()) for (const run of a.state.runs.filter(r => r.stage === 'waiting')) {
       const others = going(a)
       if (settling.has(a.id) || automations().flatMap(going).length >= MOST) continue
       // Together, if their person wants that. A test is always alone, and so is a check before an agent: two would find the same.
-      if (others.length && (a.state.meet !== 'together' || run.by === 'test' || others.some(r => r.by === 'test' || (r.stage === 'check' && a.about?.agent)))) continue
-      if (run.by === 'time' && (standsAs(a) !== 'on' || (a.about!.agent && spare(agentOf(a))))) continue
+      if (others.length && (a.state.meet !== 'together' || !!watches(a.about?.when) || run.by === 'test' || others.some(r => r.by === 'test' || (r.stage === 'check' && a.about?.agent)))) continue
+      if (byItself(run) && (standsAs(a) !== 'on' || (a.about!.agent && spare(agentOf(a))))) continue
       const mine = dirsOf(a.about?.workspaces ?? []).dirs.filter(d => d.change).map(d => d.path)
       if (automations().some(b => b.id !== a.id && active(b) && dirsOf(b.about?.workspaces ?? []).dirs.some(d => d.change && mine.some(p => p === d.path || p.startsWith(d.path + '/') || d.path.startsWith(p + '/'))))) continue
       run.stage = 'check'
@@ -542,17 +616,22 @@ async function begin(id: string, runId: string): Promise<void> {
     pause(a, 'Its files have changed.')
     throw new Error('Its files have changed.')
   }
-  const { dirs: named, gone: lost } = dirsOf(a.about.workspaces), at = await rpc<(string | null)[]>('auto.real', { paths: [boot.home, ownFolder(), ...named.map(d => d.path)] })
+  const { dirs: named, gone: lost, watched } = given(a.about), w = watches(a.about.when), at = await rpc<(string | null)[]>('auto.real', { paths: [boot.home, ownFolder(), ...named.map(d => d.path), ...(watched ? [watched] : [])] })
   const dirs = named.map((d, i): Dir => ({ ...d, path: at[i + 2] ?? '', change: d.change && run.by !== 'test' }))
+  const base = watched && at.at(-1)
+  if (watched && !base) throw new Error('The folder it watches isn’t there.')
   const why = lost || dirs.some(d => !d.path) ? 'A workspace it works with is gone.' : dirs.some(d => wide(d.path, at[0] ?? boot.home, at[1] ?? ownFolder())) ? 'It can’t be given a folder that holds everything.' : ''
   if (why) {
     pause(a, why)
     throw new Error(why)
   }
   if (!on()) return
+  if (w && !run.files) run.files = await filesFor(a, run, w)
+  if (!on()) return
+  const files = run.files?.map(f => `${f.how}\t${base}/${f.path}`)
   run.as = { about: a.about, dirs, print: now }
   if (!run.beside) await rpc('auto.state', { id, run: runId })
-  await rpc('auto.begin', { id, run: runId, input: '' })
+  await rpc('auto.begin', { id, run: runId, input: '', files: w && (files ?? []).map(f => f + '\n').join('') })
   if (!on()) return
   let found = '', did = ''
   if (a.about.check) {
@@ -563,17 +642,18 @@ async function begin(id: string, runId: string): Promise<void> {
     run.worker = uid()
     if (!await kept()) throw new Error('Still couldn’t save that it starts, so it didn’t.')
     if (!on()) return
-    const code = await runAlone(run.worker, argv, a.path, { STILL_FOUND: file, STILL_DID: `${a.path}/runs/${runId}/did.txt`, STILL_WORDS: run.words ?? '', STILL_TEST: run.by === 'test' ? '1' : '', ...Object.fromEntries(dirs.map((d, i) => [`STILL_WORKSPACE_${i + 1}`, d.path])) }, a.about.agent ? CHECK : WORK, on)
+    const code = await runAlone(run.worker, argv, a.path, { STILL_FOUND: file, STILL_DID: `${a.path}/runs/${runId}/did.txt`, STILL_WORDS: run.words ?? '', ...(w && { STILL_FILES: `${a.path}/runs/${runId}/files.txt` }), STILL_TEST: run.by === 'test' ? '1' : '', ...Object.fromEntries(dirs.map((d, i) => [`STILL_WORKSPACE_${i + 1}`, d.path])) }, a.about.agent ? CHECK : WORK, on)
     const text = async (p: string) => (await rpc<{ text?: string }>('fs.read', { path: p, max: 200_000 }).catch(() => null))?.text?.replace(/^\uFEFF/, '').trim() ?? ''
     found = await text(file)
     did = (await text(`${a.path}/runs/${runId}/did.txt`)).replace(/\s+/g, ' ').slice(0, 400)
     if (!on()) return
     if (code) throw new Error(code === 124 ? (a.about.agent ? 'Its check took longer than a minute.' : 'Its script took longer than 10 minutes.') : (await text(file + '.err')).split('\n').pop() || (a.about.agent ? 'Its check failed.' : 'Its script failed.'))
     if (!found && did && a.about.agent) { over(a, run, 'done', did); return } // the script did it all this time
-    if (!found && run.by === 'time') { // nothing to do: no run, and no row in the history
+    if (!found && byItself(run)) { // nothing to do: no run, and no row in the history
       a.state.runs = a.state.runs.filter(r => r !== run)
       a.state.failed = undefined
       changed()
+      if (run.files) { run.stage = 'over'; await settle(a, run) }
       return
     }
     if (!a.about.agent) { over(a, run, found ? 'done' : 'nothing', found.replace(/\s+/g, ' ').slice(0, 400) || tr('There was nothing to do.')); return } // a script is all of it
@@ -584,7 +664,7 @@ async function begin(id: string, runId: string): Promise<void> {
     const c = connectors().find(c => c.id === use.split('.')[0])
     return { use, what: c?.about?.can[use.split('.').at(-1)!], readme: c && (await rpc<{ text?: string }>('fs.read', { path: `${c.project.roots[0].path}/README.md`, max: 6000 }).catch(() => null))?.text }
   }))
-  const agent = agentOf(a), prompt = runPrompt(a.about, a.instructions, { by: run.by, words: run.words, found }, runId, dirs, caller(boot.worker), ways)
+  const agent = agentOf(a), prompt = runPrompt(a.about, a.instructions, { by: run.by, words: run.words, found, files: a.about.check ? undefined : files }, runId, dirs, caller(boot.worker), ways)
   await rpc('auto.begin', { id, run: runId, input: prompt })
   if (!on()) return
   const s: Session = { id: uid(), project: a.project.id, root: a.project.roots[0].id, kind: agent, name: a.about.name, cwd: a.path, created: Date.now(), runs: [], named: true, run: runId, model: a.state.model, effort: a.state.effort,
@@ -643,7 +723,10 @@ function over(a: Automation, run: AutoRun, outcome: NonNullable<AutoRun['outcome
   const early = run.stage === 'waiting'
   // What a run came to nothing with is forgotten, so the next one finds the same again, and a test leaves nothing behind.
   // Once something may have been done it is kept: done again would be worse.
-  const undo = run.by === 'test' || ((outcome === 'failed' || outcome === 'stopped') && !run.acted && !run.beside)
+  const lost = (outcome === 'failed' || outcome === 'stopped') && !run.acted
+  if (outcome === 'failed' && lost && run.by !== 'test' && run.files?.length) a.state.owed = merged(a.state.owed, run.files)
+  if (early || run.by === 'test') run.files = undefined
+  const undo = run.by === 'test' || (lost && !run.beside)
   Object.assign(run, { stage: 'over', ended: Date.now(), outcome, summary: summary || undefined, undo: undo && !early || undefined, as: undefined })
   worked.delete(run.id)
   still.delete(run.id)
@@ -667,6 +750,11 @@ async function settle(a: Automation, run: AutoRun): Promise<void> {
     for (let i = 0; i < 100 && going(); i++) await new Promise(done => setTimeout(done, 100))
     if (run.undo && !going()) { await rpc('auto.state', { id: a.id, run: run.id, back: true }); run.undo = undefined }
     run.worker = undefined
+    // The files it was given are known as it left them.
+    const w = watches(a.about?.when)
+    if (w && run.files?.length) await lookIn(a, w, asNow(run.files))
+    run.files = undefined
+    if (w) Object.assign(looksOf(a.id), { next: 0, wait: undefined, after: true })
     save()
   } catch (e) { console.error(e) } finally { settling.delete(a.id) }
 }
@@ -710,12 +798,17 @@ export async function startAutos(): Promise<void> {
         if (!r.beside) await rpc('auto.state', { id: a.id, run: r.id, back: true }).catch(() => {})
         Object.assign(r, { stage: 'waiting', as: undefined, worker: undefined, beside: undefined })
       }
-    } else if (r.undo) void settle(a, r)
+    } else if (r.stage === 'over' && (r.undo || r.files)) void settle(a, r)
   }
   save()
   ready = true
-  setInterval(() => void tick(), 5000)
-  void tick()
+  void (async () => {
+    for (;;) {
+      await tick().catch(e => console.error(e))
+      const slow = new Promise(done => setTimeout(done, 5000)), on = automations().some(a => standsAs(a) === 'on' && watches(a.about!.when))
+      await (on ? Promise.race([rpc('auto.beat').catch(() => slow), new Promise(done => setTimeout(done, 15e3))]) : slow)
+    }
+  })()
 }
 /** Ends a check that Still left behind, as after a crash. */
 async function ended(id: string): Promise<void> {

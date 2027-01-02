@@ -37,9 +37,13 @@ export interface Project {
 }
 /** A server this Mac has joined. `id` is its key's pin, `rev` the number of the last change of its state seen here.
  *  Switched `off` (Settings › Connect), Still holds no connection to it and shows nothing of its projects. */
+/** A file in a folder that an automation watches, and what became of it. */
+export interface Seen { path: string; how: 'new' | 'changed' | 'gone' }
 /** Once that an automation ran, or is about to. */
 export interface AutoRun {
-  id: string; at: number; by: 'time' | 'hand' | 'test'; words?: string
+  id: string; at: number; by: 'time' | 'files' | 'hand' | 'test'; words?: string
+  /** The files it is for, by their path in the watched folder. Gone once it is over. */
+  files?: Seen[]
   stage: 'waiting' | 'check' | 'running' | 'over'
   began?: number; ended?: number; /** How long its agent worked, not counting what it waited for its person. */ spent?: number
   outcome?: 'done' | 'nothing' | 'failed' | 'stopped'; summary?: string; sid?: string
@@ -74,6 +78,8 @@ export interface AutoState {
   missed?: 'once'
   /** Why Still turned it off for now, in English (`hear`), and the failures in a row that lead to that. */
   paused?: string; failed?: number[]
+  /** Why the folder it watches can't be looked into just now, and the files of a run that failed, which the next one gets. */
+  lost?: 'gone' | 'denied'; owed?: Seen[]
 }
 export interface Host {
   id: string; name: string; addrs: string[]; device: string; person: string; os?: string; version?: string; rev?: number; off?: boolean

@@ -75,7 +75,7 @@ back. Hold the microphone to say it instead, or write *to session: run the tests
 
 Say what you want and when, such as *every weekday at 8, tell me which mail needs an answer*, and an agent sets it up as an
 automation: a script where one will do, which costs no tokens, and an agent only for what takes judgment. Automations run
-while Still is open, on a schedule or when you ask.
+while Still is open: on a schedule, when files arrive in a folder, or when you ask.
 
 To reach a mailbox, a messenger or any other service, describe it and an agent builds the connector with you. You type
 passwords into Still's own window, not into the chat. You agree once to what an automation may do, and in a conversation Still

@@ -1,7 +1,7 @@
 // How automations look: the page of one, the form for a new one, and their rows in the Sessions list. What they do is
 // in autos.ts.
 
-import { type Auto, type When, type Linked } from './auto'
+import { type Auto, type When, type Linked, watches } from './auto'
 import { type Automation, type By, active, agentOf, automation, automations, change, dirsOf, farAutos, follow, look, lookAgain, make, missing, nextOf, open, placesOf, removeAuto, runNow, setBy, setUp, shows, spare, standsAs, stopRun, switchOn, takesWords, tells, tooWide, turnOff, turnOn, waysOf } from './autos'
 import { boot, rpc } from './bridge'
 import { OwnPage, field, nameRow, setUpButton } from './ownpage'
@@ -27,8 +27,13 @@ const wayIcon = (c?: { id: string; icon?: string }): HTMLElement => h('span', { 
 
 const hour = (at: string): string => { const [a, b] = at.split(':').map(Number); return new Date(2026, 0, 1, a, b).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) }
 const day = (d: number, style: 'short' | 'long' = 'short'): string => new Date(2026, 0, 4 + d).toLocaleDateString(locale(), { weekday: style }) // 4 January 2026 is a Sunday
-export function whenSaid(w: When | undefined): string {
+/** `whole` names a watched folder with its path. */
+export function whenSaid(w: When | undefined, whole = false): string {
   if (!w) return tr('On demand')
+  if ('folder' in w) {
+    const folder = whole ? tildify(w.folder) : basename(w.folder) || w.folder
+    return w.names ? tr('When {names} arrive or change in {folder}', { names: w.names.join(', '), folder }) : tr('When files arrive or change in {folder}', { folder })
+  }
   if ('every' in w) return w.unit === 'hours' ? (w.every === 1 ? tr('Every hour') : tr('Every {n} {n#hour|hours}', { n: w.every })) : w.every === 1 ? tr('Every minute') : tr('Every {n} {n#minute|minutes}', { n: w.every })
   const time = hour(w.at)
   if ('date' in w) return tr('Monthly on the {date}, at {time}', { date: w.date, time })
@@ -48,7 +53,15 @@ function soonSaid(t: number): string {
 const fully = (t: number): string => new Date(t).toLocaleString(locale(), { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })
 const ago = (t: number): string => new Date(t).toDateString() === new Date().toDateString() ? clock(t) : `${new Date(t).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${new Date(t).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })}`
 
-function whenMenu(now: When | undefined, set: (w: When | undefined) => void): MenuItem[] {
+/** A folder that somebody picks, on this computer or another of theirs. Nothing if it holds everything. */
+async function chooseFolder(host?: string): Promise<string | undefined> {
+  const path = host ? await pickFolder(host, tr('Choose a folder'), tr('Add')) : await rpc<string | null>('dialog.folder', { message: tr('Choose a folder'), ok: tr('Add') })
+  if (!path) return
+  if (!host && tooWide(path)) { toast(tr('That folder holds everything. Choose one inside it.'), true); return }
+  return path
+}
+function whenMenu(now: When | undefined, set: (w: When | undefined) => void, host?: string): MenuItem[] {
+  const files = watches(now)
   const at = now && 'at' in now ? now.at : '09:00', same = (w: When | undefined) => JSON.stringify(w) === JSON.stringify(now)
   const item = (w: When | undefined): MenuItem => ({ label: whenSaid(w), checked: same(w), run: () => set(w) })
   const known: (When | undefined)[] = [undefined, { every: 15, unit: 'minutes' }, { every: 1, unit: 'hours' }, { at }, { at, days: [1, 2, 3, 4, 5] }, { at, days: [1] }]
@@ -59,7 +72,15 @@ function whenMenu(now: When | undefined, set: (w: When | undefined) => void): Me
       if (!r || !now || !('at' in now)) return
       if (!m || +m[1] > 23 || +m[2] > 59) { toast(tr('That is no time of the day.'), true); return }
       set({ ...now, at: `${m[1].padStart(2, '0')}:${m[2]}` })
-    } }]
+    } }, { label: tr('Files in a Folder…'), run: async () => { const folder = await chooseFolder(host); if (folder) set({ ...files, folder }) } },
+    ...(files ? [{ sep: true }, { label: tr('File Names…'), note: files.names?.join(', ') ?? tr('All files'), run: async () => {
+      const r = await prompt(tr('Which files?'), tr('Names with * for what varies, separated by commas. Empty: all files.'), [{ value: files.names?.join(', ') ?? '', placeholder: '*.pdf, scan-*' }], tr('Save'))
+      if (!r) return
+      const names = r[0].split(',').map(x => x.trim()).filter(Boolean)
+      set({ ...files, names: names.length ? names : undefined })
+    } },
+    { label: tr('Folders Inside Count Too'), checked: !!files.inside, run: () => set({ ...files, inside: !files.inside }) },
+    { label: tr('Deleted Files Count Too'), checked: !!files.gone, run: () => set({ ...files, gone: !files.gone }) }] : [])]
 }
 
 const nameOf = (w: Linked, host?: string): string => (w.workspace ? placesOf(host).find(p => p.id === w.workspace || p.name === w.workspace)?.name ?? w.workspace : host ? w.folder! : tildify(dirsOf([w]).dirs[0].path))
@@ -68,10 +89,8 @@ function workspaceMenu(has: Linked[], add: (w: Linked) => void, host?: string): 
   const free = placesOf(host).filter(p => !has.some(w => w.workspace === p.id || w.workspace === p.name))
   return [...free.map((p): MenuItem => ({ label: p.name, run: () => add({ workspace: p.id, change: false }) })), ...(free.length ? [{ sep: true }] : []),
     { label: tr('Choose Folder…'), icon: 'folder', run: async () => {
-      const path = host ? await pickFolder(host, tr('Choose a folder'), tr('Add')) : await rpc<string | null>('dialog.folder', { message: tr('Choose a folder'), ok: tr('Add') })
-      if (!path) return
-      if (!host && tooWide(path)) { toast(tr('That folder holds everything. Choose one inside it.'), true); return }
-      if (!has.some(w => w.folder === path)) add({ folder: path, change: false })
+      const path = await chooseFolder(host)
+      if (path && !has.some(w => w.folder === path)) add({ folder: path, change: false })
     } }]
 }
 /** The workspaces and folders of a new one, as chips: a click on one says whether it may be changed. */
@@ -112,7 +131,7 @@ export function newAutomation(words = '', o: { when?: string; workspaces?: Linke
   let list = had?.list ?? o.workspaces ?? []
   const use = had?.use ?? new Set([STILL]), head = nameRow('clock', tr('Morning brief'), had?.icon)
   head.name.value = had?.name ?? ''
-  const when = h('textarea', { class: 'own-when', rows: 1, spellcheck: 'true', placeholder: tr('Every weekday at 8. Empty: only when I run it.'), 'aria-label': tr('When') })
+  const when = h('textarea', { class: 'own-when', rows: 1, spellcheck: 'true', placeholder: tr('Every weekday at 8, or when a PDF lands in Downloads. Empty: only when I run it.'), 'aria-label': tr('When') })
   const text = h('textarea', { class: 'own-words', rows: 7, spellcheck: 'true', 'aria-label': tr('Instructions'),
     placeholder: `${tr('Look at what changed in my projects since yesterday, and send me a short summary on Telegram.')}\n\n${tr('Or: read what I write to my Telegram bot, and pass each message on to the session it is for. Invoices go to books. Ask me if it isn’t clear.')}` })
   when.value = had?.when ?? o.when ?? ''
@@ -182,6 +201,7 @@ export function says(a: Automation): { text: string; cls?: string; ring?: boolea
   if (how === 'setup') return a.state.editor && isLive(a.state.editor) && setup?.agent === 'working' ? { text: tr('Setting up'), ring: true } : { text: a.about?.ready ? tr('Ready to turn on') : tr('Not finished') }
   if (how === 'paused') return { text: tr('Paused'), cls: 'failed' }
   const next = nextOf(a)
+  if (how === 'on' && watches(a.about!.when)) return a.state.lost ? { text: tr('Missing'), cls: 'failed' } : { text: tr('Watching') }
   return { text: how === 'on' ? (next ? until(next) : '') : a.about?.when ? tr('Off') : '' }
 }
 
@@ -252,9 +272,11 @@ export class AutoPage extends OwnPage {
       how === 'setup' ? null : h('button', { class: 'btn', disabled: away, onclick: () => void askToRun(now()) }, takesWords(a) ? tr('Run Now…') : tr('Run Now')),
       about?.ready ? h('button', { class: 'btn', disabled: away, title: tr('An agent changes it with you'), onclick: () => void setUp(now()) }, tr('Editor Session')) : null, // until then its card leads there
       h('button', { class: 'btn', disabled: away, onclick: () => void askToRemove(now()) }, tr('Remove')))
-    const at: HTMLButtonElement = h('button', { class: 'au-when', onclick: () => void menuAt(at, whenMenu(now().about?.when, w => set(x => { x.when = w }))) }, whenSaid(about?.when), icon('updown'))
+    const at: HTMLButtonElement = h('button', { class: 'au-when', onclick: () => void menuAt(at, whenMenu(now().about?.when, w => set(x => { x.when = w }), a.host)), title: about?.when && watches(about.when) ? whenSaid(about.when, true) : undefined }, whenSaid(about?.when), icon('updown'))
     const sub = h('p', { class: 'au-sub' }, at, next ? h('span', { title: fully(next) }, tr('Next: {time}', { time: soonSaid(next) })) : null, ...[
       how === 'on' && about?.when && about.agent && (a.host ? a.spare : spare(agent)) && tr('Waiting: the last 20% of {agent}’s limits are left for you', { agent: agentName(agent) }),
+      how === 'on' && a.state.lost && (a.state.lost === 'denied' ? tr('Still may not look into the folder') : tr('The folder isn’t there just now')),
+      !!a.state.owed?.length && tr('{n} {n#file|files} of a failed run come again with the next one', { n: a.state.owed.length }),
     ].filter((x): x is string => !!x).map(x => h('span', null, x)))
     const off = away ? h('section', { class: 'au-card' }, h('p', null, tr('Its computer isn’t connected.'))) : null
     return [top, sub, ...(off ? [off] : this.standing(a)), this.told(tr('Say what you want from it.'), !away), card(tr('Settings'), this.ways(a), ...this.linked(a, set, !away), this.by(a), ...this.times(a)), this.past(a)]
@@ -274,7 +296,10 @@ export class AutoPage extends OwnPage {
   }
   private agrees(a: Automation): HTMLElement[] {
     const may = a.about?.may, all = waysOf(a.host), item = (glyph: string, text: string, mono = false) => h('li', null, icon(glyph), h('span', { class: mono ? 'mono' : '' }, text))
-    const out = [item('clock', whenSaid(a.about?.when))]
+    const out = [item('clock', whenSaid(a.about?.when, true))], files = watches(a.about?.when)
+    if (files?.inside) out.push(item('folder', tr('Folders Inside Count Too')))
+    if (files?.gone) out.push(item('trash', tr('Deleted Files Count Too')))
+    if (files) out.push(item('folder', tr('Reads {name}', { name: tildify(files.folder) })))
     if (a.about && !a.about.agent) out.push(item('shell', tr('Runs its script, with no agent and no tokens')))
     for (const w of a.about?.workspaces ?? []) out.push(item('folder', w.change ? tr('Reads and changes {name}', { name: nameOf(w, a.host) }) : tr('Reads {name}', { name: nameOf(w, a.host) })))
     for (const u of may?.use ?? []) { const p = u.split('.'), c = all.find(x => x.id === p[0]); out.push(item('plug', `${c?.name ?? p[0]}${p.length === 3 ? ` (${p[1]})` : ''}: ${hear(c?.can?.[p.at(-1)!] ?? p.at(-1)!)}`)) }
@@ -345,6 +370,8 @@ export class AutoPage extends OwnPage {
   }
   /** What becomes of a run that couldn't start at its time. */
   private times(a: Automation): (HTMLElement | null)[] {
+    // Nothing is left out there, so there is nothing to choose: what comes meanwhile waits, and is found.
+    if (watches(a.about?.when)) return [row(tr('Looks for files'), tr('It runs once nothing has changed for 10 seconds, with all that came together. A large folder is looked at less often, at least once a minute. What comes while Still is closed is found when it opens.'), h('div', { class: 'au-vals' }, h('span', { class: 'conn-by' }, tr('Every few seconds'))))]
     const st = a.state, timed = !!a.about?.when, pick = (label: string, title: string, now: string | undefined, all: { as?: string; label: string; note: string; by: By }[]) => {
       const at = all.find(x => x.as === now) ?? all[0]
       const b: HTMLButtonElement = h('button', { class: 'conn-by', onclick: () => void menuAt(b, all.map(x => ({ label: x.label, note: x.note, checked: x === at, run: () => { setBy(automation(this.id) ?? a, x.by); this.draw() } }))) }, at.label, icon('updown', 'dim'))

@@ -43,7 +43,7 @@ enum Automations {
   static func print(_ id: String, use: [String], rest: Bool = false) throws -> String {
     var sum = SHA256()
     let mine = try folder(id)
-    try add(&sum, mine, "auto", leaving: texts.filter { _ in rest }.union(["state", "state.before", "out", "runs", "SETUP.md"]))
+    try add(&sum, mine, "auto", leaving: texts.filter { _ in rest }.union(["state", "state.before", "out", "runs", "SETUP.md", "seen.json"]))
     for c in Set(use).sorted() {
       guard Connectors.plain(c) else { throw Fail("Bad request") }
       try add(&sum, Paths.support.appendingPathComponent("connectors").appendingPathComponent(c), "connector " + c, leaving: Connectors.own.union(Connectors.told))
@@ -74,11 +74,12 @@ enum Automations {
   }
 
   /// Makes a run's own folder, with what the run is told.
-  static func begin(_ id: String, _ run: String, _ input: String) throws -> Bool {
+  static func begin(_ id: String, _ run: String, _ input: String, files: String?) throws -> Bool {
     guard Connectors.plain(run) else { throw Fail("Bad request") }
     let dir = try folder(id).appendingPathComponent("runs").appendingPathComponent(run)
     try made(dir)
     try Data(input.utf8).write(to: dir.appendingPathComponent("input.txt"), options: .atomic)
+    if let files { try Data(files.utf8).write(to: dir.appendingPathComponent("files.txt"), options: .atomic) }
     return true
   }
 
@@ -105,6 +106,41 @@ enum Automations {
   /// Where folders really are, past every link, `..` and another spelling. Nothing for one that isn't there.
   static func real(_ paths: [String]) -> [Any] {
     paths.map { p in var dir: ObjCBool = false; return FileManager.default.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue ? FS.real(p) : NSNull() }
+  }
+
+  private struct Seen: Codable { var key: String; var files: [String: String] }
+  /// What is different in a folder that an automation watches since it was last looked after, which `seen.json` beside
+  /// its files keeps: each file's size and time. With another `key` than the last time, all that is there counts as seen.
+  /// `take` are files that are looked after now, as the page knows them, or as they are where it names no mark.
+  static func files(_ id: String, folder path: String, key: String, names: [String], inside: Bool, gone: Bool, take: [String: Any]) throws -> [String: Any] {
+    let kept = try folder(id).appendingPathComponent("seen.json"), began = Date()
+    var now: [String: String] = [:], times: [String: Date] = [:], count = 0
+    let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+    func walk(_ dir: URL, _ under: String) throws {
+      for u in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys) {
+        let n = u.lastPathComponent
+        count += 1
+        if count > 20_000 { throw Fail("There are too many files in the folder it watches.") }
+        // Hidden ones, what a program keeps beside a file that is open, and downloads that aren't done.
+        if n.hasPrefix(".") || n.hasPrefix("~$") || n == "node_modules" || ["crdownload", "part", "partial", "download", "tmp"].contains(u.pathExtension.lowercased()) { continue }
+        guard let v = try? u.resourceValues(forKeys: Set(keys)) else { continue }
+        if v.isDirectory == true {
+          if inside { do { try walk(u, under + n + "/") } catch let e as Fail { throw e } catch {} }
+        } else if v.isRegularFile == true, let size = v.fileSize, size > 0, let t = v.contentModificationDate, names.isEmpty || names.contains(where: { fnmatch($0, n, FNM_CASEFOLD) == 0 }) {
+          now[under + n] = "\(size):\(Int(t.timeIntervalSince1970 * 1000))"
+          times[under + n] = t
+        }
+      }
+    }
+    do { try walk(URL(fileURLWithPath: path), "") } catch let e as Fail { throw e } catch { return ["away": (error as NSError).code == NSFileReadNoPermissionError ? "denied" : "gone"] }
+
+    let was = (try? Data(contentsOf: kept)).flatMap { try? JSONDecoder().decode(Seen.self, from: $0) }
+    var seen = was?.key == key ? was! : Seen(key: key, files: now)
+    for (p, mark) in take { let m = mark as? String ?? now[p] ?? ""; seen.files[p] = m.isEmpty ? nil : m }
+    if !gone { seen.files = seen.files.filter { now[$0.key] != nil } } // one that comes back is new
+    if was?.key != key || was!.files != seen.files { try JSONEncoder().encode(seen).write(to: kept, options: .atomic) }
+    let other = now.filter { seen.files[$0.key] != $0.value }.map { [$0.key, seen.files[$0.key] == nil ? "new" : "changed", $0.value] } + seen.files.keys.filter { now[$0] == nil }.map { [$0, "gone", ""] }
+    return ["changes": Array(other.sorted { $0[0] < $1[0] }.prefix(1000)), "newest": times.sorted { $0.value > $1.value }.prefix(3).map(\.key), "ms": Int(Date().timeIntervalSince(began) * 1000)]
   }
 
   /// Deletes the folders of runs that are no longer kept.

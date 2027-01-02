@@ -7,11 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/andrei-m-code/still/shared/files"
 )
@@ -28,6 +31,8 @@ type autoArgs struct {
 	Keep  []string `json:"keep"`
 	Rest  bool     `json:"rest"`
 	Paths []string `json:"paths"`
+	Files *string  `json:"files"`
+	watched
 }
 
 func (h *host) autoCall(m string, raw json.RawMessage) (any, bool, error) {
@@ -36,6 +41,10 @@ func (h *host) autoCall(m string, raw json.RawMessage) (any, bool, error) {
 	}
 	if m == "auto.list" {
 		return h.automations(), true, nil
+	}
+	if m == "auto.beat" { // a page out of sight has slow timers, but hears answers
+		time.Sleep(5 * time.Second)
+		return true, true, nil
 	}
 	a := arg[autoArgs](raw)
 	if m == "auto.real" {
@@ -72,6 +81,11 @@ func (h *host) autoCall(m string, raw json.RawMessage) (any, bool, error) {
 		if err = os.MkdirAll(run, 0o700); err == nil {
 			err = os.WriteFile(filepath.Join(run, "input.txt"), []byte(a.Input), 0o600)
 		}
+		if err == nil && a.Files != nil {
+			err = os.WriteFile(filepath.Join(run, "files.txt"), []byte(*a.Files), 0o600)
+		}
+	case "auto.files":
+		v, err = filesIn(filepath.Join(dir, "seen.json"), a.watched)
 	case "auto.state":
 		if !plainName.MatchString(a.Run) {
 			return nil, true, errBad
@@ -115,7 +129,7 @@ func (h *host) automations() []map[string]any {
 // connectors it uses. `rest` leaves out the two texts that its page writes.
 func (h *host) autoPrint(id string, use []string, rest bool) (string, error) {
 	sum := sha256.New()
-	leaving := []string{"state", "state.before", "out", "runs", "SETUP.md"}
+	leaving := []string{"state", "state.before", "out", "runs", "SETUP.md", "seen.json", "seen.json.new"}
 	if rest {
 		leaving = append(leaving, "automation.json", "instructions.md")
 	}
@@ -202,6 +216,119 @@ func realFolders(paths []string) []any {
 	}
 	return out
 }
+
+// watched is a folder that an automation looks at. With another key than the last time, all that is there counts as seen.
+// Take are files that are looked after now, as the page knows them, or as they are where it names no mark.
+type watched struct {
+	Folder string             `json:"folder"`
+	Key    string             `json:"key"`
+	Names  []string           `json:"names"`
+	Inside bool               `json:"inside"`
+	Gone   bool               `json:"gone"`
+	Take   map[string]*string `json:"take"`
+}
+type seenFiles struct {
+	Key   string            `json:"key"`
+	Files map[string]string `json:"files"`
+	Dev   uint64            `json:"dev,omitempty"`
+}
+
+// filesIn says what is different in a folder that an automation watches since it was last looked after, which seen.json
+// beside its files keeps: each file's size and time.
+func filesIn(kept string, a watched) (map[string]any, error) {
+	began, top := time.Now(), native(a.Folder)
+	now, times, count := map[string]string{}, map[string]time.Time{}, 0
+	for i, n := range a.Names {
+		a.Names[i] = strings.ToLower(n)
+	}
+	err := filepath.WalkDir(top, func(path string, d os.DirEntry, err error) error {
+		if path == top {
+			return err
+		}
+		if err != nil {
+			return nil // a folder in it that can't be read, or is gone again
+		}
+		if count++; count > 20_000 {
+			return errFull
+		}
+		n := strings.ToLower(d.Name())
+		// Hidden ones, what a program keeps beside a file that is open, and downloads that aren't done.
+		if strings.HasPrefix(n, ".") || strings.HasPrefix(n, "~$") || n == "node_modules" || slices.Contains([]string{".crdownload", ".part", ".partial", ".download", ".tmp"}, filepath.Ext(n)) || d.IsDir() && !a.Inside {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || len(a.Names) > 0 && !slices.ContainsFunc(a.Names, func(p string) bool { ok, _ := filepath.Match(p, n); return ok }) {
+			return nil
+		}
+		if st, err := d.Info(); err == nil && st.Size() > 0 {
+			rel, _ := filepath.Rel(top, path)
+			now[web(rel)], times[web(rel)] = fmt.Sprintf("%d:%d", st.Size(), st.ModTime().UnixMilli()), st.ModTime()
+		}
+		return nil
+	})
+	if errors.Is(err, errFull) {
+		return nil, err
+	}
+	st, e := os.Stat(top)
+	if err = errors.Join(err, e); err == nil && !st.IsDir() {
+		err = os.ErrNotExist
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return map[string]any{"away": "denied"}, nil
+	} else if err != nil {
+		return map[string]any{"away": "gone"}, nil
+	}
+
+	var was seenFiles
+	raw, _ := os.ReadFile(kept)
+	known := json.Unmarshal(raw, &was) == nil && was.Key == a.Key && was.Files != nil
+	dev := files.Device(st)
+	// Linux leaves an empty folder where a disk was. On a Mac and on Windows the folder goes with it.
+	if known && len(now) == 0 && len(was.Files) > 0 && was.Dev != dev {
+		return map[string]any{"away": "gone"}, nil
+	}
+	seen := seenFiles{Key: a.Key, Files: maps.Clone(now), Dev: dev}
+	if known {
+		seen.Files = maps.Clone(was.Files)
+	}
+	for p, mark := range a.Take {
+		m := now[p]
+		if mark != nil {
+			m = *mark
+		}
+		if seen.Files[p] = m; m == "" {
+			delete(seen.Files, p)
+		}
+	}
+	changes := [][3]string{}
+	for p := range seen.Files {
+		if _, there := now[p]; !there && a.Gone {
+			changes = append(changes, [3]string{p, "gone", ""})
+		} else if !there {
+			delete(seen.Files, p) // one that comes back is new
+		}
+	}
+	for p, mark := range now {
+		if had, ok := seen.Files[p]; !ok {
+			changes = append(changes, [3]string{p, "new", mark})
+		} else if had != mark {
+			changes = append(changes, [3]string{p, "changed", mark})
+		}
+	}
+	if !known || was.Dev != dev || !maps.Equal(was.Files, seen.Files) {
+		next, _ := json.Marshal(seen)
+		if err := errors.Join(os.WriteFile(kept+".new", next, 0o600), os.Rename(kept+".new", kept)); err != nil {
+			return nil, err
+		}
+	}
+	slices.SortFunc(changes, func(x, y [3]string) int { return strings.Compare(x[0], y[0]) })
+	newest := slices.SortedFunc(maps.Keys(times), func(x, y string) int { return times[y].Compare(times[x]) })
+	return map[string]any{"changes": changes[:min(len(changes), 1000)], "newest": newest[:min(len(newest), 3)], "ms": time.Since(began).Milliseconds()}, nil
+}
+
+var errFull = errors.New("There are too many files in the folder it watches.")
 
 // autoState sets aside what an automation remembers as a run begins, or puts that back where the run came to nothing. It
 // is kept under the run's name, which it has only once it is whole, so a run never puts back what another one set aside.

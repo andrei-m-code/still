@@ -576,8 +576,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "auto.write": bg { try Automations.write(s("id"), s("name"), s("text")) }
     case "auto.print": let use = a["use"] as? [String] ?? []; let rest = a["rest"] as? Bool ?? false; bg { try Automations.print(s("id"), use: use, rest: rest) }
     case "auto.real": let paths = a["paths"] as? [String] ?? []; bg { Automations.real(paths) }
-    case "auto.begin": bg { try Automations.begin(s("id"), s("run"), s("input")) }
+    case "auto.begin": let files = a["files"] as? String; bg { try Automations.begin(s("id"), s("run"), s("input"), files: files) }
     case "auto.state": let back = a["back"] as? Bool ?? false; bg { try Automations.state(s("id"), run: s("run"), back: back) }
+    case "auto.files":
+      let names = a["names"] as? [String] ?? [], inside = a["inside"] as? Bool ?? false, gone = a["gone"] as? Bool ?? false, take = a["take"] as? [String: Any] ?? [:]
+      bg { try Automations.files(s("id"), folder: s("folder"), key: s("key"), names: names, inside: inside, gone: gone, take: take) }
+    case "auto.beat": DispatchQueue.main.asyncAfter(deadline: .now() + 5) { reply(true) } // a page out of sight has slow timers, but hears answers
     case "auto.clear": let keep = a["keep"] as? [String] ?? []; bg { try Automations.clear(s("id"), keep: keep) }
     case "auto.remove": bg { try Automations.remove(s("id")) }
     case "run.signal":
