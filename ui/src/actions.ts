@@ -6,7 +6,7 @@ import { caller } from './connector'
 import { activeView, checkpoint, currentView, focusedGroup, insert, locate, newGroup, removeKey, splitWith, vkey } from './layout'
 import {
   alone, type Agent, type AgentState, type AgyLimits, type BgTask, type Canvas, type ExtraUsage, type Kind, type LimitReset, type Project, type RunRec, type Session, type Side, type Usage, type UsageWindow, type View,
-  afterRender, agentName, attention, basename, cv, invalidate, isAgent, isIdle, isInstalling, isLive, isWorking, lastRun, proj, rootById, rt, runningTasks, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
+  afterRender, agentName, attention, basename, childrenOf, cv, hasCrew, invalidate, isAgent, isIdle, isInstalling, isLive, isWorking, keptChild, lastRun, proj, rootById, rt, runningTasks, save, sess, syncBadge, tildify, touched, uid, uuid, ws,
   usageOn, dirname, canRun, fallbackCanvas, mine, online, person, visibleProjects,
 } from './store'
 import { addProjectHere } from './admin'
@@ -132,6 +132,7 @@ function claudeSettings(s: Session, run: string, userTheme: string | null | unde
   // Folders never go by --add-dir: that asks at each start whether they are trusted, and loads their skills and commands.
   const leave = leaveOf(s), rules = leave?.rules ?? (leave?.dirs.length ? { additionalDirectories: leave.dirs } : undefined)
   if (rules) cfg.permissions = rules
+  else if (hasCrew(s)) cfg.permissions = { allow: ['mcp__still'] } // what it starts asks for itself
   else if (asksStill(s) && !proj(s.project)?.auto) Object.assign(cfg, connectorRules(s, caller(worker), `${boot.runs}/${run}.sock`))
   // The status line carries the account's rate limits. Still's passes them on, then runs yours, if any.
   // Not on a server: the account there is the server's, and its limits aren't this sidebar's to show.
@@ -139,6 +140,15 @@ function claudeSettings(s: Session, run: string, userTheme: string | null | unde
     cfg.statusLine = { type: 'command', command: `${shq(boot.worker)} statusline${own ? ' ' + shq(own.command) : ''}`, ...(own?.padding !== undefined ? { padding: own.padding } : {}) }
   }
   return Object.keys(cfg).length ? ['--settings', JSON.stringify(cfg)] : []
+}
+
+/** The tools by which an agent has Still start others (crew.ts), for the run alone. Each works for as long as it takes. */
+function crewArgs(s: Session, run: string): string[] {
+  if (!hasCrew(s)) return []
+  const STILL_SOCK = `${boot.runs}/${run}.sock`
+  if (s.kind === 'claude') return ['--mcp-config', JSON.stringify({ mcpServers: { still: { command: boot.worker, args: ['tools'], env: { STILL_SOCK } } } })]
+  const set = (k: string, v: string) => ['-c', `mcp_servers.still.${k}=${v}`]
+  return [...set('command', JSON.stringify(boot.worker)), ...set('args', '["tools"]'), ...set('env', `{STILL_SOCK=${JSON.stringify(STILL_SOCK)}}`), ...set('tool_timeout_sec', '86400'), ...set('default_tools_approval_mode', '"approve"')]
 }
 
 /** Codex reports through its terminal: the title carries its state, thread id and thread name, and a
@@ -838,7 +848,7 @@ function defaultName(kind: Kind, p: Project): string {
   return `${base} ${n}`
 }
 
-export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean; /** Nothing on the screen changes: it was asked for from another computer. */ behind?: boolean; /** What its agent is told as it starts. */ first?: string; }
+export interface NewOpts { rootId?: string; place?: 'tab' | Side; gid?: string; command?: string; name?: string; cwd?: string; /** Its name isn't asked for, and it doesn't take the keyboard. */ quiet?: boolean; /** Nothing on the screen changes: it was asked for from another computer. */ behind?: boolean; /** What its agent is told as it starts. */ first?: string; /** One that another agent had Still start (crew.ts). */ parent?: string; made?: string; keep?: boolean; model?: string; effort?: string }
 
 /** Set by the sidebar: shows an inline name field for a session. False means it was cancelled. */
 let askName: ((sid: string) => Promise<boolean>) | null = null
@@ -868,6 +878,7 @@ export async function newSession(kind: Kind, o: NewOpts = {}): Promise<string | 
   const s: Session = {
     id: uid(), project: project.id, root: root.id, kind, name: o.name || defaultName(kind, project), cwd: o.cwd ?? root.path,
     created: Date.now(), runs: [], command: o.command, claudeId: kind === 'claude' ? uuid() : undefined, named: !!o.name,
+    ...(o.parent && { parent: o.parent, made: o.made }), ...(o.keep && { keep: true }), ...(o.model && { model: o.model }), ...(o.effort && { effort: o.effort }),
   }
   if (root.host) {
     s.host = root.host
@@ -1018,7 +1029,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
     const leave = leaveOf(s)
     // A run keeps to what was agreed to for it, whatever Extra arguments say.
     argv = leave?.profile ? [...cmd, ...CODEX_CFG, ...CODEX_ASK, '-c', 'features.network_proxy=true', '-c', 'permissions.still=' + leave.profile(`${boot.runs}/${id}.sock`), '-c', 'default_permissions="still"', ...launchArgs(s, [])]
-      : [...cmd, ...CODEX_CFG, ...askArgs(env?.codexOpen, extra), ...(leave?.dirs ?? []).flatMap(d => ['--add-dir', d]), ...launchArgs(s, extra), ...extra]
+      : [...cmd, ...CODEX_CFG, ...crewArgs(s, id), ...askArgs(env?.codexOpen, extra), ...(leave?.dirs ?? []).flatMap(d => ['--add-dir', d]), ...launchArgs(s, extra), ...extra]
     titled = true
     // Codex names a thread itself, after the first prompt. A name chosen here goes to it with /rename.
     r.pendingName = s.untold || (mode !== 'resume' && s.named) ? s.name : undefined
@@ -1032,7 +1043,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
     r.pendingName = s.untold || (mode !== 'resume' && s.named) ? s.name : undefined
   } else {
     const claude = env?.claude || 'claude'
-    const hooks = claudeSettings(s, id, env?.claudeTheme, usageOn('claude') && !s.host ? await ownStatusLine(s.cwd) : null, s.host ? env?.worker : undefined)
+    const hooks = [...crewArgs(s, id), ...claudeSettings(s, id, env?.claudeTheme, usageOn('claude') && !s.host ? await ownStatusLine(s.cwd) : null, s.host ? env?.worker : undefined)]
     const leave = leaveOf(s), args = leave?.rules || leave?.bare ? [] : splitArgs(ws.settings.claudeArgs)
     const extra = [...(leave?.rules ? ['--setting-sources', 'project', '--permission-mode', 'manual'] : []), ...launchArgs(s, args), ...args]
     // Claude shows Still's session name and reports renames back through its terminal title.
@@ -1245,6 +1256,7 @@ function countDown(sid: string): void {
 export async function cutsOff(s: Session): Promise<boolean> {
   const r = rt(s.id), child = lastRun(s)?.child
   if (r.state !== 'live' || r.draft || !mine(s)) return true
+  if (childrenOf(s.id).some(c => isLive(c.id) && !keptChild(c) && !isIdle(c.id))) return true // they go with it
   if (isAgent(s.kind)) return !isIdle(s.id)
   return s.kind !== 'shell' || !!s.host || !child || rpc<boolean>('shells.busy', { pids: { [s.id]: child } }).catch(() => true)
 }
@@ -1263,6 +1275,14 @@ export async function stopAndRemove(sid: string, sure = false): Promise<void> {
   if (!isLive(sid)) return
   await stop(sid)
   for (let i = 0; i < 60 && isLive(sid); i++) await new Promise(done => setTimeout(done, 100))
+}
+
+/** Stops a session and takes it out at once, with no countdown: one that an agent had Still start, and is done with. */
+export async function drop(sid: string): Promise<void> {
+  cancelRemove(sid)
+  if (isLive(sid)) await stop(sid)
+  for (let i = 0; i < 60 && isLive(sid); i++) await new Promise(done => setTimeout(done, 100))
+  await finishRemove(sid)
 }
 
 export function cancelRemove(sid: string): void {
@@ -1438,7 +1458,7 @@ onInput((sid, d) => {
  *  recap when you come back to a session, compaction before the prompt cache expires), and that isn't news. */
 function finished(sid: string): void {
   const r = rt(sid), s = sess(sid)
-  if (r.turn && !isVisible(sid) && !s?.muted && mine(s)) r.unseen = true // a teammate's turn isn't yours to look at
+  if (r.turn && !isVisible(sid) && !s?.muted && mine(s) && !(s?.parent && !keptChild(s))) r.unseen = true // a teammate's turn isn't yours to look at
   r.turn = false
   // What it changed shows in Changes, and in the count of uncommitted files beside its project.
   if (s) { touched.add(s.root); invalidate('changes') }
@@ -1710,7 +1730,7 @@ export function windowSessions(projectId: string | null): Session[] {
   if (!p) return []
   const shown = (sid: string) => Object.values(ws.canvases).some(c => !!locate(c, 's:' + sid))
   return p.sessions.map(id => ws.sessions[id]).filter((s): s is Session =>
-    !!s && (isLive(s.id) || !lastRun(s) || !!s.pinned || shown(s.id)))
+    !!s && (shown(s.id) || !!s.pinned || ((isLive(s.id) || !lastRun(s)) && !(s.parent && !s.opened)))) // one that an agent started is a tile once it was opened
 }
 
 export function setWindows(c: Canvas, on: boolean): void {
@@ -1796,7 +1816,8 @@ export function goForward(): void {
 /** Focuses a view. Sessions not on this canvas open on their project's canvas, unless `here`. */
 export function openView(v: View, how: 'focus' | 'here' = 'focus', place?: { gid: string; side?: Side; index?: number }, takeFocus = true): void {
   closeDrawer()
-  const key = vkey(v)
+  const key = vkey(v), own = v.t === 's' ? sess(v.sid) : undefined
+  if (own?.parent && !own.opened) { own.opened = true; save() } // it is its person's from here on
   if (v.t === 's' && how === 'focus' && !place) {
     const p = proj(sess(v.sid)?.project ?? '')
     const pc = p && ws.canvases[p.canvas]
@@ -2137,7 +2158,7 @@ function trackTasks(s: Session, ev: any): boolean {
       // from it may still run (one in the foreground, or under a workflow or another subagent, isn't
       // listed), so only the end of Claude's own turn ends it this way; its own stop does otherwise.
       if (Array.isArray(d.background_tasks)) {
-        const running = d.background_tasks.filter((b: any) => b?.status === 'running' && str(b.id))
+        const running = d.background_tasks.filter((b: any) => b?.status === 'running' && str(b.id) && !/mcp__still|wait_for_agents/.test(JSON.stringify(b))) // those it waits for are rows of their own
         for (const b of running) add({ id: b.id, kind: b.type === 'subagent' || b.type === 'workflow' ? 'agent' : 'shell', label: str(b.description) || str(b.command) || str(b.agent_type) || str(b.name), detail: str(b.command) || str(b.agent_type) })
         const live = new Set(running.map((b: any) => b.id))
         for (const t of list) if (!live.has(t.id) && (t.kind === 'shell' || ev.event === 'Stop')) end(t, 'done')

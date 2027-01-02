@@ -71,12 +71,21 @@ func (t Tree) RunBy(pid int, run string) bool {
 	return ok && e.up > 1 && run != "" && slices.Contains(argv(e.up), run)
 }
 
-// short leaves of a command line what tells what it is for.
+// short leaves of a command line what tells what it is for. Claude sets its shell up in front of the command that it was
+// given, which begins at an eval.
 func short(argv []string) []string {
-	const words, long = 24, 240
+	const words, long, given = 24, 240, 1000
 	out := []string{}
 	for _, a := range argv[:min(len(argv), words)] {
 		if len(a) > long {
+			if at := strings.Index(a, "eval '"); at >= 0 {
+				a = a[at:]
+				if len(a) > given {
+					a = strings.ToValidUTF8(a[:given], "") + "…"
+				}
+				out = append(out, strings.ToValidUTF8(a, ""))
+				continue
+			}
 			a = strings.ToValidUTF8(a[:long], "") + "…"
 		}
 		out = append(out, strings.ToValidUTF8(a, ""))

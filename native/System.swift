@@ -502,7 +502,8 @@ enum Procs {
     return kids
   }
 
-  /// What it was started with, of which a long word and a long list are cut.
+  /// What it was started with, of which a long word and a long list are cut. Claude sets its shell up in front of the
+  /// command that it was given, which begins at an eval.
   private static func argv(_ pid: Int) -> [String] {
     let raw = sysctl([CTL_KERN, KERN_PROCARGS2, Int32(pid)]) // how many, the program's path, zeros, then each
     guard raw.count > 4 else { return [] }
@@ -513,7 +514,10 @@ enum Procs {
     var out: [String] = []
     while out.count < min(n, 24), at < raw.count {
       let end = raw[at...].firstIndex(of: 0) ?? raw.count, word = String(decoding: raw[at..<end], as: UTF8.self)
-      out.append(word.count > 240 ? word.prefix(240) + "…" : word)
+      if word.count > 240, let given = word.range(of: "eval '") {
+        let rest = word[given.lowerBound...]
+        out.append(rest.count > 1000 ? rest.prefix(1000) + "…" : String(rest))
+      } else { out.append(word.count > 240 ? word.prefix(240) + "…" : word) }
       at = end + 1
     }
     return out

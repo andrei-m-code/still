@@ -69,6 +69,7 @@ body { display: block; font: 16px/22px var(--ui); background: var(--bg); text-re
 /* Rows: no cards and no rules, only air, and a soft fill under the finger. */
 .m-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 12px; border-radius: 10px; text-align: left; }
 .m-row:active:not(.plain) { background: var(--sel); }
+.m-row.m-session.crew { padding-left: calc(14px + 20px * var(--deep)); } /* one that another agent had started, under it */
 .m-row.tight { min-height: 44px; padding-top: 3px; padding-bottom: 3px; }
 .m-row > .glyph { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--text2); }
 .m-row > .glyph svg.i { width: 17px; height: 17px; }

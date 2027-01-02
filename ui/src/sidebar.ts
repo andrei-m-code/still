@@ -31,7 +31,7 @@ import { turnSession } from './reader'
 import { GROUPS, nearest } from './agy'
 import {
   type Agent, type BgTask, type Device, type ExtraUsage, type LimitReset, type Project, type Session, type UsageWindow, agentName, cv, devices, invalidate, isAgent, isLive, lastRun, canRun, mine, on, person, proj, rt, save, sess, setShown, shown, tildify, usageOn, visibleProjects, ws, isWorking, afterRender,
-  isAdmin,
+  isAdmin, keptChild, nested,
 } from './store'
 import { inOrder, makerOf, nowOf, outputOf, talkOf, talks, tasksOf, whyNot } from './tasks'
 import { type MenuItem, alert, h, ibtn, icon, kindIcon, menuAt, morph, popup, prompt, setKids, timeAgo, toast } from './ui'
@@ -548,6 +548,8 @@ export async function sessionMenu(s: Session): Promise<MenuItem[]> {
   else if (!mine(s)) items.push({ sep: true }, { header: true, label: whose(s) })
   const chat = talkItem(s)
   items.push({ sep: true }, ...(chat ? [chat] : []), muteItem(s))
+  // One that another agent had started: whether it goes once it is done.
+  if (s.parent && !s.host) items.push({ label: tr('Stay When Done'), checked: keptChild(s), run: () => { s.stays = !keptChild(s); save() } })
   if (can) items.push({ label: tr('Remove'), icon: 'xmark.circle', run: () => stopAndRemove(s.id) })
   return items
 }
@@ -1147,7 +1149,11 @@ function renderSessions(): void {
     out.push(head)
     if (!p.open) continue
     const kids = h('div', { class: 'kids' })
-    for (const s of active) kids.append(sessionRow(s, sel), taskRows(s) ?? '')
+    for (const [s, deep] of nested(active)) {
+      const row = sessionRow(s, sel, deep > 0), tasks = taskRows(s)
+      if (deep) for (const el of [row, tasks]) { el?.classList.add('crew'); el?.style.setProperty('--deep', String(deep)) }
+      kids.append(row, tasks ?? '')
+    }
     if (history.length) {
       // In a card it is the card's foot, and says how many there are.
       kids.append(h('div', { class: 'row sess off hist' + (p.historyOpen ? ' open' : ''), onclick: () => { p.historyOpen = !p.historyOpen; save(); fold() } },

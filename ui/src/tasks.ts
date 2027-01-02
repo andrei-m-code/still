@@ -3,7 +3,7 @@
 // computer and on a phone.
 
 import { rpc } from './bridge'
-import { cantTell, startsIn } from './below'
+import { cantTell, isShellOf, startsIn } from './below'
 import type { Entry } from './chat'
 import { type Agent, type BgTask, type Session, type View, agentName, isAgent, isLive, online, rt, runningTasks, sess, ws } from './store'
 import { tr } from './words'
@@ -16,13 +16,14 @@ export type Doc = Extract<View, { t: 'f' }>
 export function tasksOf(s: Session): BgTask[] {
   let out = runningTasks(s)
   const taken = new Set<string>(), shells = out.filter(t => t.kind === 'shell' && !t.by && t.detail)
-  // Where both print to the same file, that says which shell an agent runs in.
-  const same = (sh: BgTask, t: BgTask): boolean => !!sh.out && !!t.out && tail(sh.out) === tail(t.out)
+  // Which shell an agent runs in is told by that shell's command, or by both printing to the same file.
+  const same = (sh: BgTask, t: BgTask): boolean => (!!t.shell && isShellOf(t.shell, sh.detail!)) || (!!sh.out && !!t.out && tail(sh.out) === tail(t.out))
   for (const sh of shells) {
-    const by = startsIn(sh.detail!), all = out.filter(t => t.by && !t.up && !taken.has(t.id) && by.includes(t.by) && !shells.some(x => x !== sh && same(x, t)))
-    const sure = all.filter(t => same(sh, t)), in_ = sure.length ? sure : all
+    const by = startsIn(sh.detail!), free = out.filter(t => t.by && !t.up && !taken.has(t.id)), sure = free.filter(t => same(sh, t))
+    // By its words alone only where nothing says more: a script of its own may start them, and names none.
+    const in_ = sure.length ? sure : free.filter(t => by.includes(t.by!) && !shells.some(x => x !== sh && same(x, t)))
     for (const t of in_) taken.add(t.id)
-    if (in_.length === 1 && by.length === 1) out = out.filter(t => t !== sh).map(t => t === in_[0] ? { ...t, label: t.label || sh.label, detail: sh.detail, out: sh.out ?? t.out, started: sh.started } : t)
+    if (in_.length === 1 && by.length <= 1) out = out.filter(t => t !== sh).map(t => t === in_[0] ? { ...t, label: sh.label && sh.label !== sh.detail ? sh.label : t.label || sh.label, detail: sh.detail, out: sh.out ?? t.out, started: sh.started } : t)
     else if (in_.length) out = out.map(t => in_.includes(t) ? { ...t, up: sh.id } : t)
   }
   return out

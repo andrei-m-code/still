@@ -6,7 +6,7 @@ import { mobile, rpc } from './bridge'
 import { type Agent, type BgTask, type Kind, type Session, invalidate, isAgent, isInstalling, isLive, isWorking, lastRun, online, rt, runningTasks, syncBadge, ws } from './store'
 
 export interface Proc { pid: number; up: number; /** It has a terminal to itself. */ own?: boolean; argv: string[] }
-export interface Found { pid: number; /** It, and what it runs as itself: an installed agent is often a small program that starts the real one. */ pids: number[]; up: number; kind: 'agent' | 'shell'; by?: Agent; label: string; detail: string }
+export interface Found { pid: number; /** It, and what it runs as itself: an installed agent is often a small program that starts the real one. */ pids: number[]; up: number; kind: 'agent' | 'shell'; by?: Agent; label: string; detail: string; /** The command of the shell that it was started in, which the session may list as a task of its own. */ shell?: string }
 
 const base = (p = ''): string => (p.split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|ps1|[cm]?js)$/i, '').toLowerCase()
 const RUNS = /^(sh|bash|zsh|dash)$/, JS = /^(node|bun|deno)$/
@@ -74,6 +74,15 @@ function command(argv: string[]): string {
   return i > 0 && /^(sh|bash|zsh|dash|fish|cmd|powershell|pwsh)$/.test(base(argv[0])) ? argv.slice(i + 1).join(' ') : [base(argv[0]), ...argv.slice(1)].join(' ')
 }
 
+/** What a shell was given to run, where this is one. */
+const given = (argv: string[]): string | undefined => { const i = argv.findIndex((a, n) => n > 0 && /^(-\w*c|-command|\/c)$/i.test(a)); return i > 0 ? argv.slice(i + 1).join(' ') : undefined }
+/** Whether a shell runs that command: both may be cut, and the one is quoted as the other isn't. */
+export function isShellOf(ran: string, command: string): boolean {
+  const bare = (t: string) => t.replace(/^eval\s+/, '').replace(/[^\p{L}\p{N}]/gu, '')
+  const a = bare(ran), b = bare(command), n = Math.min(a.length, b.length)
+  return n > 0 && a.slice(0, n) === b.slice(0, n) && (n > 12 || a.startsWith(b))
+}
+
 /** What of a session's processes (`list`: its program first) shows under it, each after what it is under (`up`, 0 for
  *  the session). `commands` is how many Antigravity says it left running. */
 export function readBelow(kind: Kind, list: Proc[], commands = 0): Found[] {
@@ -83,15 +92,16 @@ export function readBelow(kind: Kind, list: Proc[], commands = 0): Found[] {
   for (const p of list.slice(1)) kids.set(p.up, [...(kids.get(p.up) ?? []), p])
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
   let self = agentIn(root.argv), top = root.pid
-  const agents = (pid: number, up: number, of: typeof self, found?: Found): void => {
+  const agents = (pid: number, up: number, of: typeof self, found?: Found, shell?: string): void => {
     for (const p of kids.get(pid) ?? []) {
       const a = agentIn(p.argv)
       // An installed agent is often a small program that starts the real one with the same words.
       if (a && up === 0 && !self && a.by === kind) { self = a; top = p.pid; agents(p.pid, 0, a); continue }
+      const sh = shell ?? (!a && up === 0 ? given(p.argv) : undefined)
       const it = !!a && !!of && a.by === of.by && same(a.args, of.args)
       if (it) found?.pids.push(p.pid)
-      if (!a || it || ASIDE.test(role(a.by, a.args))) { agents(p.pid, up, of, found); continue } // what runs in Codex's sandbox may be one
-      const f: Found = { pid: p.pid, pids: [p.pid], up, kind: 'agent', by: a.by, label: line(asked(a.args)), detail: line([a.by, ...a.args].join(' '), 400) }
+      if (!a || it || ASIDE.test(role(a.by, a.args))) { agents(p.pid, up, of, found, sh); continue } // what runs in Codex's sandbox may be one
+      const f: Found = { pid: p.pid, pids: [p.pid], up, kind: 'agent', by: a.by, label: line(asked(a.args)), detail: line([a.by, ...a.args].join(' '), 400), ...(sh && { shell: sh }) }
       out.push(f)
       agents(p.pid, p.pid, a, f)
     }
@@ -183,7 +193,7 @@ function note(s: Session, found: Found[]): boolean {
   for (const pid of had.keys()) if (!seen.has(pid)) read.delete(`${s.id} ${pid}`)
   const tasks: BgTask[] = found.filter(f => f.kind === 'shell' || had.has(f.pid)).map(f => ({
     id: `p${f.pid}`, up: f.up ? `p${f.up}` : undefined, kind: f.kind, by: f.by, label: f.label, detail: f.detail, state: 'running', started: seen.get(f.pid)!,
-    talk: read.get(`${s.id} ${f.pid}`)?.talk, out: read.get(`${s.id} ${f.pid}`)?.out,
+    shell: f.shell, talk: read.get(`${s.id} ${f.pid}`)?.talk, out: read.get(`${s.id} ${f.pid}`)?.out,
   }))
   const was = JSON.stringify(r.below ?? []), is = JSON.stringify(tasks)
   if (is === was) return false

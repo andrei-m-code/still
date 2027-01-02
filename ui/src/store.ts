@@ -132,6 +132,13 @@ export interface Session {
   asTerminal?: boolean
   /** A run of an automation, by its id: what it may do is what was agreed to for that. */
   run?: string
+  /** One that another agent had Still start (crew.ts): that one's session, and by which question of its. */
+  parent?: string; made?: string
+  /** It stays when it is done: the other agent was asked for that, or its person has opened it, which makes it theirs,
+   *  or has said so either way (Stay When Done in its menu). */
+  keep?: boolean; opened?: boolean; stays?: boolean
+  /** The one that had it started has its answer. */
+  over?: boolean
 }
 export interface BgTask {
   id: string; kind: 'shell' | 'agent'; label: string; detail?: string; out?: string; note?: string
@@ -140,6 +147,8 @@ export interface BgTask {
   by?: Agent; up?: string
   /** The conversation of that other agent, once it is known (`procs.talk`). */
   talk?: string
+  /** The command of the shell it was started in. */
+  shell?: string
 }
 export type View =
   | { t: 's'; sid: string }
@@ -198,6 +207,10 @@ export interface Settings {
   glued?: boolean
   /** Which side a tile and a session's row have their close button on. Unset is the right. */
   closeSide?: 'left'
+  /** Agents may have Still start others, unless it is false. */
+  crew?: false
+  /** What becomes of one that is done. Unset: it is closed, unless its person has opened it. */
+  crewDone?: 'close' | 'keep'
   /** How the Sessions list shows workspaces. Unset, a list under headings; `cards`, each in a card of its own. */
   projects?: 'cards'
   /** How the sidebar shows usage limits. Unset, each as a row with its bar; `compact`, an agent's as a ring and percentages. */
@@ -569,6 +582,23 @@ export function attention(): { sid: string; a: Attn }[] {
 
 /** What a session has running behind it: the tasks it tells of, and what was found below it. */
 export const runningTasks = (s: Session): BgTask[] => [...(s.tasks ?? []).filter(t => t.state === 'running'), ...(rt(s.id).below ?? [])]
+
+/** The agents that this one had Still start. */
+export const childrenOf = (sid: string): Session[] => Object.values(ws.sessions).filter(s => s.parent === sid)
+/** Whether its person holds on to one of those: then no other agent ends it. */
+export const heldChild = (s: Session): boolean => s.stays ?? (!!s.opened && ws.settings.crewDone !== 'close')
+/** Whether one of those is left alone once it is done. */
+export const keptChild = (s: Session): boolean => s.stays ?? (!!s.keep || ws.settings.crewDone === 'keep' || heldChild(s))
+/** Sessions as a list shows them: each with those it had started right under it, and how deep they stand. */
+export function nested(list: Session[]): [Session, number][] {
+  const out: [Session, number][] = [], has = new Set(list.map(s => s.id))
+  const add = (s: Session, deep: number) => { out.push([s, deep]); if (deep < 9) for (const c of list) if (c.parent === s.id) add(c, deep + 1) }
+  for (const s of list) if (!s.parent || !has.has(s.parent)) add(s, 0)
+  return out
+}
+/** Whether its agent is given the tools for that: not one that keeps to limits of its own, nor one that no app of its
+ *  person's is there to answer. Antigravity takes tools from its own config only, which Still leaves alone. */
+export const hasCrew = (s: Session): boolean => { const p = proj(s.project); return ws.settings.crew !== false && !s.host && !s.run && (s.kind === 'claude' || s.kind === 'codex') && !!p && isWorkspace(p) }
 
 /** What runs in the session is the installer of its agent. */
 export const isInstalling = (sid: string): boolean => { const s = sess(sid); return !!s && isLive(sid) && lastRun(s)?.mode === 'install' }

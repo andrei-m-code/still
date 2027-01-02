@@ -74,6 +74,8 @@ func callerOf(worker string) string {
 	return `"` + worker + `"`
 }
 
+// The tools by which an agent has Still start others (crewArgs in the page) aren't given to it here: nobody would answer.
+
 // asksStill says whether a session's agent may ask Still for a secret or to run a connector: it builds one, or uses them.
 func asksStill(ws, s map[string]any) bool {
 	return usesConnectors(ws, s) || slices.ContainsFunc(objects(ws["projects"]), func(p map[string]any) bool { return p["id"] == s["project"] && object(p["connector"]) != nil })

@@ -145,6 +145,8 @@ function readSettings(f: Rec): Partial<Settings> {
   if (f.shellView === 'text') out.shellView = 'text'
   if (f.snap === 'fine' || f.snap === 'coarse') out.snap = f.snap
   if (f.closeSide === 'left') out.closeSide = 'left'
+  if (f.crew === false) out.crew = false
+  if (f.crewDone === 'close' || f.crewDone === 'keep') out.crewDone = f.crewDone
   if (f.projects === 'cards') out.projects = 'cards'
   if (f.updates === false) out.updates = false
   if (f.counted === false) out.counted = false

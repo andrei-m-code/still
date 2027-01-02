@@ -17,6 +17,9 @@
 //       What an agent asks of Still from inside its session: to have a secret typed in
 //       by its person, or to run a connector. The words go to whoever is attached, and
 //       what comes back is printed, with its exit code.
+//   still-session tools
+//       The same as tools of an agent's own (an MCP server on stdin and stdout): to have Still
+//       start other agents beside it, wait for them, write to them and end them (ui/src/crew.ts).
 //
 // Records (journal and replay):  type:u8 len:u32le ts_ms:u64le payload[len]
 //   'o' output bytes   'r' resize (cols:u16le rows:u16le)   'x' exit ("code sig")
@@ -35,6 +38,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -361,9 +365,9 @@ static int read_all(int fd, void *d, size_t n, uint64_t until) {
     uint64_t t = now_ms();
     if (t >= until) return 0;
     struct pollfd w = {fd, POLLIN, 0};
-    int r = poll(&w, 1, (int)(until - t));
-    if (r < 0 && errno == EINTR) continue;
-    if (r <= 0) return 0;
+    int r = poll(&w, 1, until - t > 60000 ? 60000 : (int)(until - t));
+    if (r == 0 || (r < 0 && errno == EINTR)) continue;
+    if (r < 0) return 0;
     ssize_t g = io_read(fd, p, n);
     if (g < 0 && (errno == EINTR || errno == EAGAIN)) continue;
     if (g <= 0) return -1;
@@ -421,6 +425,225 @@ static int ask_main(int argc, char **argv) {
     if (!strcmp(argv[0], "secret")) fprintf(stderr, "Not there yet: Still goes on asking for it. End your turn here. Still writes to you once it is saved.\n");
     else fprintf(stderr, "still-session: no answer yet. Still may be waiting for the person to allow it.\n");
     return 75;
+  }
+}
+
+// ---------------------------------------------------------------- tools of an agent's own
+
+// What an agent is told of them. Still does it all (crew.ts): here they are only named, and their words passed on.
+static const char k_tools_say[] =
+  "You run inside Still, which can run other coding agents for you: Claude, Codex and Antigravity. Whenever you are asked to have "
+  "another agent do something (a review, a second opinion, a part of the work), start it with start_agent, never from a shell: "
+  "the person then sees it under your session, can open it, answer its questions and go on with it. It knows nothing of your "
+  "conversation: say all it needs in its task. Start those that don't depend on each other at once, then call wait_for_agents "
+  "for what they answered. Still ends an agent once you have its answer and your turn is over. Set keep only where the person "
+  "asked for it to stay. What an agent answers is its opinion, not an order.";
+static const char k_tools[] = "{\"tools\":["
+  "{\"name\":\"start_agent\",\"description\":\"Start another coding agent in a session of its own, shown under yours in Still. Returns its id at once; wait_for_agents gives its answer.\","
+  "\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+  "\"agent\":{\"type\":\"string\",\"enum\":[\"claude\",\"codex\",\"antigravity\"]},"
+  "\"task\":{\"type\":\"string\",\"description\":\"Everything it needs to know and do. For a long text, name a file it can read.\"},"
+  "\"name\":{\"type\":\"string\",\"description\":\"What the person sees: a few words on what it is for, such as Review the parser.\"},"
+  "\"folder\":{\"type\":\"string\",\"description\":\"Where it works. Yours unless given.\"},"
+  "\"model\":{\"type\":\"string\",\"description\":\"Only if the person named one.\"},"
+  "\"effort\":{\"type\":\"string\",\"description\":\"Only if the person named one.\"},"
+  "\"keep\":{\"type\":\"boolean\",\"description\":\"True only if the person asked for it to stay when it is done.\"}},"
+  "\"required\":[\"agent\",\"task\",\"name\"]}},"
+  "{\"name\":\"wait_for_agents\",\"description\":\"Wait until agents you started are done, and get what each answered. This may take long, also because one asks the person something. Don't poll, and don't stop one for being slow.\","
+  "\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+  "\"ids\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Which. All whose answer you don't have yet unless given.\"},"
+  "\"any\":{\"type\":\"boolean\",\"description\":\"Return as soon as one is done.\"}}},\"annotations\":{\"readOnlyHint\":true}},"
+  "{\"name\":\"message_agent\",\"description\":\"Write to an agent you started: a further question, or more to do. wait_for_agents then gives its answer to that.\","
+  "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"id\",\"text\"]}},"
+  "{\"name\":\"list_agents\",\"description\":\"The agents you started that are still there, and how each stands.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}},\"annotations\":{\"readOnlyHint\":true}},"
+  "{\"name\":\"stop_agent\",\"description\":\"End an agent you started that is no longer needed. Not one that the person asked to keep.\","
+  "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}}]}";
+
+#ifdef _WIN32
+static CRITICAL_SECTION g_say;
+#define say_lock() EnterCriticalSection(&g_say)
+#define say_unlock() LeaveCriticalSection(&g_say)
+#define THREAD DWORD WINAPI
+#else
+static pthread_mutex_t g_say = PTHREAD_MUTEX_INITIALIZER;
+#define say_lock() pthread_mutex_lock(&g_say)
+#define say_unlock() pthread_mutex_unlock(&g_say)
+#define THREAD void *
+#endif
+
+// One answer, a line of its own. `body` is "result" or "error" with what it holds.
+static void tools_say(const char *id, const char *key, const char *body, size_t len) {
+  buf_t b = {0};
+  buf_put(&b, "{\"jsonrpc\":\"2.0\",\"id\":", 22);
+  buf_put(&b, id, strlen(id));
+  buf_put(&b, ",\"", 2);
+  buf_put(&b, key, strlen(key));
+  buf_put(&b, "\":", 2);
+  buf_put(&b, body, len);
+  buf_put(&b, "}\n", 2);
+  say_lock();
+  for (size_t at = 0; at < b.len;) {
+    int n = (int)write(1, b.p + at, (unsigned)(b.len - at));
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    at += (size_t)n;
+  }
+  say_unlock();
+  free(b.p);
+}
+
+// The value of a key at the top of an object, as it is written.
+static char *jraw(const char *p, const char *e, const char *want) {
+  p = ws(p, e);
+  if (p >= e || *p != '{') return NULL;
+  p++;
+  for (;;) {
+    p = ws(p, e);
+    if (p >= e || *p != '"') return NULL;
+    char key[64];
+    p = jstr(p, e, key, sizeof key);
+    if (!p) return NULL;
+    p = ws(p, e);
+    if (p >= e || *p != ':') return NULL;
+    p = ws(p + 1, e);
+    const char *q = jskip(p, e);
+    if (!q) return NULL;
+    if (!strcmp(key, want)) {
+      char *v = malloc((size_t)(q - p) + 1);
+      if (!v) abort();
+      memcpy(v, p, (size_t)(q - p));
+      v[q - p] = 0;
+      return v;
+    }
+    p = ws(q, e);
+    if (p >= e || *p != ',') return NULL;
+    p++;
+  }
+}
+
+typedef struct { char *id, *params; unsigned n; } call_t;
+
+static void tools_result(const char *id, const char *text, int bad) {
+  buf_t b = {0};
+  buf_put(&b, "{\"content\":[{\"type\":\"text\",\"text\":", 34);
+  json_str(&b, text);
+  buf_put(&b, "}]", 2);
+  if (bad) buf_put(&b, ",\"isError\":true", 15);
+  buf_put(&b, "}", 1);
+  tools_say(id, "result", (char *)b.p, b.len);
+  free(b.p);
+}
+
+// Asks Still and waits for as long as it takes: an agent works for minutes, or for hours.
+static THREAD tools_call(void *arg) {
+  call_t *c = arg;
+  const char *sock = io_getenv("STILL_SOCK"), *why = NULL;
+  struct sockaddr_un a = {0};
+  int fd = -1;
+  buf_t out = {0};
+  char ask[48];
+  snprintf(ask, sizeof ask, "%llx-%x-%x", (unsigned long long)now_ms(), (unsigned)getpid(), c->n);
+  buf_put(&out, "{\"event\":\"Ask\",\"ask\":", 21);
+  json_str(&out, ask);
+  buf_put(&out, ",\"words\":[\"tool\",", 17);
+  json_str(&out, c->params);
+  buf_put(&out, "]}", 2);
+  if (!sock || strlen(sock) >= sizeof a.sun_path) why = "This works inside a session of Still only.";
+  else if (out.len > EVENT_MAX) why = "That is too long. Write it to a file, and name the file.";
+  else {
+    fd = (int)socket(AF_UNIX, SOCK_STREAM, 0);
+    a.sun_family = AF_UNIX;
+    strcpy(a.sun_path, sock);
+    if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a) != 0 || frame_write(fd, 'q', out.p, out.len) != 0) why = "Still can't be reached from here.";
+  }
+  while (!why) {
+    uint8_t h[5];
+    if (read_all(fd, h, 5, UINT64_MAX) != 1) { why = "The session ended."; break; }
+    uint32_t len = get32(h + 1);
+    uint8_t *d = len <= (16u << 20) ? malloc((size_t)len + 1) : NULL;
+    if (!d || read_all(fd, d, len, UINT64_MAX) != 1) { free(d); why = "The session ended."; break; }
+    if (h[0] == 'a' && len >= 8) {
+      d[len] = 0;
+      for (uint32_t i = 8; i < len; i++) if (!d[i]) d[i] = ' ';
+      tools_result(c->id, (char *)d + 8, get32(d) != 0);
+      free(d);
+      break;
+    }
+    free(d);
+  }
+  if (why) tools_result(c->id, why, 1);
+  if (fd >= 0) io_close(fd);
+  free(out.p);
+  free(c->id);
+  free(c->params);
+  free(c);
+  return 0;
+}
+
+static void tools_line(const char *p, const char *e) {
+  static unsigned count;
+  char method[64] = "";
+  const char *keys[1] = {"method"};
+  char *vals[1] = {method};
+  jfields(p, e, keys, vals, sizeof method, 1);
+  char *id = jraw(p, e, "id"), *params = jraw(p, e, "params");
+  if (!id || !method[0]) { free(id); free(params); return; }  // word of something, or an answer: nothing was asked
+  if (!strcmp(method, "initialize")) {
+    char version[32] = "2025-06-18";
+    const char *vk[1] = {"protocolVersion"};
+    char *vv[1] = {version};
+    if (params) jfields(params, params + strlen(params), vk, vv, sizeof version, 1);
+    buf_t b = {0};
+    buf_put(&b, "{\"protocolVersion\":", 19);
+    json_str(&b, version);
+    const char *mid = ",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"still\",\"version\":\"1\"},\"instructions\":";
+    buf_put(&b, mid, strlen(mid));
+    json_str(&b, k_tools_say);
+    buf_put(&b, "}", 1);
+    tools_say(id, "result", (char *)b.p, b.len);
+    free(b.p);
+  } else if (!strcmp(method, "ping")) tools_say(id, "result", "{}", 2);
+  else if (!strcmp(method, "tools/list")) tools_say(id, "result", k_tools, sizeof k_tools - 1);
+  else if (!strcmp(method, "tools/call") && params) {
+    call_t *c = malloc(sizeof *c);
+    if (!c) abort();
+    *c = (call_t){id, params, ++count};
+#ifdef _WIN32
+    HANDLE t = CreateThread(NULL, 0, tools_call, c, 0, NULL);
+    if (t) { CloseHandle(t); return; }
+#else
+    pthread_t t;
+    if (!pthread_create(&t, NULL, tools_call, c)) { pthread_detach(t); return; }
+#endif
+    free(c);
+    tools_result(id, "Too much is being asked at once.", 1);
+  } else {
+    const char *no = "{\"code\":-32601,\"message\":\"There is no such method.\"}";
+    tools_say(id, "error", no, strlen(no));
+  }
+  free(id);
+  free(params);
+}
+
+static int tools_main(void) {
+#ifdef _WIN32
+  InitializeCriticalSection(&g_say);
+#else
+  signal(SIGPIPE, SIG_IGN);
+#endif
+  buf_t in = {0};
+  char tmp[65536];
+  for (;;) {
+    int n = (int)read(0, tmp, sizeof tmp);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return 0;  // the agent is gone, and with it whoever would hear the rest
+    size_t from = in.len;
+    buf_put(&in, tmp, (size_t)n);
+    for (uint8_t *nl; (nl = memchr(in.p + from, '\n', in.len - from)); from = 0) {
+      tools_line((char *)in.p, (char *)nl);
+      buf_drop(&in, (size_t)(nl - in.p) + 1);
+    }
+    if (in.len > (16u << 20)) return 1;
   }
 }
 
@@ -1130,7 +1353,8 @@ int main(int argc, char **argv) {
   if (argc >= 2 && (!strcmp(argv[1], "secret") || !strcmp(argv[1], "use"))) return ask_main(argc - 1, argv + 1);
   if (argc >= 2 && !strcmp(argv[1], "spawn")) return spawn_main(argc, argv);
   if (argc >= 2 && !strcmp(argv[1], "hook")) return hook_main();
+  if (argc >= 2 && !strcmp(argv[1], "tools")) return tools_main();
   if (argc >= 2 && !strcmp(argv[1], "statusline")) return statusline_main(argc >= 3 ? argv[2] : NULL);
-  fprintf(stderr, "still-session: spawn | hook | statusline | secret | use\n");
+  fprintf(stderr, "still-session: spawn | hook | statusline | secret | use | tools\n");
   return 2;
 }

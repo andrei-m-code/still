@@ -7,7 +7,7 @@ import { build } from 'esbuild'
 const root = join(import.meta.dirname, '..')
 const alone = { name: 'alone', setup: b => { b.onResolve({ filter: /^\.\/(store|bridge)$/ }, a => ({ path: a.path, namespace: 'none' })); b.onLoad({ filter: /./, namespace: 'none' }, () => ({ contents: 'module.exports = { mobile: true }' })) } }
 const { outputFiles: [out] } = await build({ entryPoints: [join(root, 'ui/src/below.ts')], bundle: true, write: false, format: 'esm', logLevel: 'error', plugins: [alone] })
-const { readBelow, startsIn } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
+const { isShellOf, readBelow, startsIn } = await import('data:text/javascript;base64,' + Buffer.from(out.contents).toString('base64'))
 
 const mcp = [2, 1, 'node', './mcp-servers/mail/index.js']
 const cases = [
@@ -47,5 +47,11 @@ const lines = [
   ["python3 - <<'E'\nos.system('claude -p x')\nE", ''], ['# claude -p x\nls ~/.claude/projects', ''], ['codex mcp-server', ''], ['ps ax | grep codex', ''],
 ]
 for (const [text, want] of lines) if (startsIn(text).join(' ') !== want) { bad++; console.error(`${text}\n  starts ${startsIn(text)}\n  not    ${want}`) }
+// An agent that a script of its caller's started is known by the shell it runs in, whose command is the task's.
+const council = `cd /tmp/council; until [ -s r4.txt ]; do sleep 1; done; ./ask.sh codex r4 $PWD/r4.txt; echo "it's done"`, quoted = `eval '${council.replace(/'/g, `'"'"'`)}' < /dev/null && pwd -P >| /tmp/cwd`
+const inShell = readBelow('claude', [[1, 0, 'claude'], [2, 1, '/bin/zsh', '-c', quoted], [3, 2, '/bin/bash', './ask.sh', 'codex'], [4, 3, 'codex', 'exec', '-'], [5, 4, '/bin/sh', '-c', 'claude -p "a b"'], [6, 5, 'claude', '-p', 'a b']].map(([pid, up, ...argv]) => ({ pid, up, argv })))
+if (!isShellOf(inShell[0].shell, council) || inShell[1].shell) { bad++; console.error('the shell an agent runs in\n  read', inShell) }
+for (const [a, b, want] of [[quoted.slice(0, 60) + '…', council, true], [quoted, council.slice(0, 50) + '…', true], [quoted, council.replace('r4', 'r5'), false], ["eval 'make'", 'make', true], ["eval 'make'", 'ls', false], ["eval 'ls'", 'ls -la /tmp', false], ['', 'x', false]])
+  if (isShellOf(a, b) !== want) { bad++; console.error(`isShellOf ${a} | ${b}`) }
 if (bad) process.exit(1)
 console.log(`${cases.length} process trees, ${lines.length} command lines`)

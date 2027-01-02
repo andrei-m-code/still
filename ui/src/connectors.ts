@@ -10,6 +10,7 @@ import { type About, FOLLOW, USING, caller, sessionNote, fits, folderFor, free, 
 import { rooted } from './auto'
 import { tell, tellAgain } from './does'
 import { hear } from './lang'
+import { crew } from './crew'
 import { CAN, READS, STILL, asItself } from './itself'
 import { currentView, newGroup } from './layout'
 import { alert, h, ibtn, icon, kindIcon, menuAt, type MenuItem, toast } from './ui'
@@ -360,6 +361,7 @@ let usesOf: (sid: string, run: string) => Uses | undefined = () => undefined
 export const setUses = (f: typeof usesOf): void => { usesOf = f }
 
 onAsked((sid, run, ev) => {
+  if (crew(sid, run, ev)) return
   const ask = String(ev.ask ?? '')
   if (!ask) return
   if (ev.event === 'AskGone') {

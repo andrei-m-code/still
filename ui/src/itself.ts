@@ -6,7 +6,7 @@ import { newSession, resume } from './actions'
 import { rpc } from './bridge'
 import { answered, named, type Space, whichSession } from './connector'
 import { stateOf, tell, usedAt } from './does'
-import { type Agent, isAgent, isLive, mine, proj, rt, sess, visibleProjects } from './store'
+import { type Agent, type Session, isAgent, isLive, mine, proj, rt, sess, visibleProjects } from './store'
 
 export const STILL = 'still'
 /** As the person reads them where they agree to an automation (`hear`). */
@@ -28,6 +28,9 @@ const spaces = (): Space[] => visibleProjects().map(p => ({ id: p.id, name: p.na
 /** What was written to an agent and its conversation doesn't have yet: until then its last answer is to something else. */
 const told = new Map<string, { text: string; at: number }>()
 const plain = (t: string): string => t.replace(/\s+/g, ' ').trim()
+
+/** That it was told something by another way. */
+export const began = (sid: string, text: string): void => { told.set(sid, { text: plain(text), at: Date.now() }) }
 
 async function sayTo(sid: string, text: string): Promise<{ id: string; session: string; workspace?: string }> {
   const s = sess(sid)!
@@ -67,6 +70,11 @@ export async function asItself(word: string, args: string[]): Promise<string> {
     if (!said) throw new Error('There is no text.')
     return JSON.stringify(await sayTo(s.id, said))
   }
+  return JSON.stringify(await answerOf(s))
+}
+
+/** What an agent answered last, and whether it is done with what it was told. */
+export async function answerOf(s: Session): Promise<{ id: string; session: string; done: boolean; state: string; asks?: string; asked: string[]; answer: string }> {
   // Back to what it was asked, which may lie far behind: what an agent reads and notes for itself is most of its file.
   let said: { r: string; t?: string }[] = []
   for (const tail of [256 << 10, 4 << 20, 32 << 20]) {
@@ -77,5 +85,5 @@ export async function asItself(word: string, args: string[]): Promise<string> {
   const { asked, answer } = answered(said), a = rt(s.id).attn, state = stateOf(s)
   const last = told.get(s.id)
   if (last && (asked.some(t => plain(t) === last.text) || Date.now() - last.at > 120_000)) told.delete(s.id) // one that reads otherwise there isn't waited for long
-  return JSON.stringify({ id: s.id, session: s.name, done: /^idle/.test(state) && !!answer && !told.has(s.id), state, ...(a && !a.acked && { asks: a.msg }), asked, answer })
+  return { id: s.id, session: s.name, done: /^idle/.test(state) && !!answer && !told.has(s.id), state, ...(a && !a.acked && { asks: a.msg }), asked, answer }
 }

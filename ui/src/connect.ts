@@ -1004,6 +1004,7 @@ function putSession(h: Host, x: SSession, fresh: Session[]): void {
     s.model = m.model ?? undefined
     s.effort = m.effort ?? undefined
     s.named = m.named ?? undefined
+    s.parent = m.parent ?? undefined // under which one it stands
     agreed.set(s.id, shape(s))
   }
   const w = x.local ? wished.get(s.id) : undefined
