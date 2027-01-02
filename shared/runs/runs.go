@@ -305,6 +305,21 @@ func (m *Manager) History(id string, max int) History {
 	return History{Cols: cutCols, Rows: cutRows, B64: base64.StdEncoding.EncodeToString(end), Trunc: trunc, Exit: exit, Last: float64(last)}
 }
 
+// Plugin makes a folder that holds Still's plugin for Antigravity, for one run: the server of its tools, and what to
+// know of them.
+func (m *Manager) Plugin(id, mcp, rule string) (string, error) {
+	if !ValidID(id) {
+		return "", errors.New("Bad request")
+	}
+	top := filepath.Join(m.dir, id+".plugin")
+	dir := filepath.Join(top, ".agents", "plugins", "still")
+	err := os.MkdirAll(filepath.Join(dir, "rules"), 0o700)
+	for name, text := range map[string]string{"plugin.json": `{"name":"still"}`, "mcp_config.json": mcp, filepath.Join("rules", "AGENTS.md"): rule} {
+		err = errors.Join(err, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
+	}
+	return top, err
+}
+
 // Delete removes what a run left behind. A run that is still live keeps running, and keeps its socket.
 func (m *Manager) Delete(id string) {
 	if !ValidID(id) {
@@ -313,6 +328,7 @@ func (m *Manager) Delete(id string) {
 	for _, ext := range []string{"log", "log.1", "exit", "err"} {
 		os.Remove(filepath.Join(m.dir, id+"."+ext))
 	}
+	os.RemoveAll(filepath.Join(m.dir, id+".plugin"))
 	// A worker that was killed leaves its socket. One that answers still runs, and stays within reach; so does
 	// one that is only slow to answer.
 	sock := filepath.Join(m.dir, id+".sock")

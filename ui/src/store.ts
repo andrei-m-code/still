@@ -488,6 +488,10 @@ export interface Rt {
   first?: string
   /** A rename made in Still that the agent hasn't been told about yet. */
   pendingName?: string; idle?: boolean
+  /** When it was told the name. */
+  namedAt?: number
+  /** Antigravity is starting and hasn't its tools yet: nothing else is typed for its person until then. */
+  warming?: boolean
   /** A model or effort chosen in Still for a running agent: it waits for the agent to be idle, then restarts it. */
   pendingModel?: 'wait' | 'restart'
   /** The effort the agent's status line last reported for this run, and its model, by name. */
@@ -597,8 +601,8 @@ export function nested(list: Session[]): [Session, number][] {
   return out
 }
 /** Whether its agent is given the tools for that: not one that keeps to limits of its own, nor one that no app of its
- *  person's is there to answer. Antigravity takes tools from its own config only, which Still leaves alone. */
-export const hasCrew = (s: Session): boolean => { const p = proj(s.project); return ws.settings.crew !== false && !s.host && !s.run && (s.kind === 'claude' || s.kind === 'codex') && !!p && isWorkspace(p) }
+ *  person's is there to answer. */
+export const hasCrew = (s: Session): boolean => { const p = proj(s.project); return ws.settings.crew !== false && !s.host && !s.run && isAgent(s.kind) && !!p && isWorkspace(p) }
 
 /** What runs in the session is the installer of its agent. */
 export const isInstalling = (sid: string): boolean => { const s = sess(sid); return !!s && isLive(sid) && lastRun(s)?.mode === 'install' }

@@ -389,3 +389,23 @@ func TestSinceGoesOnWhereTheClientStopped(t *testing.T) {
 		t.Errorf("a torn last record: %v, %q", ok, out)
 	}
 }
+
+func TestPluginIsOfItsRunAndGoesWithIt(t *testing.T) {
+	m := &Manager{dir: t.TempDir()}
+	top, err := m.Plugin("run1", `{"mcpServers":{}}`, "Know this.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"plugin.json": `{"name":"still"}`, "mcp_config.json": `{"mcpServers":{}}`, "rules/AGENTS.md": "Know this."} {
+		if got, _ := os.ReadFile(filepath.Join(top, ".agents", "plugins", "still", name)); string(got) != want {
+			t.Errorf("%s holds %q", name, got)
+		}
+	}
+	if _, err := m.Plugin("../x", "", ""); err == nil {
+		t.Error("took a name that leads elsewhere")
+	}
+	m.Delete("run1")
+	if _, err := os.Stat(top); !os.IsNotExist(err) {
+		t.Error("it is still there")
+	}
+}

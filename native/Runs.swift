@@ -341,9 +341,23 @@ final class Runs {
     return ["cols": cutCols, "rows": cutRows, "b64": out.base64EncodedString(), "trunc": trunc, "exit": exit, "last": Double(last)]
   }
 
+  /// A folder that holds Still's plugin for Antigravity, for one run: the server of its tools, and what to know of them.
+  /// It is a path, or what went wrong.
+  func plugin(_ id: String, mcp: String, rule: String) -> Any {
+    guard Runs.valid(id) else { return ["error": "Bad request"] }
+    let top = URL(fileURLWithPath: path(id, "plugin")), dir = top.appendingPathComponent(".agents/plugins/still")
+    do {
+      try FileManager.default.createDirectory(at: dir.appendingPathComponent("rules"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+      for (name, text) in ["plugin.json": "{\"name\":\"still\"}", "mcp_config.json": mcp, "rules/AGENTS.md": rule] {
+        try Data(text.utf8).write(to: dir.appendingPathComponent(name))
+      }
+      return top.path
+    } catch { return ["error": error.localizedDescription] }
+  }
+
   func deleteHistory(_ ids: [String]) {
     for id in ids where Runs.valid(id) {
-      for ext in ["log", "log.1", "exit", "err"] { try? FileManager.default.removeItem(atPath: path(id, ext)) }
+      for ext in ["log", "log.1", "exit", "err", "plugin"] { try? FileManager.default.removeItem(atPath: path(id, ext)) }
       // A worker that was killed leaves its socket. One that answers still runs, and stays within reach.
       if let fd = connectSocket(path(id, "sock")) { close(fd) } else { unlink(path(id, "sock")) }
     }

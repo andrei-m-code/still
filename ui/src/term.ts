@@ -154,6 +154,8 @@ export class TermView {
   selfFrom = 0
   selfAt = 0
   private poked = 0
+  /** What is typed while Still itself works the prompt: it goes there after. */
+  hold?: string[]
   title = ''
   /** The last thing Antigravity reported of itself in this run. */
   private status = ''
@@ -205,6 +207,7 @@ export class TermView {
       // What the terminal says by itself is an answer to the program, not typing. On a server the two part ways:
       // every copy of a shared terminal answers, and the program must hear one.
       const answer = ANSWER.test(d)
+      if (this.hold && !answer) { this.hold.push(d); return }
       send(answer ? 'wa' : 'w', { id: this.run, d })
       if (answer) return
       this.poked = performance.now()

@@ -101,6 +101,10 @@ func (h *host) call(ui shell, m string, raw json.RawMessage) (any, error) {
 			a.Max = 4 << 20
 		}
 		return h.att.history(a.ID, a.Max), nil
+	case "run.plugin":
+		a := arg[struct{ ID, MCP, Rule string }](raw)
+		dir, err := h.runs.Plugin(a.ID, a.MCP, a.Rule)
+		return web(dir), err
 	case "run.delete":
 		for _, id := range arg[struct{ IDs []string }](raw).IDs {
 			h.runs.Delete(id)

@@ -318,7 +318,7 @@ function builders(changed: () => void): Record<Section, () => HTMLElement> {
         row(tr('Close button'), tr('The side of a tile, and of a session in the Sessions list, that has the X. While the session works, Stop is there instead.'),
           choice<Settings['closeSide']>([['left', tr('Left~side')], [undefined, tr('Right~side')]], () => st.closeSide, v => { if (v) st.closeSide = v; else delete st.closeSide; invalidate('headers', 'canvas', 'sidebar') }))),
       boot.web ? null : card(tr('Agents that start others'),
-        row(tr('Let agents start others'), tr('Asked for a review by another agent, Claude and Codex have Still start it: a session of its own, under theirs, that you can open and go on with. Applies from a session’s next start.'),
+        row(tr('Let agents start others'), tr('Asked for a review by another agent, an agent has Still start it: a session of its own, under theirs, that you can open and go on with. Applies from a session’s next start.'),
           toggle(() => st.crew !== false, v => { if (v) delete st.crew; else st.crew = false })),
         row(tr('When one is done'), tr('Its answer is taken first. One you have opened is yours, unless it is always closed.'),
           choice<Settings['crewDone']>([[undefined, tr('Close Unless Opened')], ['close', tr('Always Close')], ['keep', tr('Keep~done')]], () => st.crewDone, v => { if (v) st.crewDone = v; else delete st.crewDone }))),

@@ -161,13 +161,32 @@ const CODEX_CFG = [
 /** Antigravity reports where it is to its terminal (OSC 7501), when it is asked to. Its status line, run by Still's
  *  worker, adds which conversation it is in, the model and the limits, and stays as it was to look at: its own under
  *  it, or yours. All of it goes with the run; nothing is written to the user's Antigravity settings. */
-function agyLaunch(s: Session, own: StatusLine | null, env: EnvInfo | null): { args: string[]; vars: Record<string, string> } {
+async function agyLaunch(s: Session, run: string, env: EnvInfo | null): Promise<{ args: string[]; vars: Record<string, string> }> {
+  const { line: own, permissions } = s.host ? { line: null, permissions: {} } : await agySettings(), tools = await agyTools(s, run)
   const worker = (s.host ? env?.worker : boot.worker) || boot.worker
   const quoted = (s.host ? env?.os === 'windows' : windows) ? `"${worker}"` : shq(worker) // cmd.exe runs it there
   const statusLine = { type: 'command', command: `${quoted} statusline${own ? ' --env' : ''}`, ...(own ? own.look : { stack_with_default: true }) }
   // The user's own command travels as a variable: no quoting holds in both sh and cmd.exe.
-  return { args: ['--settings', JSON.stringify({ statusLine })], vars: { AGY_CLI_OSC7501: 'on', ...(own ? { STILL_STATUSLINE: own.command } : {}) } }
+  const allowed = tools && { permissions: { ...permissions, allow: [...(Array.isArray(permissions.allow) ? permissions.allow : []), 'mcp(still_still/*)'] } } // what it starts asks for itself
+  return { args: [...(tools ? ['--add-dir', tools] : []), '--settings', JSON.stringify({ statusLine, ...allowed })], vars: { AGY_CLI_OSC7501: 'on', ...(own ? { STILL_STATUSLINE: own.command } : {}) } }
 }
+
+/** The same tools for Antigravity, which takes them from a plugin alone: one in a folder of the run's own, beside its
+ *  journal, that it is given as a further folder. Nothing goes into its config. */
+async function agyTools(s: Session, run: string): Promise<string | undefined> {
+  if (!hasCrew(s)) return
+  const now = Object.fromEntries(['start_agent', 'wait_for_agents', 'message_agent', 'list_agents', 'stop_agent'].map(t => [t, { eager: true, background: 'off' }]))
+  const still = { command: boot.worker, args: ['tools'], env: { STILL_SOCK: `${boot.runs}/${run}.sock` }, timeoutSeconds: -1, tools: now }
+  const dir = await rpc<unknown>('run.plugin', { id: run, mcp: JSON.stringify({ mcpServers: { still } }), rule: AGY_RULE }).catch(() => undefined)
+  return typeof dir === 'string' ? dir : undefined
+}
+const AGY_RULE = `You run inside Still, which runs other coding agents for you: Claude, Codex and Antigravity. Whenever you are asked to have Claude, Codex or another Antigravity do something (a review, a second opinion, a part of the work), start it with the tool mcp_still_still_start_agent, then get its answer with mcp_still_still_wait_for_agents. Never look for their programs and never start them from a shell: the person would not see them, and most can't work there. Your own subagents (invoke_subagent) are for work that needs no other provider.
+
+Should these tools be missing from your list, they are still loading. They are there from the person's next message on: say so, and end your turn.
+`
+let warm: (s: Session, run: string, then: () => void, say?: string) => void = () => {}
+/** Who sees to it that Antigravity has its tools before its first message (crew.ts). */
+export const setWarm = (f: typeof warm): void => { warm = f }
 
 // ------------------------------------------------------------ models and effort
 
@@ -422,13 +441,14 @@ export const conversationCall = (k: Kind): string => (k === 'codex' ? 'codex.ses
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
 interface StatusLine { command: string; padding?: number; look?: Record<string, unknown> }
-/** The status line the user has given Antigravity, if it is on. */
-async function agyStatusLine(): Promise<StatusLine | null> {
+/** What the user has set for Antigravity that Still's own settings of a run have to go along with: their status line, if
+ *  it is on, and what they allow and forbid. */
+async function agySettings(): Promise<{ line: StatusLine | null; permissions: { allow?: unknown[] } }> {
   const r = await rpc<{ text?: string }>('fs.read', { path: `${boot.home}/.gemini/antigravity-cli/settings.json`, max: 1 << 20 }).catch(() => null)
   try {
-    const { command, type, enabled, ...look } = JSON.parse(r?.text ?? '')?.statusLine ?? {}
-    return typeof command === 'string' && command.trim() && enabled !== false ? { command, look } : null
-  } catch { return null }
+    const own = JSON.parse(r?.text ?? '') ?? {}, { command, type, enabled, ...look } = own.statusLine ?? {}
+    return { line: typeof command === 'string' && command.trim() && enabled !== false ? { command, look } : null, permissions: own.permissions && typeof own.permissions === 'object' ? own.permissions : {} }
+  } catch { return { line: null, permissions: {} } }
 }
 /** The status line Claude would use in `cwd`: local project, then project, then user settings. */
 async function ownStatusLine(cwd: string): Promise<StatusLine | null> {
@@ -1013,7 +1033,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   const id = uid() // the run's, which its socket is named after
   let argv: string[]
   let envKind = 'full'
-  let titled = false
+  let titled = false, warms = false
   let vars: Record<string, string> = {}
   if (s.kind === 'shell') {
     argv = [env?.shell || boot.shell, '-l']
@@ -1035,7 +1055,8 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
     r.pendingName = s.untold || (mode !== 'resume' && s.named) ? s.name : undefined
   } else if (s.kind === 'agy') {
     const extra = splitArgs(ws.settings.agyArgs)
-    const set = agyLaunch(s, s.host ? null : await agyStatusLine(), env)
+    const set = await agyLaunch(s, id, env)
+    warms = set.args.includes('--add-dir')
     argv = [env?.agy || 'agy', ...(mode === 'resume' && s.claudeId ? ['--conversation', s.claudeId] : []), ...set.args, ...await agyArgs(s, extra), ...extra]
     vars = set.vars
     titled = true
@@ -1060,7 +1081,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   const say = mode === 'resume' && s.claudeId ? r.say : mode === 'new' && isAgent(s.kind) ? r.first : undefined
   r.say = undefined
   if (mode !== 'install') r.first = undefined
-  if (say) argv.push(s.kind === 'agy' ? '--prompt-interactive' : '--', say)
+  if (say && !warms) argv.push(s.kind === 'agy' ? '--prompt-interactive' : '--', say)
   const hadRuns = s.runs.length > 0
   const { cols, rows } = t.size()
   const ctheme = s.kind !== 'claude' || mode === 'bg' || mode === 'install' ? undefined : ws.settings.claudeTheme !== false ? claudeTheme(env?.claudeTheme, s) : env?.claudeTheme ?? undefined
@@ -1076,6 +1097,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
   r.state = 'starting'
   r.agent = 'unknown'
   r.idle = undefined
+  r.warming = undefined
   r.pendingModel = undefined
   r.effort = r.model = undefined
   r.said = undefined
@@ -1110,6 +1132,7 @@ async function launch(sid: string, s: Session, mode: 'new' | 'resume' | 'bg' | '
     }
     save()
     syncBadge()
+    if (warms) { r.warming = true; warm(s, rec.id, () => { r.warming = false; tellClaudeName(sid) }, say) }
     return true
   } catch (e: any) {
     rec.ended = Date.now()
@@ -1374,9 +1397,12 @@ function tellClaudeName(sid: string): void {
   const r = rt(sid)
   const t = terms.get(sid)
   const name = r.pendingName
-  if (!name || !t || !r.idle || (r.attn && !r.attn.acked) || !promptEmpty(t)) return
-  r.pendingName = undefined
+  if (!name || !t || r.warming || !r.idle || (r.attn && !r.attn.acked) || !promptEmpty(t)) return
   const s = sess(sid)
+  // To Antigravity /rename is the start of a conversation, which takes a moment, and a message sent in it begins another.
+  if (s?.kind === 'agy' && !s.claudeId) return
+  r.pendingName = undefined
+  r.namedAt = Date.now()
   if (s?.untold) { delete s.untold; save() }
   t.term.input('/rename ' + name.replace(/\p{Cc}+/gu, ' ')) // which would be keys there
   setTimeout(() => t.term.input('\r'), 300)
@@ -1385,7 +1411,8 @@ function tellClaudeName(sid: string): void {
 /** What is typed on the agent's prompt line (❯ in Claude, › in Codex, > in Antigravity) and not sent. Placeholder hints
  *  don't count: they are dim, or a plain gray. Undefined when no such line shows, as before it is ready, and null when
  *  a page of the agent's own stands over it (/help, /status): what is typed then goes to the page. */
-export function promptText(t: TermView): string | null | undefined {
+export const promptText = (t: TermView): string | null | undefined => t.hold ? undefined : onPrompt(t)
+export function onPrompt(t: TermView): string | null | undefined {
   const b = t.term.buffer.active, agy = sess(t.sid)?.kind === 'agy', mark = agy ? /^>/ : /^[❯›]/
   const closes = agy ? /\besc (to )?(close|exit|(go )?back|dismiss)\b/i : /\besc (to )?(close|exit|(go )?back|dismiss|cancel)\b/i
   for (let y = b.length - 1; y >= Math.max(0, b.length - 60); y--) {
@@ -1629,7 +1656,8 @@ function agyRests(sid: string): void {
   if (r.pendingName) { tellClaudeName(sid); setTimeout(() => tellClaudeName(sid), 1500) }
 }
 function agyNamed(s: Session, title: string): void {
-  if (!title || rt(s.id).pendingName || title === s.name || (s.appsOwn && s.named)) return
+  // Its own title may still come once after it was told the name.
+  if (!title || rt(s.id).pendingName || Date.now() - (rt(s.id).namedAt ?? 0) < 5000 || title === s.name || (s.appsOwn && s.named)) return
   s.name = title
   s.named = true
   save()

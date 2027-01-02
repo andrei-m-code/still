@@ -826,11 +826,11 @@ const table = {
   'Coarse': ['Gruesa', 'Large', '粗', 'Крупный'],
   'Agents that start others': ['Agentes que inician a otros', 'Agents qui en lancent d’autres', '启动其他智能体的智能体', 'Агенты, запускающие других'],
   'Let agents start others': ['Permitir que los agentes inicien a otros', 'Laisser les agents en lancer d’autres', '允许智能体启动其他智能体', 'Разрешить агентам запускать других'],
-  'Asked for a review by another agent, Claude and Codex have Still start it: a session of its own, under theirs, that you can open and go on with. Applies from a session’s next start.': [
-    'Si les pides una revisión de otro agente, Claude y Codex hacen que Still lo inicie: una sesión propia, debajo de la suya, que puedes abrir y continuar. Se aplica desde el próximo inicio de una sesión.',
-    'Si vous demandez la relecture d’un autre agent, Claude et Codex le font lancer par Still : une session à lui, sous la leur, que vous pouvez ouvrir et poursuivre. S’applique au prochain démarrage d’une session.',
-    '当你要求由另一个智能体审查时，Claude 和 Codex 会让 Still 启动它：它有自己的会话，位于它们的会话之下，你可以打开并继续。从会话下次启动起生效。',
-    'Если попросить о проверке другим агентом, Claude и Codex запускают его через Still: это отдельная сессия под их собственной, её можно открыть и продолжить. Действует со следующего запуска сессии.'],
+  'Asked for a review by another agent, an agent has Still start it: a session of its own, under theirs, that you can open and go on with. Applies from a session’s next start.': [
+    'Si les pides una revisión de otro agente, tus agentes hacen que Still lo inicie: una sesión propia, debajo de la suya, que puedes abrir y continuar. Se aplica desde el próximo inicio de una sesión.',
+    'Si vous demandez la relecture d’un autre agent, vos agents le font lancer par Still : une session à lui, sous la leur, que vous pouvez ouvrir et poursuivre. S’applique au prochain démarrage d’une session.',
+    '当你要求由另一个智能体审查时，你的智能体会让 Still 启动它：它有自己的会话，位于它们的会话之下，你可以打开并继续。从会话下次启动起生效。',
+    'Если попросить о проверке другим агентом, ваши агенты запускают его через Still: это отдельная сессия под их собственной, её можно открыть и продолжить. Действует со следующего запуска сессии.'],
   'When one is done': ['Cuando uno termina', 'Quand l’un a terminé', '完成后', 'Когда агент закончил'],
   'Its answer is taken first. One you have opened is yours, unless it is always closed.': ['Antes se recoge su respuesta. El que has abierto es tuyo, salvo que se cierre siempre.', 'Sa réponse est d’abord reprise. Celui que vous avez ouvert est à vous, sauf s’il est toujours fermé.', '会先取走它的回答。你打开过的归你，除非设为始终关闭。', 'Сначала забирается его ответ. Открытый вами остаётся вам, если не выбрано закрывать всегда.'],
   'Close Unless Opened': ['Cerrar si no se abrió', 'Fermer sauf si ouvert', '未打开过则关闭', 'Закрыть, если не открывали'],

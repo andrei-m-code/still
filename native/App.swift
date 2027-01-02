@@ -593,6 +593,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     case "run.history":
       let id = s("id"), max = a["max"] as? Int ?? (4 << 20)
       bg { self.runs.history(id, max: max) }
+    case "run.plugin":
+      let id = s("id"), mcp = s("mcp"), rule = s("rule")
+      bg { self.runs.plugin(id, mcp: mcp, rule: rule) }
     case "run.delete":
       let ids = a["ids"] as? [String] ?? []
       bg { self.runs.deleteHistory(ids); return true }

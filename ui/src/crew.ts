@@ -4,7 +4,7 @@
 // and the other's turn is over, unless it was asked to stay or its person has opened it: then it is theirs.
 
 import { type Agent, type Session, agentName, childrenOf, hasCrew, heldChild, invalidate, isIdle, isLive, keptChild, lastRun, rt, save, sess, ws } from './store'
-import { drop, newSession, removingSince, resume, stop } from './actions'
+import { drop, newSession, onPrompt, removingSince, resume, setWarm, stop } from './actions'
 import { boot, mobile, rpc, send, windows } from './bridge'
 import { places } from './connect'
 import { stateOf, tell } from './does'
@@ -92,7 +92,7 @@ async function begin(s: Session, ask: string, a: Record<string, unknown>): Promi
     if (!at?.exists || at.dir === false) throw new Error(`There is no folder ${folder}.`)
   }
   const sid = await newSession(kind, { rootId: s.root, cwd, name: text(a.name, 120).replace(/\s+/g, ' ') || agentName(kind), quiet: true, behind: true, first: task,
-    parent: s.id, made: ask, keep: a.keep === true, model: text(a.model, 80) || undefined, effort: /^[a-z]+$/.test(String(a.effort)) ? String(a.effort) : undefined })
+    parent: s.id, made: ask, keep: a.keep === true, model: text(a.model, 80) || undefined, effort: typeof a.effort === 'string' && /^[a-z]+$/.test(a.effort) ? a.effort : undefined })
   const c = sid ? sess(sid) : undefined
   if (!c) throw new Error('It didn’t start.')
   if (!isLive(c.id)) {
@@ -140,6 +140,51 @@ async function trust(s: Session, c: Session): Promise<void> {
   }
 }
 
+/** Antigravity loads its tools with the first message, and that one's turn goes by without them: it then looks for the
+ *  others' programs all over the disk. Its page for tool servers loads them as well, so Still opens that once it is
+ *  ready, and closes it as soon as they are there. What is typed meanwhile is held, and what it was started to do is
+ *  told after. It is nothing it says itself (1.6.7), so a page that never comes only costs the wait. */
+setWarm((s, run, then, say) => void (async () => {
+  const gone = () => !sess(s.id) || lastRun(s)?.id !== run || !isLive(s.id)
+  for (; !gone(); await sleep(200)) {
+    const t = terms.get(s.id), r = rt(s.id)
+    if (!t?.live || t.replaying || !r.idle || r.attn || readMenu(t.term, s.kind) || onPrompt(t) !== '') continue
+    const key = (d: string) => send('w', { id: run, d })
+    const until = async (is: () => boolean, ms: number) => { for (const end = Date.now() + ms; Date.now() < end && !gone(); await sleep(40)) if (is()) return true; return false }
+    const shows = (what: string) => { const b = t.term.buffer.active; for (let y = Math.max(0, b.length - t.term.rows); y < b.length; y++) if (b.getLine(y)?.translateToString(true).includes(what)) return true; return false }
+    t.hold = []
+    try {
+      key('/mcp')
+      await until(() => onPrompt(t) === '/mcp', 1000)
+      key('\r')
+      if (await until(() => onPrompt(t) === null, 2000)) await until(() => shows('start_agent'), 5000)
+      key('\x1b')
+      if (!await until(() => onPrompt(t) === '', 1500)) key('\x15')
+    } finally {
+      const held = t.hold
+      t.hold = undefined
+      if (!gone()) for (const d of held) t.term.input(d, true)
+    }
+    break
+  }
+  if (gone()) return
+  then()
+  while (say && !gone()) try { return await tell(s.id, say, gone) } catch { await sleep(1000) }
+})())
+
+/** One that rests with no answer has nothing more to say: it met its limit, or an error that only its screen tells of. */
+const stood = new Map<string, { text: string; since: number }>()
+function stuck(c: Session): string {
+  const t = terms.get(c.id), r = rt(c.id)
+  if (!t?.live || t.replaying || r.warming || !r.idle) { stood.delete(c.id); return '' }
+  const b = t.term.buffer.active, lines: string[] = []
+  for (let y = Math.max(0, b.length - t.term.rows); y < b.length; y++) lines.push(b.getLine(y)?.translateToString(true).trimEnd() ?? '')
+  const text = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(), was = stood.get(c.id)
+  if (was?.text !== text) stood.set(c.id, { text, since: Date.now() }) // Codex draws the same again and again
+  if (was?.text !== text || Date.now() - was.since < 20_000) return ''
+  return `It stopped without an answer, and goes on only if its person or you write to it. Its screen says:\n${text.slice(-3000)}`
+}
+
 /** What one answered, once it has; '' while it is at it. */
 async function outcome(id: string): Promise<string> {
   const c = sess(id)
@@ -147,7 +192,7 @@ async function outcome(id: string): Promise<string> {
   const live = isLive(id)
   if (live && !isIdle(id)) return ''
   const a = await answerOf(c).catch(() => null)
-  if (live && !a?.done) return ''
+  if (live && !a?.done) return a && !a.answer ? stuck(c) : ''
   const said = a?.answer ?? ''
   return (live ? '' : 'It was ended before it was done. What it said last:\n') + (said.length > LONG ? said.slice(0, LONG) + '\n(cut here)' : said || 'Nothing.')
 }
@@ -179,6 +224,7 @@ async function end(c: Session): Promise<void> {
   ending.add(c.id)
   // Ended by Still and not by its person: what they hold on to of those it started goes on by itself.
   for (const x of childrenOf(c.id)) if (keptChild(x)) delete x.parent
+  stood.delete(c.id)
   try { await drop(c.id) } finally { ending.delete(c.id) }
 }
 const rests = (sid: string): boolean => !isLive(sid) || (isIdle(sid) && !rt(sid).attn)
