@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>macOS, Windows and Linux &nbsp;·&nbsp; 2 MB Mac download &nbsp;·&nbsp; No Electron &nbsp;·&nbsp; Free and open source</sub>
+  <sub>macOS, Windows and Linux &nbsp;·&nbsp; Lightweight &nbsp;·&nbsp; No Electron &nbsp;·&nbsp; Free and open source</sub>
 </p>
 
 <p align="center">
