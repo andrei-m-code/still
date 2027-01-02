@@ -4,7 +4,7 @@
 // and the other's turn is over, unless it was asked to stay or its person has opened it: then it is theirs.
 
 import { type Agent, type Session, agentName, childrenOf, hasCrew, heldChild, invalidate, isIdle, isLive, keptChild, lastRun, rt, save, sess, ws } from './store'
-import { drop, newSession, removingSince, resume } from './actions'
+import { drop, newSession, removingSince, resume, stop } from './actions'
 import { boot, mobile, rpc, send, windows } from './bridge'
 import { places } from './connect'
 import { stateOf, tell } from './does'
@@ -177,9 +177,24 @@ const ending = new Set<string>(), telling = new Set<string>()
 async function end(c: Session): Promise<void> {
   if (ending.has(c.id)) return
   ending.add(c.id)
+  // Ended by Still and not by its person: what they hold on to of those it started goes on by itself.
+  for (const x of childrenOf(c.id)) if (keptChild(x)) delete x.parent
   try { await drop(c.id) } finally { ending.delete(c.id) }
 }
 const rests = (sid: string): boolean => !isLive(sid) || (isIdle(sid) && !rt(sid).attn)
+
+/** Whether what runs is from before the one that had it started ended. That one may only be starting over, to change its
+ *  model, and one that its person brought back since is theirs. */
+function outlives(c: Session, p: Session): boolean {
+  const ended = lastRun(p)?.ended
+  return isLive(c.id) && !isLive(p.id) && !!ended && Date.now() - ended > 1500 && (lastRun(c)?.started ?? 0) < ended
+}
+
+/** Stops one, and if it hasn't ended five seconds later, kills it. */
+function halt(c: Session): void {
+  if (!lastRun(c)?.userStop) void stop(c.id)
+  else if (Date.now() - (rt(c.id).stopAt ?? Infinity) > 5000) void stop(c.id, true)
+}
 
 /** Whoever of this account has it in front on another device has opened it too. */
 function openElsewhere(): void {
@@ -192,11 +207,14 @@ function sweep(): void {
     if (!c.parent || c.host) continue
     const p = sess(c.parent)
     if (ending.has(c.id) || removingSince(c.id) !== undefined) continue
-    if (!p) { if (keptChild(c)) { delete c.parent; save(); invalidate('sidebar', 'canvas') } else void end(c); continue }
+    if (!p) { if (!keptChild(c)) void end(c); else if (isLive(c.id)) halt(c); else { delete c.parent; save(); invalidate('sidebar', 'canvas') } continue }
+    // Whoever stops an agent stops all it had started, those they hold on to as well: these stay, and can be resumed.
+    if (outlives(c, p)) { halt(c); continue }
     if (c.over) { if (!keptChild(c) && rests(c.id) && rests(p.id)) void end(c); continue }
     // Started, and not waited for: the one that did is told, as it would be of work of its own in the background.
     if (telling.has(c.id) || !isLive(p.id) || !isIdle(p.id) || rt(p.id).attn || [...waits.values()].some(w => w.ids.includes(c.id))) continue
-    if (isLive(c.id) ? !isIdle(c.id) : !lastRun(c)?.ended) continue
+    const ended = lastRun(c)?.ended
+    if (isLive(c.id) ? !isIdle(c.id) : !ended || ended < (lastRun(p)?.started ?? 0)) continue // stopped along with the other, before it was resumed
     telling.add(c.id)
     void (async () => {
       try {
