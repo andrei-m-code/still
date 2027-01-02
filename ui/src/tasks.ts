@@ -11,8 +11,11 @@ import { tr } from './words'
 /** A view of something to read: a conversation, or what a command prints. */
 export type Doc = Extract<View, { t: 'f' }>
 
-/** They as they show. An agent that Claude runs in a background shell is that shell's; a shell that runs just one is
- *  that agent, by what the shell was said to be for, and with its output. */
+/** Shells that had several: the last of them keeps the name it had beside the others. */
+const several = new Set<string>()
+
+/** They as they show. A shell in which agents run is no row of its own: they are what it is there for. One alone goes
+ *  by what the shell was said to be for, and with its output; of several each goes by its own. */
 export function tasksOf(s: Session): BgTask[] {
   let out = runningTasks(s)
   const taken = new Set<string>(), shells = out.filter(t => t.kind === 'shell' && !t.by && t.detail)
@@ -23,8 +26,9 @@ export function tasksOf(s: Session): BgTask[] {
     // By its words alone only where nothing says more: a script of its own may start them, and names none.
     const in_ = sure.length ? sure : free.filter(t => by.includes(t.by!) && !shells.some(x => x !== sh && same(x, t)))
     for (const t of in_) taken.add(t.id)
-    if (in_.length === 1 && by.length <= 1) out = out.filter(t => t !== sh).map(t => t === in_[0] ? { ...t, label: sh.label && sh.label !== sh.detail ? sh.label : t.label || sh.label, detail: sh.detail, out: sh.out ?? t.out, started: sh.started } : t)
-    else if (in_.length) out = out.map(t => in_.includes(t) ? { ...t, up: sh.id } : t)
+    if (in_.length > 1) several.add(sh.id)
+    if (in_.length === 1 && by.length <= 1 && !several.has(sh.id)) out = out.filter(t => t !== sh).map(t => t === in_[0] ? { ...t, label: sh.label && sh.label !== sh.detail ? sh.label : t.label || sh.label, detail: sh.detail, out: sh.out ?? t.out, started: sh.started } : t)
+    else if (in_.length) out = out.filter(t => t !== sh).map(t => in_.includes(t) ? { ...t, out: t.out ?? sh.out } : t)
   }
   return out
 }
